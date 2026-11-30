@@ -32,6 +32,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         let controller = NotchController()
         controller.onOpenSettings = { [weak self] in self?.settingsWindow.show() }
         controller.onOpenBaseCamp = { BaseCampController.shared.show() }
+        BaseCampController.shared.openSettings = { [weak self] in self?.settingsWindow.show() }
         // Live preview: keep the notch open while Settings is open.
         settingsWindow.onShow = { [weak controller] in if AppSettings.shared.previewWhileEditing { controller?.open() } }
         settingsWindow.onClose = { [weak controller] in if AppSettings.shared.previewWhileEditing { controller?.close() } }
@@ -40,10 +41,12 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         installStatusItem()
         CoreLink.shared.startIfRequested()
         BuddyStore.shared.attach(CoreLink.shared)
+        WorkspaceStore.shared.attach(CoreLink.shared)
         if CommandLine.arguments.contains("--settings") { settingsWindow.show() }
         #if DEBUG
-        if CommandLine.arguments.contains("--basecamp") { BaseCampController.shared.show(selecting: Self.argument("--buddy")) }
-        if let id = Self.argument("--buddy-window") { BaseCampController.shared.openBuddy(id) }
+        if CommandLine.arguments.contains("--basecamp") { BaseCampController.shared.show() }
+        if let id = Self.argument("--buddy-window") { BaseCampController.shared.open(.buddy(id)) }
+        if let id = Self.argument("--workspace-window") { BaseCampController.shared.open(.workspace(id)) }
         #endif
         #if DEBUG
         BuddyReviewWindow.showIfRequested()

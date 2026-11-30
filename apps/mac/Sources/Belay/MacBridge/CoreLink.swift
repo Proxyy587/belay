@@ -82,6 +82,11 @@ private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
 private struct RefusedData: Decodable { let why: String }
+private struct WorkspaceListData: Decodable { let projects: [ProjectDTO]; let workspaces: [WorkspaceDTO] }
+private struct WorkspaceOneData: Decodable { let workspace: WorkspaceDTO }
+private struct WorkspaceStatusData: Decodable { let status: WorkspaceStatusDTO }
+private struct WorkspaceDiffData: Decodable { let id: String; let diff: String }
+private struct WorkspaceCommitData: Decodable { let id: String; let sha: String; let status: WorkspaceStatusDTO }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
 private struct Reply<T: Decodable>: Decodable { let id: String; let type: String; let data: T }
@@ -144,6 +149,43 @@ private final class LineSocket: @unchecked Sendable {
     func close() { if fd >= 0 { Darwin.close(fd); fd = -1 } }
 }
 
+/// Workspace shapes, hand-mirrored from core/packages/protocol/src/workspaces.ts until codegen.
+struct ProjectDTO: Decodable {
+    let id: String
+    let name: String
+    let path: String
+    let defaultBranch: String
+    let branches: [String]
+}
+struct WorkspaceDTO: Decodable {
+    let id: String
+    let projectId: String
+    let title: String
+    let branch: String
+    let base: String
+    let path: String
+    let buddy: String
+    let createdAt: String
+    let archived: Bool
+}
+struct FileChangeDTO: Decodable {
+    let path: String
+    let status: String
+    let additions: Int
+    let deletions: Int
+}
+struct WorkspaceStatusDTO: Decodable {
+    let workspaceId: String
+    let branch: String
+    let head: String
+    let files: [FileChangeDTO]
+    let additions: Int
+    let deletions: Int
+    let ahead: Int
+    let behind: Int
+}
+struct WorkspaceState { var projects: [ProjectEntry]; var workspaces: [WorkspaceEntry] }
+
 /// The link to belayd. Started only when asked (`--core-dir`), so a build without the core runs exactly as before.
 @MainActor
 final class CoreLink: ObservableObject {
@@ -160,6 +202,11 @@ final class CoreLink: ObservableObject {
     /// Why the core last said no (a full crew, a limit, a rule), shown once and cleared by the view that showed it.
     @Published private(set) var routines: [RoutineDTO] = []
     @Published var refusal: String?
+    /// Projects and workspaces as the core last reported them, with each workspace's status and diff as last read.
+    @Published private(set) var workspaceState: WorkspaceState?
+    @Published private(set) var workspaceStatuses: [String: WorkspaceStatusEntry] = [:]
+    @Published private(set) var workspaceDiffs: [String: [DiffFile]] = [:]
+    @Published var workspaceNotice: String?
     /// Who made the buddy that appeared last, when a buddy made it (you are shown it, never surprised by it).
     @Published private(set) var madeByBuddy: (buddy: String, by: String)?
 
@@ -215,6 +262,7 @@ final class CoreLink: ObservableObject {
             state = .ready
             refresh()
             request("crew.list")
+            request("workspace.list")
         } else if attempt < 20 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.connect(attempt: attempt + 1) }
         } else {
@@ -255,6 +303,20 @@ final class CoreLink: ObservableObject {
     func pauseRoutine(_ id: String, paused: Bool) { request("crew.routine.pause", ["id": id, "paused": paused]) }
     func removeRoutine(_ id: String) { request("crew.routine.remove", ["id": id]) }
     func runRoutineNow(_ id: String) { request("crew.routine.runNow", ["id": id]) }
+    // MARK: workspaces (git runs in the core; these only ask)
+
+    func listWorkspaces() { request("workspace.list") }
+    func addProject(path: String) { request("workspace.project.add", ["path": path]) }
+    func createWorkspace(project: String, title: String, buddy: String, base: String?) {
+        var d: [String: Any] = ["projectId": project, "title": title, "buddy": buddy]
+        if let base { d["base"] = base }
+        request("workspace.create", d)
+    }
+    func workspaceStatus(_ id: String) { request("workspace.status", ["id": id]) }
+    func workspaceDiff(_ id: String) { request("workspace.diff", ["id": id]) }
+    func commitWorkspace(_ id: String, message: String) { request("workspace.commit", ["id": id, "message": message]) }
+    func archiveWorkspace(_ id: String) { request("workspace.archive", ["id": id, "removeWorktree": true]) }
+
     func removeBuddy(_ id: String) { request("crew.buddy.remove", ["by": "you", "id": id]) }
     func createTask(buddy: String, goal: String, maxMoney: Double?) {
         var data: [String: Any] = ["buddy": buddy, "goal": goal]
@@ -311,6 +373,25 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<CreatedData>.self, from: data), r.data.by != "you" { madeByBuddy = (r.data.buddy.name, r.data.by) }
         case "crew.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { refusal = r.data.why }
+        case "workspace.list.result":
+            if let r = try? dec.decode(Reply<WorkspaceListData>.self, from: data) {
+                workspaceState = WorkspaceState(projects: r.data.projects.map { ProjectEntry(id: $0.id, name: $0.name, path: $0.path, defaultBranch: $0.defaultBranch, branches: $0.branches) },
+                                                workspaces: r.data.workspaces.map(Self.entry))
+            }
+        case "workspace.project.add.result", "workspace.create.result", "workspace.archive.result", "workspace.updated", "workspace.project.remove.result":
+            request("workspace.list")
+            if head.type == "workspace.create.result", let r = try? dec.decode(Reply<WorkspaceOneData>.self, from: data) { request("workspace.status", ["id": r.data.workspace.id]) }
+        case "workspace.status.result":
+            if let r = try? dec.decode(Reply<WorkspaceStatusData>.self, from: data) { workspaceStatuses[r.data.status.workspaceId] = Self.entry(r.data.status) }
+        case "workspace.diff.result":
+            if let r = try? dec.decode(Reply<WorkspaceDiffData>.self, from: data) { workspaceDiffs[r.data.id] = DiffLogic.parse(r.data.diff) }
+        case "workspace.commit.result":
+            if let r = try? dec.decode(Reply<WorkspaceCommitData>.self, from: data) {
+                workspaceStatuses[r.data.id] = Self.entry(r.data.status)
+                workspaceDiffs[r.data.id] = []
+            }
+        case "workspace.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { workspaceNotice = r.data.why }
         case "task.updated":
             if let r = try? dec.decode(Reply<TaskData>.self, from: data) {
                 if let i = tasks.firstIndex(where: { $0.id == r.data.task.id }) { tasks[i] = r.data.task } else { tasks.append(r.data.task) }
@@ -318,6 +399,18 @@ final class CoreLink: ObservableObject {
         default: break
         }
         inFlight.removeValue(forKey: head.id)?(line)
+    }
+
+    private static func entry(_ w: WorkspaceDTO) -> WorkspaceEntry {
+        let plain = ISO8601DateFormatter()
+        let frac = ISO8601DateFormatter(); frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = frac.date(from: w.createdAt) ?? plain.date(from: w.createdAt) ?? Date()
+        return WorkspaceEntry(id: w.id, projectId: w.projectId, title: w.title, branch: w.branch, base: w.base, path: w.path, buddy: w.buddy, createdAt: date, archived: w.archived)
+    }
+
+    private static func entry(_ s: WorkspaceStatusDTO) -> WorkspaceStatusEntry {
+        WorkspaceStatusEntry(branch: s.branch, head: s.head, files: s.files.map { FileChangeEntry(path: $0.path, status: $0.status, additions: $0.additions, deletions: $0.deletions) },
+                             additions: s.additions, deletions: s.deletions, ahead: s.ahead, behind: s.behind)
     }
 
     private func upsert(_ row: EngineRowDTO) {

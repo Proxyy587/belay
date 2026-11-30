@@ -199,12 +199,15 @@ final class BuddyStore: ObservableObject {
     }
 
     /// The same, for any buddy: Base camp keeps a draft per buddy window.
-    func send(to id: String, text raw: String) {
+    func send(to id: String, text raw: String) { send(thread: id, from: id, text: raw) }
+
+    /// A line into one conversation: a buddy's own chat, or one of its workspaces (the thread key is then the workspace's id).
+    func send(thread key: String, from buddyID: String, text raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, buddy(id) != nil else { return }
-        threads[id, default: []].append(ChatLine(from: nil, text: text))
+        guard !text.isEmpty, buddy(buddyID) != nil else { return }
+        threads[key, default: []].append(ChatLine(from: nil, text: text))
         if !isDemo {
-            threads[id, default: []].append(ChatLine(from: id, text: "I can't answer yet: the engine runtime isn't built. I kept your message."))
+            threads[key, default: []].append(ChatLine(from: buddyID, text: "I can't answer yet: the engine runtime isn't built. I kept your message."))
         }
     }
 
@@ -272,6 +275,9 @@ final class BuddyStore: ObservableObject {
             BuddyEntry(id: "otto", sprite: .otto, name: "otto", job: "inbox and calendar", state: .idle, detail: nil),
             BuddyEntry(id: "fizz", sprite: .fizz, name: "fizz", job: "music", state: .paused, detail: nil),
             BuddyEntry(id: "bramble", sprite: .sprout, name: "bramble", job: "the settings screen, in its own worktree", state: .working, detail: "editing Settings.swift"),
+            BuddyEntry(id: "tester", sprite: .toby, name: "tester", job: "runs the tests", state: .working, detail: "running the suite"),
+            BuddyEntry(id: "lint", sprite: .gloop, name: "lint", job: "checks style", state: .working, detail: "checking style"),
+            BuddyEntry(id: "docs", sprite: .fig, name: "docs", job: "keeps the docs in step", state: .idle, detail: nil),
         ]
         selected = "beepo"
         threads = [
@@ -281,6 +287,15 @@ final class BuddyStore: ObservableObject {
                 ChatLine(from: "willo", text: "Bun.listen takes a unix path. The docs list `unix` next to `hostname`.", steps: [ChatStep(label: "searched the web · 2 s"), ChatStep(label: "read bun.sh/docs · 1 s")]),
                 ChatLine(from: nil, text: "pip, open the PR in Safari when sprout is done"),
                 ChatLine(from: "beepo", text: "pip is waiting on sprout. It will ask before it opens the PR."),
+            ],
+            "ws-theme": [
+                ChatLine(from: nil, text: "Move the theme controls into their own tab, and keep the live preview working."),
+                ChatLine(from: "bramble", text: "On it. I'm working in its own branch, so sprout's tests stay green. Plan: add a `Theme` tab, move the colour and type controls into it, then check the live preview.", steps: [ChatStep(label: "read 3 files"), ChatStep(label: "created worktree belay/theme-tab"), ChatStep(label: "edited SettingsWindow.swift · +86"), ChatStep(label: "ran swift build · 0 warnings")]),
+                ChatLine(from: "bramble", text: "Build is clean. I asked tester to run the suite and lint to check style; both are working now."),
+            ],
+            "ws-flaky": [
+                ChatLine(from: nil, text: "fix the flaky checkout test"),
+                ChatLine(from: "sprout", text: "Found it: a race in the cart reducer. Running the suite again.", steps: [ChatStep(label: "edited cart.ts"), ChatStep(label: "ran bun test · 8 s")]),
             ],
             "bramble": [
                 ChatLine(from: nil, text: "move the theme controls into their own tab"),
@@ -292,6 +307,7 @@ final class BuddyStore: ObservableObject {
             ],
         ]
         buddies[buddies.firstIndex { $0.id == "fizz" }!].madeBy = "sprout"
+        for k in ["tester", "lint", "docs"] { buddies[buddies.firstIndex { $0.id == k }!].madeBy = "bramble" }
         tasks = [
             TaskEntry(id: "d1", buddy: "pip", goal: "Open my browser and play something to focus", state: .running, steps: [
                 TaskStepEntry(id: "1", label: "Open the browser", kind: "mac", status: "done"),

@@ -1,0 +1,264 @@
+import SwiftUI
+
+extension BuddyStore {
+    /// The second line of a buddy's row: what it waits on you for, else what it last said, else what it is doing, else its job.
+    func preview(_ e: BuddyEntry) -> (text: String, waiting: Bool) {
+        if let t = tasks.first(where: { $0.buddy == e.id && $0.state.needsYou }) { return ("Waiting for you: \(t.note ?? t.goal)", true) }
+        if let l = thread(e.id).last(where: { $0.from != nil }) { return (l.text, false) }
+        if e.state == .working, let d = e.detail, !d.isEmpty { return (bcSentence(d), false) }
+        return (e.job, false)
+    }
+}
+
+struct CampSidebar: View {
+    @ObservedObject var store: BuddyStore
+    @ObservedObject var work: WorkspaceStore
+    @ObservedObject var nav: CampNav
+    let section: CampSection
+    @Binding var query: String
+    var searching: FocusState<Bool>.Binding
+    @State private var settledOpen = false
+
+    private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
+                    TextField("Search", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                        .focused(searching).onExitCommand { query = ""; searching.wrappedValue = false }
+                }
+                .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+                .accessibilityElement(children: .contain)
+                BCIconButton(symbol: "square.and.pencil", label: "New workspace  ⌘N", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
+            }
+            .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 8)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch section {
+                    case .workspaces: workspaces
+                    case .buddies: buddies
+                    case .tasks: tasks
+                    case .routines: routines
+                    }
+                }
+                .padding(.horizontal, 6).padding(.bottom, 12)
+            }
+            footer
+        }
+    }
+
+    private var footer: some View {
+        let n = store.buddies.count
+        let working = store.buddies.filter { $0.state == .working }.count
+        return Text("\(n) \(n == 1 ? "buddy" : "buddies")" + (working > 0 ? " · \(working) working" : "") + (work.isDemo || store.isDemo ? " · demo" : ""))
+            .font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 14).padding(.vertical, 10)
+    }
+
+    private func label(_ s: String, count: Int? = nil) -> some View {
+        HStack(spacing: 6) {
+            Text(s).font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
+            if let count { Text("\(count)").font(BC.text(12)).foregroundStyle(Tok.ink3) }
+        }
+        .padding(.horizontal, 8).padding(.bottom, 2)
+    }
+
+    // MARK: workspaces
+
+    private func matches(_ w: WorkspaceEntry) -> Bool {
+        q.isEmpty || w.title.lowercased().contains(q) || w.branch.lowercased().contains(q) || (store.buddy(w.buddy)?.name.lowercased().contains(q) ?? false)
+    }
+
+    private func state(_ w: WorkspaceEntry) -> BuddyRunState { store.buddy(w.buddy).map { store.shown($0).state } ?? .idle }
+
+    @ViewBuilder private var workspaces: some View {
+        let live = work.workspaces.filter { !$0.archived && matches($0) }
+        let needs = live.filter { state($0) == .waiting || state($0) == .error }
+        let working = live.filter { state($0) == .working }
+        let rest = live.filter { !needs.contains($0) && !working.contains($0) }
+        let settled = work.workspaces.filter { $0.archived && matches($0) }
+        if live.isEmpty && settled.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(work.projects.isEmpty ? "No projects yet" : "No workspaces yet").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+                Text(work.projects.isEmpty ? "Add a project from the new workspace screen, then give a buddy a task." : "Press the pencil to give a buddy a task in its own worktree.")
+                    .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+            }.padding(.horizontal, 10).padding(.top, 6)
+        }
+        if !needs.isEmpty { group("Needs you", needs) }
+        if !working.isEmpty { group("Working", working) }
+        ForEach(work.projects) { p in
+            let mine = rest.filter { $0.projectId == p.id }
+            if !mine.isEmpty { group(p.name, mine) }
+        }
+        if !settled.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Button { withAnimation(Tok.hover) { settledOpen.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(settledOpen ? 90 : 0))
+                        Text("Settled").font(BC.text(12, .medium))
+                        Text("\(settled.count)").font(BC.text(12))
+                    }
+                    .foregroundStyle(Tok.ink3).padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if settledOpen { ForEach(settled) { row($0) } }
+            }
+        }
+    }
+
+    private func group(_ title: String, _ items: [WorkspaceEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            label(title, count: items.count)
+            ForEach(items) { row($0) }
+        }
+    }
+
+    private func row(_ w: WorkspaceEntry) -> some View {
+        WorkspaceRow(work: work, store: store, workspace: w, selected: nav.current == .workspace(w.id)) { withAnimation(Tok.hover) { nav.open(.workspace(w.id)) } }
+    }
+
+    // MARK: buddies
+
+    private struct BuddyGroup: Identifiable { let title: String; let members: [BuddyEntry]; var id: String { title } }
+
+    private var buddyGroups: [BuddyGroup] {
+        let shown = store.buddies.map { store.shown($0) }
+        let all = q.isEmpty ? shown : shown.filter { $0.name.lowercased().contains(q) || $0.job.lowercased().contains(q) }
+        let ordered = BuddyLogic.ordered(all, state: \.state)
+        let sets: [(String, Set<BuddyRunState>)] = [("Needs you", [.waiting, .error]), ("Working", [.working]), ("Ready", [.idle, .done]), ("Paused", [.paused])]
+        return sets.compactMap { title, states in
+            let m = ordered.filter { states.contains($0.state) }
+            return m.isEmpty ? nil : BuddyGroup(title: title, members: m)
+        }
+    }
+
+    @ViewBuilder private var buddies: some View {
+        ForEach(buddyGroups) { g in
+            VStack(alignment: .leading, spacing: 1) {
+                label(g.title, count: g.members.count)
+                ForEach(g.members) { e in
+                    BuddyRow(entry: e, preview: store.preview(e), selected: nav.current == .buddy(e.id)) { withAnimation(Tok.hover) { nav.open(.buddy(e.id)) } }
+                }
+            }
+        }
+        if buddyGroups.isEmpty { Text("No buddy called that").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+    }
+
+    // MARK: tasks, routines
+
+    @ViewBuilder private var tasks: some View {
+        let list = store.tasks.sorted { $0.state.urgency < $1.state.urgency }
+        if list.isEmpty { Text("No tasks. Switch a buddy's box to Task and give it a goal.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        ForEach(list) { t in
+            Button { nav.open(.buddy(t.buddy)) } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    BuddyView(id: store.sprite(of: t.buddy), mood: t.state == .done ? .happy : .idle, size: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(t.goal).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(2).multilineTextAlignment(.leading)
+                        Text("\(store.buddy(t.buddy)?.name ?? t.buddy) · \(t.state.label)").font(BC.text(12)).foregroundStyle(t.state.needsYou ? Tok.warning : Tok.ink2).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder private var routines: some View {
+        if store.routines.isEmpty { Text("Nothing scheduled. Open a buddy, then Routines, then +.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        TimelineView(.everyMinute) { ctx in
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(store.routines) { r in
+                    Button { nav.open(.buddy(r.buddy)) } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            BuddyView(id: store.sprite(of: r.buddy), mood: r.paused ? .sleep : .idle, size: 24)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(r.goal).font(BC.text(13, .medium)).foregroundStyle(r.paused ? Tok.ink3 : Tok.ink).lineLimit(2).multilineTextAlignment(.leading)
+                                Text(r.paused ? "\(r.when) · paused" : "\(r.when) · \(BuddyLogic.until(r.next, now: ctx.date))").font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+/// A workspace in the list, Paradev's way: one 28 pt line with the buddy's face, the title, and on the right what changed or how long ago.
+private struct WorkspaceRow: View {
+    @ObservedObject var work: WorkspaceStore
+    @ObservedObject var store: BuddyStore
+    let workspace: WorkspaceEntry
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        let b = store.buddy(workspace.buddy).map { store.shown($0) }
+        let st = work.status(workspace.id)
+        return Button(action: action) {
+            HStack(spacing: 8) {
+                BuddyView(id: b?.sprite ?? .beepo, mood: b?.state == .paused ? .sleep : .idle, size: 18, eyeColor: b?.state == .working ? Tok.live : nil)
+                    .frame(width: 20, height: 20)
+                Text(workspace.title).font(BC.text(13)).foregroundStyle(selected ? Tok.ink : Tok.ink.opacity(0.82)).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 4)
+                if let dot = b?.state.bcDot, b?.state == .waiting || b?.state == .error {
+                    Circle().fill(dot).frame(width: 7, height: 7)
+                } else if let st, st.additions + st.deletions > 0 {
+                    HStack(spacing: 3) {
+                        Text("+\(st.additions)").foregroundStyle(BC.add)
+                        Text("−\(st.deletions)").foregroundStyle(BC.remove)
+                    }.font(BC.text(10, .medium))
+                } else {
+                    TimelineView(.everyMinute) { ctx in Text(DiffLogic.ago(workspace.createdAt, now: ctx.date)).font(BC.text(11)).foregroundStyle(Tok.ink3) }
+                }
+            }
+            .padding(.horizontal, 8).frame(height: BC.rowHeight)
+            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Tok.hover) { hover = h } }
+        .help("\(workspace.title)\n\(workspace.branch)")
+        .accessibilityLabel("\(workspace.title), \(b?.name ?? "no buddy"), \(b?.state.label ?? "")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A buddy in the list, dusk bot's way: a face, the name, then what it last said (orange when it waits on you).
+private struct BuddyRow: View {
+    let entry: BuddyEntry
+    let preview: (text: String, waiting: Bool)
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                BuddyView(id: entry.sprite, mood: entry.state == .paused ? .sleep : entry.state == .done ? .happy : .idle, size: 30,
+                          eyeColor: entry.state == .working ? Tok.live : nil)
+                    .frame(width: 32, height: 32)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
+                    Text(preview.text).font(BC.text(12)).foregroundStyle(preview.waiting ? Tok.warning : Tok.ink2).lineLimit(1).truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+                if let dot = entry.state.bcDot { Circle().fill(dot).frame(width: 7, height: 7) }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Tok.hover) { hover = h } }
+        .accessibilityLabel("\(entry.name), \(preview.text)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

@@ -143,23 +143,25 @@ away instead.
 - **Player quit:** state clears; nothing relaunches it.
 - **Reduced motion:** springs become fades, blur is off, and the bars are a still glyph.
 
-### 1.9 Base camp window and buddy windows (ADR 0027, `feat/base-camp`)
+### 1.9 Base camp window and per-target windows (ADR 0027, `feat/base-camp`)
 
-The place for long work: the notch is for glances. Opened from the notch band (macwindow glyph), the menu bar item ("Open Base camp", ⌘B), or a buddy's "open in its own window" button. Look taken from Paradev (rail, tabs, tool rows, big composer) and dusk bot (two-line rows, profile, lettered answer card), in Belay's tokens: a lifted ground, tonal panels, no borders, sentence-case text at reading sizes (the mono uppercase status line stays on the notch).
+The place for long work: the notch is for glances. Opened from the notch band (macwindow glyph), the menu bar item ("Open Base camp", ⌘B), or a conversation's "open in its own window" button. **Paradev's workspace with the buddy cast in it**: Paradev supplies the shell (title bar with tabs, 52 pt rail, 28 pt rows at 13 pt, warm dark tones, 10 pt corners, an environment side panel, a Changes pane with diffs); the faces, the buddy list, the lettered rope card and the lineage list are ours. Numbers come from reading `refs/paradev` (MIT); no code or assets copied. Dark only for now.
 
 | Element | Purpose (user job) | Appears | Default | Interactions | States | A11y label | Status |
 |---|---|---|---|---|---|---|---|
-| Rail: Buddies, Tasks, Routines | Switch what the list shows | Always in Base camp | Buddies | Click; a dot on Tasks when something needs you | Demo label under `--buddies-demo` | "Buddies", "Tasks", "Routines" | built |
-| Buddy list, two lines per buddy, grouped Needs you / Working / Ready / Paused | See every buddy, what it last said, and which want you | Always | On | Click opens a tab; Search (⌘K), Return opens the first match | Orange "Waiting for you: …", green dot working | "<name>, <preview>" | built |
-| Tabs | Keep several conversations open | Always | The buddy you picked | Click, close (×, ⌘⇧W), + makes a buddy | The last tab can't be closed | "<name>" | built |
-| New buddy (+, ⌘N) | Name another agent and give it a face | Always | On | Panel with all 15 faces and the next free name prefilled | Core refuses: the reason shows | "New buddy" | built |
-| Conversation | Talk to one buddy; read what it did | Always | On | Your lines as bubbles; its lines as text; tool calls as rows with a glyph | Empty: one line. No engine runtime yet: the buddy says so | "Conversation with <name>" | built |
-| Lettered answer card (the rope) | Answer what the buddy waits on you for, in the thread | While a task needs you | On | A / B: Allow or Skip, Approve plan or Cancel, I paid or Stop | Plan ready, spend, payment | the option's title | built |
-| Composer | Reply or give a task | Always | Ask | Return sends; menu switches Ask or Task; Task has a spending limit | Drafts kept per buddy | "Reply to <name>" | built |
-| Profile: Details, Tasks, Routines | See what this buddy is, is doing and will do | ⌘⌥I toggles | On | Routine switches pause or resume; + schedules; Remove (two presses) | Beepo can't be removed | "Profile of <name>" | built |
-| Buddy window | Keep one buddy beside your work | On request | Off | Same panels, a name pill on top, no list | Position remembered | "<name>" | built |
+| Title bar tabs | Keep several workspaces and buddies open | Always | The first workspace | Click, × to close, + for a new workspace, ⌘N, ⌘⇧W | Dot: orange needs you, green working | "<title>" | built |
+| Rail: Workspaces, Buddies, Tasks, Routines, Settings | Switch what the list shows | Always | Workspaces | Click; a dot on Tasks when something needs you | | "Workspaces" etc. | built |
+| Workspace list: Needs you, Working, then per project, Settled | See every task, grouped by what wants you | Workspaces section | On | Click opens a tab; ⌘K searches; right side shows +N −N or how long ago | Empty: how to add a project | "<title>, <buddy>, <state>" | built |
+| Buddy list, two lines | See every buddy and what it last said (orange when it waits) | Buddies section | | Click opens its conversation | | "<name>, <preview>" | built |
+| New workspace screen | Give a buddy a task in its own worktree | + or ⌘N | | Prompt, buddy, project, base branch; creates a real worktree through belayd | No project: "Add a project" with a folder chooser | "Describe a task" | built |
+| Conversation | Talk to a buddy about this workspace | Always | | Your lines in a bubble, its lines as text, tool calls as rows; Ask or Task; drafts kept | Empty: one line. No engine runtime yet: the buddy says so | "Conversation: <title>" | built |
+| Lettered answer card (the rope) | Answer what a buddy waits on you for | While a task needs you | | A / B: Allow or Skip, Approve plan or Cancel, I paid or Stop | | the option | built |
+| Lineage line and list | See the buddies this one made and which work | When it made some | | Click opens that buddy | | "<name>, <state>" | built |
+| Environment panel: folder, Open in…, Run your agent here, branch, Commit, Changes | Open the worktree, start your own CLI in it, commit | Workspace tab | On | Finder, Terminal, installed editors, `claude` or `codex` in a Terminal at the worktree | | | built |
+| Changes pane | See what changed, with the diff, and commit | Changes tab | | Expand a file for numbered diff lines; Commit is local, never pushes | No changes: the worktree path | "Diff of <path>" | built |
+| Profile (buddies) | See what a buddy is, is doing, will do | Buddy tab | On | Details, Tasks, Routines with on/off switches; Remove (two presses) | Beepo can't be removed | "Profile of <name>" | built |
 
-Not shown on purpose (only real things): workspaces, Changes, terminals, voice and engine choice arrive with their phases (`docs/workspace-plan.md` §7). Dark only for now; a light skin like dusk's is a follow-up.
+Not shown on purpose (only real things): push and pull requests (outward, they go through the rope later), a terminal pane, voice, engine choice, cloud.
 
 ## 2. Information hierarchy
 

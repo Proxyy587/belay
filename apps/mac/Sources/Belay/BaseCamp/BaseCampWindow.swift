@@ -8,26 +8,32 @@ final class BaseCampController: NSObject, NSWindowDelegate {
     static let shared = BaseCampController()
     private var main: NSWindow?
     private var buddyWindows: [String: NSWindow] = [:]
+    /// Set by the app: Settings lives there.
+    var openSettings: () -> Void = {}
 
-    /// Opens Base camp, on `buddy` if one is named.
-    func show(selecting buddy: String? = nil) {
-        if let buddy, BuddyStore.shared.buddy(buddy) != nil { BuddyStore.shared.select(buddy) }
+    /// Opens Base camp.
+    func show() {
         if main == nil {
-            main = makeWindow(title: "Belay Base camp", size: NSSize(width: 1320, height: 820), minimum: NSSize(width: 900, height: 560),
-                              autosave: "BelayBaseCamp2",
-                              root: BaseCampView(openWindow: { [weak self] in self?.openBuddy($0) }))
+            main = makeWindow(title: "Belay Base camp", size: NSSize(width: 1320, height: 820), minimum: NSSize(width: 980, height: 580),
+                              autosave: "BelayCamp3",
+                              root: CampView(openWindow: { [weak self] in self?.open($0) }, openSettings: { [weak self] in self?.openSettings() }))
         }
         bringFront(main)
     }
 
-    /// One buddy in a window of its own: its conversation and what it is doing, nothing else.
-    func openBuddy(_ id: String) {
-        guard let entry = BuddyStore.shared.buddy(id) else { return }
-        if buddyWindows[id] == nil {
-            buddyWindows[id] = makeWindow(title: entry.name, size: NSSize(width: 940, height: 680), minimum: NSSize(width: 620, height: 460),
-                                          autosave: "BelayBuddy-\(id)", root: BuddyWindowView(id: id))
+    /// A workspace or a buddy in a window of its own.
+    func open(_ target: CampTarget) {
+        let key: String, title: String
+        switch target {
+        case .workspace(let id): key = "ws-\(id)"; title = WorkspaceStore.shared.workspace(id)?.title ?? "Workspace"
+        case .buddy(let id): key = "b-\(id)"; title = BuddyStore.shared.buddy(id)?.name ?? id
+        case .new: show(); return
         }
-        bringFront(buddyWindows[id])
+        if buddyWindows[key] == nil {
+            buddyWindows[key] = makeWindow(title: title, size: NSSize(width: 1100, height: 720), minimum: NSSize(width: 640, height: 460),
+                                           autosave: "BelayCamp-\(key)", root: CampWindowView(target: target))
+        }
+        bringFront(buddyWindows[key])
     }
 
     private func makeWindow<V: View>(title: String, size: NSSize, minimum: NSSize, autosave: String, root: V) -> NSWindow {

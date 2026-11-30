@@ -9,11 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added (workspaces, belayd)
 - belayd runs real git workspaces like Paradev's: add a project (repo), make a workspace (a worktree on its own `belay/<title>` branch under `~/.belay/worktrees`), read its status and diff, commit locally, archive. Never pushes. Persisted to `workspaces.json`; 12 new tests. API in `core/WORKSPACES.md`.
 
-### Added (Base camp)
-- **Redesigned after Paradev and dusk bot:** a rail (Buddies, Tasks, Routines), two-line rows with the last message and an orange "Waiting for you", tabs for open conversations, bubbles and tool rows in the thread, a lettered A / B answer card for approvals, a big rounded composer with Ask or Task, and a dusk-style profile with Details, Tasks and Routines (switches pause a routine).
-- **Base camp window** (menu bar item, ⌘B, or the new button in the open notch's band): a crew sidebar grouped by what needs you, one buddy's conversation in the middle with its approval pinned above the box, and a details panel (tasks, schedule, about). ⌘K finds a buddy, ⌘N makes one, ⌘⌥I hides the details.
-- **A window per buddy:** the arrow in a buddy's header opens just its conversation and details; the position is remembered.
-- Debug launch flags: `--basecamp [--buddy <id>]`, `--buddy-window <id>`, `--new-buddy` (with `--buddies-demo`).
+### Added (Base camp, rebuilt as Paradev's workspace with the buddy cast)
+- **Base camp** (menu bar item, ⌘B, or the new button in the open notch's band): a title bar with tabs, a rail (Workspaces, Buddies, Tasks, Routines), a project-grouped workspace list (Needs you, Working, per project, Settled), and the conversation with a side panel.
+- **Real workspaces:** the new-workspace screen makes a git worktree on its own branch through belayd and sends your prompt to the buddy you chose. The side panel opens the worktree in Finder, Terminal or your editor, starts your own `claude` or `codex` in a Terminal there, commits locally, and shows the changes with real diffs. The conversation shows the buddies this one made (lineage).
+- **Buddy page:** two-line buddy list like dusk bot, profile with Details, Tasks and Routines (switches pause a routine). Approvals are a lettered A / B card in the thread.
+- A window per workspace or buddy; debug flags `--basecamp`, `--open-workspace <id>`, `--buddy <id>`, `--workspace-window <id>`, `--buddy-window <id>`, `--new-workspace`, `--changes` (with `--buddies-demo`).
 
 ### Changed (buddies are unlimited, ADR 0027)
 - The notch keys buddies by name, not by character: the new-buddy form offers all 15 faces, suggests the next free name from that character's pool (sprout, then bramble, clover...), and the crew can be any size.

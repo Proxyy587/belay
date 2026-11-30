@@ -1,0 +1,225 @@
+import Combine
+import Foundation
+
+// Projects and workspaces, as Base camp shows them (docs/workspace-plan.md, Paradev's model): a project is a git repository you
+// added; a workspace is one task in it, on its own branch and worktree, worked on by one buddy. belayd runs git and owns the
+// truth (ADR 0001); this only holds what it last reported. `--buddies-demo` fills it in memory, like the crew.
+
+struct ProjectEntry: Identifiable, Equatable {
+    let id: String
+    var name: String
+    var path: String
+    var defaultBranch: String
+    var branches: [String]
+}
+
+struct WorkspaceEntry: Identifiable, Equatable {
+    let id: String
+    var projectId: String
+    var title: String
+    var branch: String
+    var base: String
+    var path: String
+    /// The buddy working on it ("" when none).
+    var buddy: String
+    var createdAt: Date
+    var archived: Bool
+}
+
+struct FileChangeEntry: Identifiable, Equatable {
+    var id: String { path }
+    let path: String
+    /// added, modified, deleted, renamed, untracked
+    let status: String
+    let additions: Int
+    let deletions: Int
+
+    var letter: String {
+        switch status {
+        case "added", "untracked": "A"
+        case "deleted": "D"
+        case "renamed": "R"
+        default: "M"
+        }
+    }
+}
+
+struct WorkspaceStatusEntry: Equatable {
+    var branch: String
+    var head: String
+    var files: [FileChangeEntry]
+    var additions: Int
+    var deletions: Int
+    var ahead: Int
+    var behind: Int
+}
+
+@MainActor
+final class WorkspaceStore: ObservableObject {
+    static let shared = WorkspaceStore()
+    @Published private(set) var projects: [ProjectEntry] = []
+    @Published private(set) var workspaces: [WorkspaceEntry] = []
+    @Published private(set) var statuses: [String: WorkspaceStatusEntry] = [:]
+    @Published private(set) var diffs: [String: [DiffFile]] = [:]
+    /// Why the last attempt was refused, in the core's words: shown until the next try.
+    @Published var notice: String?
+    @Published private(set) var isDemo = false
+
+    func project(_ id: String) -> ProjectEntry? { projects.first { $0.id == id } }
+    func workspace(_ id: String) -> WorkspaceEntry? { workspaces.first { $0.id == id } }
+    func workspaces(of buddy: String) -> [WorkspaceEntry] { workspaces.filter { $0.buddy == buddy && !$0.archived } }
+    func status(_ id: String) -> WorkspaceStatusEntry? { statuses[id] }
+
+    // MARK: asking the core
+
+    func refresh() {
+        if isDemo { return }
+        CoreLink.shared.listWorkspaces()
+    }
+
+    func refreshStatus(_ id: String) {
+        if isDemo { return }
+        CoreLink.shared.workspaceStatus(id)
+    }
+
+    func loadDiff(_ id: String) {
+        if isDemo { return }
+        CoreLink.shared.workspaceDiff(id)
+    }
+
+    func addProject(path: String) {
+        notice = nil
+        if isDemo {
+            let name = (path as NSString).lastPathComponent
+            guard !projects.contains(where: { $0.path == path }) else { return }
+            projects.append(ProjectEntry(id: name.lowercased(), name: name, path: path, defaultBranch: "main", branches: ["main"]))
+            return
+        }
+        CoreLink.shared.addProject(path: path)
+    }
+
+    /// Makes a workspace for `buddy` and answers its id (the real one arrives from the core, so this is the demo's id only).
+    @discardableResult
+    func create(project: String, title: String, buddy: String, base: String? = nil) -> String? {
+        notice = nil
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let p = self.project(project) else { return nil }
+        if isDemo {
+            let slug = BuddyStore.slug(clean)
+            let id = "ws-demo\(workspaces.count + 1)"
+            workspaces.insert(WorkspaceEntry(id: id, projectId: p.id, title: clean, branch: "belay/\(slug)", base: base ?? p.defaultBranch,
+                                             path: "\(p.path)/.belay/\(slug)", buddy: buddy, createdAt: Date(), archived: false), at: 0)
+            statuses[id] = WorkspaceStatusEntry(branch: "belay/\(slug)", head: "a1b2c3d", files: [], additions: 0, deletions: 0, ahead: 0, behind: 0)
+            return id
+        }
+        CoreLink.shared.createWorkspace(project: p.id, title: clean, buddy: buddy, base: base)
+        return nil
+    }
+
+    func commit(_ id: String, message: String) {
+        notice = nil
+        if isDemo {
+            guard var s = statuses[id], !s.files.isEmpty else { return }
+            s.files = []; s.additions = 0; s.deletions = 0; s.ahead += 1
+            statuses[id] = s; diffs[id] = []
+            return
+        }
+        CoreLink.shared.commitWorkspace(id, message: message)
+    }
+
+    func archive(_ id: String) {
+        if isDemo { if let i = workspaces.firstIndex(where: { $0.id == id }) { workspaces[i].archived = true } }
+        else { CoreLink.shared.archiveWorkspace(id) }
+    }
+
+    // MARK: following the core
+
+    private var cancellables: [AnyCancellable] = []
+
+    func attach(_ core: CoreLink) {
+        cancellables.append(core.$workspaceState.sink { [weak self] st in
+            guard let self, !self.isDemo, let st else { return }
+            self.projects = st.projects
+            self.workspaces = st.workspaces
+        })
+        cancellables.append(core.$workspaceStatuses.sink { [weak self] map in
+            guard let self, !self.isDemo else { return }
+            self.statuses = map
+        })
+        cancellables.append(core.$workspaceDiffs.sink { [weak self] map in
+            guard let self, !self.isDemo else { return }
+            self.diffs = map
+        })
+        cancellables.append(core.$workspaceNotice.sink { [weak self] why in
+            guard let self, let why else { return }
+            self.notice = why
+            core.workspaceNotice = nil
+        })
+    }
+
+    // MARK: demo
+
+    /// `--buddies-demo`: two projects, workspaces on them with changes, and one settled. In memory only.
+    func loadDemo() {
+        isDemo = true
+        let now = Date()
+        projects = [
+            ProjectEntry(id: "belay", name: "belay", path: "~/Developer/belay", defaultBranch: "main", branches: ["main", "feat/base-camp", "perf/smooth"]),
+            ProjectEntry(id: "clarity", name: "clarity", path: "~/Developer/clarity", defaultBranch: "main", branches: ["main"]),
+        ]
+        workspaces = [
+            WorkspaceEntry(id: "ws-theme", projectId: "belay", title: "Move the theme controls into their own tab", branch: "belay/theme-tab", base: "main",
+                           path: "~/.belay/worktrees/belay/theme-tab", buddy: "bramble", createdAt: now.addingTimeInterval(-7 * 60), archived: false),
+            WorkspaceEntry(id: "ws-flaky", projectId: "belay", title: "Fix the flaky checkout test", branch: "belay/flaky-checkout", base: "main",
+                           path: "~/.belay/worktrees/belay/flaky-checkout", buddy: "sprout", createdAt: now.addingTimeInterval(-29 * 60), archived: false),
+            WorkspaceEntry(id: "ws-copy", projectId: "clarity", title: "Onboarding copy pass", branch: "belay/onboarding-copy", base: "main",
+                           path: "~/.belay/worktrees/clarity/onboarding-copy", buddy: "willo", createdAt: now.addingTimeInterval(-3 * 3600), archived: false),
+            WorkspaceEntry(id: "ws-old", projectId: "clarity", title: "Changelog page", branch: "belay/changelog-page", base: "main",
+                           path: "~/.belay/worktrees/clarity/changelog-page", buddy: "willo", createdAt: now.addingTimeInterval(-3 * 86_400), archived: true),
+        ]
+        statuses = [
+            "ws-theme": WorkspaceStatusEntry(branch: "belay/theme-tab", head: "3f9c1de", files: [
+                FileChangeEntry(path: "Sources/Belay/Settings/SettingsWindow.swift", status: "modified", additions: 86, deletions: 31),
+                FileChangeEntry(path: "Sources/Belay/Settings/AppSettings.swift", status: "modified", additions: 27, deletions: 9),
+                FileChangeEntry(path: "Sources/Belay/Settings/ThemeTab.swift", status: "added", additions: 15, deletions: 0),
+            ], additions: 128, deletions: 40, ahead: 0, behind: 0),
+            "ws-flaky": WorkspaceStatusEntry(branch: "belay/flaky-checkout", head: "9ab41c0", files: [
+                FileChangeEntry(path: "src/cart.ts", status: "modified", additions: 9, deletions: 3),
+            ], additions: 9, deletions: 3, ahead: 1, behind: 0),
+            "ws-copy": WorkspaceStatusEntry(branch: "belay/onboarding-copy", head: "c0ffee1", files: [], additions: 0, deletions: 0, ahead: 2, behind: 0),
+            "ws-old": WorkspaceStatusEntry(branch: "belay/changelog-page", head: "77ab9d2", files: [], additions: 0, deletions: 0, ahead: 3, behind: 0),
+        ]
+        diffs = [
+            "ws-theme": DiffLogic.parse("""
+            diff --git a/Sources/Belay/Settings/SettingsWindow.swift b/Sources/Belay/Settings/SettingsWindow.swift
+            index 4e1a2b3..9c8d7f6 100644
+            --- a/Sources/Belay/Settings/SettingsWindow.swift
+            +++ b/Sources/Belay/Settings/SettingsWindow.swift
+            @@ -14,7 +14,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
+                 case general = "General", widgets = "Widgets", appearance = "Appearance", agents = "Agents", about = "About"
+            +    case theme = "Theme"
+                 var id: String { rawValue }
+                 var symbol: String {
+                     switch self {
+            -        case .appearance: "paintbrush"
+            +        case .appearance: "slider.horizontal.3"
+            +        case .theme: "paintbrush"
+                     case .general: "gearshape"
+            """),
+            "ws-flaky": DiffLogic.parse("""
+            diff --git a/src/cart.ts b/src/cart.ts
+            index 1a2b3c4..5d6e7f8 100644
+            --- a/src/cart.ts
+            +++ b/src/cart.ts
+            @@ -41,6 +41,9 @@ export function reduce(state: Cart, action: Action): Cart {
+               switch (action.type) {
+                 case "add": {
+            -      state.items.push(action.item);
+            -      return state;
+            +      const items = [...state.items, action.item];
+            +      return { ...state, items };
+                 }
+            """),
+        ]
+    }
+}
