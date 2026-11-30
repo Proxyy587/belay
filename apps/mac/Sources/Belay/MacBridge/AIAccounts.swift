@@ -9,6 +9,8 @@ final class AIAccounts: ObservableObject {
     var engines: [EngineRowDTO] { link.engines }
     var state: CoreLink.State { link.state }
     var signingIn: String? { link.signingIn }
+    var insights: [String: EngineInsightDTO] { link.insights }
+    var insightLoading: Set<String> { link.insightLoading }
 
     init() {
         link.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
@@ -18,4 +20,5 @@ final class AIAccounts: ObservableObject {
     func refresh() { link.refresh() }
     func signIn(_ id: String) { link.signIn(id) }
     func cancel(_ id: String) { link.cancelSignIn(id) }
+    func loadInsight(_ id: String, refresh: Bool = false) { link.loadInsight(id, refresh: refresh) }
 }

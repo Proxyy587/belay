@@ -30,6 +30,47 @@ struct EngineRowDTO: Decodable, Equatable, Identifiable {
     var id: String { status.id }
 }
 
+/// What an installed agent can do and how much of its plan is used (protocol `EngineInsight`). Hand-mirrored from
+/// `core/packages/protocol/src/engines.ts` like the rows above. Read by asking the vendor's own CLI; no emails, no tokens.
+struct UsageWindowDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let label: String
+    let percent: Double?
+    let resetsAt: String?
+}
+struct ModelOptionDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let provider: String?
+    let efforts: [String]
+}
+struct ModeOptionDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let detail: String
+    let flag: String?
+    let verified: Bool
+}
+struct InsightUsageDTO: Decodable, Equatable {
+    let state: String           // "ok" | "not-reported" | "failed"
+    let windows: [UsageWindowDTO]
+    let note: String?
+}
+struct InsightModelsDTO: Decodable, Equatable {
+    let state: String
+    let items: [ModelOptionDTO]
+    let note: String?
+}
+struct EngineInsightDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let fetchedAt: String
+    let usage: InsightUsageDTO
+    let models: InsightModelsDTO
+    let modes: [ModeOptionDTO]
+    let agents: [String]
+    let providers: [String]
+}
+
 /// Crew and task shapes, hand-mirrored from core/packages/protocol/src/crew.ts and tasks.ts until codegen.
 struct BuddyDTO: Decodable, Equatable, Identifiable {
     let id: String
@@ -89,6 +130,7 @@ private struct WorkspaceDiffData: Decodable { let id: String; let diff: String }
 private struct WorkspaceCommitData: Decodable { let id: String; let sha: String; let status: WorkspaceStatusDTO }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
+private struct InsightData: Decodable { let insight: EngineInsightDTO }
 private struct Reply<T: Decodable>: Decodable { let id: String; let type: String; let data: T }
 private struct Head: Decodable { let id: String; let type: String }
 
@@ -196,6 +238,9 @@ final class CoreLink: ObservableObject {
     @Published private(set) var engines: [EngineRowDTO] = []
     /// The engine whose sign-in is open in Terminal, until the CLI reports it signed in (or the user cancels).
     @Published private(set) var signingIn: String?
+    /// What each agent said when asked for its models, modes and plan usage, and which are being asked now.
+    @Published private(set) var insights: [String: EngineInsightDTO] = [:]
+    @Published private(set) var insightLoading: Set<String> = []
     /// The crew as the core last reported it (beepo alone until you make a buddy), and the tasks it holds.
     @Published private(set) var buddies: [BuddyDTO] = []
     @Published private(set) var tasks: [TaskDTO] = []
@@ -263,7 +308,7 @@ final class CoreLink: ObservableObject {
     private func connect(attempt: Int) {
         let s = LineSocket()
         s.onLine = { [weak self] line in Task { @MainActor in self?.handle(line) } }
-        s.onClose = { [weak self] in Task { @MainActor in self?.state = .off; self?.signingIn = nil } }
+        s.onClose = { [weak self] in Task { @MainActor in self?.state = .off; self?.signingIn = nil; self?.insightLoading = [] } }
         if s.open(path: socketPath) {
             socket = s
             state = .ready
@@ -290,6 +335,16 @@ final class CoreLink: ObservableObject {
 
     func refresh() {
         request("engines.list")
+    }
+
+    /// Ask belayd to ask the agent's own CLI for its models, modes and usage. The core keeps an answer for 30 s; `refresh` asks again.
+    /// It never reaches a model and never opens a credential file (docs/agent-integration.md §8).
+    func loadInsight(_ id: String, refresh: Bool = false) {
+        guard state == .ready, !insightLoading.contains(id) else { return }
+        insightLoading.insert(id)
+        request("engines.insight", ["id": id, "refresh": refresh])
+        // A probe that never answers must not leave the page spinning.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.insightLoading.remove(id) }
     }
 
     /// Ask the core what signing in takes, open the vendor's own command in a visible Terminal window, and let the core
@@ -357,6 +412,16 @@ final class CoreLink: ObservableObject {
                     NSApp.terminate(nil)
                 }
                 if head.type == "engines.updated", let s = signingIn, engines.first(where: { $0.id == s })?.status.auth == "signed-in" { signingIn = nil }
+            }
+        case "engines.insight.result":
+            if let r = try? dec.decode(Reply<InsightData>.self, from: data) {
+                insights[r.data.insight.id] = r.data.insight
+                insightLoading.remove(r.data.insight.id)
+                if CommandLine.arguments.contains("--insight-probe") {
+                    let i = r.data.insight
+                    print("insight-probe", i.id, i.usage.state, i.usage.windows.map { "\($0.label) \($0.percent ?? -1)" }, i.models.items.count, i.modes.count)
+                    fflush(stdout)
+                }
             }
         case "engines.signin.result":
             if let r = try? dec.decode(Reply<SignInData>.self, from: data) {

@@ -562,5 +562,20 @@ do {
     check(Pages.remove(.now, in: &first) == .day, "pages: removing the first page hands over to the next")
 }
 
+// Agents page logic: usage windows read from the agents' own CLIs, shown as percents and reset times.
+do {
+    let now = ISO8601DateFormatter().date(from: "2026-11-30T12:00:00Z")!
+    check(AgentsLogic.percent(17.4) == "17%" && AgentsLogic.percent(0.4) == "<1%" && AgentsLogic.percent(0) == "0%" && AgentsLogic.percent(nil) == "n/a", "agents: percent text")
+    check(AgentsLogic.date("2026-11-30T18:50:00.548874+00:00") != nil, "agents: six-digit fractional seconds parse")
+    check(AgentsLogic.date("2026-11-30T18:50:00Z") != nil && AgentsLogic.date("nope") == nil && AgentsLogic.date(nil) == nil, "agents: plain and bad dates")
+    check(AgentsLogic.resets("2026-11-30T12:41:00Z", now: now) == "Resets in 41 min", "agents: minutes away")
+    check(AgentsLogic.resets("2026-11-30T14:14:00Z", now: now) == "Resets in 2 h 14 min", "agents: hours away")
+    check(AgentsLogic.resets("2026-11-30T11:00:00Z", now: now) == "Reset due", "agents: a past reset is due")
+    check(AgentsLogic.resets("2026-12-02T14:00:00Z", now: now)?.hasPrefix("Resets ") == true && AgentsLogic.resets("2026-12-02T14:00:00Z", now: now)?.contains(" in ") == false, "agents: more than a day away shows the day")
+    check(AgentsLogic.resets(nil, now: now) == nil, "agents: no reset time says nothing")
+    check(AgentsLogic.level(10) == 0 && AgentsLogic.level(79.9) == 0 && AgentsLogic.level(80) == 1 && AgentsLogic.level(94) == 1 && AgentsLogic.level(95) == 2 && AgentsLogic.level(nil) == 0, "agents: bar tint steps at 80 and 95")
+    check(AgentsLogic.providerName("opencode") == "OpenCode" && AgentsLogic.providerName("OpenAI") == "OpenAI" && AgentsLogic.providerName("groq") == "Groq", "agents: provider names")
+}
+
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")
 exit(failures == 0 ? 0 : 1)

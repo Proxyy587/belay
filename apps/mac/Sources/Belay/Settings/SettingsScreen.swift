@@ -209,7 +209,8 @@ private struct LiveCost: View {
     }
 }
 
-private struct EngineRow: View {
+/// One agent: its name and version, how it is signed in, and the next step. Settings → Agents and Base camp → Agents both use it.
+struct EngineRow: View {
     let row: EngineRowDTO
     @ObservedObject var accounts: AIAccounts
 

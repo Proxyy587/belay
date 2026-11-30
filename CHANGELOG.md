@@ -6,8 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (agent layer, phase A1: see your agents)
+- **Agents page in Home** (rail item "Agents"): every coding agent on the Mac with its sign-in, plan, **real plan usage** (Claude Code: the 5-hour and weekly windows with reset times, bars that turn warning at 80% and danger at 95%), every **model** with its effort levels (grouped by provider, long lists fold), every **mode** (ask first, auto-accept edits, plan, auto review, don't ask, full access) with the flag that selects it, sub-agent names and signed-in providers. Not-installed agents show the install command and their modes. Refresh asks the agent again.
+- **How it reads them:** `engines.insight` (protocol v1, additive) makes `belayd` ask each agent's own CLI. For Claude Code that is two control requests over its stream protocol, with no model call, no hooks, no MCP servers, no session left behind, API keys removed and an empty folder; the email and organisation it returns are dropped. OpenCode answers `auth list` and `models`. Nothing is read from credential files (ADR 0004, 0030). Agents that cannot say show "not reported" and why.
+- 21 new `belayd` tests (117 total) and 10 new Swift self-test checks. Checked live on this Mac: Claude Code 2.1.326 (Pro, 14 models, usage windows) and OpenCode 2.4.1 (46 models); `opencode acp` answered an ACP `initialize`.
+
 ### Docs
-- `docs/agent-integration.md`: how Paradev, T3 Code (read from source, MIT) and dusk bot (study only, own words) reach an LLM: all drive the vendor's own signed-in CLI (Claude Agent SDK on the user's `claude`, `codex app-server` JSON-RPC, ACP), none proxy a subscription. Covers the user's-subscription question, approval-mode mapping per engine, and Belay's order of work (B-014, B-015, B-019, B-028).
+- `docs/agent-integration.md` (revised): phases A1 to A7, your own ACP agents, how usage is read and what was verified, buddy reuse and naming, terminal/browser/Mac reach behind the rope; ADR 0030. First version: how Paradev, T3 Code (read from source, MIT) and dusk bot (study only, own words) reach an LLM: all drive the vendor's own signed-in CLI (Claude Agent SDK on the user's `claude`, `codex app-server` JSON-RPC, ACP), none proxy a subscription. Covers the user's-subscription question, approval-mode mapping per engine, and Belay's order of work (B-014, B-015, B-019, B-028).
 - `docs/feature-matrix.md` (Paradev, T3 Code, dusk bot, Claude desktop vs Belay, why switch, what not to copy), `docs/roadmap.md` (phases P1 to P14 including the computer-lease permission model and accessibility for normal users), `docs/STATE.md` (ticket board and handoff). `docs/status.md` refreshed for the standalone app; `AGENTS.md` links the three new docs.
 
 ### Fixed (resize, menus, widgets page, names)
