@@ -15,6 +15,8 @@ struct BuddyEntry: Identifiable, Equatable {
     var job: String
     var state: BuddyRunState
     var detail: String?
+    /// How far it may reach: look, errands, hands (the core's `tiers`).
+    var tiers: [String] = ["observe"]
 }
 
 struct ChatStep: Equatable, Identifiable {
@@ -74,6 +76,8 @@ final class BuddyStore: ObservableObject {
     @Published private(set) var tasks: [TaskEntry] = []
     @Published var selected: String? = "beepo"
     @Published var draft = ""
+    /// What is typed and not sent, per buddy, so switching buddies in Base camp never loses a line.
+    @Published var drafts: [String: String] = [:]
     /// Why the last attempt was refused, in the core's words (a full crew, a limit): shown until the next try.
     @Published var notice: String?
     @Published private(set) var isDemo = false
@@ -88,6 +92,14 @@ final class BuddyStore: ObservableObject {
     var current: BuddyEntry? { buddies.first { $0.id == selected } ?? buddies.first }
     func thread(_ id: String) -> [ChatLine] { threads[id] ?? [] }
     func buddy(_ id: String) -> BuddyEntry? { buddies.first { $0.id == id } }
+    /// The buddy as it should look right now: one with a task waiting on you is waiting on you, whatever else it reports.
+    func shown(_ e: BuddyEntry) -> BuddyEntry {
+        guard let t = tasks.first(where: { $0.buddy == e.id && $0.state.needsYou }) else { return e }
+        var out = e
+        out.state = .waiting
+        out.detail = t.state == .planOK ? "plan ready" : (t.current?.kind == "payment" ? "your turn to pay" : "needs your ok")
+        return out
+    }
     /// The face of the buddy with this id (beepo's if it has gone).
     func sprite(of id: String) -> BuddyID { buddy(id)?.sprite ?? .beepo }
     /// The face the next buddy gets unless you pick: the cast cycles, so the crew can be any size (ADR 0027).
@@ -104,6 +116,10 @@ final class BuddyStore: ObservableObject {
     }
 
     func select(_ id: String) { selected = id }
+
+    func draft(for id: String) -> Binding<String> {
+        Binding(get: { [weak self] in self?.drafts[id] ?? "" }, set: { [weak self] in self?.drafts[id] = $0 })
+    }
 
     /// Follows what the core reports: the roster, the tasks and its refusals. The core decides, the shell shows.
     func attach(_ core: CoreLink) {
@@ -133,7 +149,7 @@ final class BuddyStore: ObservableObject {
         let old = Dictionary(uniqueKeysWithValues: buddies.map { ($0.id, $0) })
         buddies = roster.compactMap { b in
             guard let face = BuddyID(rawValue: b.sprite) else { return nil }
-            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail)
+            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers)
         }
         if let s = selected, !buddies.contains(where: { $0.id == s }) { selected = buddies.first?.id }
     }
@@ -232,9 +248,9 @@ final class BuddyStore: ObservableObject {
     }
 
     /// Schedules a goal for the buddy on screen. When its time comes the core makes a task, which waits for your OK to its plan.
-    func schedule(goal: String, every: RoutineRepeat, time: String) {
+    func schedule(goal: String, every: RoutineRepeat, time: String, for id: String? = nil) {
         let text = goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let b = current else { return }
+        guard !text.isEmpty, let b = id.flatMap({ buddy($0) }) ?? current else { return }
         notice = nil
         if isDemo {
             routines.append(RoutineEntry(id: "demo-r\(routines.count + 1)", buddy: b.id, goal: text,
@@ -249,8 +265,8 @@ final class BuddyStore: ObservableObject {
         isDemo = true
         let now = Date()
         buddies = [
-            BuddyEntry(id: "pip", sprite: .pip, name: "pip", job: "errands on your Mac", state: .waiting, detail: "open Mail"),
-            BuddyEntry(id: "sprout", sprite: .sprout, name: "sprout", job: "code in your repos", state: .working, detail: "running tests"),
+            BuddyEntry(id: "pip", sprite: .pip, name: "pip", job: "errands on your Mac", state: .working, detail: "playing something to focus", tiers: ["observe", "errands", "hands"]),
+            BuddyEntry(id: "sprout", sprite: .sprout, name: "sprout", job: "code in your repos", state: .working, detail: "running tests", tiers: ["observe", "errands"]),
             BuddyEntry(id: "beepo", sprite: .beepo, name: "beepo", job: "routes your asks", state: .idle, detail: nil),
             BuddyEntry(id: "willo", sprite: .willo, name: "willo", job: "research with sources", state: .done, detail: "4 sources"),
             BuddyEntry(id: "otto", sprite: .otto, name: "otto", job: "inbox and calendar", state: .idle, detail: nil),

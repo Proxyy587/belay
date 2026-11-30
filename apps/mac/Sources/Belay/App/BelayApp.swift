@@ -31,6 +31,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         AppSettings.shared.observePowerState()
         let controller = NotchController()
         controller.onOpenSettings = { [weak self] in self?.settingsWindow.show() }
+        controller.onOpenBaseCamp = { BaseCampController.shared.show() }
         // Live preview: keep the notch open while Settings is open.
         settingsWindow.onShow = { [weak controller] in if AppSettings.shared.previewWhileEditing { controller?.open() } }
         settingsWindow.onClose = { [weak controller] in if AppSettings.shared.previewWhileEditing { controller?.close() } }
@@ -41,12 +42,23 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         BuddyStore.shared.attach(CoreLink.shared)
         if CommandLine.arguments.contains("--settings") { settingsWindow.show() }
         #if DEBUG
+        if CommandLine.arguments.contains("--basecamp") { BaseCampController.shared.show(selecting: Self.argument("--buddy")) }
+        if let id = Self.argument("--buddy-window") { BaseCampController.shared.openBuddy(id) }
+        #endif
+        #if DEBUG
         BuddyReviewWindow.showIfRequested()
         #endif
         // Launch time from process start to here (docs/performance.md budget: < 300 ms). Counts only.
         DispatchQueue.main.async {
             Logger(subsystem: "app.belay.mac", category: "perf").notice("ready \(Self.msSinceProcessStart(), privacy: .public) ms after launch")
         }
+    }
+
+    /// `--flag value` from the command line (debug launches).
+    private static func argument(_ flag: String) -> String? {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: flag), i + 1 < a.count else { return nil }
+        return a[i + 1]
     }
 
     func applicationWillTerminate(_ notification: Notification) { CoreLink.shared.stop() }
@@ -67,6 +79,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         item.button?.image = BeepoMark.menuBarImage()
         let menu = NSMenu()
         menu.addItem(withTitle: "Open notch", action: #selector(openNotch), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Open Base camp", action: #selector(openBaseCamp), keyEquivalent: "b").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Belay", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -75,5 +88,6 @@ final class BelayApp: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openNotch() { notch?.open() }
+    @objc private func openBaseCamp() { BaseCampController.shared.show() }
     @objc private func openSettings() { settingsWindow.show() }
 }

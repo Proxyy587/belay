@@ -43,6 +43,8 @@ struct BuddyField: View {
 struct NewBuddyForm: View {
     @ObservedObject var store: BuddyStore
     var close: () -> Void
+    /// The notch's strip needs its own title and cancel button; Base camp's panel has them already.
+    var showsHeader = true
     @State private var name = ""
     @State private var job = ""
     @State private var face: BuddyID?
@@ -61,22 +63,19 @@ struct NewBuddyForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tok.s3) {
-            HStack(spacing: Tok.s2) {
-                Text("New buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink)
-                StatusLine(text: "made by you")
-                Spacer(minLength: 0)
-                IconButton(symbol: "xmark", label: "Cancel", action: close)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Tok.s1) {
-                    ForEach(BuddyID.allCases) { c in
-                        Button { withAnimation(Tok.hover) { face = c } } label: {
-                            BuddyView(id: c, size: 28).padding(5)
-                                .background(Circle().fill(chosen == c ? Tok.hoverFill : .clear))
-                        }
-                        .buttonStyle(.plain).accessibilityLabel(c.rawValue)
-                    }
+            if showsHeader {
+                HStack(spacing: Tok.s2) {
+                    Text("New buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink)
+                    StatusLine(text: "made by you")
+                    Spacer(minLength: 0)
+                    IconButton(symbol: "xmark", label: "Cancel", action: close)
                 }
+            }
+            if showsHeader {
+                ScrollView(.horizontal, showsIndicators: false) { faces }
+            } else {
+                // Base camp has the room: all 15 at once.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 40), spacing: Tok.s1)], alignment: .leading, spacing: Tok.s1) { faceButtons }
             }
             HStack(spacing: Tok.s2) {
                 BuddyField(placeholder: "Name", text: Binding(get: { name }, set: { name = $0; typed = true }))
@@ -96,6 +95,18 @@ struct NewBuddyForm: View {
                 if let n = store.notice { Text(n).font(Tok.meta).foregroundStyle(Tok.warning).lineLimit(2).multilineTextAlignment(.trailing) }
                 PillButton(title: "Create", action: create).opacity(valid ? 1 : 0.4).allowsHitTesting(valid)
             }
+        }
+    }
+
+    private var faces: some View { HStack(spacing: Tok.s1) { faceButtons } }
+
+    @ViewBuilder private var faceButtons: some View {
+        ForEach(BuddyID.allCases) { c in
+            Button { withAnimation(Tok.hover) { face = c } } label: {
+                BuddyView(id: c, size: 28).padding(5)
+                    .background(Circle().fill(chosen == c ? Tok.hoverFill : .clear))
+            }
+            .buttonStyle(.plain).accessibilityLabel(c.rawValue).accessibilityAddTraits(chosen == c ? .isSelected : [])
         }
     }
 

@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (Base camp)
+- **Base camp window** (menu bar item, ⌘B, or the new button in the open notch's band): a crew sidebar grouped by what needs you, one buddy's conversation in the middle with its approval pinned above the box, and a details panel (tasks, schedule, about). ⌘K finds a buddy, ⌘N makes one, ⌘⌥I hides the details.
+- **A window per buddy:** the arrow in a buddy's header opens just its conversation and details; the position is remembered.
+- Debug launch flags: `--basecamp [--buddy <id>]`, `--buddy-window <id>`, `--new-buddy` (with `--buddies-demo`).
+
 ### Changed (buddies are unlimited, ADR 0027)
 - The notch keys buddies by name, not by character: the new-buddy form offers all 15 faces, suggests the next free name from that character's pool (sprout, then bramble, clover...), and the crew can be any size.
 - belayd no longer caps the crew at 8 or allows one buddy per character: make as many as you like; a character may repeat under a new name.

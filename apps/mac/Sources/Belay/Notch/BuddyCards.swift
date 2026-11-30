@@ -5,7 +5,7 @@ import SwiftUI
 //   wide  (2 columns) compact: roster strip, last reply, one-line composer
 //   full  (3 columns, expanded) roster beside the thread, tool steps as rows
 
-@MainActor private extension BuddyRunState {
+@MainActor extension BuddyRunState {
     /// Status colour only means status (design.md §3): working is live, needs you is warning, stopped is danger.
     var dot: Color? {
         switch self {
@@ -19,7 +19,7 @@ import SwiftUI
 }
 
 /// The sprite with a state dot. Still at rest; working turns the eyes live green.
-private struct BuddyFace: View {
+struct BuddyFace: View {
     let entry: BuddyEntry
     var size: CGFloat = 28
     var body: some View {

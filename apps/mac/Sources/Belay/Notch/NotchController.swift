@@ -114,6 +114,7 @@ final class NotchController {
     private let settings = AppSettings.shared
     private var settingsSub: Any?
     var onOpenSettings: () -> Void = {}
+    var onOpenBaseCamp: () -> Void = {}
     private var hoverSince: Date?
     private let stopwatch = NotchStopwatch()
     private let notes = NotesStore()
@@ -169,6 +170,7 @@ final class NotchController {
         panel = NotchPanel(rect: frame(on: screen))
         let root = NotchRoot(model: model, music: music, status: status, shots: shots, timer: countdown, stopwatch: stopwatch, notes: notes, activities: activities, beat: beat,
                              openSettings: { [weak self] in self?.close(); self?.onOpenSettings() },
+                             openBaseCamp: { [weak self] in self?.close(); self?.onOpenBaseCamp() },
                              openFromClick: { [weak self] in self?.openFromClick() })
         let host = FirstClickHostingView(rootView: root)
         // The canvas never changes size; don't let SwiftUI recompute intrinsic size and constraints on every frame.

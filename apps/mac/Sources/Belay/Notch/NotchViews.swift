@@ -20,6 +20,7 @@ struct ExpandedView: View {
     /// No notch (external display): the band is the panel's first line instead of sitting beside the camera.
     var showBand: Bool
     var openSettings: () -> Void
+    var openBaseCamp: () -> Void = {}
 
     var body: some View {
         // Pages with something to show (docs/widget-hub.md §1.2). While editing, every enabled page, so an empty one
@@ -30,7 +31,7 @@ struct ExpandedView: View {
         let expanded = settings.expanded
         VStack(alignment: .leading, spacing: Tok.s2) {
             if showBand {
-                NotchBand(model: model, openSettings: openSettings).blurReveal(shown, delay: 0.03)
+                NotchBand(model: model, openSettings: openSettings, openBaseCamp: openBaseCamp).blurReveal(shown, delay: 0.03)
             }
             // What waits on you stays in view on every page, in both sizes.
             if needsBar { NeedsYouBar(store: buddies).blurReveal(shown, delay: 0.04) }
@@ -322,6 +323,7 @@ struct NotchBand: View {
     @ObservedObject var model: NotchModel
     @ObservedObject var settings = AppSettings.shared
     var openSettings: () -> Void
+    var openBaseCamp: () -> Void = {}
     var body: some View {
         HStack(spacing: 0) {
             BrandSlot().padding(.leading, Tok.s3 - (Tok.button - 16) / 2)
@@ -339,6 +341,7 @@ struct NotchBand: View {
                                label: settings.expanded ? "Compact" : "Expand") {
                         withAnimation(Tok.open) { settings.expanded.toggle() }
                     }
+                    IconButton(symbol: "macwindow", label: "Open Base camp", action: openBaseCamp)
                     IconButton(symbol: "square.grid.2x2", label: "Edit widgets") { withAnimation(Tok.open) { model.editing = true } }
                     IconButton(symbol: "gearshape", label: "Open Settings", action: openSettings)
                 }

@@ -14,13 +14,14 @@ struct NotchRoot: View {
     var beat: MusicBeat
     @ObservedObject var settings = AppSettings.shared
     var openSettings: () -> Void
+    var openBaseCamp: () -> Void = {}
     var openFromClick: () -> Void = {}
 
     /// Room either side of the camera in the open panel, for the band (inside the ears and the card inset).
     private var bandSide: CGFloat { (model.openWidth - model.metrics.notchSize.width) / 2 - Tok.rOpenEar - Tok.s2 }
     /// Put the band beside the camera when there's room (expand, edit and Settings need 3 × 28 pt); otherwise it's
     /// the panel's first line, below the notch line.
-    private var headerInBand: Bool { model.metrics.hasNotch && bandSide >= 3 * Tok.button + Tok.s2 }
+    private var headerInBand: Bool { model.metrics.hasNotch && bandSide >= 4 * Tok.button + Tok.s2 }
 
     var body: some View {
         let open = model.isOpen
@@ -43,14 +44,14 @@ struct NotchRoot: View {
                 .animation(Tok.reveal, value: open)
 
                 if headerInBand {
-                    NotchBand(model: model, openSettings: openSettings)
+                    NotchBand(model: model, openSettings: openSettings, openBaseCamp: openBaseCamp)
                         .frame(width: model.openWidth - 2 * (Tok.rOpenEar + Tok.s2), height: notchH)
                         .blurReveal(open, delay: 0.03)
                         .allowsHitTesting(open)
                         .id(settings.themeRevision)
                 }
 
-                ExpandedView(model: model, music: music, shots: shots, timer: timer, stopwatch: stopwatch, notes: notes, shown: open, showBand: !headerInBand, openSettings: openSettings)
+                ExpandedView(model: model, music: music, shots: shots, timer: timer, stopwatch: stopwatch, notes: notes, shown: open, showBand: !headerInBand, openSettings: openSettings, openBaseCamp: openBaseCamp)
                     .padding(.horizontal, Tok.rOpenEar)
                     .padding(.top, notchH)
                     .fixedSize(horizontal: false, vertical: true)

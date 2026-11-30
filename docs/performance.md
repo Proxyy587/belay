@@ -58,3 +58,6 @@ Belay sits on screen all day, so it must cost nothing at rest and very little wh
   - Next step: shrink the panel to the closed shape while closed, then re-measure while moving the pointer on purpose.
 - Measure the real tap with music playing and record it here.
 - Launch: about 210 ms happens before `main()` (frameworks). It could shrink by deferring CoreWLAN and Network until first use. UNVERIFIED gain.
+
+## Base camp (2026-11-30)
+Window open with the demo crew, idle: 0.1% CPU after launch settles (first sample 6.2% while the window and sprites load), 46 MB. Measured with `top -l 4 -s 1`. No timers run while it is open except the schedule's once-a-minute clock.
