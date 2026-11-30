@@ -341,7 +341,7 @@ struct NotchBand: View {
                                label: settings.expanded ? "Compact" : "Expand") {
                         withAnimation(Tok.open) { settings.expanded.toggle() }
                     }
-                    IconButton(symbol: "macwindow", label: "Open Base camp", action: openBaseCamp)
+                    IconButton(symbol: "macwindow", label: "Open Belay", action: openBaseCamp)
                     IconButton(symbol: "square.grid.2x2", label: "Edit widgets") { withAnimation(Tok.open) { model.editing = true } }
                     IconButton(symbol: "gearshape", label: "Open Settings", action: openSettings)
                 }

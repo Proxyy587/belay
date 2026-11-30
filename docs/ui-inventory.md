@@ -143,7 +143,7 @@ away instead.
 - **Player quit:** state clears; nothing relaunches it.
 - **Reduced motion:** springs become fades, blur is off, and the bars are a still glyph.
 
-### 1.9 Base camp window and per-target windows (ADR 0027, `feat/base-camp`)
+### 1.9 Belay Home (the main window) and per-target windows (ADR 0027, `feat/base-camp`)
 
 The place for long work: the notch is for glances. Opened from the notch band (macwindow glyph), the menu bar item ("Open Base camp", ⌘B), or a conversation's "open in its own window" button. **Paradev's workspace with the buddy cast in it**: Paradev supplies the shell (title bar with tabs, 52 pt rail, 28 pt rows at 13 pt, warm dark tones, 10 pt corners, an environment side panel, a Changes pane with diffs); the faces, the buddy list, the lettered rope card and the lineage list are ours. Numbers come from reading `refs/paradev` (MIT); no code or assets copied. Dark only for now.
 

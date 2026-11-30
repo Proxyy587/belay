@@ -9,6 +9,7 @@ struct WorkspaceScreen: View {
     let id: String
     let standalone: Bool
     var openWindow: (CampTarget) -> Void
+    @ObservedObject private var settings = AppSettings.shared
     @State private var panel = true
     #if DEBUG
     @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : EnvTab.overview   // screenshots
@@ -23,7 +24,8 @@ struct WorkspaceScreen: View {
             GeometryReader { geo in
             // A narrow window keeps the conversation and tucks the side panel away; the button in the header brings it back.
             let room = geo.size.width >= 860
-            let wide = geo.size.width >= 1180
+            let lo: Double = tab == .changes ? 380 : 280
+            let hi = max(lo, min(620, Double(geo.size.width) - 420))
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: w.id,
                                   crumb: (work.project(w.projectId)?.name, w.title),
@@ -31,9 +33,9 @@ struct WorkspaceScreen: View {
                                   showChanges: { withAnimation(Tok.open) { tab = .changes; panel = true } },
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) })
                 if panel && room {
-                    Rectangle().fill(BC.line).frame(width: 1)
+                    BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 332)
                     EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) })
-                        .frame(width: tab == .changes ? (wide ? 460 : 380) : 332)
+                        .frame(width: CGFloat(min(hi, max(lo, settings.campPanelWidth))))
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -42,6 +44,7 @@ struct WorkspaceScreen: View {
             .animation(Tok.open, value: panel)
             .animation(Tok.open, value: tab)
             .onAppear { work.refreshStatus(id); work.loadDiff(id) }
+            .onChange(of: tab) { _, t in if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 } }
         } else {
             Text("This workspace is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -49,6 +52,7 @@ struct WorkspaceScreen: View {
 }
 
 struct BuddyScreen: View {
+    @ObservedObject private var settings = AppSettings.shared
     @ObservedObject var store: BuddyStore
     let id: String
     let standalone: Bool
@@ -63,9 +67,9 @@ struct BuddyScreen: View {
                 ConversationPanel(store: store, buddy: b, threadKey: b.id, crumb: (nil, b.name), changes: nil, showChanges: {},
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.buddy(b.id)) })
                 if panel && geo.size.width >= 760 {
-                    Rectangle().fill(BC.line).frame(width: 1)
+                    BCResizeHandle(width: $settings.campPanelWidth, range: 260...max(260, min(560, Double(geo.size.width) - 420)), panelOnRight: true, reset: 332)
                     BCProfile(store: store, buddy: b) { withAnimation(Tok.open) { panel = false } }
-                        .frame(width: 308)
+                        .frame(width: CGFloat(min(max(260, min(560, Double(geo.size.width) - 420)), max(260, settings.campPanelWidth))))
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }

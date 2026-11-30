@@ -30,6 +30,8 @@ final class AppSettings: ObservableObject {
     /// Base camp's own look (Settings → Base camp): how roomy the lists are, how wide the sidebar is, how big chat text is.
     @Published var campComfortable: Bool { didSet { save(campComfortable, "campComfortable") } }
     @Published var campSidebarWidth: Double { didSet { save(campSidebarWidth, "campSidebarWidth") } }
+    /// The side panel (a workspace's details, a buddy's profile): drag its edge to change it.
+    @Published var campPanelWidth: Double { didSet { save(campPanelWidth, "campPanelWidth") } }
     @Published var campChatSize: Double { didSet { save(campChatSize, "campChatSize") } }
     @Published var campShowDiffStats: Bool { didSet { save(campShowDiffStats, "campShowDiffStats") } }
     /// Open Base camp when Belay starts (not when it starts at login).
@@ -205,6 +207,7 @@ final class AppSettings: ObservableObject {
         preferredEditor = d.string(forKey: "preferredEditor") ?? ""
         campComfortable = d.object(forKey: "campComfortable") as? Bool ?? false
         campSidebarWidth = d.object(forKey: "campSidebarWidth") as? Double ?? 264
+        campPanelWidth = d.object(forKey: "campPanelWidth") as? Double ?? 332
         campChatSize = d.object(forKey: "campChatSize") as? Double ?? 15
         campShowDiffStats = d.object(forKey: "campShowDiffStats") as? Bool ?? true
         openCampAtLaunch = d.object(forKey: "openCampAtLaunch") as? Bool ?? true

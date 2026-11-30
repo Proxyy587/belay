@@ -11,7 +11,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: "General"
-        case .basecamp: "Base camp"
+        case .basecamp: "Home"
         case .notch: "Notch"
         case .widgets: "Notch widgets"
         case .appearance: "Notch appearance"
@@ -301,7 +301,7 @@ struct SettingsNav: View {
             Button { withAnimation(Tok.hover) { nav.current = nav.tabs.last ?? .new } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
-                    Text("Back to Base camp").font(BC.text(12))
+                    Text("Back to Belay").font(BC.text(12))
                 }
                 .foregroundStyle(Tok.ink2).padding(.horizontal, 16).frame(height: 36).contentShape(Rectangle())
             }
@@ -355,8 +355,8 @@ private struct GeneralPage: View {
     var body: some View {
         SPage(title: "General", subtitle: "How Belay starts and how hard it works.") {
             SGroup(title: "Startup") {
-                SToggle(title: "Open Base camp when Belay starts", detail: "Turn off to start quietly, with just the notch.", isOn: $s.openCampAtLaunch)
-                SToggle(title: "Open Belay at login", detail: "It starts quietly; Base camp opens from the Dock or the menu bar.",
+                SToggle(title: "Open the main window when Belay starts", detail: "Turn off to start quietly, with just the notch.", isOn: $s.openCampAtLaunch)
+                SToggle(title: "Open Belay at login", detail: "It starts quietly; The main window opens from the Dock or the menu bar.",
                         isOn: Binding(get: { login }, set: { want in loginError = LoginItem.set(want); login = LoginItem.isOn; approval = LoginItem.needsApproval }))
                 if approval { SButton(title: "Needs your OK in System Settings", label: "Open Login Items…") { LoginItem.openSystemSettings() } }
                 if let loginError { SRow(title: loginError) { EmptyView() } }
@@ -390,11 +390,12 @@ private struct BaseCampPage: View {
     @ObservedObject var s = AppSettings.shared
     private var editors: [(value: String, title: String)] { [("", "Ask each time")] + OpenIn.installedEditors.map { ($0.name, $0.name) } }
     var body: some View {
-        SPage(title: "Base camp", subtitle: "The main window: lists, chat and workspaces.") {
-            SGroup(title: "Look", onReset: { s.campComfortable = false; s.campSidebarWidth = 264; s.campChatSize = 15; s.campShowDiffStats = true },
-                   isDefault: !s.campComfortable && s.campSidebarWidth == 264 && s.campChatSize == 15 && s.campShowDiffStats) {
+        SPage(title: "Home", subtitle: "Belay's main window: lists, chat and workspaces.") {
+            SGroup(title: "Look", onReset: { s.campComfortable = false; s.campSidebarWidth = 264; s.campPanelWidth = 332; s.campChatSize = 15; s.campShowDiffStats = true },
+                   isDefault: !s.campComfortable && s.campSidebarWidth == 264 && s.campPanelWidth == 332 && s.campChatSize == 15 && s.campShowDiffStats) {
                 SToggle(title: "Roomy lists", detail: "Taller rows in the sidebar.", isOn: $s.campComfortable)
-                SSlider(title: "Sidebar width", value: $s.campSidebarWidth, range: 220...360, step: 4) { "\(Int($0)) pt" }
+                SSlider(title: "Sidebar width", detail: "Or drag its edge in the window.", value: $s.campSidebarWidth, range: 200...420, step: 4) { "\(Int($0)) pt" }
+                SSlider(title: "Side panel width", detail: "A workspace's details or a buddy's profile.", value: $s.campPanelWidth, range: 260...560, step: 4) { "\(Int($0)) pt" }
                 SSlider(title: "Chat text size", value: $s.campChatSize, range: 13...19, step: 1) { "\(Int($0)) pt" }
                 SToggle(title: "Show +N −N in the workspace list", detail: "What changed, beside each workspace.", isOn: $s.campShowDiffStats)
             }
@@ -413,7 +414,7 @@ private struct NotchPage: View {
     @ObservedObject var s = AppSettings.shared
     var body: some View {
         SPage(title: "Notch", subtitle: "The glance beside your camera: what your buddies are doing, what needs you, music, a timer.") {
-            SGroup(footer: "Turn it off and Belay is just Base camp, with nothing on the notch. Hover polling and the audio tap stop too.") {
+            SGroup(footer: "Turn it off and Belay is just its main window, with nothing on the notch. Hover polling and the audio tap stop too.") {
                 SToggle(title: "Smart notch", isOn: $s.smartNotch)
             }
             Group {
@@ -434,7 +435,7 @@ private struct NotchPage: View {
                     SToggle(title: "Stopwatch", isOn: $s.stopwatchActivity)
                     SToggle(title: "Upcoming events", isOn: $s.upcomingActivity)
                 }
-                SGroup(title: "Preview", footer: "An open notch over Base camp covers the top of this window, so the preview is off unless you ask for it.") {
+                SGroup(title: "Preview", footer: "An open notch covers the top of this window, so the preview is off unless you ask for it.") {
                     SToggle(title: "Keep the notch open while Settings is showing", isOn: $s.previewWhileEditing)
                 }
             }
@@ -447,31 +448,65 @@ private struct NotchPage: View {
 
 private struct WidgetsPage: View {
     @ObservedObject var s = AppSettings.shared
+    @State private var pageKind: PageKind = .now
+    @State private var picked: WidgetKind?
+    @State private var newName = ""
+
+    /// The pages in use: your four, and any spare you added.
+    private var shown: [PageSetting] { s.pages.filter { $0.enabled || !$0.kind.isExtra } }
+    private var page: PageSetting { s.pages.first { $0.kind == pageKind } ?? s.pages[0] }
+    private var current: WidgetSetting? { page.widgets.first { $0.kind == picked } ?? page.widgets.first }
+    private var pageIndex: Int { s.pages.firstIndex { $0.kind == pageKind } ?? 0 }
+
     var body: some View {
-        SPage(title: "Notch widgets", subtitle: "Which pages the open notch has, and what is on each. Changes apply live.") {
-            SGroup(title: "Pages", footer: "Swipe with two fingers in the notch to change page. A page with nothing to show is skipped. Each widget has a size: small is one column, wide is two, full is a whole row.",
-                   onReset: { s.resetWidgets() }, isDefault: s.widgetsAreDefault) {
-                ForEach(Array(s.pages.enumerated()), id: \.element.id) { i, p in
-                    SRow(title: p.kind.name) {
-                        HStack(spacing: 8) {
-                            arrow("chevron.up", enabled: i > 0, label: "Move \(p.kind.name) up") { s.movePages(from: IndexSet(integer: i), to: i - 1) }
-                            arrow("chevron.down", enabled: i < s.pages.count - 1, label: "Move \(p.kind.name) down") { s.movePages(from: IndexSet(integer: i), to: i + 2) }
-                            BCSwitch(isOn: Binding(get: { p.enabled }, set: { s.setPageEnabled(p.kind, $0) }))
+        SPage(title: "Notch widgets", subtitle: "Pick a page, then arrange what is on it. Changes show in the notch as you make them.") {
+            SGroup(title: "Pages", footer: "Swipe with two fingers in the notch to change page. A page with nothing to show is skipped.",
+                   onReset: { s.resetWidgets(); pageKind = .now; picked = nil }, isDefault: s.widgetsAreDefault) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(shown) { p in pageChip(p) }
+                        if s.canAddPage {
+                            Button { if let k = s.addPage() { pageKind = k; picked = nil } } label: {
+                                Label("Add page", systemImage: "plus").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                                    .padding(.horizontal, 12).frame(height: 30).background(Capsule().fill(BC.hover))
+                            }.buttonStyle(.plain)
                         }
                     }
+                    .padding(12)
                 }
+                SToggle(title: "Show this page", detail: page.enabled ? nil : "Hidden from the notch.", isOn: Binding(get: { page.enabled }, set: { s.setPageEnabled(pageKind, $0) }))
+                SRow(title: "Name") {
+                    TextField(page.kind.name, text: $newName).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                        .padding(.horizontal, 10).frame(width: 180, height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                        .onSubmit { s.renamePage(pageKind, to: newName); newName = "" }
+                }
+                SRow(title: "Position") {
+                    HStack(spacing: 6) {
+                        step("chevron.left", enabled: pageIndex > 0, label: "Move \(page.kind.name) earlier") { s.movePages(from: IndexSet(integer: pageIndex), to: pageIndex - 1) }
+                        step("chevron.right", enabled: pageIndex < s.pages.count - 1, label: "Move \(page.kind.name) later") { s.movePages(from: IndexSet(integer: pageIndex), to: pageIndex + 2) }
+                    }
+                }
+                if pageKind.isExtra { SButton(title: "Remove this page", detail: "Its widgets move to the page before it.", label: "Remove", destructive: true) { if let k = s.removePage(pageKind) { pageKind = k; picked = nil } } }
             }
-            ForEach(s.pages) { page in
-                SGroup(title: page.kind.name) {
-                    if page.widgets.isEmpty { SRow(title: "No widgets here", detail: "Move one over with its Page list.") { EmptyView() } }
-                    ForEach(Array(page.widgets.enumerated()), id: \.element.id) { i, w in
-                        SRow(title: w.kind.name) {
-                            HStack(spacing: 8) {
-                                BCDropdown(options: w.kind.spans.map { ($0, $0.name) }, selection: Binding(get: { w.span }, set: { s.setSpan(w.kind, $0) }), width: 96)
-                                BCDropdown(options: PageKind.allCases.map { ($0, $0.name) }, selection: Binding(get: { page.kind }, set: { s.moveWidget(w.kind, to: $0, enabled: w.enabled) }), width: 104)
-                                arrow("chevron.up", enabled: i > 0, label: "Move \(w.kind.name) up") { s.moveWidgets(on: page.kind, from: IndexSet(integer: i), to: i - 1) }
-                                arrow("chevron.down", enabled: i < page.widgets.count - 1, label: "Move \(w.kind.name) down") { s.moveWidgets(on: page.kind, from: IndexSet(integer: i), to: i + 2) }
-                                BCSwitch(isOn: Binding(get: { w.enabled }, set: { s.setEnabled(w.kind, $0) }))
+
+            SGroup(title: "On \(page.kind.name)", footer: "Tap a widget to change it. Small is one column, wide is two, full is a whole row. The notch has two columns, three when expanded.") {
+                if page.widgets.isEmpty {
+                    SRow(title: "No widgets on this page", detail: "Move one here from another page.") { EmptyView() }
+                } else {
+                    VStack(spacing: 8) { ForEach(Array(rows(page.widgets).enumerated()), id: \.offset) { _, row in
+                        HStack(spacing: 8) { ForEach(row) { tile($0) }; if row.count == 1 && row[0].span == .small { Color.clear.frame(maxWidth: .infinity) } }
+                    } }
+                    .padding(12)
+                }
+                if let w = current {
+                    SSegment(title: "Size", selection: Binding(get: { w.span }, set: { s.setSpan(w.kind, $0) }), options: w.kind.spans.map { ($0, $0.name) })
+                    SChoice(title: "Page", selection: Binding(get: { pageKind }, set: { s.moveWidget(w.kind, to: $0, enabled: w.enabled); pageKind = $0 }), options: shown.map { ($0.kind, $0.kind.name) }, width: 160)
+                    SToggle(title: "Show in the notch", isOn: Binding(get: { w.enabled }, set: { s.setEnabled(w.kind, $0) }))
+                    if let i = page.widgets.firstIndex(where: { $0.kind == w.kind }) {
+                        SRow(title: "Order") {
+                            HStack(spacing: 6) {
+                                step("chevron.up", enabled: i > 0, label: "Move \(w.kind.name) up") { s.moveWidgets(on: pageKind, from: IndexSet(integer: i), to: i - 1) }
+                                step("chevron.down", enabled: i < page.widgets.count - 1, label: "Move \(w.kind.name) down") { s.moveWidgets(on: pageKind, from: IndexSet(integer: i), to: i + 2) }
                             }
                         }
                     }
@@ -485,8 +520,47 @@ private struct WidgetsPage: View {
         }
     }
 
-    private func arrow(_ symbol: String, enabled: Bool, label: String, action: @escaping () -> Void) -> some View {
-        BCIconButton(symbol: symbol, label: label, size: 24, action: action).opacity(enabled ? 1 : 0.25).allowsHitTesting(enabled)
+    /// A page as a chip: its name, dimmed when hidden, lit when it is the one being edited.
+    private func pageChip(_ p: PageSetting) -> some View {
+        let on = p.kind == pageKind
+        return Button { withAnimation(Tok.hover) { pageKind = p.kind; picked = nil } } label: {
+            Text(p.kind.name).font(BC.text(12, .medium)).foregroundStyle(on ? BC.frame : Tok.ink2).opacity(p.enabled ? 1 : 0.55)
+                .padding(.horizontal, 14).frame(height: 30).background(Capsule().fill(on ? Tok.ink : BC.hover)).contentShape(Capsule())
+        }.buttonStyle(.plain).accessibilityLabel(p.kind.name).accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// A widget as a tile the width of its size: small is half a row, wide and full are a whole row.
+    private func tile(_ w: WidgetSetting) -> some View {
+        let on = current?.kind == w.kind
+        return Button { withAnimation(Tok.hover) { picked = w.kind } } label: {
+            HStack(spacing: 8) {
+                Image(systemName: w.kind.symbol).font(.system(size: 13)).foregroundStyle(Tok.ink2).frame(width: 18)
+                Text(w.kind.name).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(1)
+                Spacer(minLength: 4)
+                Text(String(w.span.name.prefix(1))).font(BC.mono(10)).foregroundStyle(Tok.ink3)
+                    .frame(width: 18, height: 18).background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(BC.hover))
+            }
+            .padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(on ? Tok.accent : .clear, lineWidth: 2))
+            .opacity(w.enabled ? 1 : 0.45).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel("\(w.kind.name), \(w.span.name)\(w.enabled ? "" : ", hidden")").accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Widgets laid out as the notch does: two smalls share a row; wide and full take a whole one.
+    private func rows(_ widgets: [WidgetSetting]) -> [[WidgetSetting]] {
+        var out: [[WidgetSetting]] = [], open: [WidgetSetting] = []
+        for w in widgets {
+            if w.span == .small { open.append(w); if open.count == 2 { out.append(open); open = [] } }
+            else { if !open.isEmpty { out.append(open); open = [] }; out.append([w]) }
+        }
+        if !open.isEmpty { out.append(open) }
+        return out
+    }
+
+    private func step(_ symbol: String, enabled: Bool, label: String, action: @escaping () -> Void) -> some View {
+        BCIconButton(symbol: symbol, label: label, size: 28, action: action).opacity(enabled ? 1 : 0.25).allowsHitTesting(enabled)
     }
 }
 
@@ -686,11 +760,11 @@ private struct KeyboardPage: View {
     @ObservedObject var s = AppSettings.shared
     private let rows: [(String, [String])] = [
         ("Search", ["⌘", "K"]), ("New workspace", ["⌘", "N"]), ("Show or hide the list", ["⌘", "\\"]),
-        ("Close the tab", ["⌘", "⇧", "W"]), ("Settings", ["⌘", ","]), ("Base camp", ["⌘", "0"]), ("Close the window", ["⌘", "W"]),
+        ("Close the tab", ["⌘", "⇧", "W"]), ("Settings", ["⌘", ","]), ("Belay Home", ["⌘", "0"]), ("Close the window", ["⌘", "W"]),
     ]
     var body: some View {
-        SPage(title: "Keyboard", subtitle: "Shortcuts in Base camp and the notch.") {
-            SGroup(title: "Base camp") {
+        SPage(title: "Keyboard", subtitle: "Shortcuts in Belay and the notch.") {
+            SGroup(title: "Belay") {
                 ForEach(rows, id: \.0) { r in SRow(title: r.0) { KeyChips(keys: r.1) } }
             }
             SGroup(title: "Notch", footer: "Opens the notch on Notes with the field ready. Needs no extra permission.") {

@@ -67,13 +67,14 @@ struct CampView: View {
                         .background(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).fill(BC.sidebar))
                         .padding(.bottom, 6)
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
+                    BCResizeHandle(width: $settings.campSidebarWidth, range: 200...420, reset: 264).padding(.bottom, 6)
                 }
                 TargetScreen(store: store, work: work, nav: nav, accounts: accounts, target: nav.current, standalone: false, openWindow: openWindow)
                     .id(nav.current)
                     .background(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).fill(BC.content))
                     .overlay(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
                     .clipShape(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous))
-                    .padding(.leading, sidebar ? 6 : 0).padding(.trailing, 6).padding(.bottom, 6)
+                    .padding(.leading, sidebar ? 0 : 6).padding(.trailing, 6).padding(.bottom, 6)
             }
         }
         .animation(Tok.open, value: sidebar)
@@ -116,7 +117,7 @@ struct CampView: View {
         }
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Base camp")
+        .accessibilityLabel("Belay")
     }
 }
 
@@ -164,6 +165,7 @@ struct CampWindowView: View {
             .background(BC.content)
             .clipShape(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous))
             .padding(.horizontal, 6).padding(.bottom, 6).padding(.top, BC.titleHeight - 8)
+            .overlay(alignment: .top) { WindowDragArea().frame(height: BC.titleHeight - 8) }
             .ignoresSafeArea(.container, edges: .top)
             .background(BC.frame.ignoresSafeArea())
             .bcMenus(menus)
@@ -188,7 +190,7 @@ struct CampTitleBar: View {
                 Spacer().frame(width: 84)
                 BCIconButton(symbol: "sidebar.left", label: "Show or hide the list  ⌘\\", size: 28, active: sidebar) { withAnimation(Tok.open) { sidebar.toggle() } }
             }
-            .frame(width: max(116, BC.railWidth + (sidebar ? sidebarWidth + 6 : 0)), alignment: .leading)
+            .frame(width: max(116, BC.railWidth + (sidebar ? sidebarWidth + 8 : 0)), alignment: .leading)
             // The tabs scroll when there are many: the bar never asks the window for more width than it has.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
@@ -200,6 +202,7 @@ struct CampTitleBar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: BC.titleHeight)
+        .background(WindowDragArea())
     }
 
     private func tab(_ t: CampTarget) -> some View {

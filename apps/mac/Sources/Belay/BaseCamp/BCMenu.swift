@@ -40,16 +40,10 @@ struct BCRootSpace {
     static let name = "bcroot"
 }
 
-private struct AnchorKey: PreferenceKey {
-    static let defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
-}
-
 extension View {
     /// Reports this view's frame in the window's root space, for a menu to open beside it.
     func bcAnchor(_ frame: Binding<CGRect>) -> some View {
-        background(GeometryReader { g in Color.clear.preference(key: AnchorKey.self, value: g.frame(in: .named(BCRootSpace.name))) })
-            .onPreferenceChange(AnchorKey.self) { frame.wrappedValue = $0 }
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(BCRootSpace.name)) } action: { frame.wrappedValue = $0 }
     }
 
     /// Mount at the root of a window: names the space and draws whatever menu is open on top of everything.
@@ -189,5 +183,13 @@ struct BCPill: View {
         .bcAnchor($frame)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .accessibilityLabel(title).accessibilityHint("Opens a list of choices")
+        #if DEBUG
+        .onAppear {
+            // `--demo-pill`: open this pill's menu by itself, to check it appears beside its trigger.
+            if CommandLine.arguments.contains("--demo-pill"), title == "Ask" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { host.show(anchor: frame, items: items, pick: pick) }
+            }
+        }
+        #endif
     }
 }

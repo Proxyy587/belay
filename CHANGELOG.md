@@ -9,6 +9,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Docs
 - `docs/feature-matrix.md` (Paradev, T3 Code, dusk bot, Claude desktop vs Belay, why switch, what not to copy), `docs/roadmap.md` (phases P1 to P14 including the computer-lease permission model and accessibility for normal users), `docs/STATE.md` (ticket board and handoff). `docs/status.md` refreshed for the standalone app; `AGENTS.md` links the three new docs.
 
+### Fixed (resize, menus, widgets page, names)
+- **Resize:** the sidebar and the side panel have draggable edges with a minimum and maximum (double-click resets, sizes persist and are in Settings → Home). Dragging anywhere but the title bar no longer moves the window.
+- **Menus:** they now open beside the control you pressed (the old measuring left them at the top-left); they open upward when there is no room below.
+- **Notch widgets settings** rebuilt: page chips, a small grid of the page's widgets with size badges, and one inspector for the picked widget, instead of the same row repeated for every widget.
+- "Base camp" is now just **Belay** (open actions, window menu) and **Home** (Settings section).
+
 ### Changed (frontend pass: menus, Settings, title bar)
 - **Our own menus:** a floating list drawn by the window root (never clipped), used for the Ask/Task switch, the new-workspace pickers, Open in… and every dropdown in Settings. No more system pop-up menus.
 - **New Settings page:** a list of sections down the side (General, Base camp, Notch, Notch widgets, Notch appearance, Agents, Privacy, Keyboard, About), grouped cards with Belay's own switch, slider, segmented control and dropdown. Every old option moved over. New Base camp options: roomy lists, sidebar width, chat text size, +N −N in the list, preferred editor, open Base camp at launch.

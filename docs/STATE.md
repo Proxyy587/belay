@@ -40,9 +40,12 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 
 | ID | Title | Phase | Size | Blocked by | Acceptance test | Status |
 |---|---|---|---|---|---|---|
-| B-001 | Custom dropdown component (`BCDropdown`, menu host, replaces the macOS menu in Settings, composer, pickers, Open in) | FE | M | – | No `Menu`/`Picker(.menu)` left in Base camp or Settings; opens under the control, flips above near the bottom, Esc and outside click close; VoiceOver reads options | **in progress** (lead) |
-| B-002 | New Settings: side-panel sections (General, Notch, Widgets, Appearance, Buddies and agents, Workspaces, Privacy, Keyboard, About) with custom controls | FE | L | B-001 | Every existing option reachable; each setting changes something real; no dead toggles; no native tab bar | **in progress** (lead) |
-| B-003 | Title bar alignment: list toggle in line with the window buttons, safe-area fix, taller unified title bar | FE | S | – | Toggle and tabs centred with the traffic lights at 1000 pt and 1500 pt wide | **in progress** (lead) |
+| B-001 | Custom dropdown component (`BCDropdown`, menu host, replaces the macOS menu in Settings, composer, pickers, Open in) | FE | M | – | No `Menu`/`Picker(.menu)` left in Base camp or Settings; opens under the control, flips above near the bottom, Esc and outside click close; VoiceOver reads options | **done** (2026-11-30) |
+| B-002 | New Settings: side-panel sections (General, Notch, Widgets, Appearance, Buddies and agents, Workspaces, Privacy, Keyboard, About) with custom controls | FE | L | B-001 | Every existing option reachable; each setting changes something real; no dead toggles; no native tab bar | **done** (2026-11-30) |
+| B-003 | Title bar alignment: list toggle in line with the window buttons, safe-area fix, taller unified title bar | FE | S | – | Toggle and tabs centred with the traffic lights at 1000 pt and 1500 pt wide | **done** (2026-11-30) |
+| B-031 | Draggable resize handles (sidebar 200 to 420 pt, side panel 260 to 560 pt, double-click resets); only the title bar drags the window | FE | S | – | Dragging a handle never moves the window; sizes persist and are clamped | **done** (2026-11-30) |
+| B-032 | Notch widgets settings as page chips, a widget tile grid and one inspector | FE | M | B-002 | No repeated per-widget rows; every widget size, page, order and visibility still editable | **done** (2026-11-30) |
+| B-033 | Rename "Base camp" in the UI to "Belay" / "Home" | FE | S | – | No visible "Base camp" string | **done** (2026-11-30) |
 | B-004 | Light theme for Base camp (dusk-like light, follows system or a setting) | FE | M | B-002 | Every Base camp screen legible in light and dark; screenshots of both | todo |
 | B-005 | Command palette (⌘K): jump to a buddy, workspace, setting, or run "new workspace" | FE | M | B-001 | ⌘K opens, fuzzy match, Return acts, Esc closes | todo |
 | B-006 | Keyboard shortcut editor (Settings → Keyboard): list, rebind, conflict warning | FE | M | B-002 | Rebinding ⌘N persists and works; conflicts are shown | todo |

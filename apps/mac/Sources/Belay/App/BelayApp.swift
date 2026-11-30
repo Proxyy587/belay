@@ -134,7 +134,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
             entry(m, "Select All", #selector(NSText.selectAll(_:)), "a")
         }
         add("Window") { m in
-            entry(m, "Base camp", #selector(openBaseCamp), "0", target: self)
+            entry(m, "Belay Home", #selector(openBaseCamp), "0", target: self)
             entry(m, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
             entry(m, "Zoom", #selector(NSWindow.performZoom(_:)))
         }
@@ -146,7 +146,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = BeepoMark.menuBarImage()
         let menu = NSMenu()
-        menu.addItem(withTitle: "Open Base camp", action: #selector(openBaseCamp), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Open Belay", action: #selector(openBaseCamp), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Open notch", action: #selector(openNotch), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
         menu.addItem(.separator())

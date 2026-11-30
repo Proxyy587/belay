@@ -56,7 +56,7 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         // An empty unified toolbar makes the title bar tall, so the window's buttons sit level with our tabs and list toggle.
         w.toolbar = NSToolbar(identifier: "BelayBar")
         w.toolbarStyle = .unified
-        w.isMovableByWindowBackground = true
+        w.isMovableByWindowBackground = false
         w.appearance = NSAppearance(named: .darkAqua)
         w.backgroundColor = NSColor(BC.frame)
         w.setContentSize(size)
