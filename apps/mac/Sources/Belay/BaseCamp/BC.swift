@@ -18,9 +18,9 @@ import SwiftUI
     static let rRow: CGFloat = 8
     static let rCard: CGFloat = 12
     static let rPanel: CGFloat = 10
-    static let rowHeight: CGFloat = 28
+    static var rowHeight: CGFloat { AppSettings.shared.campComfortable ? 34 : 28 }
     static let railWidth: CGFloat = 52
-    static let titleHeight: CGFloat = 44
+    static let titleHeight: CGFloat = 52
 
     static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { Tok.font(size, weight) }
     static func mono(_ size: CGFloat) -> Font { Tok.font(size, .regular, mono: true) }
@@ -49,27 +49,6 @@ struct BCIconButton: View {
         .buttonStyle(.plain).pressable(pressed)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .help(label).accessibilityLabel(label)
-    }
-}
-
-/// A rounded pill that opens a menu: the pickers under the new-workspace prompt, and the Ask / Task switch.
-struct BCPill<Content: View>: View {
-    let symbol: String?
-    let title: String
-    var face: BuddyID? = nil
-    @ViewBuilder var menu: Content
-    var body: some View {
-        Menu { menu } label: {
-            HStack(spacing: 6) {
-                if let face { BuddyView(id: face, size: 16) }
-                else if let symbol { Image(systemName: symbol).font(.system(size: 12)) }
-                Text(title).font(BC.text(12, .medium)).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Tok.ink3)
-            }
-            .foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
-        }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     }
 }
 

@@ -118,6 +118,8 @@ struct ConversationPanel: View {
     }
     private var children: [BuddyEntry] { store.buddies.filter { $0.madeBy == buddy.id }.map { store.shown($0) } }
 
+    @ObservedObject private var settings = AppSettings.shared
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -155,7 +157,7 @@ struct ConversationPanel: View {
             if !standalone { BCIconButton(symbol: "arrow.up.forward.app", label: "Open in its own window", action: openWindow) }
             BCIconButton(symbol: "sidebar.right", label: panel ? "Hide the side panel" : "Show the side panel", active: panel) { withAnimation(Tok.open) { panel.toggle() } }
         }
-        .padding(.leading, standalone ? 78 : 16).padding(.trailing, 10).frame(height: 44)
+        .padding(.leading, 16).padding(.trailing, 10).frame(height: 44)
     }
 
     private var thread: some View {
@@ -352,10 +354,10 @@ struct Composer: View {
                     .onSubmit { if !empty { send(draft) } }
                     .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
                 HStack(spacing: 8) {
-                    BCPill(symbol: task ? "checklist" : "bubble.left", title: task ? "Task" : "Ask") {
-                        Button("Ask") { task = false }
-                        Button("Task: it plans, then waits for your ok") { task = true }
-                    }
+                    BCPill(symbol: task ? "checklist" : "bubble.left", title: task ? "Task" : "Ask", items: [
+                        BCMenuItem(id: "ask", title: "Ask", symbol: "bubble.left", detail: "a message", checked: !task),
+                        BCMenuItem(id: "task", title: "Task", symbol: "checklist", detail: "plans, then asks you", checked: task),
+                    ]) { task = ($0 == "task") }
                     if task {
                         HStack(spacing: 4) {
                             Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)

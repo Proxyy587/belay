@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Docs
+- `docs/feature-matrix.md` (Paradev, T3 Code, dusk bot, Claude desktop vs Belay, why switch, what not to copy), `docs/roadmap.md` (phases P1 to P14 including the computer-lease permission model and accessibility for normal users), `docs/STATE.md` (ticket board and handoff). `docs/status.md` refreshed for the standalone app; `AGENTS.md` links the three new docs.
+
+### Changed (frontend pass: menus, Settings, title bar)
+- **Our own menus:** a floating list drawn by the window root (never clipped), used for the Ask/Task switch, the new-workspace pickers, Open in… and every dropdown in Settings. No more system pop-up menus.
+- **New Settings page:** a list of sections down the side (General, Base camp, Notch, Notch widgets, Notch appearance, Agents, Privacy, Keyboard, About), grouped cards with Belay's own switch, slider, segmented control and dropdown. Every old option moved over. New Base camp options: roomy lists, sidebar width, chat text size, +N −N in the list, preferred editor, open Base camp at launch.
+- **Title bar:** the list toggle now sits level with the window's buttons and the tabs (taller title bar, content no longer pushed down by the safe area).
+
 ### Added (a standalone app, ADR 0028)
 - **Belay is a normal Mac app:** Dock icon, a real menu bar (so copy and paste work everywhere), Base camp opens at launch and from the Dock. **Settings are a page inside Base camp** (rail gear, ⌘,), and there is a **Smart notch** switch at the top of General: off hides the notch and stops its hover polling and audio tap.
 - **DMG:** `apps/mac/scripts/make-dmg.sh` builds `Belay-<version>.dmg` with `belayd` compiled into the app, so nothing else needs installing. Ad-hoc signed until the Apple Developer Program exists (`docs/prerequisites.md`).

@@ -44,7 +44,7 @@ struct MessageText: View {
                 switch part {
                 case .prose(let s):
                     Text((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s))
-                        .font(BC.text(15)).foregroundStyle(Tok.ink).lineSpacing(5).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink).lineSpacing(CGFloat(AppSettings.shared.campChatSize) / 3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 case .code(let lang, let body):
                     CodeBlockView(language: lang, code: body)
                 }

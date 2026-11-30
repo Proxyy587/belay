@@ -22,6 +22,10 @@ struct CampSidebar: View {
     private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
     var body: some View {
+        if nav.current == .settings { SettingsNav(nav: nav) } else { listBody }
+    }
+
+    private var listBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 HStack(spacing: 8) {
@@ -210,7 +214,7 @@ private struct WorkspaceRow: View {
                 Spacer(minLength: 4)
                 if let dot = b?.state.bcDot, b?.state == .waiting || b?.state == .error {
                     Circle().fill(dot).frame(width: 7, height: 7)
-                } else if let st, st.additions + st.deletions > 0 {
+                } else if let st, st.additions + st.deletions > 0, AppSettings.shared.campShowDiffStats {
                     HStack(spacing: 3) {
                         Text("+\(st.additions)").foregroundStyle(BC.add)
                         Text("−\(st.deletions)").foregroundStyle(BC.remove)
@@ -252,7 +256,7 @@ private struct BuddyRow: View {
                 Spacer(minLength: 0)
                 if let dot = entry.state.bcDot { Circle().fill(dot).frame(width: 7, height: 7) }
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
+            .padding(.horizontal, 8).padding(.vertical, AppSettings.shared.campComfortable ? 8 : 5)
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
             .contentShape(Rectangle())
         }

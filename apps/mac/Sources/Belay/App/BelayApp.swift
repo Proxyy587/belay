@@ -46,8 +46,11 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         WorkspaceStore.shared.attach(CoreLink.shared)
 
         let args = CommandLine.arguments
+        #if DEBUG
+        if let name = Self.argument("--settings-pane"), let s = SettingsSection.allCases.first(where: { $0.rawValue.hasPrefix(name.lowercased()) }) { camp.nav.settingsSection = s }
+        #endif
         if args.contains("--settings") { camp.showSettings() }
-        else if !args.contains("--no-window"), !Self.launchedAsLoginItem { camp.show() }
+        else if !args.contains("--no-window"), !Self.launchedAsLoginItem, AppSettings.shared.openCampAtLaunch { camp.show() }
         #if DEBUG
         if let id = Self.argument("--buddy-window") { camp.open(.buddy(id)) }
         if let id = Self.argument("--workspace-window") { camp.open(.workspace(id)) }

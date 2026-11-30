@@ -25,6 +25,15 @@ final class AppSettings: ObservableObject {
     @Published var previewWhileEditing = false
     /// The notch: the always-on glance beside the camera. Off keeps Belay a normal app with Base camp only.
     @Published var smartNotch: Bool { didSet { save(smartNotch, "smartNotch") } }
+    /// The editor you last opened a workspace in: first in the "Open in…" list.
+    @Published var preferredEditor: String { didSet { save(preferredEditor, "preferredEditor") } }
+    /// Base camp's own look (Settings → Base camp): how roomy the lists are, how wide the sidebar is, how big chat text is.
+    @Published var campComfortable: Bool { didSet { save(campComfortable, "campComfortable") } }
+    @Published var campSidebarWidth: Double { didSet { save(campSidebarWidth, "campSidebarWidth") } }
+    @Published var campChatSize: Double { didSet { save(campChatSize, "campChatSize") } }
+    @Published var campShowDiffStats: Bool { didSet { save(campShowDiffStats, "campShowDiffStats") } }
+    /// Open Base camp when Belay starts (not when it starts at login).
+    @Published var openCampAtLaunch: Bool { didSet { save(openCampAtLaunch, "openCampAtLaunch") } }
 
     /// What the closed notch does while music plays (Dynamic Island style).
     @Published var musicActivity: MusicActivity { didSet { save(musicActivity.rawValue, "musicActivity") } }
@@ -193,6 +202,12 @@ final class AppSettings: ObservableObject {
         equalizerWhilePlaying = d.object(forKey: "equalizerWhilePlaying") as? Bool ?? true
         haptics = d.object(forKey: "haptics") as? Bool ?? true
         smartNotch = d.object(forKey: "smartNotch") as? Bool ?? true
+        preferredEditor = d.string(forKey: "preferredEditor") ?? ""
+        campComfortable = d.object(forKey: "campComfortable") as? Bool ?? false
+        campSidebarWidth = d.object(forKey: "campSidebarWidth") as? Double ?? 264
+        campChatSize = d.object(forKey: "campChatSize") as? Double ?? 15
+        campShowDiffStats = d.object(forKey: "campShowDiffStats") as? Bool ?? true
+        openCampAtLaunch = d.object(forKey: "openCampAtLaunch") as? Bool ?? true
         // Instant by default; an older "hoverDelay" preference carries over as the open delay.
         openDelay = d.object(forKey: "openDelay") as? Double ?? d.object(forKey: "hoverDelay") as? Double ?? 0
         closeDelay = d.object(forKey: "closeDelay") as? Double ?? 0

@@ -59,9 +59,8 @@ struct NewWorkspaceScreen: View {
                 .onSubmit { if canSend { submit() } }
                 .accessibilityLabel("Describe a task")
             HStack(spacing: 8) {
-                BCPill(symbol: nil, title: buddy?.name ?? "Buddy", face: buddy?.sprite) {
-                    ForEach(store.buddies) { b in Button(b.name) { buddyId = b.id } }
-                }
+                BCPill(title: buddy?.name ?? "Buddy", face: buddy?.sprite,
+                       items: store.buddies.map { BCMenuItem(id: $0.id, title: $0.name, face: $0.sprite, detail: $0.job, checked: $0.id == buddy?.id) }) { buddyId = $0 }
                 .help("Which buddy does it")
                 Spacer(minLength: 0)
                 Button(action: submit) {
@@ -80,10 +79,9 @@ struct NewWorkspaceScreen: View {
     /// Project, worktree and base branch, as Paradev lays them under its prompt.
     private var chips: some View {
         HStack(spacing: 8) {
-            BCPill(symbol: "folder", title: project?.name ?? "Project") {
-                ForEach(work.projects) { p in Button(p.name) { projectId = p.id; base = nil } }
-                Divider()
-                Button("Add a project…", action: chooseFolder)
+            BCPill(symbol: "folder", title: project?.name ?? "Project",
+                   items: work.projects.map { BCMenuItem(id: $0.id, title: $0.name, symbol: "folder", checked: $0.id == project?.id) } + [.line, BCMenuItem(id: "__add", title: "Add a project…", symbol: "plus")]) { id in
+                if id == "__add" { chooseFolder() } else { projectId = id; base = nil }
             }
             HStack(spacing: 6) {
                 Image(systemName: "arrow.triangle.branch").font(.system(size: 12))
@@ -92,9 +90,8 @@ struct NewWorkspaceScreen: View {
             .foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
             .help("Each workspace gets its own git worktree and branch, so buddies never touch each other's files")
-            BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: base ?? project?.defaultBranch ?? "main") {
-                ForEach(project?.branches ?? ["main"], id: \.self) { b in Button(b) { base = b } }
-            }
+            BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: base ?? project?.defaultBranch ?? "main",
+                   items: (project?.branches ?? ["main"]).map { BCMenuItem(id: $0, title: $0, checked: $0 == (base ?? project?.defaultBranch)) }) { base = $0 }
             .help("The branch it starts from")
             Spacer(minLength: 0)
         }

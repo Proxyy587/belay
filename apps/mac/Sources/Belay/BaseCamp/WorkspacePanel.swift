@@ -45,20 +45,18 @@ struct EnvironmentPanel: View {
                         BCIconButton(symbol: "folder", label: "Show in Finder", size: 24) { OpenIn.finder(workspace.path) }
                     }
                     divider
-                    Menu {
-                        Button("Finder") { OpenIn.finder(workspace.path) }
-                        Button("Terminal") { OpenIn.terminal(workspace.path) }
-                        let editors = OpenIn.installedEditors
-                        if !editors.isEmpty { Divider() }
-                        ForEach(editors, id: \.name) { e in Button(e.name) { OpenIn.editor(e.url, path: workspace.path) } }
-                    } label: { rowBody("arrow.up.forward.square", "Open in…", trailing: AnyView(chevron)) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                    EnvMenuRow(symbol: "arrow.up.forward.square", title: "Open in…", items: openItems) { id in
+                        switch id {
+                        case "finder": OpenIn.finder(workspace.path)
+                        case "terminal": OpenIn.terminal(workspace.path)
+                        default: if let e = OpenIn.installedEditors.first(where: { $0.name == id }) { AppSettings.shared.preferredEditor = e.name; OpenIn.editor(e.url, path: workspace.path) }
+                        }
+                    }
                     divider
-                    Menu {
-                        Button("Claude Code") { OpenIn.terminal(workspace.path, command: "claude") }
-                        Button("Codex") { OpenIn.terminal(workspace.path, command: "codex") }
-                    } label: { rowBody("terminal", "Run your agent here", trailing: AnyView(chevron)) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                    EnvMenuRow(symbol: "terminal", title: "Run your agent here", items: [
+                        BCMenuItem(id: "claude", title: "Claude Code", symbol: "terminal"),
+                        BCMenuItem(id: "codex", title: "Codex", symbol: "terminal"),
+                    ]) { OpenIn.terminal(workspace.path, command: $0) }
                     divider
                     row("arrow.triangle.branch", workspace.branch, sub: "from \(workspace.base)") { EmptyView() }
                     divider
@@ -80,6 +78,14 @@ struct EnvironmentPanel: View {
             }
             .padding(.horizontal, 12).padding(.bottom, 16)
         }
+    }
+
+    /// Finder, Terminal, then the editors you have, the last one you used first.
+    private var openItems: [BCMenuItem] {
+        let pref = AppSettings.shared.preferredEditor
+        let editors = OpenIn.installedEditors.sorted { $0.name == pref && $1.name != pref }
+        return [BCMenuItem(id: "finder", title: "Finder", symbol: "folder"), BCMenuItem(id: "terminal", title: "Terminal", symbol: "terminal")]
+            + (editors.isEmpty ? [] : [.line] + editors.map { BCMenuItem(id: $0.name, title: $0.name, symbol: "chevron.left.forwardslash.chevron.right", detail: $0.name == pref ? "last used" : nil) })
     }
 
     private var chevron: some View { Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }
@@ -273,5 +279,28 @@ struct DiffFileView: View {
         .font(BC.mono(11)).lineLimit(2).truncationMode(.tail)
         .padding(.vertical, 1)
         .background(l.kind == .add ? BC.add.opacity(0.12) : l.kind == .delete ? BC.remove.opacity(0.12) : l.kind == .hunk ? BC.hover : .clear)
+    }
+}
+
+/// An overview row that opens Belay's menu (not the system's).
+private struct EnvMenuRow: View {
+    let symbol: String
+    let title: String
+    let items: [BCMenuItem]
+    let pick: (String) -> Void
+    @EnvironmentObject private var host: BCMenuHost
+    @State private var frame: CGRect = .zero
+    var body: some View {
+        Button { host.show(anchor: frame, items: items, trailing: true, minWidth: 200, pick: pick) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(Tok.ink2).frame(width: 18)
+                Text(title).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3)
+            }
+            .padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).bcAnchor($frame)
+        .accessibilityLabel(title).accessibilityHint("Opens a list of choices")
     }
 }

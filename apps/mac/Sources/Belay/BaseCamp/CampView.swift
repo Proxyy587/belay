@@ -19,6 +19,8 @@ enum CampTarget: Hashable {
 final class CampNav: ObservableObject {
     @Published var tabs: [CampTarget] = []
     @Published var current: CampTarget = .new
+    /// Which Settings section is showing (the list of sections lives in the sidebar).
+    @Published var settingsSection = SettingsSection.general
 
     func open(_ t: CampTarget) {
         if t != .new, t != .settings, !tabs.contains(t) { tabs.append(t) }
@@ -44,6 +46,8 @@ struct CampView: View {
     @ObservedObject var store = BuddyStore.shared
     @ObservedObject var work = WorkspaceStore.shared
     @ObservedObject var nav: CampNav
+    @ObservedObject var settings = AppSettings.shared
+    @StateObject private var menus = BCMenuHost()
     let accounts: AIAccounts
     @State private var section = CampSection.workspaces
     @State private var sidebar = true
@@ -54,12 +58,12 @@ struct CampView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            CampTitleBar(store: store, work: work, nav: nav, sidebar: $sidebar)
+            CampTitleBar(store: store, work: work, nav: nav, sidebar: $sidebar, sidebarWidth: CGFloat(settings.campSidebarWidth))
             HStack(spacing: 0) {
                 CampRail(section: $section, store: store, nav: nav)
                 if sidebar {
                     CampSidebar(store: store, work: work, nav: nav, section: section, query: $query, searching: $searching)
-                        .frame(width: 264)
+                        .frame(width: CGFloat(settings.campSidebarWidth))
                         .background(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).fill(BC.sidebar))
                         .padding(.bottom, 6)
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
@@ -73,7 +77,9 @@ struct CampView: View {
             }
         }
         .animation(Tok.open, value: sidebar)
+        .ignoresSafeArea(.container, edges: .top)
         .background(BC.frame.ignoresSafeArea())
+        .bcMenus(menus)
         .background {
             // Keys: ⌘K finds, ⌘N starts a workspace, ⌘\ shows or hides the list, ⌘⇧W closes the tab.
             Group {
@@ -88,6 +94,17 @@ struct CampView: View {
         .onChange(of: store.buddies.map(\.id)) { _, _ in prune() }
         .onChange(of: work.workspaces.map(\.id)) { _, _ in prune() }
         .onAppear {
+            #if DEBUG
+            // `--demo-menu`: open a sample menu so the component can be looked at without clicking.
+            if CommandLine.arguments.contains("--demo-menu") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    menus.show(anchor: CGRect(x: 560, y: 600, width: 120, height: 28), items: [
+                        BCMenuItem(id: "a", title: "Ask", symbol: "bubble.left", detail: "a message", checked: true),
+                        BCMenuItem(id: "b", title: "Task", symbol: "checklist", detail: "plans, then asks you"),
+                        .line, BCMenuItem(id: "c", title: "Remove", symbol: "trash", destructive: true)]) { _ in }
+                }
+            }
+            #endif
             settingsVisible(nav.current == .settings)
             work.refresh()
             #if DEBUG
@@ -127,26 +144,10 @@ struct TargetScreen: View {
 
     var body: some View {
         switch target {
-        case .settings: SettingsScreen(accounts: accounts ?? AIAccounts())
+        case .settings: SettingsScreen(nav: nav, accounts: accounts ?? AIAccounts())
         case .workspace(let id): WorkspaceScreen(store: store, work: work, id: id, standalone: standalone, openWindow: openWindow)
         case .buddy(let id): BuddyScreen(store: store, id: id, standalone: standalone, openWindow: openWindow)
         case .new: NewWorkspaceScreen(store: store, work: work, nav: nav)
-        }
-    }
-}
-
-/// Settings, inside Base camp: the same panes the old Settings window had, one place for everything.
-struct SettingsScreen: View {
-    let accounts: AIAccounts
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "gearshape").font(.system(size: 13)).foregroundStyle(Tok.ink2)
-                Text("Settings").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16).frame(height: 44)
-            SettingsView(accounts: accounts)
         }
     }
 }
@@ -156,13 +157,16 @@ struct CampWindowView: View {
     @ObservedObject var store = BuddyStore.shared
     @ObservedObject var work = WorkspaceStore.shared
     @StateObject private var nav = CampNav()
+    @StateObject private var menus = BCMenuHost()
     let target: CampTarget
     var body: some View {
         TargetScreen(store: store, work: work, nav: nav, target: target, standalone: true, openWindow: { _ in })
             .background(BC.content)
             .clipShape(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous))
-            .padding(6).padding(.top, 14)
+            .padding(.horizontal, 6).padding(.bottom, 6).padding(.top, BC.titleHeight - 8)
+            .ignoresSafeArea(.container, edges: .top)
             .background(BC.frame.ignoresSafeArea())
+            .bcMenus(menus)
             .preferredColorScheme(.dark)
     }
 }
@@ -174,16 +178,17 @@ struct CampTitleBar: View {
     @ObservedObject var work: WorkspaceStore
     @ObservedObject var nav: CampNav
     @Binding var sidebar: Bool
+    let sidebarWidth: CGFloat
 
     var body: some View {
         HStack(spacing: 0) {
             // Room for the window's own buttons, then the list toggle.
             // The window's own buttons and the list toggle always have room; the tabs start after the list when it is open.
             HStack(spacing: 4) {
-                Spacer().frame(width: 74)
+                Spacer().frame(width: 84)
                 BCIconButton(symbol: "sidebar.left", label: "Show or hide the list  ⌘\\", size: 28, active: sidebar) { withAnimation(Tok.open) { sidebar.toggle() } }
             }
-            .frame(width: max(116, BC.railWidth + (sidebar ? 264 + 6 : 0)), alignment: .leading)
+            .frame(width: max(116, BC.railWidth + (sidebar ? sidebarWidth + 6 : 0)), alignment: .leading)
             // The tabs scroll when there are many: the bar never asks the window for more width than it has.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
@@ -252,8 +257,8 @@ struct CampRail: View {
     }
 
     private func item(_ s: CampSection, _ symbol: String, _ label: String, badge: Bool) -> some View {
-        let on = section == s
-        return Button { withAnimation(Tok.hover) { section = s } } label: {
+        let on = section == s && nav.current != .settings
+        return Button { withAnimation(Tok.hover) { section = s; if nav.current == .settings { nav.current = nav.tabs.last ?? .new } } } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? BC.selected : .clear))

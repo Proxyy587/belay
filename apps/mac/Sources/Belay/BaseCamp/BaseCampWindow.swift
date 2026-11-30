@@ -18,7 +18,7 @@ final class BaseCampController: NSObject, NSWindowDelegate {
     func show() {
         if main == nil {
             main = makeWindow(title: "Belay", size: NSSize(width: 1320, height: 820), minimum: NSSize(width: 960, height: 560),
-                              autosave: "BelayCamp4",
+                              autosave: "BelayCamp5",
                               root: CampView(nav: nav, accounts: accounts, openWindow: { [weak self] in self?.open($0) },
                                              settingsVisible: { [weak self] in self?.onSettingsVisible($0) }))
         }
@@ -53,6 +53,9 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         w.titleVisibility = .hidden
         w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         w.titlebarAppearsTransparent = true
+        // An empty unified toolbar makes the title bar tall, so the window's buttons sit level with our tabs and list toggle.
+        w.toolbar = NSToolbar(identifier: "BelayBar")
+        w.toolbarStyle = .unified
         w.isMovableByWindowBackground = true
         w.appearance = NSAppearance(named: .darkAqua)
         w.backgroundColor = NSColor(BC.frame)
