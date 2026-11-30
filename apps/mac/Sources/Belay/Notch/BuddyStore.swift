@@ -291,7 +291,7 @@ final class BuddyStore: ObservableObject {
             "ws-theme": [
                 ChatLine(from: nil, text: "Move the theme controls into their own tab, and keep the live preview working."),
                 ChatLine(from: "bramble", text: "On it. I'm working in its own branch, so sprout's tests stay green. Plan: add a `Theme` tab, move the colour and type controls into it, then check the live preview.", steps: [ChatStep(label: "read 3 files"), ChatStep(label: "created worktree belay/theme-tab"), ChatStep(label: "edited SettingsWindow.swift · +86"), ChatStep(label: "ran swift build · 0 warnings")]),
-                ChatLine(from: "bramble", text: "Build is clean. I asked tester to run the suite and lint to check style; both are working now."),
+                ChatLine(from: "bramble", text: "Build is clean. The new tab is one case in the enum:\n```swift\ncase theme = \"Theme\"\nvar symbol: String {\n    switch self {\n    case .theme: \"paintbrush\"\n    default: \"gearshape\"\n    }\n}\n```\nI asked tester to run the suite and lint to check style; both are working now."),
             ],
             "ws-flaky": [
                 ChatLine(from: nil, text: "fix the flaky checkout test"),

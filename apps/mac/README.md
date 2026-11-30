@@ -1,5 +1,7 @@
 # apps/mac: Belay.app (Swift shell)
 
+> **Belay is a regular Mac app now (ADR 0028):** Base camp is its home, Settings are a page inside it, and the notch is an optional feature (Settings → General → Smart notch). Install from a DMG: `scripts/make-dmg.sh` builds `build/Belay-<version>.dmg` with `belayd` compiled inside. Dev: `scripts/run.sh` (add `--no-window` for notch-only runs, `--buddies-demo` for sample data).
+
 Renders, listens and touches macOS; **no product logic** (ADR 0001). A SwiftPM package (ADR 0013), with no Xcode needed.
 
 ```sh

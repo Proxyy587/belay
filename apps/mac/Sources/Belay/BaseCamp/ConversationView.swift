@@ -20,18 +20,24 @@ struct WorkspaceScreen: View {
         if let w = work.workspace(id) {
             let b = store.buddy(w.buddy).map { store.shown($0) } ?? BuddyStore.beepo
             let st = work.status(id)
+            GeometryReader { geo in
+            // A narrow window keeps the conversation and tucks the side panel away; the button in the header brings it back.
+            let room = geo.size.width >= 860
+            let wide = geo.size.width >= 1180
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: w.id,
                                   crumb: (work.project(w.projectId)?.name, w.title),
                                   changes: st.map { ($0.additions, $0.deletions) },
                                   showChanges: { withAnimation(Tok.open) { tab = .changes; panel = true } },
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) })
-                if panel {
+                if panel && room {
                     Rectangle().fill(BC.line).frame(width: 1)
                     EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) })
-                        .frame(width: tab == .changes ? 460 : 332)
+                        .frame(width: tab == .changes ? (wide ? 460 : 380) : 332)
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
             }
             .animation(Tok.open, value: panel)
             .animation(Tok.open, value: tab)
@@ -52,15 +58,18 @@ struct BuddyScreen: View {
     var body: some View {
         if let raw = store.buddy(id) {
             let b = store.shown(raw)
+            GeometryReader { geo in
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: b.id, crumb: (nil, b.name), changes: nil, showChanges: {},
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.buddy(b.id)) })
-                if panel {
+                if panel && geo.size.width >= 760 {
                     Rectangle().fill(BC.line).frame(width: 1)
                     BCProfile(store: store, buddy: b) { withAnimation(Tok.open) { panel = false } }
                         .frame(width: 308)
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
             }
             .animation(Tok.open, value: panel)
         } else {
@@ -152,15 +161,18 @@ struct ConversationPanel: View {
     private var thread: some View {
         let lines = store.thread(threadKey)
         return ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 24) {
                 if lines.isEmpty && waiting == nil { emptyState }
                 ForEach(runs(lines)) { run in
-                    if run.from == nil { youRun(run) } else { buddyRun(run) }
+                    Group { if run.from == nil { youRun(run) } else { buddyRun(run) } }
+                        .transition(Tok.reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
                 }
                 if !children.isEmpty { LineageRow(children: children) }
                 if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
+                if buddy.state == .working { ThinkingRow(label: "Working" + (buddy.detail.map { " · \($0)" } ?? "")) }
             }
-            .frame(maxWidth: 740, alignment: .leading)
+            .animation(Tok.reveal, value: lines.count)
+            .frame(maxWidth: 720, alignment: .leading)
             .padding(.horizontal, 20).padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -171,8 +183,8 @@ struct ConversationPanel: View {
     private func youRun(_ run: Run) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
             ForEach(run.lines) { line in
-                Text(inline(line.text)).font(BC.text(14)).foregroundStyle(Tok.ink).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
+                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BC.field))
                     .frame(maxWidth: 540, alignment: .trailing)
@@ -188,10 +200,10 @@ struct ConversationPanel: View {
                 Text(store.buddy(run.from ?? "")?.name ?? run.from ?? "").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
             }
             ForEach(run.lines) { line in
-                VStack(alignment: .leading, spacing: 9) {
-                    Text(inline(line.text)).font(BC.text(14)).foregroundStyle(Tok.ink).textSelection(.enabled)
-                        .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 8) {
+                    MessageText(text: line.text)
                     ForEach(line.steps) { StepRow(label: $0.label) }
+                    MessageActions(text: line.text)
                 }
             }
         }
@@ -203,8 +215,23 @@ struct ConversationPanel: View {
             Text("Nothing yet").font(BC.text(14, .medium)).foregroundStyle(Tok.ink2)
             Text("Ask \(buddy.name) something, or switch the box to Task to give it a goal.")
                 .font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
+            SuggestionChips(items: ["Plan the change before editing", "Run the tests and fix what fails", "Explain what this branch changes", "Review my uncommitted changes"]) { store.drafts[threadKey] = $0 }
+                .padding(.top, 6).frame(maxWidth: 520)
         }
-        .frame(maxWidth: .infinity).padding(.top, 56)
+        .frame(maxWidth: .infinity).padding(.top, 48)
+    }
+}
+
+/// Copy, under a message, shown on hover (chatcn's Message actions): the toolbar never takes room until you point at the message.
+private struct MessageActions: View {
+    let text: String
+    @State private var hover = false
+    var body: some View {
+        HStack(spacing: 2) { CopyButton(text: text, label: "Copy message") }
+            .opacity(hover ? 1 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onHover { h in withAnimation(Tok.hover) { hover = h } }
     }
 }
 
@@ -256,6 +283,11 @@ private struct RopeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "hand.raised").font(.system(size: 11)).foregroundStyle(Tok.warning)
+                Text("Needs your approval").font(BC.text(12, .medium)).foregroundStyle(Tok.warning)
+            }
+            .padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.goal).font(BC.text(14, .semibold)).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true)
                 if let step = task.current { Text(step.label).font(BC.text(13)).foregroundStyle(Tok.ink2) }
@@ -305,19 +337,19 @@ struct Composer: View {
     @ObservedObject var store: BuddyStore
     let buddy: BuddyEntry
     let threadKey: String
-    @State private var draft = ""
     @State private var task = false
     @State private var limit = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let draft = store.draft(for: threadKey)
+        let empty = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 8) {
-                TextField(task ? "Tell \(buddy.name) what to do" : "Reply to \(buddy.name)…", text: $draft, axis: .vertical)
+                TextField(task ? "Tell \(buddy.name) what to do" : "Reply to \(buddy.name)…", text: draft, axis: .vertical)
                     .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink)
                     .lineLimit(1...8).focused($focused)
-                    .onSubmit { if !empty { send() } }
+                    .onSubmit { if !empty { send(draft) } }
                     .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
                 HStack(spacing: 8) {
                     BCPill(symbol: task ? "checklist" : "bubble.left", title: task ? "Task" : "Ask") {
@@ -333,11 +365,11 @@ struct Composer: View {
                         .help("The most this task may spend. Leave empty if it spends nothing.")
                     }
                     Spacer(minLength: 0)
-                    Button(action: send) {
-                        Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(BC.frame)
-                            .frame(width: 28, height: 28).background(Circle().fill(Tok.ink)).contentShape(Circle())
+                    Button { send(draft) } label: {
+                        Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(BC.frame)
+                            .frame(width: 32, height: 32).background(Circle().fill(Tok.ink)).contentShape(Circle())
                     }
-                    .buttonStyle(.plain).disabled(empty).opacity(empty ? 0.25 : 1)
+                    .buttonStyle(.plain).disabled(empty).opacity(empty ? 0.25 : 1).animation(Tok.hover, value: empty)
                     .accessibilityLabel(task ? "Send task" : "Send")
                 }
             }
@@ -349,9 +381,9 @@ struct Composer: View {
         .frame(maxWidth: 740).frame(maxWidth: .infinity)
     }
 
-    private func send() {
-        if task { store.startTask(for: buddy.id, goal: draft, limit: BuddyLogic.parseLimit(limit)); limit = ""; task = false }
-        else { store.send(thread: threadKey, from: buddy.id, text: draft) }
-        draft = ""
+    private func send(_ draft: Binding<String>) {
+        if task { store.startTask(for: buddy.id, goal: draft.wrappedValue, limit: BuddyLogic.parseLimit(limit)); limit = ""; task = false }
+        else { store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue) }
+        draft.wrappedValue = ""
     }
 }

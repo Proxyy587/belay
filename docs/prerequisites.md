@@ -50,3 +50,7 @@ Things the agents can't do for you: accounts, money, legal calls, physical hardw
 | ☐ | Accounts: X (brand), Product Hunt, Hacker News (aged account helps), Reddit |
 | ☐ | Record the 20-second hero video (needs the agent features from v0.1) |
 | ☐ | Landing-page domain plus Vercel account |
+
+## DMG for other people (ADR 0028)
+- `apps/mac/scripts/make-dmg.sh` already builds a DMG, signed ad hoc: it runs on your Mac, and on others only after right-click, Open.
+- For a build anyone can open: Apple Developer Program (about $99/year), a Developer ID Application certificate, then `codesign --options runtime` and `notarytool` notarization of the app and the DMG.

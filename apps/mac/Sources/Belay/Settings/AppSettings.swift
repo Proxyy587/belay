@@ -21,7 +21,10 @@ final class AppSettings: ObservableObject {
     /// Themes the user saved under their own names.
     @Published private(set) var savedThemes: [Theme]
     /// Keep the notch open while Settings is in front, as a live preview.
-    @Published var previewWhileEditing = true
+    /// Off by default now that Settings live inside Base camp: an open notch would cover the top of that window.
+    @Published var previewWhileEditing = false
+    /// The notch: the always-on glance beside the camera. Off keeps Belay a normal app with Base camp only.
+    @Published var smartNotch: Bool { didSet { save(smartNotch, "smartNotch") } }
 
     /// What the closed notch does while music plays (Dynamic Island style).
     @Published var musicActivity: MusicActivity { didSet { save(musicActivity.rawValue, "musicActivity") } }
@@ -189,6 +192,7 @@ final class AppSettings: ObservableObject {
         alertWifi = d.object(forKey: "alertWifi") as? Bool ?? true
         equalizerWhilePlaying = d.object(forKey: "equalizerWhilePlaying") as? Bool ?? true
         haptics = d.object(forKey: "haptics") as? Bool ?? true
+        smartNotch = d.object(forKey: "smartNotch") as? Bool ?? true
         // Instant by default; an older "hoverDelay" preference carries over as the open delay.
         openDelay = d.object(forKey: "openDelay") as? Double ?? d.object(forKey: "hoverDelay") as? Double ?? 0
         closeDelay = d.object(forKey: "closeDelay") as? Double ?? 0

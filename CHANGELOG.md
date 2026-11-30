@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (a standalone app, ADR 0028)
+- **Belay is a normal Mac app:** Dock icon, a real menu bar (so copy and paste work everywhere), Base camp opens at launch and from the Dock. **Settings are a page inside Base camp** (rail gear, ⌘,), and there is a **Smart notch** switch at the top of General: off hides the notch and stops its hover polling and audio tap.
+- **DMG:** `apps/mac/scripts/make-dmg.sh` builds `Belay-<version>.dmg` with `belayd` compiled into the app, so nothing else needs installing. Ad-hoc signed until the Apple Developer Program exists (`docs/prerequisites.md`).
+- **Chat parts after chatcn:** code blocks with Copy and a fold, Copy under messages, suggestion chips, a 720 pt column, 15 pt prose.
+- **Fixed:** the list toggle overlapped the first tab; a wide tab bar or side panel pushed content past the window (the window is now sized by you, tabs scroll, and the side panel tucks away when the window is narrow); tabs for removed buddies or workspaces are dropped; the "Working" shimmer cost 22% CPU (now a still dot); the notch's live preview covered the Settings page (off by default).
+
 ### Added (workspaces, belayd)
 - belayd runs real git workspaces like Paradev's: add a project (repo), make a workspace (a worktree on its own `belay/<title>` branch under `~/.belay/worktrees`), read its status and diff, commit locally, archive. Never pushes. Persisted to `workspaces.json`; 12 new tests. API in `core/WORKSPACES.md`.
 

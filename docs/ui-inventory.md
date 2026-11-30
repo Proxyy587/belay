@@ -150,7 +150,7 @@ The place for long work: the notch is for glances. Opened from the notch band (m
 | Element | Purpose (user job) | Appears | Default | Interactions | States | A11y label | Status |
 |---|---|---|---|---|---|---|---|
 | Title bar tabs | Keep several workspaces and buddies open | Always | The first workspace | Click, × to close, + for a new workspace, ⌘N, ⌘⇧W | Dot: orange needs you, green working | "<title>" | built |
-| Rail: Workspaces, Buddies, Tasks, Routines, Settings | Switch what the list shows | Always | Workspaces | Click; a dot on Tasks when something needs you | | "Workspaces" etc. | built |
+| Rail: Workspaces, Buddies, Tasks, Routines, Settings (⌘,) | Switch what the list shows | Always | Workspaces | Click; a dot on Tasks when something needs you | | "Workspaces" etc. | built |
 | Workspace list: Needs you, Working, then per project, Settled | See every task, grouped by what wants you | Workspaces section | On | Click opens a tab; ⌘K searches; right side shows +N −N or how long ago | Empty: how to add a project | "<title>, <buddy>, <state>" | built |
 | Buddy list, two lines | See every buddy and what it last said (orange when it waits) | Buddies section | | Click opens its conversation | | "<name>, <preview>" | built |
 | New workspace screen | Give a buddy a task in its own worktree | + or ⌘N | | Prompt, buddy, project, base branch; creates a real worktree through belayd | No project: "Add a project" with a folder chooser | "Describe a task" | built |
@@ -160,6 +160,8 @@ The place for long work: the notch is for glances. Opened from the notch band (m
 | Environment panel: folder, Open in…, Run your agent here, branch, Commit, Changes | Open the worktree, start your own CLI in it, commit | Workspace tab | On | Finder, Terminal, installed editors, `claude` or `codex` in a Terminal at the worktree | | | built |
 | Changes pane | See what changed, with the diff, and commit | Changes tab | | Expand a file for numbered diff lines; Commit is local, never pushes | No changes: the worktree path | "Diff of <path>" | built |
 | Profile (buddies) | See what a buddy is, is doing, will do | Buddy tab | On | Details, Tasks, Routines with on/off switches; Remove (two presses) | Beepo can't be removed | "Profile of <name>" | built |
+| Settings page | Everything that used to be the Settings window, in Base camp | Rail gear, ⌘, , the notch's gear | | Smart notch switch first (off hides the notch and stops its polling and audio tap), then opening, performance, live activities, widgets, appearance, agents, about | | the pane's own labels | built |
+| Chat parts (after chatcn) | Read and copy what a buddy wrote | In conversations | | Code blocks with a language header, Copy and a fold after 24 lines; Copy under each message on hover; suggestion chips on an empty chat; a still "Working · …" line with a live dot | No animation loops (a shimmer measured 22% CPU and was dropped) | "Copy", "Copy code" | built |
 
 Not shown on purpose (only real things): push and pull requests (outward, they go through the rope later), a terminal pane, voice, engine choice, cloud.
 

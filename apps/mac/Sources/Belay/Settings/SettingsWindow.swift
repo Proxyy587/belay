@@ -1,51 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Belay's settings (docs/design.md §11): five tabs in a pill bar, grouped forms, native controls, live changes.
-/// While it's open, the notch stays open as a live preview (General → Settings).
-@MainActor
-final class SettingsWindowController: NSObject, NSWindowDelegate {
-    private var window: NSWindow?
-    private let accounts = AIAccounts()
-    var onShow: () -> Void = {}
-    var onClose: () -> Void = {}
-
-    func show() {
-        if window == nil {
-            let host = NSHostingController(rootView: SettingsView(accounts: accounts))
-            let w = NSWindow(contentViewController: host)
-            w.title = "Belay Settings"
-            w.titleVisibility = .hidden
-            w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            w.titlebarAppearsTransparent = true
-            w.isMovableByWindowBackground = true
-            w.setContentSize(NSSize(width: 640, height: 620))
-            w.contentMinSize = NSSize(width: 640, height: 480)
-            w.isReleasedWhenClosed = false
-            w.isRestorable = false
-            w.delegate = self
-            w.center()
-            // Sit below the open notch so the live preview never covers Settings.
-            if let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main {
-                let vf = screen.visibleFrame
-                var f = w.frame
-                f.origin.y = max(vf.minY + 20, vf.maxY - 340 - f.height)
-                w.setFrame(f, display: false)
-            }
-            window = w
-        }
-        accounts.refresh()
-        // The user asked for Settings, so taking focus is right. A dock-less app may be refused activation by macOS 14's
-        // cooperative activation, so also order the window front explicitly.
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
-        window?.orderFrontRegardless()
-        onShow()
-    }
-
-    func windowWillClose(_ notification: Notification) { onClose() }
-}
-
+/// Belay's settings (docs/design.md §11): five tabs in a pill bar, grouped forms, native controls, live changes. They live inside
+/// Base camp (ADR 0028), as the Settings page.
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general = "General", widgets = "Widgets", appearance = "Appearance", agents = "Agents", about = "About"
     var id: String { rawValue }
@@ -88,12 +45,14 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             .toggleStyle(.switch)
             .transition(.opacity)
             .id(tab)
         }
         .animation(.easeOut(duration: 0.15), value: tab)
-        .frame(minWidth: 640, minHeight: 480)
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -297,6 +256,14 @@ private struct GeneralPane: View {
     var body: some View {
         Group {
             Section {
+                Toggle("Smart notch", isOn: $s.smartNotch)
+            } header: {
+                Text("Notch")
+            } footer: {
+                Text("The notch is the glance beside your camera: what your buddies are doing, what needs you, music, a timer. Turn it off and Belay is just Base camp, with nothing on the notch.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
                 Picker("Open with", selection: $s.openOnClick) {
                     Text("Hover").tag(false)
                     Text("Click").tag(true)
@@ -308,7 +275,7 @@ private struct GeneralPane: View {
                 SliderRow(title: "Close after leaving", value: $s.closeDelay, range: 0...1, step: 0.05, format: ms)
                 Toggle("Haptic tick on open", isOn: $s.haptics)
             } header: {
-                ResetHeader(title: "Notch", isDefault: s.hoverIsDefault && s.haptics) { s.resetHover(); s.haptics = true }
+                ResetHeader(title: "Opening", isDefault: s.hoverIsDefault && s.haptics) { s.resetHover(); s.haptics = true }
             } footer: {
                 Text("The tick is felt on Force Touch trackpads when the notch opens under your finger. Clicks never buzz. After you leave, the notch waits at least 0.3 s, and it stays open while you scroll, type or drag.")
                     .foregroundStyle(.secondary)
@@ -346,9 +313,9 @@ private struct GeneralPane: View {
             }
             StartupSection()
             Section {
-                Toggle("Keep the notch open while Settings is open", isOn: $s.previewWhileEditing)
+                Toggle("Keep the notch open while Settings is showing", isOn: $s.previewWhileEditing)
             } header: {
-                ResetHeader(title: "Settings", isDefault: s.previewWhileEditing) { s.previewWhileEditing = true }
+                ResetHeader(title: "Settings", isDefault: !s.previewWhileEditing) { s.previewWhileEditing = false }
             }
         }
     }

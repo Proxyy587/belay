@@ -224,7 +224,10 @@ final class CoreLink: ObservableObject {
         socketPath = a.firstIndex(of: "--core-socket").flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil }
             ?? "\(home)/Library/Application Support/Belay/belayd.sock"
         if let i = a.firstIndex(of: "--core-dir"), a.indices.contains(i + 1) { launch(coreDir: a[i + 1], home: home) }
-        else if !a.contains("--core-socket") { return }
+        else if a.contains("--core-socket") || a.contains("--no-core") { if a.contains("--no-core") { return } }
+        // Installed from the DMG: belayd ships inside the app as one compiled program, so Belay needs nothing else installed.
+        else if let bundled = Bundle.main.url(forResource: "belayd", withExtension: nil), FileManager.default.isExecutableFile(atPath: bundled.path) { launch(executable: bundled.path, arguments: [], home: home) }
+        else { return }
         state = .connecting
         connect(attempt: 0)
     }
@@ -237,9 +240,13 @@ final class CoreLink: ObservableObject {
 
     private func launch(coreDir: String, home: String) {
         guard let bun = ["\(home)/.bun/bin/bun", "/opt/homebrew/bin/bun", "/usr/local/bin/bun"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return }
+        launch(executable: bun, arguments: ["\(coreDir)/packages/belayd/src/main.ts"], home: home)
+    }
+
+    private func launch(executable: String, arguments: [String], home: String) {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: bun)
-        p.arguments = ["\(coreDir)/packages/belayd/src/main.ts", "--socket", socketPath, "--exit-with-parent"]
+        p.executableURL = URL(fileURLWithPath: executable)
+        p.arguments = arguments + ["--socket", socketPath, "--exit-with-parent"]
         // Our stdin is the lifeline: when the app quits or dies the pipe closes and belayd exits (no orphan daemon).
         p.standardInput = Pipe()
         p.standardOutput = FileHandle.nullDevice
