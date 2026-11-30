@@ -1,0 +1,306 @@
+// Workspaces: a git worktree + branch for one task. Swift renders it; this decides. Never pushes, never reads credentials.
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
+import { homedir } from "node:os";
+import { Project, Workspace, type FileChange, type WorkspaceStatus } from "@belay/protocol";
+import { gitRun, type Run } from "./git";
+import { randomAlnum, slug, validBranch, validProjectId, validRef, validRelPath, validWorkspaceId } from "./names";
+import { countLines, parseNumstat, parsePorcelain } from "./parse";
+
+export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
+const ok = <T>(value: T): Result<T> => ({ ok: true, value });
+const no = (why: string): Result<never> => ({ ok: false, why });
+
+export interface WorkspaceOptions {
+  /** Where projects.json-style state lives (workspaces.json). Default ~/.belay. */
+  stateDir?: string;
+  /** Managed worktree root. Default ~/.belay/worktrees. */
+  root?: string;
+  run?: Run;
+}
+
+const MAX_DIFF = 400 * 1024;
+const MAX_FILE = 1024 * 1024;
+const MAX_BRANCHES = 50;
+
+const firstLine = (s: string) => s.trim().split("\n")[0]?.slice(0, 300) || "git failed";
+
+export class Workspaces {
+  readonly root: string;
+  private file: string;
+  private dir: string;
+  private run: Run;
+  private projects: Project[] = [];
+  private workspaces: Workspace[] = [];
+  private chain: Promise<unknown> = Promise.resolve();
+
+  constructor(o: WorkspaceOptions = {}) {
+    this.dir = o.stateDir ?? join(homedir(), ".belay");
+    this.root = o.root ?? join(homedir(), ".belay", "worktrees");
+    this.file = join(this.dir, "workspaces.json");
+    this.run = o.run ?? gitRun;
+    this.load();
+  }
+
+  /** Run one operation at a time so two creates can't pick the same branch. */
+  private serial<T>(f: () => Promise<T>): Promise<T> {
+    const p = this.chain.then(f, f);
+    this.chain = p.catch(() => {});
+    return p;
+  }
+
+  private load() {
+    try {
+      const j = JSON.parse(readFileSync(this.file, "utf8"));
+      this.projects = (Array.isArray(j?.projects) ? j.projects : []).flatMap((p: unknown) => { const r = Project.safeParse(p); return r.success ? [r.data] : []; });
+      this.workspaces = (Array.isArray(j?.workspaces) ? j.workspaces : []).flatMap((w: unknown) => { const r = Workspace.safeParse(w); return r.success ? [r.data] : []; });
+    } catch { this.projects = []; this.workspaces = []; }
+  }
+
+  private save() {
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ projects: this.projects, workspaces: this.workspaces }, null, 1), { mode: 0o600 });
+    renameSync(tmp, this.file);
+    chmodSync(this.file, 0o600);
+  }
+
+  list() { return { projects: [...this.projects], workspaces: [...this.workspaces] }; }
+  workspace(id: string) { return this.workspaces.find((w) => w.id === id); }
+
+  private git(argv: string[], cwd: string) { return this.run(argv, cwd); }
+
+  private async branches(repo: string): Promise<string[]> {
+    const r = await this.git(["for-each-ref", "--format=%(refname:short)", "--", "refs/heads"], repo);
+    return r.code === 0 ? r.stdout.split("\n").filter(Boolean).slice(0, MAX_BRANCHES) : [];
+  }
+
+  private async defaultBranch(repo: string): Promise<string> {
+    const o = await this.git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], repo);
+    if (o.code === 0 && o.stdout.trim()) return o.stdout.trim().replace(/^origin\//, "");
+    const h = await this.git(["symbolic-ref", "--short", "HEAD"], repo);
+    if (h.code === 0 && h.stdout.trim()) return h.stdout.trim();
+    for (const b of ["main", "master"]) if ((await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/${b}`], repo)).code === 0) return b;
+    return "main";
+  }
+
+  addProject(path: string): Promise<Result<Project>> {
+    return this.serial(async () => {
+      if (!isAbsolute(path)) return no("give the full path to the folder");
+      let real: string;
+      try { real = realpathSync(path); if (!statSync(real).isDirectory()) return no("that is not a folder"); } catch { return no("that folder does not exist"); }
+      const top = await this.git(["rev-parse", "--show-toplevel"], real);
+      if (top.code !== 0 || !top.stdout.trim()) return no("that folder is not a git repository");
+      let toplevel = top.stdout.trim();
+      try { toplevel = realpathSync(toplevel); } catch { /* keep git's answer */ }
+      const dup = this.projects.find((p) => p.path === toplevel);
+      if (dup) {
+        const refreshed = { ...dup, defaultBranch: await this.defaultBranch(toplevel), branches: await this.branches(toplevel) };
+        this.projects = this.projects.map((p) => (p.id === dup.id ? refreshed : p));
+        this.save();
+        return ok(refreshed);
+      }
+      const base = slug(basename(toplevel), 40, "project");
+      let id = base;
+      for (let n = 2; this.projects.some((p) => p.id === id); n++) id = `${base}-${n}`;
+      const project: Project = { id, name: basename(toplevel), path: toplevel, defaultBranch: await this.defaultBranch(toplevel), branches: await this.branches(toplevel) };
+      this.projects.push(project);
+      this.save();
+      return ok(project);
+    });
+  }
+
+  removeProject(id: string): Result<string> {
+    if (!validProjectId(id) || !this.projects.some((p) => p.id === id)) return no("no such project");
+    if (this.workspaces.some((w) => w.projectId === id && !w.archived)) return no("archive this project's workspaces first");
+    this.projects = this.projects.filter((p) => p.id !== id);
+    this.workspaces = this.workspaces.filter((w) => w.projectId !== id);
+    this.save();
+    return ok(id);
+  }
+
+  private inside(parent: string, child: string): boolean {
+    const rel = relative(parent, child);
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel) && !rel.startsWith(sep);
+  }
+
+  /** realpath-checked: is `p` strictly inside the managed root? */
+  private insideRoot(p: string): boolean {
+    try { return this.inside(realpathSync(this.root), realpathSync(p)); } catch { return false; }
+  }
+
+  createWorkspace(projectId: string, title: string, buddy: string, base?: string): Promise<Result<Workspace>> {
+    return this.serial(async () => {
+      const project = this.projects.find((p) => p.id === projectId);
+      if (!project) return no("no such project");
+      if (!title.trim()) return no("give the workspace a title");
+      if (buddy && !/^[a-z][a-z0-9-]{1,23}$/.test(buddy)) return no("that is not a buddy id");
+      const from = base?.trim() || project.defaultBranch;
+      if (!validRef(from)) return no("that base branch name is not allowed");
+      const repo = project.path;
+      const baseOk = await this.git(["rev-parse", "--verify", "--quiet", `${from}^{commit}`], repo);
+      if (baseOk.code !== 0) return no(`base branch ${from} does not exist (or the repo has no commits yet)`);
+
+      // Forget worktrees whose folders vanished, like a crashed earlier run left behind.
+      await this.git(["worktree", "prune"], repo);
+
+      const stem = slug(title);
+      let branchSlug = stem;
+      const taken = async (s: string) =>
+        (await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/belay/${s}`], repo)).code === 0 ||
+        this.workspaces.some((w) => w.projectId === projectId && !w.archived && w.path === join(this.root, projectId, `belay-${s}`)) ||
+        (existsSync(join(this.root, projectId, `belay-${s}`)) && !this.emptyDir(join(this.root, projectId, `belay-${s}`)));
+      while (await taken(branchSlug)) branchSlug = `${stem}-${randomAlnum(4)}`;
+      const branch = `belay/${branchSlug}`;
+      if (!validBranch(branch)) return no("could not make a safe branch name from that title");
+      const path = join(this.root, projectId, `belay-${branchSlug}`);
+
+      mkdirSync(join(this.root, projectId), { recursive: true, mode: 0o700 });
+      if (existsSync(path)) try { rmdirSync(path); } catch { /* not empty: taken() would have caught it */ }
+      const add = await this.git(["worktree", "add", "-b", branch, "--", path, from], repo);
+      if (add.code !== 0) {
+        // Tolerate a half-made worktree: drop what we made, and only inside the managed root.
+        await this.git(["worktree", "remove", "--force", "--", path], repo);
+        if (existsSync(path) && this.insideRoot(path)) rmSync(path, { recursive: true, force: true });
+        await this.git(["worktree", "prune"], repo);
+        await this.git(["branch", "-D", "--", branch], repo);
+        return no(firstLine(add.stderr));
+      }
+      let id = `ws-${randomAlnum(6)}`;
+      while (this.workspaces.some((w) => w.id === id)) id = `ws-${randomAlnum(6)}`;
+      let real = path;
+      try { real = realpathSync(path); } catch { /* keep */ }
+      const ws: Workspace = { id, projectId, title: title.trim().slice(0, 200), branch, base: from, path: real, buddy, createdAt: new Date().toISOString(), archived: false };
+      this.workspaces.push(ws);
+      project.branches = await this.branches(repo);
+      this.save();
+      return ok(ws);
+    });
+  }
+
+  private emptyDir(p: string): boolean { try { return readdirSync(p).length === 0; } catch { return false; } }
+
+  private live(id: string): Result<Workspace> {
+    if (!validWorkspaceId(id)) return no("no such workspace");
+    const ws = this.workspace(id);
+    if (!ws) return no("no such workspace");
+    if (ws.archived) return no("that workspace is archived");
+    if (!existsSync(ws.path)) return no("the workspace folder is missing");
+    return ok(ws);
+  }
+
+  async status(id: string): Promise<Result<WorkspaceStatus>> {
+    const w = this.live(id);
+    if (!w.ok) return w;
+    return ok(await this.statusOf(w.value));
+  }
+
+  private async statusOf(ws: Workspace): Promise<WorkspaceStatus> {
+    const cwd = ws.path;
+    const [st, ns, head, br, ab] = await Promise.all([
+      this.git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd),
+      this.git(["diff", "--numstat", "-z", "HEAD", "--"], cwd),
+      this.git(["rev-parse", "--short=7", "HEAD"], cwd),
+      this.git(["symbolic-ref", "--short", "HEAD"], cwd),
+      this.git(["rev-list", "--left-right", "--count", "@{upstream}...HEAD"], cwd),
+    ]);
+    const nums = ns.code === 0 ? parseNumstat(ns.stdout) : new Map();
+    const files: FileChange[] = st.code === 0 ? parsePorcelain(st.stdout).map((e) => {
+      if (e.status === "untracked") return { path: e.path, status: e.status, additions: this.untrackedLines(cwd, e.path), deletions: 0 };
+      const n = nums.get(e.path);
+      return { path: e.path, status: e.status, additions: n?.additions ?? 0, deletions: n?.deletions ?? 0 };
+    }) : [];
+    let ahead = 0, behind = 0;
+    if (ab.code === 0) { const [b, a] = ab.stdout.trim().split(/\s+/).map(Number); behind = b || 0; ahead = a || 0; }
+    return {
+      workspaceId: ws.id,
+      branch: br.code === 0 ? br.stdout.trim() : ws.branch,
+      head: head.code === 0 ? head.stdout.trim().slice(0, 7) : "",
+      files,
+      additions: files.reduce((s, f) => s + f.additions, 0),
+      deletions: files.reduce((s, f) => s + f.deletions, 0),
+      ahead, behind,
+    };
+  }
+
+  /** Lines in an untracked text file; 0 for binary, huge or unreadable files, and for anything that escapes the worktree. */
+  private untrackedLines(cwd: string, p: string): number {
+    try {
+      const full = join(cwd, p);
+      if (!this.inside(realpathSync(cwd), realpathSync(full))) return 0;
+      const s = statSync(full);
+      if (!s.isFile() || s.size > MAX_FILE) return 0;
+      return countLines(readFileSync(full)) ?? 0;
+    } catch { return 0; }
+  }
+
+  async diff(id: string, path?: string): Promise<Result<{ id: string; path: string; diff: string; truncated: boolean }>> {
+    const w = this.live(id);
+    if (!w.ok) return w;
+    if (path !== undefined && path !== "" && !validRelPath(path)) return no("that file path is not allowed");
+    const cwd = w.value.path;
+    const target = path || "";
+    const st = await this.git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd);
+    const entries = st.code === 0 ? parsePorcelain(st.stdout) : [];
+    const untracked = entries.filter((e) => e.status === "untracked" && (!target || e.path === target)).map((e) => e.path);
+    const tracked = target && untracked.includes(target) ? undefined : await this.git(["diff", "--no-color", "--no-ext-diff", "HEAD", "--", ...(target ? [target] : [])], cwd);
+    let out = tracked?.code === 0 ? tracked.stdout : "";
+    for (const u of untracked) {
+      if (out.length > MAX_DIFF) break;
+      if (!this.untrackedOk(cwd, u)) { out += `diff --git a/${u} b/${u}\nnew file (skipped: too large or not a regular file)\n`; continue; }
+      const r = await this.git(["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", u], cwd);
+      if (r.code === 0 || r.code === 1) out += r.stdout;
+    }
+    const truncated = out.length > MAX_DIFF;
+    return ok({ id, path: target, diff: truncated ? out.slice(0, MAX_DIFF) : out, truncated });
+  }
+
+  private untrackedOk(cwd: string, p: string): boolean {
+    try {
+      const full = join(cwd, p);
+      return this.inside(realpathSync(cwd), realpathSync(full)) && statSync(full).isFile() && statSync(full).size <= MAX_FILE;
+    } catch { return false; }
+  }
+
+  commit(id: string, message: string): Promise<Result<{ id: string; sha: string; status: WorkspaceStatus }>> {
+    return this.serial(async () => {
+      const w = this.live(id);
+      if (!w.ok) return w;
+      const msg = message.trim();
+      if (!msg) return no("write a commit message");
+      const cwd = w.value.path;
+      const name = await this.git(["config", "user.name"], cwd);
+      const email = await this.git(["config", "user.email"], cwd);
+      if (!name.stdout.trim() || !email.stdout.trim()) return no("git has no name or email set; run git config --global user.name and user.email, then try again");
+      if ((await this.statusOf(w.value)).files.length === 0) return no("there is nothing to commit");
+      const add = await this.git(["add", "-A"], cwd);
+      if (add.code !== 0) return no(firstLine(add.stderr));
+      // Never pushes: pushing speaks for you and needs the rope.
+      const c = await this.git(["commit", "-m", msg], cwd);
+      if (c.code !== 0) return no(firstLine(c.stderr || c.stdout));
+      const sha = (await this.git(["rev-parse", "--short=7", "HEAD"], cwd)).stdout.trim().slice(0, 7);
+      return ok({ id, sha, status: await this.statusOf(w.value) });
+    });
+  }
+
+  archive(id: string, removeWorktree: boolean): Promise<Result<Workspace>> {
+    return this.serial(async () => {
+      if (!validWorkspaceId(id)) return no("no such workspace");
+      const ws = this.workspace(id);
+      if (!ws) return no("no such workspace");
+      if (ws.archived) return ok(ws);
+      if (removeWorktree && existsSync(ws.path)) {
+        if (!this.insideRoot(ws.path)) return no("that folder is outside Belay's workspace folder, so Belay will not delete it");
+        const project = this.projects.find((p) => p.id === ws.projectId);
+        if (!project) return no("the project for this workspace is gone");
+        // No --force: a worktree with uncommitted work is refused by git rather than lost.
+        const r = await this.git(["worktree", "remove", "--", ws.path], project.path);
+        if (r.code !== 0) return no(firstLine(r.stderr));
+        await this.git(["worktree", "prune"], project.path);
+      }
+      ws.archived = true; // the branch is kept
+      this.save();
+      return ok(ws);
+    });
+  }
+}

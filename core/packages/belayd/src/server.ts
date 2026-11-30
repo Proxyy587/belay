@@ -9,18 +9,23 @@ import { Talk } from "./crew/talk";
 import * as M from "./tasks/machine";
 import { ENGINES } from "./engines/catalog";
 import { connectPlan, watchSignIn, type WatchOptions } from "./engines/connect";
+import { Workspaces } from "./workspaces/service";
 import { detectEngine, type Deps } from "./engines/detect";
 
 export interface ServerOptions {
   socketPath: string;
   deps: Deps;
   watch?: WatchOptions;
+  /** Where workspaces.json lives (default: the socket's folder). */
+  stateDir?: string;
+  /** Managed worktree root (default ~/.belay/worktrees). */
+  worktreeRoot?: string;
 }
 
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -32,6 +37,7 @@ export function startServer({ socketPath, deps, watch }: ServerOptions) {
   const registry = new Registry();
   const talk = new Talk(registry);
   const routines = new Routines();
+  const workspaces = new Workspaces({ stateDir: stateDir ?? dirname(socketPath), root: worktreeRoot });
   const tasks = new Map<string, Task>();
   const clients = new Set<import("bun").Socket<Conn>>();
   const watching = new Map<EngineId, AbortController>();
@@ -74,6 +80,7 @@ export function startServer({ socketPath, deps, watch }: ServerOptions) {
     const parsed = ShellRequest.safeParse({ type: env.type, ...(env.data as object | undefined) });
     if (!parsed.success) return send(s, env.id, "error", { type: "error", message: `unknown request ${env.type}` });
     const req = parsed.data;
+    const refuse = (why: string) => send(s, env.id, "workspace.refused", { type: "workspace.refused", why });
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
       case "engines.list": return send(s, env.id, "engines.list.result", { type: "engines.list.result", engines: await rows() });
@@ -126,6 +133,41 @@ export function startServer({ socketPath, deps, watch }: ServerOptions) {
           : (t.status === "needs-plan-ok" ? M.stop(t) : M.denyStep(t));
         put(next);
         return;
+      }
+      case "workspace.list": return send(s, env.id, "workspace.list.result", { type: "workspace.list.result", ...workspaces.list() });
+      case "workspace.project.add": {
+        const r = await workspaces.addProject(req.path);
+        return r.ok ? send(s, env.id, "workspace.project.add.result", { type: "workspace.project.add.result", project: r.value }) : refuse(r.why);
+      }
+      case "workspace.project.remove": {
+        const r = workspaces.removeProject(req.id);
+        return r.ok ? send(s, env.id, "workspace.project.remove.result", { type: "workspace.project.remove.result", id: r.value }) : refuse(r.why);
+      }
+      case "workspace.create": {
+        const r = await workspaces.createWorkspace(req.projectId, req.title, req.buddy, req.base);
+        if (!r.ok) return refuse(r.why);
+        send(s, env.id, "workspace.create.result", { type: "workspace.create.result", workspace: r.value });
+        return push("workspace.updated", { workspace: r.value });
+      }
+      case "workspace.status": {
+        const r = await workspaces.status(req.id);
+        return r.ok ? send(s, env.id, "workspace.status.result", { type: "workspace.status.result", status: r.value }) : refuse(r.why);
+      }
+      case "workspace.diff": {
+        const r = await workspaces.diff(req.id, req.path);
+        return r.ok ? send(s, env.id, "workspace.diff.result", { type: "workspace.diff.result", ...r.value }) : refuse(r.why);
+      }
+      case "workspace.commit": {
+        const r = await workspaces.commit(req.id, req.message);
+        if (!r.ok) return refuse(r.why);
+        send(s, env.id, "workspace.commit.result", { type: "workspace.commit.result", ...r.value });
+        return push("workspace.updated", { workspace: workspaces.workspace(req.id)! });
+      }
+      case "workspace.archive": {
+        const r = await workspaces.archive(req.id, req.removeWorktree);
+        if (!r.ok) return refuse(r.why);
+        send(s, env.id, "workspace.archive.result", { type: "workspace.archive.result", workspace: r.value });
+        return push("workspace.updated", { workspace: r.value });
       }
       case "engines.cancel": watching.get(req.id)?.abort(); return send(s, env.id, "pong", { type: "pong" });
       case "engines.signin": {

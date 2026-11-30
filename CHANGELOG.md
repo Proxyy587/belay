@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (workspaces, belayd)
+- belayd runs real git workspaces like Paradev's: add a project (repo), make a workspace (a worktree on its own `belay/<title>` branch under `~/.belay/worktrees`), read its status and diff, commit locally, archive. Never pushes. Persisted to `workspaces.json`; 12 new tests. API in `core/WORKSPACES.md`.
+
 ### Added (Base camp)
 - **Redesigned after Paradev and dusk bot:** a rail (Buddies, Tasks, Routines), two-line rows with the last message and an orange "Waiting for you", tabs for open conversations, bubbles and tool rows in the thread, a lettered A / B answer card for approvals, a big rounded composer with Ask or Task, and a dusk-style profile with Details, Tasks and Routines (switches pause a routine).
 - **Base camp window** (menu bar item, ⌘B, or the new button in the open notch's band): a crew sidebar grouped by what needs you, one buddy's conversation in the middle with its approval pinned above the box, and a details panel (tasks, schedule, about). ⌘K finds a buddy, ⌘N makes one, ⌘⌥I hides the details.

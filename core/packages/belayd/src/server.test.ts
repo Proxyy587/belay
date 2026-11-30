@@ -109,3 +109,12 @@ test("a routine is made on request, and 'run now' makes a task that still waits 
   const bad = await ask("crew.routine.create", { buddy: "ghost", goal: "x", schedule: { kind: "every", minutes: 60 } }, (m) => m.type === "crew.refused");
   expect(bad.at(-1).data.why).toContain("ghost");
 });
+
+test("workspace.list answers, and a non-repo is refused with a reason", async () => {
+  const [l] = await ask("workspace.list");
+  expect(l.type).toBe("workspace.list.result");
+  expect(l.data.projects).toEqual([]);
+  const [r] = await ask("workspace.project.add", { path: dir });
+  expect(r.type).toBe("workspace.refused");
+  expect(r.data.why).toContain("not a git repository");
+});

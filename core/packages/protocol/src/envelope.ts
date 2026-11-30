@@ -3,6 +3,7 @@ import { z } from "zod";
 import { BuddyState, Buddy, BuddyId, CrewRequest, CrewEvent } from "./crew";
 import { ConnectStep, EngineId, EngineStatus } from "./engines";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
+import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
 export type Envelope = z.infer<typeof Envelope>;
@@ -15,6 +16,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("engines.cancel"), id: EngineId }),
   ...CrewRequest.options,
   ...TaskRequest.options,
+  ...WorkspaceRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -29,5 +31,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.roster"), buddies: z.array(Buddy), states: z.record(BuddyId, BuddyState), notes: z.array(z.object({ key: z.string(), by: z.string(), text: z.string() })) }),
   ...CrewEvent.options.filter((o) => o.shape.type.value !== "crew.roster"),
   ...TaskEvent.options,
+  ...WorkspaceEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
