@@ -11,6 +11,9 @@ import { ENGINES } from "./engines/catalog";
 import { connectPlan, watchSignIn, type WatchOptions } from "./engines/connect";
 import { Workspaces } from "./workspaces/service";
 import { detectEngine, type Deps } from "./engines/detect";
+import { insightFor, realControl, type ControlRunner } from "./engines/insight";
+import type { EngineInsight } from "@belay/protocol";
+import { join } from "node:path";
 
 export interface ServerOptions {
   socketPath: string;
@@ -20,12 +23,16 @@ export interface ServerOptions {
   stateDir?: string;
   /** Managed worktree root (default ~/.belay/worktrees). */
   worktreeRoot?: string;
+  /** Talks to a CLI's control protocol for engine insight (default: really spawns it). Injected by tests. */
+  control?: ControlRunner;
+  /** How long an engine's insight is kept before it is asked again (default 30 s). */
+  insightTtlMs?: number;
 }
 
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000 }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -47,6 +54,25 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot }:
     return { status, step: connectPlan(status) };
   };
   const rows = () => Promise.all(ENGINES.map((e) => row(e.id)));
+
+  // Insight asks the CLI itself, so it is kept briefly and one question at a time per engine.
+  const probeDir = join(stateDir ?? dirname(socketPath), "probe");
+  const insightCache = new Map<EngineId, { at: number; insight: EngineInsight }>();
+  const insightRuns = new Map<EngineId, Promise<EngineInsight>>();
+  const insight = (id: EngineId, refresh: boolean): Promise<EngineInsight> => {
+    const hit = insightCache.get(id);
+    if (!refresh && hit && Date.now() - hit.at < insightTtlMs) return Promise.resolve(hit.insight);
+    const running = insightRuns.get(id);
+    if (running) return running;
+    const run = (async () => {
+      const status = (await row(id)).status;
+      const got = await insightFor(status, { ...deps, control: control ?? realControl, probeDir, now: () => new Date() });
+      insightCache.set(id, { at: Date.now(), insight: got });
+      return got;
+    })().finally(() => insightRuns.delete(id));
+    insightRuns.set(id, run);
+    return run;
+  };
   const send = (s: import("bun").Socket<Conn>, id: string, type: string, data: object) => s.write(JSON.stringify({ v: 1, id, type, data }) + "\n");
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
@@ -83,6 +109,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot }:
     const refuse = (why: string) => send(s, env.id, "workspace.refused", { type: "workspace.refused", why });
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
+      case "engines.insight": return send(s, env.id, "engines.insight.result", { type: "engines.insight.result", insight: await insight(req.id, req.refresh === true) });
       case "engines.list": return send(s, env.id, "engines.list.result", { type: "engines.list.result", engines: await rows() });
       case "crew.list":
         send(s, env.id, "crew.roster", { type: "crew.roster", ...roster() });
