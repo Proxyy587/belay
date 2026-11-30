@@ -1,8 +1,7 @@
-// The crew roster (docs/buddies.md §2a). Buddies are never made on their own: you make one, or a buddy you already have
+// The crew roster (docs/buddies.md §2a; ADR 0027: no limit on how many, and a character may repeat under a new name). Buddies are never made on their own: you make one, or a buddy you already have
 // makes one, and either way it is shown. Rules here are the whole policy, so the tests can pin them.
 import type { Autonomy, Buddy, BuddySpec, Tier } from "@belay/protocol";
 
-export const MAX_BUDDIES = 8;
 /** A buddy may make at most this many, and a buddy made by a buddy may not make any: no runaway spawning. */
 export const MAX_CHILDREN = 3;
 
@@ -28,14 +27,11 @@ export class Registry {
   private list: Buddy[] = [{ ...BEEPO }];
   get buddies(): readonly Buddy[] { return this.list; }
   get(id: string): Buddy | undefined { return this.list.find((b) => b.id === id); }
-  /** Sprites not yet taken, in catalogue order. */
-  free(): string[] { return SPRITES.filter((s) => !this.list.some((b) => b.sprite === s)); }
   children(of: string): Buddy[] { return this.list.filter((b) => b.createdBy === of); }
 
   create(by: Maker, spec: BuddySpec): Result<Buddy> {
     const maker = by === "you" ? null : this.get(by);
     if (by !== "you" && !maker) return { ok: false, why: `${by} is not on your crew` };
-    if (this.list.length >= MAX_BUDDIES) return { ok: false, why: `the crew is full (${MAX_BUDDIES})` };
     if (maker) {
       if (maker.createdBy !== "you") return { ok: false, why: `${maker.name} was made by a buddy, so it can't make more` };
       if (this.children(maker.id).length >= MAX_CHILDREN) return { ok: false, why: `${maker.name} has already made ${MAX_CHILDREN}` };
@@ -44,7 +40,6 @@ export class Registry {
     if (id.length < 2) return { ok: false, why: "give the buddy a name" };
     if (this.get(id)) return { ok: false, why: `there is already a buddy called ${id}` };
     if (!SPRITES.includes(spec.sprite as (typeof SPRITES)[number])) return { ok: false, why: `no character called ${spec.sprite}` };
-    if (this.list.some((b) => b.sprite === spec.sprite)) return { ok: false, why: `${spec.sprite} is already on your crew` };
 
     // A buddy can only hand on what it has: never more reach, never more freedom than its maker.
     const wantTiers = spec.tiers ?? ["observe"];

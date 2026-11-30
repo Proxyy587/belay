@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed (buddies are unlimited, ADR 0027)
+- belayd no longer caps the crew at 8 or allows one buddy per character: make as many as you like; a character may repeat under a new name.
+
 ### Added (plan)
 - `docs/paradev-analysis.md`: what Paradev does, what to take, where it is weak. `paradev` added to `refs.lock` (MIT).
 - `docs/workspace-plan.md`: combined plan for notch, buddy workspaces, mobile, USPs and build order. ADR 0027 accepted: buddies are unlimited named multi-agents with their own chat; free now, sign-in and paid plans later.
