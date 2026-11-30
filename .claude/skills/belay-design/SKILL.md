@@ -14,7 +14,7 @@ The rules are in `docs/design.md`. **Read it before touching UI.** What exists a
 - Inspiration only: never copy their code, assets or text (ADR 0008).
 
 ## What the references share (studied 2026-11-25, in our words)
-unfair.so, dusk.bot and joinariapp.com, captured with `agent-browser` at 1440×900. dusk bot's app was read from the local study clone in `refs/duskbot`.
+unfair.so, dusk.bot and joinariapp.com, captured in a browser at 1440×900. dusk bot's app was read from the local study clone in `refs/duskbot`.
 - **One clean sans plus one pixel moment.**
   - unfair.so: Inter body, with a bitmap serif only for the giant headline.
   - dusk bot: General Sans and Geist, with a pixel mascot as the only colour.
@@ -33,7 +33,6 @@ unfair.so, dusk.bot and joinariapp.com, captured with `agent-browser` at 1440×9
 - **Restraint.** Lowercase or sentence case, very few words, one accent, and plenty of empty space.
 
 ## Tools
-- **`agent-browser`**: look at a reference or our website (screenshots, computed fonts and colours). Setup is in its `SOURCE.md`.
 - **`frontend-design`**: new web pages only (`apps/web`, landing page, share cards). Pair it with `dusk-feel` for the look.
   - It doesn't know SwiftUI.
   - Where it conflicts with `docs/design.md` (mono uppercase status lines, `A · B` meta), `docs/design.md` wins.
