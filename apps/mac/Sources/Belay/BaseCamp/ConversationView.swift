@@ -133,6 +133,7 @@ struct ConversationPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(Tok.open, value: store.tasks.map(\.state))
         .animation(Tok.open, value: store.approvals[threadKey]?.id)
+        .onAppear { store.loadHistory(threadKey) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Conversation: \(crumb.title)")
     }
@@ -221,7 +222,7 @@ struct ConversationPanel: View {
         VStack(spacing: 10) {
             BuddyView(id: buddy.sprite, mood: .sleep, size: 72)
             Text("Nothing yet").font(BC.text(14, .medium)).foregroundStyle(Tok.ink2)
-            Text("Ask \(buddy.name) something, or switch the box to Task to give it a goal.")
+            Text("Ask \(buddy.name) something. It answers through the agent and model you pick under the box.")
                 .font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
             SuggestionChips(items: ["Plan the change before editing", "Run the tests and fix what fails", "Explain what this branch changes", "Review my uncommitted changes"]) { store.drafts[threadKey] = $0 }
                 .padding(.top, 6).frame(maxWidth: 520)
@@ -433,21 +434,8 @@ struct Composer: View {
                         .help("The most this task may spend. Leave empty if it spends nothing.")
                     }
                     Spacer(minLength: 0)
-                    if !task && threadKey.hasPrefix("ws-") { AgentPickerBar(thread: threadKey) }
-                    if running {
-                        Button { store.stopAgent(threadKey) } label: {
-                            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(BC.frame).frame(width: 11, height: 11)
-                                .frame(width: 32, height: 32).background(Circle().fill(Tok.ink)).contentShape(Circle())
-                        }
-                        .buttonStyle(.plain).bcTip("Stop", edge: .bottom).accessibilityLabel("Stop")
-                    } else {
-                        Button { send(draft) } label: {
-                            Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(BC.frame)
-                                .frame(width: 32, height: 32).background(Circle().fill(Tok.ink)).contentShape(Circle())
-                        }
-                        .buttonStyle(.plain).disabled(empty).opacity(empty ? 0.25 : 1).animation(Tok.hover, value: empty)
-                        .accessibilityLabel(task ? "Send task" : "Send")
-                    }
+                    if !task { AgentPickerBar(thread: threadKey) }
+                    BCSendButton(enabled: !empty, stop: running, label: task ? "Send task" : "Send") { if running { store.stopAgent(threadKey) } else { send(draft) } }
                 }
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)

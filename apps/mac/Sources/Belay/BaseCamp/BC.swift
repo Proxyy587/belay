@@ -18,9 +18,9 @@ import AppKit
 
     static let rRow: CGFloat = 8
     static let rCard: CGFloat = 12
-    /// Concentric with the window: macOS 26 rounds a window with a toolbar by about 26 pt (measured), and the cards sit 6 pt inside it,
-    /// so their corners are 26 − 6. Any other radius leaves a thick wedge of frame at the window's corners.
-    static let windowRadius: CGFloat = 26
+    /// Concentric with the window: a plain titled window (no toolbar) is rounded by about 16 pt on macOS 26 (measured; a toolbar makes it 26),
+    /// and the cards sit 6 pt inside it, so their corners are 16 − 6. Any other radius leaves a wedge of frame at the window's corners.
+    static let windowRadius: CGFloat = 16
     static let inset: CGFloat = 6
     static let rPanel: CGFloat = windowRadius - inset
     static var rowHeight: CGFloat { AppSettings.shared.campComfortable ? 34 : 28 }
@@ -151,5 +151,28 @@ struct BCSegmented<T: Hashable>: View {
                 .buttonStyle(.plain).accessibilityLabel(item.1).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+    }
+}
+
+/// The round send button. Disabled it is a quiet grey disc with a visible grey arrow (not a faded white one); ready it is the ink disc
+/// with a dark arrow. Stop is the same disc with a square.
+struct BCSendButton: View {
+    var size: CGFloat = 32
+    var enabled: Bool
+    var stop = false
+    var label = "Send"
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(enabled || stop ? Tok.ink : Tok.ink.opacity(0.12))
+                if stop { RoundedRectangle(cornerRadius: 3, style: .continuous).fill(BC.frame).frame(width: 11, height: 11) }
+                else { Image(systemName: "arrow.up").font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(enabled ? BC.frame : Tok.ink.opacity(0.45)) }
+            }
+            .frame(width: size, height: size).contentShape(Circle())
+        }
+        .buttonStyle(.plain).disabled(!enabled && !stop)
+        .animation(Tok.hover, value: enabled)
+        .bcTip(stop ? "Stop" : label, edge: .bottom).accessibilityLabel(stop ? "Stop" : label)
     }
 }

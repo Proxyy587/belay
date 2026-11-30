@@ -93,6 +93,23 @@ struct AgentEventDTO: Decodable, Equatable {
     let reason: String?         // end | cancelled | error
     let message: String?
 }
+/// One saved line of a conversation, replayed after a restart.
+struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String }
+struct TranscriptLineDTO: Decodable, Equatable { let role: String; let text: String; let steps: [TranscriptStepDTO] }
+private struct HistoryData: Decodable { let workspaceId: String; let lines: [TranscriptLineDTO] }
+
+/// An agent you added by command, with the models and modes it said it has.
+struct CustomOptionDTO: Decodable, Equatable, Identifiable { let id: String; let name: String }
+struct CustomAgentDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let command: [String]
+    let resume: Bool
+    let models: [CustomOptionDTO]
+    let modes: [CustomOptionDTO]
+    let checkedAt: String
+}
+private struct CustomData: Decodable { let agents: [CustomAgentDTO] }
 private struct AgentEventData: Decodable { let workspaceId: String; let event: AgentEventDTO }
 private struct AgentRefusedData: Decodable { let workspaceId: String; let why: String }
 
@@ -270,6 +287,12 @@ final class CoreLink: ObservableObject {
     /// An agent's events and refusals go to whoever shows the conversation (the chat store); the link only decodes and forwards.
     var onAgentEvent: ((String, AgentEventDTO) -> Void)?
     var onAgentRefused: ((String, String) -> Void)?
+    /// A thread's saved conversation, to put back when the app starts again.
+    var onAgentHistory: ((String, [TranscriptLineDTO]) -> Void)?
+    /// Agents you added by command (Settings → Agents), why the last add failed, and whether one is being checked now.
+    @Published private(set) var customAgents: [CustomAgentDTO] = []
+    @Published var customNotice: String?
+    @Published private(set) var customBusy = false
     @Published private(set) var insights: [String: EngineInsightDTO] = [:]
     @Published private(set) var insightLoading: Set<String> = []
     /// The crew as the core last reported it (beepo alone until you make a buddy), and the tasks it holds.
@@ -349,6 +372,8 @@ final class CoreLink: ObservableObject {
             refresh()
             request("crew.list")
             request("workspace.list")
+            request("agents.custom.list")
+            setAgentLimit(AppSettings.shared.agentLimit)
         } else if attempt < 20 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.connect(attempt: attempt + 1) }
         } else {
@@ -420,12 +445,30 @@ final class CoreLink: ObservableObject {
     }
     // MARK: agents (the core runs them; these only ask)
 
-    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?) {
+    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil) {
         var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text]
         if let model { d["model"] = model }
         if let mode { d["mode"] = mode }
+        if let effort { d["effort"] = effort }
         request("agent.send", d)
     }
+    /// The saved conversation of a thread (a workspace's id or a buddy's), so it is there after a restart.
+    func agentHistory(_ thread: String) { request("agent.history", ["workspaceId": thread]) }
+    func setAgentLimit(_ n: Int) { request("agent.limit", ["max": min(16, max(1, n))]) }
+
+    func addCustomAgent(name: String, command: String) {
+        customNotice = nil
+        customBusy = true
+        request("agents.custom.add", ["name": name, "command": command])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.customBusy = false }
+    }
+    func refreshCustomAgent(_ id: String) {
+        customNotice = nil
+        customBusy = true
+        request("agents.custom.refresh", ["id": id])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.customBusy = false }
+    }
+    func removeCustomAgent(_ id: String) { request("agents.custom.remove", ["id": id]) }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
 
@@ -472,6 +515,12 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<AgentEventData>.self, from: data) { onAgentEvent?(r.data.workspaceId, r.data.event) }
         case "agent.refused":
             if let r = try? dec.decode(Reply<AgentRefusedData>.self, from: data) { onAgentRefused?(r.data.workspaceId, r.data.why) }
+        case "agent.history.result":
+            if let r = try? dec.decode(Reply<HistoryData>.self, from: data) { onAgentHistory?(r.data.workspaceId, r.data.lines) }
+        case "agents.custom.result":
+            if let r = try? dec.decode(Reply<CustomData>.self, from: data) { customAgents = r.data.agents; customBusy = false }
+        case "agents.custom.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { customNotice = r.data.why; customBusy = false }
         case "engines.insight.result":
             if let r = try? dec.decode(Reply<InsightData>.self, from: data) {
                 insights[r.data.insight.id] = r.data.insight

@@ -88,11 +88,13 @@ struct AgentsPage: View {
             } else if accounts.engines.isEmpty {
                 SGroup { SRow(title: "Checking…") { ProgressView().controlSize(.small) } }
             } else {
+                ChatAgentGroup()
                 if !installed.isEmpty {
                     SGroup(title: "Installed") {
                         ForEach(installed) { r in AgentRowButton(row: r, insight: accounts.insights[r.id]) { withAnimation(Tok.hover) { nav.agentId = r.id } } }
                     }
                 }
+                CustomAgentsGroup()
                 if !missing.isEmpty {
                     SGroup(title: "Not installed") { ForEach(missing) { r in MissingAgentRow(row: r) } }
                 }
@@ -245,5 +247,76 @@ private struct AgentDetail: View {
                 }
             }
         }
+    }
+}
+
+
+/// Which agent answers new chats. The box under a prompt lists only this agent's models; this is where you switch agents.
+private struct ChatAgentGroup: View {
+    @ObservedObject private var prefs = AgentPrefs.shared
+    @ObservedObject private var core = CoreLink.shared
+
+    var body: some View {
+        let agents = prefs.usable
+        let current = Binding<String>(get: { prefs.defaultAgent ?? "" }, set: { prefs.setDefaultAgent($0) })
+        SGroup(title: "Chat", footer: "New chats use this agent. A chat already started keeps its own. Agents that are not installed or signed in are not offered.") {
+            SRow(title: "Agent for new chats", detail: agents.isEmpty ? "No agent can chat yet: install and sign in to one below." : nil) {
+                if !agents.isEmpty { BCDropdown(options: agents.map { ($0.id, $0.name) }, selection: current, width: 200) }
+            }
+            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. Extra messages wait for a free place.") {
+                LimitStepper()
+            }
+        }
+    }
+}
+
+private struct LimitStepper: View {
+    @ObservedObject private var settings = AppSettings.shared
+    var body: some View {
+        HStack(spacing: 4) {
+            BCIconButton(symbol: "minus", label: "Fewer", size: 26) { settings.agentLimit = max(1, settings.agentLimit - 1) }
+            Text("\(settings.agentLimit)").font(BC.mono(13)).foregroundStyle(Tok.ink).frame(width: 28)
+            BCIconButton(symbol: "plus", label: "More", size: 26) { settings.agentLimit = min(16, settings.agentLimit + 1) }
+        }
+    }
+}
+
+/// Agents you add by name and command. Belay runs the command to check it speaks ACP and reads its models; it installs nothing.
+private struct CustomAgentsGroup: View {
+    @ObservedObject private var core = CoreLink.shared
+    @State private var name = ""
+    @State private var command = ""
+
+    private var canAdd: Bool { !core.customBusy && !name.trimmingCharacters(in: .whitespaces).isEmpty && !command.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var body: some View {
+        SGroup(title: "Your own agents", footer: "Any agent that speaks the Agent Client Protocol over stdio, such as `opencode acp`. Belay starts the command once to check it and ask for its models, and stores only the name and the command.") {
+            ForEach(core.customAgents) { a in
+                SRow(title: a.name, detail: a.command.joined(separator: " ") + " · \(a.models.count) models") {
+                    HStack(spacing: 8) {
+                        chip(core.customBusy ? "Asking…" : "Refresh") { core.refreshCustomAgent(a.id) }
+                        chip("Remove") { core.removeCustomAgent(a.id) }
+                    }
+                }
+            }
+            SRow(title: "Add an agent") {
+                HStack(spacing: 8) {
+                    field("Name", text: $name, width: 120)
+                    field("Command, e.g. my-agent acp", text: $command, width: 220)
+                    chip(core.customBusy ? "Checking…" : "Add") {
+                        core.addCustomAgent(name: name, command: command)
+                    }
+                    .opacity(canAdd ? 1 : 0.4).allowsHitTesting(canAdd)
+                }
+            }
+            if let n = core.customNotice { SRow(title: n) { EmptyView() }.foregroundStyle(Tok.warning) }
+        }
+        .onChange(of: core.customAgents.count) { _, _ in if core.customNotice == nil { name = ""; command = "" } }
+    }
+
+    private func field(_ title: String, text: Binding<String>, width: CGFloat) -> some View {
+        TextField(title, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+            .padding(.horizontal, 10).frame(width: width, height: 28)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
     }
 }

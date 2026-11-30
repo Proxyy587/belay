@@ -97,6 +97,8 @@ final class BuddyStore: ObservableObject {
     @Published private(set) var approvals: [String: AgentApproval] = [:]
     /// The assistant message being written in each conversation, so streamed text lands in one bubble.
     private var openLine: [String: UUID] = [:]
+    /// Threads whose saved conversation was already asked for.
+    private var historyAsked: Set<String> = []
     @Published private(set) var isDemo = false
     private var link: AnyCancellable?
     private var refusalLink: AnyCancellable?
@@ -112,7 +114,7 @@ final class BuddyStore: ObservableObject {
     /// The buddy as it should look right now: one with a task waiting on you is waiting on you, whatever else it reports.
     func shown(_ e: BuddyEntry) -> BuddyEntry {
         // A real agent working for this buddy in one of its workspaces: waiting on you beats working.
-        let mine = WorkspaceStore.shared.workspaces.filter { $0.buddy == e.id }.map(\.id)
+        let mine = WorkspaceStore.shared.workspaces.filter { $0.buddy == e.id }.map(\.id) + [e.id]   // its workspaces, and a chat with the buddy itself
         if mine.contains(where: { approvals[$0] != nil }) { var out = e; out.state = .waiting; out.detail = "needs your ok"; return out }
         if mine.contains(where: { agentRunning.contains($0) }) { var out = e; out.state = .working; return out }
         guard let t = tasks.first(where: { $0.buddy == e.id && $0.state.needsYou }) else { return e }
@@ -146,6 +148,7 @@ final class BuddyStore: ObservableObject {
     func attach(_ core: CoreLink) {
         core.onAgentEvent = { [weak self] ws, e in self?.agentEvent(ws, e) }
         core.onAgentRefused = { [weak self] ws, why in self?.agentRefused(ws, why) }
+        core.onAgentHistory = { [weak self] key, lines in self?.restore(key, lines) }
         link = core.$buddies.sink { [weak self] list in
             guard let self, !self.isDemo, !list.isEmpty else { return }
             self.apply(roster: list)
@@ -232,11 +235,11 @@ final class BuddyStore: ObservableObject {
         threads[key, default: []].append(ChatLine(from: nil, text: text))
         openLine[key] = nil
         guard !isDemo else { return }
-        if let pick, pick.canChat, key.hasPrefix("ws-") {
+        if let pick, pick.canChat, key.hasPrefix("ws-") || buddy(key) != nil {
             agentRunning.insert(key)
-            CoreLink.shared.agentSend(workspace: key, engine: pick.engine, text: text, model: pick.model, mode: pick.mode)
+            CoreLink.shared.agentSend(workspace: key, engine: pick.engine, text: text, model: pick.model, mode: pick.mode, effort: pick.effort)
         } else {
-            threads[key, default: []].append(ChatLine(from: buddyID, text: "No agent is picked. Choose Claude Code or OpenCode under the box (install one in Settings, Agents), and I'll answer."))
+            threads[key, default: []].append(ChatLine(from: buddyID, text: "No agent is picked. Choose a model under the box (install an agent in Settings, Agents), and I'll answer."))
         }
     }
 
@@ -258,11 +261,31 @@ final class BuddyStore: ObservableObject {
     /// The assistant message being written, started if there is none.
     private func openMessage(_ key: String) -> Int {
         if let i = lineIndex(key) { return i }
-        let who = WorkspaceStore.shared.workspace(key)?.buddy ?? ""
-        let line = ChatLine(from: who.isEmpty ? "beepo" : who, text: "")
+        let line = ChatLine(from: owner(of: key), text: "")
         threads[key, default: []].append(line)
         openLine[key] = line.id
         return threads[key]!.count - 1
+    }
+
+    /// Who speaks in a thread: the buddy a workspace belongs to, or the buddy itself when you talk to it directly.
+    func owner(of key: String) -> String {
+        if let w = WorkspaceStore.shared.workspace(key), buddy(w.buddy) != nil { return w.buddy }
+        return buddy(key) != nil ? key : "beepo"
+    }
+
+    /// Ask the engine for what was said here before, once per thread per run of the app.
+    func loadHistory(_ key: String) {
+        guard !isDemo, threads[key]?.isEmpty ?? true, historyAsked.insert(key).inserted else { return }
+        CoreLink.shared.agentHistory(key)
+    }
+
+    /// Put a saved conversation back, unless something has already been said here since.
+    private func restore(_ key: String, _ lines: [TranscriptLineDTO]) {
+        guard threads[key]?.isEmpty ?? true, !lines.isEmpty else { return }
+        let who = owner(of: key)
+        threads[key] = lines.map { l in
+            ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status) })
+        }
     }
 
     func agentEvent(_ key: String, _ e: AgentEventDTO) {
@@ -294,8 +317,7 @@ final class BuddyStore: ObservableObject {
             approvals[key] = nil
             openLine[key] = nil
             if e.reason == "error" {
-                let who = WorkspaceStore.shared.workspace(key)?.buddy ?? ""
-                threads[key, default: []].append(ChatLine(from: who.isEmpty ? "beepo" : who, text: "I couldn't finish. " + (e.message ?? "The agent stopped.")))
+                threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I couldn't finish. " + (e.message ?? "The agent stopped.")))
             }
         default: break // started and thought: shown later
         }
@@ -303,8 +325,7 @@ final class BuddyStore: ObservableObject {
 
     func agentRefused(_ key: String, _ why: String) {
         agentRunning.remove(key)
-        let who = WorkspaceStore.shared.workspace(key)?.buddy ?? ""
-        threads[key, default: []].append(ChatLine(from: who.isEmpty ? "beepo" : who, text: "I can't do that yet: \(why)."))
+        threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I can't do that yet: \(why)."))
     }
 
     /// Hands the goal to the core as a task. Nothing runs until the plan comes back and you approve it.

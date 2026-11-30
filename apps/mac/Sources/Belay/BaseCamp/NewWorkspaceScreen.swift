@@ -72,12 +72,7 @@ struct NewWorkspaceScreen: View {
                 .help("Which buddy does it")
                 Spacer(minLength: 0)
                 AgentPickerBar(thread: nil)
-                Button(action: submit) {
-                    Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(BC.frame)
-                        .frame(width: 30, height: 30).background(Circle().fill(Tok.ink)).contentShape(Circle())
-                }
-                .buttonStyle(.plain).disabled(!canSend).opacity(canSend ? 1 : 0.25)
-                .accessibilityLabel("Create workspace")
+                BCSendButton(size: 30, enabled: canSend, label: "Create workspace", action: submit)
             }
         }
         .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)

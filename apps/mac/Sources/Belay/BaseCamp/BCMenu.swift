@@ -13,6 +13,10 @@ struct BCMenuItem: Identifiable, Equatable {
     var checked = false
     var destructive = false
     var divider = false
+    /// A small label over a group of rows. Not clickable.
+    var header = false
+    /// Choosing it does not close the menu: the caller shows the menu again with something changed ("Show all").
+    var keepsOpen = false
 
     static var line: BCMenuItem { BCMenuItem(id: UUID().uuidString, title: "", divider: true) }
 }
@@ -40,7 +44,9 @@ final class BCMenuHost: ObservableObject {
 
     func show(anchor: CGRect, items: [BCMenuItem], trailing: Bool = false, minWidth: CGFloat = 0, pick: @escaping (String) -> Void) {
         tip = nil
-        withAnimation(Tok.reveal) { presented = Presented(anchor: anchor, items: items, trailing: trailing, minWidth: minWidth, pick: pick) }
+        let next = Presented(anchor: anchor, items: items, trailing: trailing, minWidth: minWidth, pick: pick)
+        // A menu already open is replaced where it stands, without growing in again.
+        if presented != nil { presented = next } else { withAnimation(Tok.reveal) { presented = next } }
     }
 
     func dismiss() { withAnimation(Tok.hover) { presented = nil } }
@@ -95,7 +101,7 @@ struct BCMenuLayer: View {
 
     private func menu(_ m: BCMenuHost.Presented, in size: CGSize) -> some View {
         let width = max(m.minWidth, m.anchor.width, 190)
-        let rows = m.items.reduce(0) { $0 + ($1.divider ? 9 : 30) }
+        let rows = m.items.reduce(0) { $0 + ($1.divider ? 9 : $1.header ? 26 : 30) }
         let full = CGFloat(rows) + 12
         // A long list (an agent with dozens of models) scrolls instead of running off the window.
         let height = min(full, max(120, size.height - 40))
@@ -106,7 +112,8 @@ struct BCMenuLayer: View {
         let list = VStack(alignment: .leading, spacing: 2) {
             ForEach(m.items) { item in
                 if item.divider { Rectangle().fill(BC.line).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6) }
-                else { BCMenuRow(item: item) { host.dismiss(); m.pick(item.id) } }
+                else if item.header { Text(item.title).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3).padding(.horizontal, 8).frame(height: 24, alignment: .bottomLeading).accessibilityAddTraits(.isHeader) }
+                else { BCMenuRow(item: item) { if !item.keepsOpen { host.dismiss() }; m.pick(item.id) } }
             }
         }
         return Group {
