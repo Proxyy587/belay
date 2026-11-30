@@ -47,9 +47,11 @@ struct NewBuddyForm: View {
     @State private var job = ""
     @State private var face: BuddyID?
     @State private var reach: Set<String> = ["observe"]
+    @State private var typed = false
 
-    private var chosen: BuddyID? { face ?? store.freeCharacters.first }
-    private var valid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty && chosen != nil }
+    /// Every one of the 15 characters is on offer, however many buddies there are (ADR 0027): a repeat gets a new name.
+    private var chosen: BuddyID { face ?? store.nextCharacter }
+    private var valid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private let levels: [(key: String, title: String, help: String)] = [
         ("observe", "Look", "Can see your screen and read what's open"),
@@ -67,7 +69,7 @@ struct NewBuddyForm: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Tok.s1) {
-                    ForEach(store.freeCharacters) { c in
+                    ForEach(BuddyID.allCases) { c in
                         Button { withAnimation(Tok.hover) { face = c } } label: {
                             BuddyView(id: c, size: 28).padding(5)
                                 .background(Circle().fill(chosen == c ? Tok.hoverFill : .clear))
@@ -77,9 +79,11 @@ struct NewBuddyForm: View {
                 }
             }
             HStack(spacing: Tok.s2) {
-                BuddyField(placeholder: "Name", text: $name)
+                BuddyField(placeholder: "Name", text: Binding(get: { name }, set: { name = $0; typed = true }))
                 BuddyField(placeholder: "What it does", text: $job, onSubmit: create)
             }
+            .onAppear { name = store.suggestedName(for: chosen) }
+            .onChange(of: face) { _, _ in if !typed { name = store.suggestedName(for: chosen) } }
             HStack(spacing: Tok.s1) {
                 Text("Can").font(Tok.meta).foregroundStyle(Tok.ink3).padding(.trailing, Tok.s1)
                 ForEach(levels, id: \.key) { l in
@@ -96,8 +100,8 @@ struct NewBuddyForm: View {
     }
 
     private func create() {
-        guard valid, let c = chosen else { return }
-        store.create(name: name, job: job, character: c, reach: TierOrder.keys.filter { reach.contains($0) })
+        guard valid else { return }
+        store.create(name: name, job: job, character: chosen, reach: TierOrder.keys.filter { reach.contains($0) })
         close()
     }
 }
@@ -143,7 +147,7 @@ struct TaskRow: View {
             }
         }
         HStack(alignment: .top, spacing: Tok.s2) {
-            BuddyView(id: t.buddy, style: .smooth, mood: t.state == .done ? .happy : .idle, size: 22, eyeColor: t.state == .running ? Tok.live : nil).padding(.top, 2)
+            BuddyView(id: store.sprite(of: t.buddy), style: .smooth, mood: t.state == .done ? .happy : .idle, size: 22, eyeColor: t.state == .running ? Tok.live : nil).padding(.top, 2)
             if compact {
                 VStack(alignment: .leading, spacing: Tok.s1) { text; TaskActions(store: store, task: t) }
             } else {

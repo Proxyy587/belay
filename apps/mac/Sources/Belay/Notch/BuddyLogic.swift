@@ -144,3 +144,37 @@ enum RoutineRepeat: String, CaseIterable, Sendable {
     }
     var needsTime: Bool { self != .hourly }
 }
+
+/// Faces and names for a crew of any size (ADR 0027): the 15 characters cycle, and a character that comes round again
+/// gets the next free name from its own pool, never a number.
+extension BuddyLogic {
+    /// The 15 characters, in the order the new-buddy form offers them (brand/buddies/buddies.json).
+    static let characters = ["beepo", "sprout", "willo", "pip", "gloop", "barnaby", "fig", "poko", "crush", "fizz", "otto", "bram", "breeze", "ziggy", "toby"]
+
+    private static let namePools: [String: [String]] = [
+        "beepo": ["beepo", "blip", "bleep", "boop"], "sprout": ["sprout", "bramble", "clover", "fern"],
+        "willo": ["willo", "wren", "sage", "reed"], "pip": ["pip", "pebble", "dot", "bean"],
+        "gloop": ["gloop", "blob", "dew", "jelly"], "barnaby": ["barnaby", "bruno", "tuck", "bear"],
+        "fig": ["fig", "plum", "olive", "date"], "poko": ["poko", "pogo", "kiko", "momo"],
+        "crush": ["crush", "grit", "pepper", "rusty"], "fizz": ["fizz", "bubble", "soda", "pop"],
+        "otto": ["otto", "orbit", "ozzy", "odie"], "bram": ["bram", "brick", "flint", "slate"],
+        "breeze": ["breeze", "gust", "zephyr", "drift"], "ziggy": ["ziggy", "zag", "zap", "zippy"],
+        "toby": ["toby", "tobias", "tank", "tumble"],
+    ]
+
+    static var namePoolsAreUnique: Bool { let all = namePools.values.flatMap { $0 }; return all.count == Set(all).count && Set(namePools.keys) == Set(characters) }
+
+    /// The character the next buddy gets when you don't choose: 1st is beepo, then round the cast and back again.
+    static func nextCharacter(count: Int) -> String { characters[((count % characters.count) + characters.count) % characters.count] }
+
+    /// A name for a new buddy of this character: its own name if free, else the next from its pool. Only when the whole
+    /// pool is taken does a number follow the name.
+    static func suggestName(character: String, taken: [String]) -> String {
+        let used = Set(taken.map { $0.lowercased() })
+        let pool = namePools[character] ?? [character]
+        if let free = pool.first(where: { !used.contains($0) }) { return free }
+        var n = 2
+        while used.contains("\(pool[0]) \(n)") { n += 1 }
+        return "\(pool[0]) \(n)"
+    }
+}

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Changed (buddies are unlimited, ADR 0027)
+- The notch keys buddies by name, not by character: the new-buddy form offers all 15 faces, suggests the next free name from that character's pool (sprout, then bramble, clover...), and the crew can be any size.
 - belayd no longer caps the crew at 8 or allows one buddy per character: make as many as you like; a character may repeat under a new name.
 
 ### Added (plan)

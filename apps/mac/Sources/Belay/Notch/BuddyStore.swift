@@ -5,10 +5,10 @@ import SwiftUI
 // reported. Until the core is connected, `--buddies-demo` fills this in memory with sample data, like `--calendar-demo`.
 
 struct BuddyEntry: Identifiable, Equatable {
-    /// The character. Each is on the crew at most once, so it is also the buddy's identity in the shell.
-    let id: BuddyID
-    /// The core's id for this buddy (the name as a slug); what requests carry.
-    var key: String = ""
+    /// The core's id for this buddy (the name as a slug): its identity everywhere in the shell (ADR 0027).
+    let id: String
+    /// The face. Characters repeat once there are more than 15 buddies, so this is never an identity.
+    var sprite: BuddyID
     /// You, or the buddy that made this one (never made on its own, docs/buddies.md §2a).
     var madeBy: String = "you"
     var name: String
@@ -24,8 +24,8 @@ struct ChatStep: Equatable, Identifiable {
 
 struct ChatLine: Identifiable, Equatable {
     let id = UUID()
-    /// nil is you.
-    var from: BuddyID?
+    /// The buddy's id; nil is you.
+    var from: String?
     var text: String
     var steps: [ChatStep] = []
 }
@@ -39,7 +39,7 @@ struct TaskStepEntry: Identifiable, Equatable {
 
 struct TaskEntry: Identifiable, Equatable {
     let id: String
-    var buddy: BuddyID
+    var buddy: String
     var goal: String
     var state: TaskRunState
     var steps: [TaskStepEntry]
@@ -55,7 +55,7 @@ struct TaskEntry: Identifiable, Equatable {
 
 struct RoutineEntry: Identifiable, Equatable {
     let id: String
-    var buddy: BuddyID
+    var buddy: String
     var goal: String
     /// "weekdays 08:30" (from the core's `describe`).
     var when: String
@@ -70,9 +70,9 @@ final class BuddyStore: ObservableObject {
     /// made it; none appears on its own.
     @Published private(set) var buddies: [BuddyEntry] = [BuddyStore.beepo]
     @Published private(set) var routines: [RoutineEntry] = []
-    @Published private(set) var threads: [BuddyID: [ChatLine]] = [:]
+    @Published private(set) var threads: [String: [ChatLine]] = [:]
     @Published private(set) var tasks: [TaskEntry] = []
-    @Published var selected: BuddyID? = .beepo
+    @Published var selected: String? = "beepo"
     @Published var draft = ""
     /// Why the last attempt was refused, in the core's words (a full crew, a limit): shown until the next try.
     @Published var notice: String?
@@ -82,15 +82,18 @@ final class BuddyStore: ObservableObject {
     private var taskLink: AnyCancellable?
     private var routineLink: AnyCancellable?
 
-    static let beepo = BuddyEntry(id: .beepo, key: "beepo", name: "beepo", job: "routes what you ask", state: .idle, detail: nil)
-    static let maxBuddies = 8
+    static let beepo = BuddyEntry(id: "beepo", sprite: .beepo, name: "beepo", job: "routes what you ask", state: .idle, detail: nil)
 
     var hasBuddies: Bool { !buddies.isEmpty }
     var current: BuddyEntry? { buddies.first { $0.id == selected } ?? buddies.first }
-    func thread(_ id: BuddyID) -> [ChatLine] { threads[id] ?? [] }
-    /// Characters not yet on the crew, in catalogue order: the faces the new-buddy form offers.
-    var freeCharacters: [BuddyID] { BuddyID.allCases.filter { c in !buddies.contains { $0.id == c } } }
-    var canAddBuddy: Bool { buddies.count < Self.maxBuddies }
+    func thread(_ id: String) -> [ChatLine] { threads[id] ?? [] }
+    func buddy(_ id: String) -> BuddyEntry? { buddies.first { $0.id == id } }
+    /// The face of the buddy with this id (beepo's if it has gone).
+    func sprite(of id: String) -> BuddyID { buddy(id)?.sprite ?? .beepo }
+    /// The face the next buddy gets unless you pick: the cast cycles, so the crew can be any size (ADR 0027).
+    var nextCharacter: BuddyID { BuddyID(rawValue: BuddyLogic.nextCharacter(count: buddies.count)) ?? .beepo }
+    /// A name for a new buddy with this face: its own, or the next one in its pool.
+    func suggestedName(for c: BuddyID) -> String { BuddyLogic.suggestName(character: c.rawValue, taken: buddies.map(\.name)) }
     var activeTasks: [TaskEntry] { tasks.filter { $0.state.isActive } }
     var needsYouCount: Int { tasks.filter { $0.state.needsYou }.count }
     var taskSummary: String {
@@ -100,7 +103,7 @@ final class BuddyStore: ObservableObject {
         return a == 0 ? "none running" : "\(a) running"
     }
 
-    func select(_ id: BuddyID) { selected = id }
+    func select(_ id: String) { selected = id }
 
     /// Follows what the core reports: the roster, the tasks and its refusals. The core decides, the shell shows.
     func attach(_ core: CoreLink) {
@@ -116,8 +119,8 @@ final class BuddyStore: ObservableObject {
         routineLink = core.$routines.sink { [weak self] list in
             guard let self, !self.isDemo else { return }
             self.routines = list.compactMap { r in
-                guard let b = self.buddies.first(where: { $0.key == r.buddy }) else { return nil }
-                return RoutineEntry(id: r.id, buddy: b.id, goal: r.goal, when: r.when, next: r.next, paused: r.paused)
+                guard self.buddies.contains(where: { $0.id == r.buddy }) else { return nil }
+                return RoutineEntry(id: r.id, buddy: r.buddy, goal: r.goal, when: r.when, next: r.next, paused: r.paused)
             }
         }
         taskLink = core.$tasks.sink { [weak self] list in
@@ -129,15 +132,15 @@ final class BuddyStore: ObservableObject {
     private func apply(roster: [BuddyDTO]) {
         let old = Dictionary(uniqueKeysWithValues: buddies.map { ($0.id, $0) })
         buddies = roster.compactMap { b in
-            guard let id = BuddyID(rawValue: b.sprite) else { return nil }
-            return BuddyEntry(id: id, key: b.id, madeBy: b.createdBy, name: b.name, job: b.job, state: old[id]?.state ?? .idle, detail: old[id]?.detail)
+            guard let face = BuddyID(rawValue: b.sprite) else { return nil }
+            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail)
         }
         if let s = selected, !buddies.contains(where: { $0.id == s }) { selected = buddies.first?.id }
     }
 
     private func entry(_ t: TaskDTO) -> TaskEntry? {
-        guard let b = buddies.first(where: { $0.key == t.buddy }) else { return nil }
-        return TaskEntry(id: t.id, buddy: b.id, goal: t.goal, state: TaskRunState(rawValue: t.status) ?? .failed,
+        guard buddies.contains(where: { $0.id == t.buddy }) else { return nil }
+        return TaskEntry(id: t.id, buddy: t.buddy, goal: t.goal, state: TaskRunState(rawValue: t.status) ?? .failed,
                          steps: t.steps.map { TaskStepEntry(id: $0.id, label: $0.label, kind: $0.kind, status: $0.status) },
                          moved: t.moved, maxMoney: t.limits.maxMoney, currency: t.limits.currency, note: t.note)
     }
@@ -147,28 +150,43 @@ final class BuddyStore: ObservableObject {
         notice = nil
         let clean = name.trimmingCharacters(in: .whitespaces)
         if isDemo {
-            guard canAddBuddy, !clean.isEmpty else { return }
-            buddies.append(BuddyEntry(id: character, key: clean.lowercased(), name: clean, job: job, state: .idle, detail: nil))
-            selected = character
+            guard !clean.isEmpty else { return }
+            let key = Self.slug(clean)
+            guard !buddies.contains(where: { $0.id == key }) else { notice = "there is already a buddy called \(key)"; return }
+            buddies.append(BuddyEntry(id: key, sprite: character, name: clean, job: job, state: .idle, detail: nil))
+            selected = key
             return
         }
         CoreLink.shared.createBuddy(name: clean, sprite: character.rawValue, job: job, tiers: reach)
-        selected = character
+        selected = Self.slug(clean)
     }
 
-    func remove(_ id: BuddyID) {
-        guard let b = buddies.first(where: { $0.id == id }), b.id != .beepo else { return }
-        if isDemo { buddies.removeAll { $0.id == id }; if selected == id { selected = .beepo } }
-        else { CoreLink.shared.removeBuddy(b.key) }
+    /// The core's id for a name (`slug` in registry.ts): lowercase, runs of other characters become one dash, 24 at most.
+    static func slug(_ name: String) -> String {
+        let dashed = name.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber) ? String($0) : "-" }.joined()
+        let parts = dashed.split(separator: "-", omittingEmptySubsequences: true)
+        return String(parts.joined(separator: "-").prefix(24)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    }
+
+    func remove(_ id: String) {
+        guard id != "beepo", buddies.contains(where: { $0.id == id }) else { return }
+        if isDemo { buddies.removeAll { $0.id == id }; if selected == id { selected = "beepo" } }
+        else { CoreLink.shared.removeBuddy(id) }
     }
 
     /// Your line goes into the thread. Delivering it to a buddy's engine is the runtime's job, which isn't built yet: until it
     /// is, the buddy says so instead of pretending.
     func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let id = current?.id else { return }
-        threads[id, default: []].append(ChatLine(from: nil, text: text))
+        guard let id = current?.id else { return }
+        send(to: id, text: draft)
         draft = ""
+    }
+
+    /// The same, for any buddy: Base camp keeps a draft per buddy window.
+    func send(to id: String, text raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, buddy(id) != nil else { return }
+        threads[id, default: []].append(ChatLine(from: nil, text: text))
         if !isDemo {
             threads[id, default: []].append(ChatLine(from: id, text: "I can't answer yet: the engine runtime isn't built. I kept your message."))
         }
@@ -176,14 +194,19 @@ final class BuddyStore: ObservableObject {
 
     /// Hands the goal to the core as a task. Nothing runs until the plan comes back and you approve it.
     func startTask(goal: String, limit: Double?) {
+        guard let b = current else { return }
+        startTask(for: b.id, goal: goal, limit: limit)
+    }
+
+    func startTask(for id: String, goal: String, limit: Double?) {
         let text = goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let b = current else { return }
+        guard !text.isEmpty, let b = buddy(id) else { return }
         notice = nil
         if isDemo {
             tasks.insert(TaskEntry(id: "demo\(tasks.count)", buddy: b.id, goal: text, state: .planning, steps: [], moved: 0, maxMoney: limit, currency: nil,
                                    note: "Demo: nothing plans or runs here."), at: 0)
         } else {
-            CoreLink.shared.createTask(buddy: b.key, goal: text, maxMoney: limit)
+            CoreLink.shared.createTask(buddy: b.id, goal: text, maxMoney: limit)
         }
     }
 
@@ -217,7 +240,7 @@ final class BuddyStore: ObservableObject {
             routines.append(RoutineEntry(id: "demo-r\(routines.count + 1)", buddy: b.id, goal: text,
                                          when: every == .hourly ? "every hour" : "\(every == .daily ? "daily" : "weekdays") \(time)", next: nil, paused: false))
         } else {
-            CoreLink.shared.createRoutine(buddy: b.key, goal: text, schedule: every.schedule(time: time))
+            CoreLink.shared.createRoutine(buddy: b.id, goal: text, schedule: every.schedule(time: time))
         }
     }
 
@@ -226,47 +249,52 @@ final class BuddyStore: ObservableObject {
         isDemo = true
         let now = Date()
         buddies = [
-            BuddyEntry(id: .pip, name: "pip", job: "errands on your Mac", state: .waiting, detail: "open Mail"),
-            BuddyEntry(id: .sprout, name: "sprout", job: "code in your repos", state: .working, detail: "running tests"),
-            BuddyEntry(id: .beepo, name: "beepo", job: "routes your asks", state: .idle, detail: nil),
-            BuddyEntry(id: .willo, name: "willo", job: "research with sources", state: .done, detail: "4 sources"),
-            BuddyEntry(id: .otto, name: "otto", job: "inbox and calendar", state: .idle, detail: nil),
-            BuddyEntry(id: .fizz, name: "fizz", job: "music", state: .paused, detail: nil),
+            BuddyEntry(id: "pip", sprite: .pip, name: "pip", job: "errands on your Mac", state: .waiting, detail: "open Mail"),
+            BuddyEntry(id: "sprout", sprite: .sprout, name: "sprout", job: "code in your repos", state: .working, detail: "running tests"),
+            BuddyEntry(id: "beepo", sprite: .beepo, name: "beepo", job: "routes your asks", state: .idle, detail: nil),
+            BuddyEntry(id: "willo", sprite: .willo, name: "willo", job: "research with sources", state: .done, detail: "4 sources"),
+            BuddyEntry(id: "otto", sprite: .otto, name: "otto", job: "inbox and calendar", state: .idle, detail: nil),
+            BuddyEntry(id: "fizz", sprite: .fizz, name: "fizz", job: "music", state: .paused, detail: nil),
+            BuddyEntry(id: "bramble", sprite: .sprout, name: "bramble", job: "the settings screen, in its own worktree", state: .working, detail: "editing Settings.swift"),
         ]
-        selected = .beepo
+        selected = "beepo"
         threads = [
-            .beepo: [
+            "beepo": [
                 ChatLine(from: nil, text: "willo, find the Bun docs for Unix sockets"),
-                ChatLine(from: .beepo, text: "Handing that to willo."),
-                ChatLine(from: .willo, text: "Bun.listen takes a unix path. The docs list `unix` next to `hostname`.", steps: [ChatStep(label: "searched the web · 2 s"), ChatStep(label: "read bun.sh/docs · 1 s")]),
+                ChatLine(from: "beepo", text: "Handing that to willo."),
+                ChatLine(from: "willo", text: "Bun.listen takes a unix path. The docs list `unix` next to `hostname`.", steps: [ChatStep(label: "searched the web · 2 s"), ChatStep(label: "read bun.sh/docs · 1 s")]),
                 ChatLine(from: nil, text: "pip, open the PR in Safari when sprout is done"),
-                ChatLine(from: .beepo, text: "pip is waiting on sprout. It will ask before it opens the PR."),
+                ChatLine(from: "beepo", text: "pip is waiting on sprout. It will ask before it opens the PR."),
             ],
-            .sprout: [
+            "bramble": [
+                ChatLine(from: nil, text: "move the theme controls into their own tab"),
+                ChatLine(from: "bramble", text: "On it. I'm working in its own branch, so sprout's tests stay green.", steps: [ChatStep(label: "created worktree bramble/theme-tab"), ChatStep(label: "edited Settings.swift")]),
+            ],
+            "sprout": [
                 ChatLine(from: nil, text: "fix the flaky checkout test"),
-                ChatLine(from: .sprout, text: "Found it: a race in the cart reducer. Running the suite again.", steps: [ChatStep(label: "edited cart.ts"), ChatStep(label: "ran bun test · 8 s")]),
+                ChatLine(from: "sprout", text: "Found it: a race in the cart reducer. Running the suite again.", steps: [ChatStep(label: "edited cart.ts"), ChatStep(label: "ran bun test · 8 s")]),
             ],
         ]
-        buddies[buddies.firstIndex { $0.id == .fizz }!].madeBy = "sprout"
+        buddies[buddies.firstIndex { $0.id == "fizz" }!].madeBy = "sprout"
         tasks = [
-            TaskEntry(id: "d1", buddy: .pip, goal: "Open my browser and play something to focus", state: .running, steps: [
+            TaskEntry(id: "d1", buddy: "pip", goal: "Open my browser and play something to focus", state: .running, steps: [
                 TaskStepEntry(id: "1", label: "Open the browser", kind: "mac", status: "done"),
                 TaskStepEntry(id: "2", label: "Search for a focus playlist", kind: "browse", status: "done"),
                 TaskStepEntry(id: "3", label: "Press play", kind: "browse", status: "doing"),
             ], moved: 0, maxMoney: nil, currency: nil, note: nil),
-            TaskEntry(id: "d2", buddy: .otto, goal: "Book a flight to Mumbai on Friday", state: .needsYou, steps: [
+            TaskEntry(id: "d2", buddy: "otto", goal: "Book a flight to Mumbai on Friday", state: .needsYou, steps: [
                 TaskStepEntry(id: "1", label: "Search flights for Friday", kind: "browse", status: "done"),
                 TaskStepEntry(id: "2", label: "Hold the 09:10 fare", kind: "spend", status: "done"),
                 TaskStepEntry(id: "3", label: "Pay for the ticket", kind: "payment", status: "doing"),
             ], moved: 120, maxMoney: 150, currency: "USD", note: "You pay. Belay never types card or bank details; the page is yours."),
-            TaskEntry(id: "d3", buddy: .beepo, goal: "Start trading with my money until it reaches 10,000", state: .blocked, steps: [],
+            TaskEntry(id: "d3", buddy: "beepo", goal: "Start trading with my money until it reaches 10,000", state: .blocked, steps: [],
                       moved: 0, maxMoney: 500, currency: "USD", note: "Trading isn't switched on: it needs a broker connection and a legal check first. Nothing was started."),
         ]
         routines = [
-            RoutineEntry(id: "r1", buddy: .otto, goal: "Summarise my inbox and calendar", when: "weekdays 08:30", next: now.addingTimeInterval(3 * 3600), paused: false),
-            RoutineEntry(id: "r2", buddy: .sprout, goal: "Run the tests on main", when: "every 2 hours", next: now.addingTimeInterval(40 * 60), paused: false),
-            RoutineEntry(id: "r3", buddy: .willo, goal: "Check Bun release notes", when: "Mon 09:00", next: now.addingTimeInterval(3 * 86_400), paused: false),
-            RoutineEntry(id: "r4", buddy: .fizz, goal: "Something calm at 22:00", when: "daily 22:00", next: nil, paused: true),
+            RoutineEntry(id: "r1", buddy: "otto", goal: "Summarise my inbox and calendar", when: "weekdays 08:30", next: now.addingTimeInterval(3 * 3600), paused: false),
+            RoutineEntry(id: "r2", buddy: "sprout", goal: "Run the tests on main", when: "every 2 hours", next: now.addingTimeInterval(40 * 60), paused: false),
+            RoutineEntry(id: "r3", buddy: "willo", goal: "Check Bun release notes", when: "Mon 09:00", next: now.addingTimeInterval(3 * 86_400), paused: false),
+            RoutineEntry(id: "r4", buddy: "fizz", goal: "Something calm at 22:00", when: "daily 22:00", next: nil, paused: true),
         ]
     }
 }

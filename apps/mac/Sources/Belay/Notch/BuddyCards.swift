@@ -23,7 +23,7 @@ private struct BuddyFace: View {
     let entry: BuddyEntry
     var size: CGFloat = 28
     var body: some View {
-        BuddyView(id: entry.id, style: .smooth, mood: entry.state.mood, size: size,
+        BuddyView(id: entry.sprite, style: .smooth, mood: entry.state.mood, size: size,
                   eyeColor: entry.state == .working ? Tok.live : nil)
             .overlay(alignment: .topTrailing) {
                 if let dot = entry.state.dot { Circle().fill(dot).frame(width: 7, height: 7).offset(x: 2, y: -2) }
@@ -45,7 +45,7 @@ struct BuddiesCard: View {
     /// The composer sends a task (a goal that runs in steps you approve) instead of a chat message.
     @State private var taskMode = false
     @State private var limitText = ""
-    @State private var confirmRemove: BuddyID?
+    @State private var confirmRemove: String?
 
     var body: some View {
         Group {
@@ -84,7 +84,7 @@ struct BuddiesCard: View {
         .accessibilityHint("Next buddy")
     }
 
-    private func next(after id: BuddyID) -> BuddyID {
+    private func next(after id: String) -> String {
         let ids = store.buddies.map(\.id)
         guard let i = ids.firstIndex(of: id) else { return id }
         return ids[(i + 1) % ids.count]
@@ -99,7 +99,7 @@ struct BuddiesCard: View {
         }
     }
 
-    private func roster(selected: BuddyID) -> some View {
+    private func roster(selected: String) -> some View {
         let strip = BuddyLogic.strip(count: store.buddies.count, selected: store.buddies.firstIndex { $0.id == selected } ?? 0, fit: 6)
         return HStack(spacing: Tok.s1) {
             ForEach(strip.visible, id: \.self) { i in
@@ -120,7 +120,7 @@ struct BuddiesCard: View {
                 .accessibilityLabel("\(e.name), \(e.state.label)")
             }
             if strip.more > 0 { Text("+\(strip.more)").font(Tok.digits).foregroundStyle(Tok.ink3).padding(.leading, Tok.s1) }
-            if store.canAddBuddy { addButton }
+            addButton
             Spacer(minLength: Tok.s2)
             if store.isDemo { StatusLine(text: "demo") }
         }
@@ -214,17 +214,15 @@ struct BuddiesCard: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(e.name), \(e.state.label)")
                 }
-                if store.canAddBuddy {
-                    Button { withAnimation(Tok.open) { creating = true } } label: {
-                        HStack(spacing: Tok.s2) {
-                            Image(systemName: "plus").font(Tok.icon).foregroundStyle(Tok.ink2).frame(width: 24, height: 24)
-                            Text("New buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink2)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, Tok.s1).padding(.horizontal, Tok.s2)
+                Button { withAnimation(Tok.open) { creating = true } } label: {
+                    HStack(spacing: Tok.s2) {
+                        Image(systemName: "plus").font(Tok.icon).foregroundStyle(Tok.ink2).frame(width: 24, height: 24)
+                        Text("New buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink2)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain).accessibilityLabel("New buddy")
+                    .padding(.vertical, Tok.s1).padding(.horizontal, Tok.s2)
                 }
+                .buttonStyle(.plain).accessibilityLabel("New buddy")
             }
             .frame(width: 128, alignment: .leading)
             VStack(alignment: .leading, spacing: Tok.s3) {
@@ -234,7 +232,7 @@ struct BuddiesCard: View {
                     if b.madeBy != "you" { StatusLine(text: "made by \(b.madeBy)") }
                     Spacer(minLength: 0)
                     if store.isDemo { StatusLine(text: "demo") }
-                    if b.id != .beepo { removeButton(b) }
+                    if b.id != "beepo" { removeButton(b) }
                 }
                 thread(b)
                 composer(b)
@@ -253,7 +251,7 @@ struct BuddiesCard: View {
                 ForEach(lines) { line in
                     VStack(alignment: .leading, spacing: 2) {
                         // Who is talking, when it isn't this thread's buddy (a hand-off).
-                        if let f = line.from, f != b.id { StatusLine(text: f.rawValue) }
+                        if let f = line.from, f != b.id { StatusLine(text: store.buddy(f)?.name ?? f) }
                         // Text, not bubbles: yours is quieter, a buddy's is full ink (docs/buddies.md §5).
                         Text(line.text).font(Tok.body).foregroundStyle(line.from == nil ? Tok.ink2 : Tok.ink)
                             .fixedSize(horizontal: false, vertical: true)
@@ -317,7 +315,7 @@ struct RoutineRow: View {
     var body: some View {
         let r = routine
         HStack(spacing: Tok.s2) {
-            BuddyView(id: r.buddy, style: .smooth, mood: r.paused ? .sleep : .idle, size: 22)
+            BuddyView(id: store.sprite(of: r.buddy), style: .smooth, mood: r.paused ? .sleep : .idle, size: 22)
             VStack(alignment: .leading, spacing: 0) {
                 Text(r.goal).font(Tok.body).foregroundStyle(r.paused ? Tok.ink3 : Tok.ink).lineLimit(1).truncationMode(.tail)
                 StatusLine(text: r.paused ? "\(r.when) · paused" : "\(r.when) · \(BuddyLogic.until(r.next, now: now))")
