@@ -61,4 +61,4 @@ Belay sits on screen all day, so it must cost nothing at rest and very little wh
 
 ## Base camp (2026-11-30)
 Window open with the demo crew, idle: 0.1% CPU after launch settles (first sample 6.2% while the window and sprites load), 46 MB. Measured with `top -l 4 -s 1`. No timers run while it is open except the schedule's once-a-minute clock.
-Rebuilt Base camp (workspace list, conversation, changes) with the demo crew, idle: see the measurement under "Base camp" above; sprites are still at rest and the dotted backdrop is drawn once.
+Rebuilt Base camp (workspace list, conversation, changes) with the demo crew, idle after launch settles: 0.7% (CPU time delta over 10 s: 0.07 s), 50 MB. Early `top` samples read 5-13% while the window loads and while `sample`/`screencapture` run; a 3 s `sample` of the idle process showed every thread blocked. Sprites are at rest and the dotted backdrop is drawn once.
