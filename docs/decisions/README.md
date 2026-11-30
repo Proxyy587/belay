@@ -31,3 +31,4 @@ New decision: copy the newest file, bump the number, and link it here.
 | [0024](0024-one-rope-positioning.md) | Belay is "one rope for every AI on your Mac"; session bus and rope are built first | accepted |
 | [0025](0025-engine-sign-in.md) | Engines sign in through the vendor's own CLI; status comes from the CLI, never from credential files | accepted |
 | [0026](0026-buddies-and-tasks-are-made-by-you.md) | Buddies and tasks exist only because you (or a buddy you made) asked; money is never autonomous; trading is off | accepted |
+| [0027](0027-buddy-squads-and-workspaces.md) | Buddies are your named multi-agents with their own chat in Base camp (no count limit; 15 characters cycle with new names); worktree per task; free now, sign-in and paid plans later (supersedes 0026's count cap) | accepted |

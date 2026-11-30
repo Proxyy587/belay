@@ -167,7 +167,7 @@ Reuses the IDs in `features-final.md`. Order changes from my last message: **the
 | **5** | Ecosystem | Adapter and connector SDK; shareable buddy packs and rule packs; skills; docs site; CLI for scripting | Someone else's adapter works | I1–I5 |
 | **6** | Reach | Daily and weekly cards, summon bar polish, Shortcuts and App Intents, sandboxed computer (Cua) | The 20-second hero clip | G1–G4, E7, J7 |
 
-**Never (unchanged):** paid tiers, accounts, our own cloud computer, prompt sentiment analysis, reading agent credentials, GPL code.
+**Never:** our own cloud computer, prompt sentiment analysis, reading agent credentials, GPL code. (Accounts and paid plans were on this list; ADR 0027 changes that: free now, sign-in and paid plans later.)
 
 ### The first public version (v0.1) is Phases 1 and 2
 It is the part with the clearest story and proven feasibility (the A0 spike passed). Buddies as demo data are a teaser, not a feature (design rule: only real things). Ship the rope, then buddies, so the first impression is "this works".

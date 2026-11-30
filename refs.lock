@@ -10,3 +10,4 @@ DynamicNotchKit https://github.com/MrKai77/DynamicNotchKit.git        cd0b3e52d5
 openclicky      https://github.com/prasanthsasikumar/openclicky.git   66240278a3204b2c41b3a8f5a67d98958c0936fd  MIT         -           pointer from the notch, draw stage (v0.3 reference)
 mediaremote-adapter https://github.com/ungive/mediaremote-adapter.git 2ef957c736256cee7905c9f3f1c7e279087bf195 BSD-3-Clause - any-app now playing via MediaRemote (P3, v0.1)
 OpenMausBot     https://github.com/milind-soni/OpenMausBot.git        310e731edbf628ad2086bd782f0f6cfb7f3431cd  Apache-2.0  enterprise/ secret redaction now; engine layer (v0.2 reference)
+paradev         https://github.com/ParadevAI/Paradev.git             d58c017d6cb1c32953f0d8cb66eba89da5adb713  MIT         -           parallel agent workspace: worktrees, pty daemon, hook status, chat protocol, relay shape (read docs/paradev-analysis.md)

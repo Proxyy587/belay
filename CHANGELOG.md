@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (plan)
+- `docs/paradev-analysis.md`: what Paradev does, what to take, where it is weak. `paradev` added to `refs.lock` (MIT).
+- `docs/workspace-plan.md`: combined plan for notch, buddy workspaces, mobile, USPs and build order. ADR 0027 accepted: buddies are unlimited named multi-agents with their own chat; free now, sign-in and paid plans later.
+
 ### Fixed (review pass)
 - belayd no longer dies on an unhandled error in one request or a due routine: the request gets an error reply instead.
 - Blank goals are refused for tasks and routines; finished tasks are dropped oldest first past 200 so the core can't grow without bound.
