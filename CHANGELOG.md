@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Docs
+- `docs/agent-integration.md`: how Paradev, T3 Code (read from source, MIT) and dusk bot (study only, own words) reach an LLM: all drive the vendor's own signed-in CLI (Claude Agent SDK on the user's `claude`, `codex app-server` JSON-RPC, ACP), none proxy a subscription. Covers the user's-subscription question, approval-mode mapping per engine, and Belay's order of work (B-014, B-015, B-019, B-028).
 - `docs/feature-matrix.md` (Paradev, T3 Code, dusk bot, Claude desktop vs Belay, why switch, what not to copy), `docs/roadmap.md` (phases P1 to P14 including the computer-lease permission model and accessibility for normal users), `docs/STATE.md` (ticket board and handoff). `docs/status.md` refreshed for the standalone app; `AGENTS.md` links the three new docs.
 
 ### Fixed (resize, menus, widgets page, names)

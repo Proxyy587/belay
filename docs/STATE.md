@@ -9,6 +9,7 @@ Updated: 2026-11-30 by the docs fork (lead commits). Branch `feat/base-camp`.
 
 ## Read order (new agent: do this first)
 1. This file  2. `docs/status.md`  3. `docs/roadmap.md` (your phase)  4. `docs/feature-matrix.md` (why)  5. `docs/design.md` and `docs/ui-inventory.md` (frontend only)  6. your ticket.
+   Engine or agent-window tickets (B-014 to B-021, B-028): also read `docs/agent-integration.md`.
 
 ## Repo rules (one line each)
 - Swift renders, TypeScript decides (ADR 0001). Protocol v1 is the only link (`core/packages/protocol`).
