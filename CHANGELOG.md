@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed (skills)
+- Project skills trimmed to `belay`, `belay-design`, `dusk-feel`, `swiftui-macos`, `frontend-design`; removed `agent-browser`, `codebase-design`, `improve-codebase-architecture`, `dxe-apple-native-ui`, `verification-before-completion`.
+- Installed `ship-loop`, `work-habits`, `grill-me` from skills-kit (symlinks).
+
 ### Fixed (review pass)
 - belayd no longer dies on an unhandled error in one request or a due routine: the request gets an error reply instead.
 - Blank goals are refused for tasks and routines; finished tasks are dropped oldest first past 200 so the core can't grow without bound.

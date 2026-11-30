@@ -107,7 +107,7 @@
   - run the self-tests and `verify-repo`;
   - update `CHANGELOG.md` under `[Unreleased]`.
 - **Unknowns are written UNVERIFIED.** Agents don't press system prompts, start playback or change the owner's settings.
-- **Skills** (`docs/claude-skills.md`): `belay`, `belay-design`, `dusk-feel`, `swiftui-macos`, `dxe-apple-native-ui`, `frontend-design`, `agent-browser`, `improve-codebase-architecture` + `codebase-design`, `verification-before-completion`.
+- **Skills** (`docs/claude-skills.md`): `belay`, `belay-design`, `dusk-feel`, `swiftui-macos`, `frontend-design`, plus `ship-loop`, `work-habits`, `grill-me` from skills-kit.
 - **Subagent:** `.claude/agents/product-designer.md`.
 - **Licences:**
   - vendor only MIT/Apache/BSD, through `scripts/vendor.sh` (ADR 0003);
