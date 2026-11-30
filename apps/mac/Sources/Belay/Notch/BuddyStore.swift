@@ -22,6 +22,18 @@ struct BuddyEntry: Identifiable, Equatable {
 struct ChatStep: Equatable, Identifiable {
     let id = UUID()
     var label: String
+    /// The agent's own id for this tool call, so its result updates the same row. nil for steps that never change.
+    var toolId: String? = nil
+    /// running | done | failed
+    var status = "done"
+}
+
+/// A question an agent is waiting on you for, in one conversation. Nothing runs until it is answered (ADR 0005).
+struct AgentApproval: Equatable {
+    let id: String
+    let title: String
+    let detail: String?
+    let options: [AgentOptionDTO]
 }
 
 struct ChatLine: Identifiable, Equatable {
@@ -80,6 +92,11 @@ final class BuddyStore: ObservableObject {
     @Published var drafts: [String: String] = [:]
     /// Why the last attempt was refused, in the core's words (a full crew, a limit): shown until the next try.
     @Published var notice: String?
+    /// Conversations whose agent is working now, and the question each is waiting on (keyed by the workspace's id).
+    @Published private(set) var agentRunning: Set<String> = []
+    @Published private(set) var approvals: [String: AgentApproval] = [:]
+    /// The assistant message being written in each conversation, so streamed text lands in one bubble.
+    private var openLine: [String: UUID] = [:]
     @Published private(set) var isDemo = false
     private var link: AnyCancellable?
     private var refusalLink: AnyCancellable?
@@ -94,6 +111,10 @@ final class BuddyStore: ObservableObject {
     func buddy(_ id: String) -> BuddyEntry? { buddies.first { $0.id == id } }
     /// The buddy as it should look right now: one with a task waiting on you is waiting on you, whatever else it reports.
     func shown(_ e: BuddyEntry) -> BuddyEntry {
+        // A real agent working for this buddy in one of its workspaces: waiting on you beats working.
+        let mine = WorkspaceStore.shared.workspaces.filter { $0.buddy == e.id }.map(\.id)
+        if mine.contains(where: { approvals[$0] != nil }) { var out = e; out.state = .waiting; out.detail = "needs your ok"; return out }
+        if mine.contains(where: { agentRunning.contains($0) }) { var out = e; out.state = .working; return out }
         guard let t = tasks.first(where: { $0.buddy == e.id && $0.state.needsYou }) else { return e }
         var out = e
         out.state = .waiting
@@ -123,6 +144,8 @@ final class BuddyStore: ObservableObject {
 
     /// Follows what the core reports: the roster, the tasks and its refusals. The core decides, the shell shows.
     func attach(_ core: CoreLink) {
+        core.onAgentEvent = { [weak self] ws, e in self?.agentEvent(ws, e) }
+        core.onAgentRefused = { [weak self] ws, why in self?.agentRefused(ws, why) }
         link = core.$buddies.sink { [weak self] list in
             guard let self, !self.isDemo, !list.isEmpty else { return }
             self.apply(roster: list)
@@ -202,13 +225,86 @@ final class BuddyStore: ObservableObject {
     func send(to id: String, text raw: String) { send(thread: id, from: id, text: raw) }
 
     /// A line into one conversation: a buddy's own chat, or one of its workspaces (the thread key is then the workspace's id).
-    func send(thread key: String, from buddyID: String, text raw: String) {
+    /// With an agent picked, the line goes to that agent in the workspace's folder and its answer streams back as events.
+    func send(thread key: String, from buddyID: String, text raw: String, pick: AgentPick? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, buddy(buddyID) != nil else { return }
         threads[key, default: []].append(ChatLine(from: nil, text: text))
-        if !isDemo {
-            threads[key, default: []].append(ChatLine(from: buddyID, text: "I can't answer yet: the engine runtime isn't built. I kept your message."))
+        openLine[key] = nil
+        guard !isDemo else { return }
+        if let pick, pick.canChat, key.hasPrefix("ws-") {
+            agentRunning.insert(key)
+            CoreLink.shared.agentSend(workspace: key, engine: pick.engine, text: text, model: pick.model, mode: pick.mode)
+        } else {
+            threads[key, default: []].append(ChatLine(from: buddyID, text: "No agent is picked. Choose Claude Code or OpenCode under the box (install one in Settings, Agents), and I'll answer."))
         }
+    }
+
+    /// Stop the agent in this conversation. A question it was waiting on is refused, never allowed.
+    func stopAgent(_ key: String) { CoreLink.shared.agentStop(workspace: key) }
+
+    func answer(_ key: String, option: String) {
+        guard let a = approvals[key] else { return }
+        CoreLink.shared.agentApprove(workspace: key, approval: a.id, option: option)
+    }
+
+    // MARK: events from the agent
+
+    private func lineIndex(_ key: String) -> Int? {
+        guard let id = openLine[key] else { return nil }
+        return threads[key]?.lastIndex { $0.id == id }
+    }
+
+    /// The assistant message being written, started if there is none.
+    private func openMessage(_ key: String) -> Int {
+        if let i = lineIndex(key) { return i }
+        let who = WorkspaceStore.shared.workspace(key)?.buddy ?? ""
+        let line = ChatLine(from: who.isEmpty ? "beepo" : who, text: "")
+        threads[key, default: []].append(line)
+        openLine[key] = line.id
+        return threads[key]!.count - 1
+    }
+
+    func agentEvent(_ key: String, _ e: AgentEventDTO) {
+        switch e.kind {
+        case "text":
+            guard let t = e.text, !t.isEmpty else { return }
+            let i = openMessage(key)
+            threads[key]![i].text += t
+        case "tool":
+            guard let id = e.id else { return }
+            let i = openMessage(key)
+            if let j = threads[key]![i].steps.firstIndex(where: { $0.toolId == id }) {
+                if let t = e.title, !t.isEmpty { threads[key]![i].steps[j].label = t }
+                threads[key]![i].steps[j].status = e.status ?? "done"
+            } else if let t = e.title, !t.isEmpty {
+                threads[key]![i].steps.append(ChatStep(label: t, toolId: id, status: e.status ?? "running"))
+            } else if let owner = threads[key]!.indices.reversed().first(where: { threads[key]![$0].steps.contains { $0.toolId == id } }),
+                      let j = threads[key]![owner].steps.firstIndex(where: { $0.toolId == id }) {
+                // The result arrives after the next message started: it still belongs to the row that asked.
+                threads[key]![owner].steps[j].status = e.status ?? "done"
+            }
+        case "approval":
+            guard let id = e.id, let options = e.options else { return }
+            approvals[key] = AgentApproval(id: id, title: e.title ?? "The agent asks to continue", detail: e.detail, options: options)
+        case "approval.resolved":
+            approvals[key] = nil
+        case "done":
+            agentRunning.remove(key)
+            approvals[key] = nil
+            openLine[key] = nil
+            if e.reason == "error" {
+                let who = WorkspaceStore.shared.workspace(key)?.buddy ?? ""
+                threads[key, default: []].append(ChatLine(from: who.isEmpty ? "beepo" : who, text: "I couldn't finish. " + (e.message ?? "The agent stopped.")))
+            }
+        default: break // started and thought: shown later
+        }
+    }
+
+    func agentRefused(_ key: String, _ why: String) {
+        agentRunning.remove(key)
+        let who = WorkspaceStore.shared.workspace(key)?.buddy ?? ""
+        threads[key, default: []].append(ChatLine(from: who.isEmpty ? "beepo" : who, text: "I can't do that yet: \(why)."))
     }
 
     /// Hands the goal to the core as a task. Nothing runs until the plan comes back and you approve it.

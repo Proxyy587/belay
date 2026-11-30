@@ -7,6 +7,8 @@ struct NewWorkspaceScreen: View {
     @ObservedObject var store: BuddyStore
     @ObservedObject var work: WorkspaceStore
     @ObservedObject var nav: CampNav
+    @ObservedObject private var core = CoreLink.shared
+    @State private var local = false
     @State private var prompt = ""
     @State private var projectId: String?
     @State private var buddyId: String?
@@ -16,6 +18,12 @@ struct NewWorkspaceScreen: View {
 
     private var project: ProjectEntry? { projectId.flatMap { work.project($0) } ?? work.projects.first }
     private var buddy: BuddyEntry? { buddyId.flatMap { store.buddy($0) } ?? store.buddies.first { $0.id != "beepo" } ?? store.buddies.first }
+    private var pick: AgentPick? { AgentPrefs.shared.resolved(thread: nil) }
+    /// "Describe a task for Claude Code": the line names who will do it.
+    private var placeholder: String {
+        guard let p = pick, let name = core.engines.first(where: { $0.id == p.engine })?.status.name else { return "Describe a task for a buddy" }
+        return "Describe a task for \(name)"
+    }
     private var canSend: Bool { !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && project != nil && buddy != nil && pending == nil }
 
     var body: some View {
@@ -44,7 +52,7 @@ struct NewWorkspaceScreen: View {
 
     private var column: some View {
         VStack(spacing: 10) {
-            if work.projects.isEmpty { addProjectCard } else { composer; chips }
+            if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips }
             if let n = work.notice ?? store.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
         }
         .frame(maxWidth: 592)
@@ -53,7 +61,7 @@ struct NewWorkspaceScreen: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField("Describe a task for a buddy", text: $prompt, axis: .vertical)
+            TextField(placeholder, text: $prompt, axis: .vertical)
                 .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
                 .lineLimit(3...9).focused($focused)
                 .onSubmit { if canSend { submit() } }
@@ -63,6 +71,7 @@ struct NewWorkspaceScreen: View {
                        items: store.buddies.map { BCMenuItem(id: $0.id, title: $0.name, face: $0.sprite, detail: $0.job, checked: $0.id == buddy?.id) }) { buddyId = $0 }
                 .help("Which buddy does it")
                 Spacer(minLength: 0)
+                AgentPickerBar(thread: nil)
                 Button(action: submit) {
                     Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(BC.frame)
                         .frame(width: 30, height: 30).background(Circle().fill(Tok.ink)).contentShape(Circle())
@@ -83,16 +92,15 @@ struct NewWorkspaceScreen: View {
                    items: work.projects.map { BCMenuItem(id: $0.id, title: $0.name, symbol: "folder", checked: $0.id == project?.id) } + [.line, BCMenuItem(id: "__add", title: "Add a project…", symbol: "plus")]) { id in
                 if id == "__add" { chooseFolder() } else { projectId = id; base = nil }
             }
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.triangle.branch").font(.system(size: 12))
-                Text("Own worktree").font(BC.text(12, .medium))
+            BCPill(symbol: local ? "folder" : "arrow.triangle.branch", title: local ? "Local" : "Worktree",
+                   items: [BCMenuItem(id: "worktree", title: "Worktree", symbol: "arrow.triangle.branch", detail: "own copy and branch", checked: !local),
+                           BCMenuItem(id: "local", title: "Local", symbol: "folder", detail: "this folder, as it is", checked: local)]) { local = ($0 == "local") }
+            .help(local ? "The agent works in your project folder itself, on its current branch" : "Each workspace gets its own git worktree and branch, so buddies never touch each other's files")
+            if !local {
+                BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: base ?? project?.defaultBranch ?? "main",
+                       items: (project?.branches ?? ["main"]).map { BCMenuItem(id: $0, title: $0, checked: $0 == (base ?? project?.defaultBranch)) }) { base = $0 }
+                .help("The branch it starts from")
             }
-            .foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
-            .help("Each workspace gets its own git worktree and branch, so buddies never touch each other's files")
-            BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: base ?? project?.defaultBranch ?? "main",
-                   items: (project?.branches ?? ["main"]).map { BCMenuItem(id: $0, title: $0, checked: $0 == (base ?? project?.defaultBranch)) }) { base = $0 }
-            .help("The branch it starts from")
             Spacer(minLength: 0)
         }
     }
@@ -114,6 +122,23 @@ struct NewWorkspaceScreen: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
     }
 
+    /// Without the engine nothing can be added or started: say so, with the reason and a way to try again.
+    private var engineOffCard: some View {
+        VStack(spacing: 12) {
+            BuddyView(id: .beepo, mood: .sleep, size: 56)
+            Text("Belay's engine isn't running").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
+            Text(core.startFailure ?? "Projects and agents need it. It starts with the app.").font(BC.text(13)).foregroundStyle(Tok.ink2)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Button { core.retry() } label: {
+                Text("Retry").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(Tok.ink)).contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(28).frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BC.card))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+    }
+
     private func chooseFolder() {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = false
@@ -126,14 +151,16 @@ struct NewWorkspaceScreen: View {
         let text = prompt
         let title = DiffLogic.title(from: text)
         let known = Set(work.workspaces.map(\.id))
-        if let id = work.create(project: proj.id, title: title, buddy: b.id, base: base) { finish(id, b.id, text) }
+        if let id = work.create(project: proj.id, title: title, buddy: b.id, base: local ? nil : base, local: local) { finish(id, b.id, text) }
         else { pending = (title, b.id, text, known) }
     }
 
     private func finish(_ id: String, _ buddy: String, _ text: String) {
         pending = nil
         prompt = ""
-        store.send(thread: id, from: buddy, text: text)
+        let pick = AgentPrefs.shared.resolved(thread: nil)
+        if let pick { AgentPrefs.shared.adopt(pick, thread: id) }
+        store.send(thread: id, from: buddy, text: text, pick: pick)
         withAnimation(Tok.open) { nav.open(.workspace(id)) }
     }
 }

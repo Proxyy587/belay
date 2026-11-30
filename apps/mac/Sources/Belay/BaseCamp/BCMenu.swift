@@ -73,16 +73,21 @@ struct BCMenuLayer: View {
     private func menu(_ m: BCMenuHost.Presented, in size: CGSize) -> some View {
         let width = max(m.minWidth, m.anchor.width, 190)
         let rows = m.items.reduce(0) { $0 + ($1.divider ? 9 : 30) }
-        let height = CGFloat(rows) + 12
+        let full = CGFloat(rows) + 12
+        // A long list (an agent with dozens of models) scrolls instead of running off the window.
+        let height = min(full, max(120, size.height - 40))
         let below = m.anchor.maxY + 6
         let openUp = below + height > size.height - 8 && m.anchor.minY - 6 - height > 8
         let y = openUp ? m.anchor.minY - 6 - height : min(below, max(8, size.height - height - 8))
         let x = m.trailing ? m.anchor.maxX - width : m.anchor.minX
-        return VStack(alignment: .leading, spacing: 2) {
+        let list = VStack(alignment: .leading, spacing: 2) {
             ForEach(m.items) { item in
                 if item.divider { Rectangle().fill(BC.line).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6) }
                 else { BCMenuRow(item: item) { host.dismiss(); m.pick(item.id) } }
             }
+        }
+        return Group {
+            if full > height { ScrollView(.vertical, showsIndicators: false) { list }.frame(height: height - 12) } else { list }
         }
         .padding(6)
         .frame(width: width, alignment: .leading)

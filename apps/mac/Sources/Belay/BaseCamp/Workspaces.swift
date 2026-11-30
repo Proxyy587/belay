@@ -24,6 +24,8 @@ struct WorkspaceEntry: Identifiable, Equatable {
     var buddy: String
     var createdAt: Date
     var archived: Bool
+    /// True: the agent works in the project folder itself, on its current branch (no worktree).
+    var local = false
 }
 
 struct FileChangeEntry: Identifiable, Equatable {
@@ -100,7 +102,7 @@ final class WorkspaceStore: ObservableObject {
 
     /// Makes a workspace for `buddy` and answers its id (the real one arrives from the core, so this is the demo's id only).
     @discardableResult
-    func create(project: String, title: String, buddy: String, base: String? = nil) -> String? {
+    func create(project: String, title: String, buddy: String, base: String? = nil, local: Bool = false) -> String? {
         notice = nil
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let p = self.project(project) else { return nil }
@@ -112,7 +114,7 @@ final class WorkspaceStore: ObservableObject {
             statuses[id] = WorkspaceStatusEntry(branch: "belay/\(slug)", head: "a1b2c3d", files: [], additions: 0, deletions: 0, ahead: 0, behind: 0)
             return id
         }
-        CoreLink.shared.createWorkspace(project: p.id, title: clean, buddy: buddy, base: base)
+        CoreLink.shared.createWorkspace(project: p.id, title: clean, buddy: buddy, base: base, local: local)
         return nil
     }
 

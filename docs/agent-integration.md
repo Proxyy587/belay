@@ -187,15 +187,18 @@ ACP is a small JSON-RPC protocol over stdio, so Belay can drive an agent it has 
 
 Each phase ends with something the user can see and use. Nothing starts until the one before is checked.
 
-| Phase | What the user gets | Built from | Tickets |
-|---|---|---|---|
-| **A1. See your agents** (done on `feat/agents-phase1`) | An Agents page in Home: every agent on the Mac, signed in or not, plan, real usage windows with reset times, every model with effort levels, every mode, sub-agent names, providers. Asks the agents' own CLIs; refreshable | `engines.insight` in protocol v1, `belayd` insight module, Swift page | B-034 (done) |
-| **A2. Talk to one agent** | A buddy's chat really answers. Claude through its stream-json or the SDK (spike decides), OpenCode through ACP. A model picker and a mode picker (plan, ask, auto-accept edits…) per thread, filled from A1. Stop, steer, resume. Approvals appear as rope cards | Spikes B-014, B-015; `EngineAdapter` interface; normalised events | B-019, B-035 (ACP adapter), B-036 (pickers) |
-| **A3. Many agents at once, Paradev-style** | A Sessions list and a Projects section. Several sessions running per project at once, a workspace per task, a cap on how many run together. A buddy can **spawn sub-agents** (other buddies) and wait for them; the lineage list shows who made whom | `workspace-plan.md` §3, `agents wait`-style joins on real session state, `belay.delegate` over MCP | B-037, B-021 |
-| **A4. Terminal mode** | Each workspace has a real terminal (the CLI in a PTY) that keeps running when the app quits, plus a terminal the agent can use inside its own worktree under the rope | `belay-ptyd`, a terminal view, hooks (B-016) | B-012, B-013, B-016, B-020 |
-| **A5. The other agents** | Codex, Cursor and Antigravity with their usage, models and modes, as far as each CLI can say. The user's own ACP agents added by command | Same adapter interface; Codex through `app-server` | B-038 |
-| **A6. Browser and the Mac** | A per-buddy in-app browser, dev-server detection, and a computer lease, all behind the rope | B-025, B-026 | B-025, B-026 |
-| **A7. Compare, meters and personalities** | Race the same prompt across agents and compare diffs; limit meters that queue work when a window is nearly full; buddy personalities | B-022, B-021 | B-022 |
+| Phase | What the user gets | Status |
+|---|---|---|
+| **A1. See your agents** | Settings → Agents: every agent on the Mac, installed ones with plan, version and real usage; not-installed ones dimmed; a detail with plan windows, models, modes, sub-agents | **done** (B-034) |
+| **A2. Talk to an agent** | The new-workspace box and every conversation: project, **Worktree or Local**, base branch, and under the prompt the **agent, model and mode** pills (Claude Code's six modes including Plan; OpenCode's Build and Plan) and send. The reply streams in, tool calls are rows, a tool request is an approval card (nothing runs until you answer), Stop works, the conversation resumes. Claude Code over its stream protocol, OpenCode over ACP. Hover labels on the rail and icon buttons. The engine starts with the app | **done** (B-035, B-036; ADR 0031) |
+| **A2b. Finish chat** | Add **your own ACP agent** by name and command in Settings → Agents (B-039). Chat history that survives a restart (B-040). An effort picker for models that list effort levels, and "always allow" for a tool (B-042) | todo |
+| **A3. Many agents at once, Paradev-style** | A Sessions list and a Projects section. Several sessions running per project at once, a workspace per task, a cap you can change. A buddy can **spawn sub-agents** (other buddies, reused first) and wait for them; lineage shows who made whom | todo (B-037, B-021) |
+| **A4. Terminal mode** | Each workspace has a real terminal (the CLI in a PTY) that keeps running when the app quits, plus a terminal the agent can use in its own worktree under the rope | todo (B-012, B-013, B-016, B-020) |
+| **A5. The other agents, and your voice** | Codex, Cursor and Antigravity with usage, models and modes as far as each CLI can say, then chat through ACP where each is verified. **Voice input** in the box: push-to-talk, on-device, from Clicky's MIT code (B-041) | todo (B-038, B-041) |
+| **A6. Browser and the Mac** | A per-buddy in-app browser, dev-server detection, and a computer lease, all behind the rope | todo (B-025, B-026) |
+| **A7. Compare, meters and personalities** | Race the same prompt across agents and compare diffs; limit meters that queue work when a window is nearly full; buddy personalities | todo (B-022, B-021) |
+
+**Not shown on purpose until it works:** a microphone button (A5) and a "Terminal" tab (A4). The box only offers what is real (`docs/design.md` §2).
 
 ## 10. Buddies: names now, personalities later
 

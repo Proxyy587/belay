@@ -71,6 +71,31 @@ struct EngineInsightDTO: Decodable, Equatable, Identifiable {
     let providers: [String]
 }
 
+/// One event from an agent working in a workspace (protocol `AgentEvent`), flattened: only the fields its `kind` uses are set.
+struct AgentOptionDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let label: String
+    let allow: Bool
+}
+struct AgentEventDTO: Decodable, Equatable {
+    let kind: String            // started | text | thought | tool | approval | approval.resolved | done
+    let engine: String?
+    let model: String?
+    let mode: String?
+    let sessionId: String?
+    let text: String?
+    let id: String?
+    let title: String?
+    let status: String?         // running | done | failed
+    let detail: String?
+    let options: [AgentOptionDTO]?
+    let allowed: Bool?
+    let reason: String?         // end | cancelled | error
+    let message: String?
+}
+private struct AgentEventData: Decodable { let workspaceId: String; let event: AgentEventDTO }
+private struct AgentRefusedData: Decodable { let workspaceId: String; let why: String }
+
 /// Crew and task shapes, hand-mirrored from core/packages/protocol/src/crew.ts and tasks.ts until codegen.
 struct BuddyDTO: Decodable, Equatable, Identifiable {
     let id: String
@@ -209,6 +234,7 @@ struct WorkspaceDTO: Decodable {
     let buddy: String
     let createdAt: String
     let archived: Bool
+    let local: Bool?
 }
 struct FileChangeDTO: Decodable {
     let path: String
@@ -241,6 +267,9 @@ final class CoreLink: ObservableObject {
     /// The engine whose sign-in is open in Terminal, until the CLI reports it signed in (or the user cancels).
     @Published private(set) var signingIn: String?
     /// What each agent said when asked for its models, modes and plan usage, and which are being asked now.
+    /// An agent's events and refusals go to whoever shows the conversation (the chat store); the link only decodes and forwards.
+    var onAgentEvent: ((String, AgentEventDTO) -> Void)?
+    var onAgentRefused: ((String, String) -> Void)?
     @Published private(set) var insights: [String: EngineInsightDTO] = [:]
     @Published private(set) var insightLoading: Set<String> = []
     /// The crew as the core last reported it (beepo alone until you make a buddy), and the tasks it holds.
@@ -384,11 +413,22 @@ final class CoreLink: ObservableObject {
 
     func listWorkspaces() { request("workspace.list") }
     func addProject(path: String) { request("workspace.project.add", ["path": path]) }
-    func createWorkspace(project: String, title: String, buddy: String, base: String?) {
-        var d: [String: Any] = ["projectId": project, "title": title, "buddy": buddy]
+    func createWorkspace(project: String, title: String, buddy: String, base: String?, local: Bool = false) {
+        var d: [String: Any] = ["projectId": project, "title": title, "buddy": buddy, "local": local]
         if let base { d["base"] = base }
         request("workspace.create", d)
     }
+    // MARK: agents (the core runs them; these only ask)
+
+    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?) {
+        var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text]
+        if let model { d["model"] = model }
+        if let mode { d["mode"] = mode }
+        request("agent.send", d)
+    }
+    func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
+    func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
+
     func workspaceStatus(_ id: String) { request("workspace.status", ["id": id]) }
     func workspaceDiff(_ id: String) { request("workspace.diff", ["id": id]) }
     func commitWorkspace(_ id: String, message: String) { request("workspace.commit", ["id": id, "message": message]) }
@@ -428,6 +468,10 @@ final class CoreLink: ObservableObject {
                 }
                 if head.type == "engines.updated", let s = signingIn, engines.first(where: { $0.id == s })?.status.auth == "signed-in" { signingIn = nil }
             }
+        case "agent.event":
+            if let r = try? dec.decode(Reply<AgentEventData>.self, from: data) { onAgentEvent?(r.data.workspaceId, r.data.event) }
+        case "agent.refused":
+            if let r = try? dec.decode(Reply<AgentRefusedData>.self, from: data) { onAgentRefused?(r.data.workspaceId, r.data.why) }
         case "engines.insight.result":
             if let r = try? dec.decode(Reply<InsightData>.self, from: data) {
                 insights[r.data.insight.id] = r.data.insight
@@ -492,7 +536,7 @@ final class CoreLink: ObservableObject {
         let plain = ISO8601DateFormatter()
         let frac = ISO8601DateFormatter(); frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let date = frac.date(from: w.createdAt) ?? plain.date(from: w.createdAt) ?? Date()
-        return WorkspaceEntry(id: w.id, projectId: w.projectId, title: w.title, branch: w.branch, base: w.base, path: w.path, buddy: w.buddy, createdAt: date, archived: w.archived)
+        return WorkspaceEntry(id: w.id, projectId: w.projectId, title: w.title, branch: w.branch, base: w.base, path: w.path, buddy: w.buddy, createdAt: date, archived: w.archived, local: w.local ?? false)
     }
 
     private static func entry(_ s: WorkspaceStatusDTO) -> WorkspaceStatusEntry {

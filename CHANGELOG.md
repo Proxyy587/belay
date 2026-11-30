@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (agent layer, phase A2: talk to an agent)
+- **A buddy's chat is real.** Under the prompt in the new-workspace box and in every conversation: **agent, model and mode** pills filled from what each agent reported (Claude Code: its models and six modes, Plan included; OpenCode: its models, Build and Plan), and send. The reply streams in, tool calls show as rows (a live dot while running), and a tool request is an **approval card**: nothing runs until you answer Allow or Don't allow. **Stop** ends the turn and refuses a waiting card. The conversation resumes later. Full access asks for confirmation each time you pick it.
+- **Worktree or Local.** Local works in the project folder itself on its current branch, with no new worktree; archiving a Local workspace never deletes your folder.
+- **Under the hood** (ADR 0031): `agent.send`, `agent.stop`, `agent.approve`, `agent.event` and `agent.refused` in protocol v1; an agent manager in `belayd` (one session per workspace, at most 6 turns at once, API keys removed, session ids kept); Claude Code driven as your own `claude` over stream-json with `--permission-prompt-tool=stdio`; any ACP agent driven over stdio (OpenCode wired; your own ACP agents plug into the same adapter, adding one in Settings is B-039). Menus scroll when a list is long (46 models).
+- **Checked live on this Mac:** real `belayd` and real Claude (Haiku) in a scratch repo: the card appeared before the file existed, Allow wrote it, Plan mode applied on the next turn, Stop ended as cancelled and the session kept working; in the real window the tool row and the card rendered as designed. ACP verified up to session setup, `set_config_option` and the error path; a real ACP prompt could not be run (OpenCode's free quota is used up), so that path is covered by an agent that follows the ACP spec. 31 new tests (148 total).
+
 ### Fixed (core not running, tooltips)
 - **"Belay's engine isn't running" when you open the app by hand.** Only `run.sh` started belayd (by passing `--core-dir`); opening `Belay.app` from Finder or the Dock passed nothing, so a dev build had no engine and Agents, projects and workspaces did nothing. A dev build now records where `core/` is (`BelayCoreDir` in its Info.plist) and starts belayd itself. When the engine can't start, the page says why and has Retry.
 - **Tooltips** on the rail and every icon button: a label beside the control after 0.4 s (the system one waited 1.5 s).
