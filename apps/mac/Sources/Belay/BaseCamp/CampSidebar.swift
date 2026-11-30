@@ -90,10 +90,29 @@ struct CampSidebar: View {
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }.padding(.horizontal, 10).padding(.top, 6)
         }
-        if !needs.isEmpty { group("Needs you", needs) }
-        if !working.isEmpty { group("Working", working) }
+        // Sessions: what is alive right now, newest first. Projects: the same work, kept by where it lives.
+        let sessions = (needs + working).sorted { $0.createdAt > $1.createdAt }
+        if !sessions.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text("SESSIONS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                    Text(runningSummary(working.count)).font(BC.text(11)).foregroundStyle(working.isEmpty ? Tok.ink3 : Tok.live)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8).padding(.bottom, 3)
+                ForEach(sessions) { row($0) }
+            }
+        }
+        if !work.projects.isEmpty || !rest.isEmpty {
+            HStack(spacing: 6) {
+                Text("PROJECTS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                Spacer(minLength: 0)
+                BCIconButton(symbol: "folder.badge.plus", label: "Add a project", size: 24) { nav.open(.new) }
+            }
+            .padding(.horizontal, 8).padding(.top, 2)
+        }
         ForEach(work.projects) { p in
-            let mine = rest.filter { $0.projectId == p.id }
+            let mine = live.filter { $0.projectId == p.id }
             if !mine.isEmpty { group(p.name, mine) }
         }
         if !settled.isEmpty {
@@ -111,6 +130,9 @@ struct CampSidebar: View {
             }
         }
     }
+
+    /// "2 working of 6", against the limit set in Settings → Agents.
+    private func runningSummary(_ n: Int) -> String { n == 0 ? "none working" : "\(n) working of \(AppSettings.shared.agentLimit)" }
 
     private func group(_ title: String, _ items: [WorkspaceEntry]) -> some View {
         VStack(alignment: .leading, spacing: 1) {

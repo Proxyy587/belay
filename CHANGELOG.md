@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Tests: 160 in `belayd` (was 148).
 
 ### Changed (look)
+- **Sidebar: Sessions and Projects.** Alive work (needs you, working) is listed first under SESSIONS with "N working of 6"; every project follows under PROJECTS with a folder-plus button.
+- **Settings: grouped and searchable** (Personal, Notch, Agents and workflow, System) with a search that also matches words like "model" or "quota".
 - **Send button** is readable disabled (grey disc, grey arrow) and ready (white disc, dark arrow); one component for the box and the conversation.
 - **Window is less rounded.** The empty toolbar was what made macOS round the window by 26 pt. Without it the window is rounded by about 16 pt, the buttons are placed level with the tabs, and the cards use 16 − 6 = 10 pt, still concentric.
 
