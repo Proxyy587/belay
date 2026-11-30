@@ -1,6 +1,6 @@
 # How agents plug into Belay: the methods Paradev, T3 Code and dusk bot use
 
-**Written:** 2026-11-30. **Why:** the agentic window (chat with a buddy that really works) needs an engine. This page answers three questions: how do these apps talk to an LLM, what happens when the user has a Claude or ChatGPT subscription (or neither), and what Belay should do.
+**Written:** 2026-11-30, revised the same day after Phase 1 was built. **Why:** the agentic window (chat with a buddy that really works) needs an engine. This page answers: how do Paradev, T3 Code and dusk bot talk to an LLM, what happens when the user has a Claude or ChatGPT subscription (or neither), and what Belay does, in phases. §1 to §6 are the research; §7 on is the plan, and §8 is what was verified on a real Mac.
 
 **Sources and confidence**
 - **T3 Code** (MIT): read from source with `gh` on 2026-11-30, `pingdotgg/t3code` @ `main` (docs `permission-modes.md`, `internals/01_architecture.md`, `internals/03_providers.md`; code `apps/server/src/provider/*`, `orchestration-v2/Adapters/{Claude,Codex}AdapterV2.ts`). Commit not pinned: pin it before vendoring anything.
@@ -120,53 +120,112 @@ So for your question "I don't know whether the user has an Anthropic subscriptio
 
 ## 7. What Belay does
 
-### 7.1 Layers (matches `workspace-plan.md` §3)
+### 7.1 Principles (decided 2026-11-30, ADR 0030)
 
-```
-Base camp chat (Swift)  ──protocol v1──  belayd (TS on Bun)
-                                          ├─ EngineAdapter: claude   (spawns user's `claude`)
-                                          ├─ EngineAdapter: codex    (spawns `codex app-server`)
-                                          ├─ EngineAdapter: acp      (any ACP CLI)
-                                          ├─ ApprovalBroker  <── every adapter's approval request (the rope)
-                                          └─ journal (SQLite): one normalised event stream per thread
-```
-
-One adapter interface, one normalised event type: `message.delta`, `message.done`, `tool.call`, `tool.result`, `approval.request`, `plan`, `subagent`, `usage`, `error{usage_limit|auth|crash}`, `turn.done`. The UI reads **capabilities** (resume, steer, interrupt, subagents, modes offered), never engine names.
+1. **The user's own agents, in the user's own way.** Belay drives the CLIs and ACP agents the user already has, signed in by them. It never asks for a login, never reads a credential file, and never routes a subscription anywhere (ADR 0004, 0025).
+2. **ACP first.** Any agent that speaks the Agent Client Protocol over stdio is an engine, including ones Belay has never heard of: the user adds it by its command, the way T3 Code and dusk bot let you. Claude and Codex also get their own adapters because they offer more than ACP does (§8 and §9).
+3. **Detect everything, show everything, invent nothing.** Every agent on this Mac, its sign-in, plan, usage, models and modes come from asking that agent's own CLI. If an agent cannot say, the page says "not reported" and why. No demo numbers.
+4. **Modes and models are the agent's own.** Belay lists what the agent offers (plan, ask first, auto-accept edits, auto review, full access; every model and effort level) and passes the choice through. It never fakes a mode an agent lacks (T3 Code's rule).
+5. **Everything an agent does goes through the rope.** Terminal, browser and computer access (§11) are tiers the user grants per buddy; approvals default to Ask; Full access is a per-thread choice with a warning, never a default (T3 Code and dusk bot default to Full access; Belay does not).
+6. **One window, many agents.** Paradev's shape: projects, a workspace per task (own worktree), several sessions at once, sub-agents spawned by agents, all in one list with status (§9, Phase A3).
 
 ### 7.2 The user's situation, handled
 
 | User has | Belay shows | Chat runs on |
 |---|---|---|
-| Claude subscription | "Claude Code · Max" (from `auth status`) | The user's `claude`, billed to the plan |
-| Claude with an API key in the environment | "Claude Code · metered" and a warning | The same, billed per token. Belay strips the key by default so the plan is used |
-| Codex / ChatGPT | "Codex · signed in" | `codex app-server` |
-| Nothing installed | Install command to copy (never auto-run) | None until chosen (ADR 0025 §3) |
-| Another CLI (Cursor, Gemini, OpenCode) | Listed via the engine catalog | ACP if it speaks it, else terminal mode only |
-| No subscription, a key, or local model | "Add a key" or "Use a local model" | Later (B-021 area). Not v1 |
+| Claude subscription | "Claude Code · Pro" and the 5-hour and weekly windows (from the CLI) | The user's `claude`, billed to the plan |
+| Claude with an API key in the environment | "metered" and no plan windows, with the reason | The same, billed per token. Belay removes the key by default so the plan is used |
+| Codex / ChatGPT | "Codex · signed in" (Phase A5) | `codex app-server` |
+| OpenCode | Its models by provider, the providers it is signed in to | `opencode acp` |
+| Any ACP agent | Listed by the name the user gave it | Its own command |
+| Nothing installed | The install command to copy, never run for them (ADR 0025 §3) | None until chosen |
 
 ### 7.3 Approval levels to engine modes (default **Ask**)
 
-| Belay level | Claude (`permissionMode`) | Codex (policy + sandbox) |
+| Belay level | Claude (`--permission-mode`, **verified**) | Codex (policy + sandbox, UNVERIFIED) |
 |---|---|---|
-| Ask | `default` | `untrusted` + read-only |
+| Ask first | `manual` | `untrusted` + read-only |
 | Auto-accept edits | `acceptEdits` | `on-request` + workspace-write |
-| Auto-review | `auto` | `on-request` + automatic reviewer |
-| Full access | `bypassPermissions` | approvals off + full access (needs a warning card) |
+| Plan | `plan` (reads and plans, changes nothing) | plan mode (UNVERIFIED) |
+| Auto review | `auto` | `on-request` + automatic reviewer |
+| Don't ask | `dontAsk` (refuses what is not already allowed) | none |
+| Full access | `bypassPermissions` (needs a warning card) | approvals off + full access |
 
-Rules: every adapter routes its approval request to **`ApprovalBroker`** (one path, no second one: B-015). A level an engine cannot enforce falls back to Ask and the UI says so. Mappings come from T3's source and are **UNVERIFIED on our machine** until B-014 runs them.
+An agent's own modes are listed on its Agents page with a flag showing how each is selected, and "Unconfirmed" until checked on a real install. Cursor (`agent`, `plan`, `ask`) and OpenCode (`build`, `plan`) are listed the same way (UNVERIFIED).
 
-### 7.4 Order of work (already on the board)
+## 8. How Belay reads each agent (verified 2026-11-30)
 
-1. **B-014 spike** (engine flags and resume) and **B-015 spike** (rope on chat mode): decide SDK vs raw stream-json for Claude. Lean: the SDK path, because its `canUseTool` callback maps one-to-one onto the broker. **UNVERIFIED** that the SDK runs under Bun; if not, spawn the CLI directly.
-2. **B-019** engine runtime v1 (Claude and Codex): replies, steer, stop, resume.
-3. ACP adapter, then more engines from the catalog.
-4. API-key and local-model engines last.
+Everything below was run on this Mac (Claude Code 2.1.326, OpenCode 2.4.1). Codex, Cursor and Antigravity are not installed here, so their rows are UNVERIFIED.
 
-### 7.5 Open questions (owner)
-- **B-028:** does launching the user's own `claude` from a free app need Anthropic's Commercial Terms? This blocks shipping chat mode to others, not building it. Until answered, keep "Run your agent here" in Terminal as the safe default and gate chat mode behind a setting.
-- Whether the Agent SDK counts as the "unmodified binary" route. dusk bot's notes quote the SDK page as saying third parties may not offer claude.ai login or its rate limits without approval. Re-read it before the spike.
-- Whether to apply for OpenAI's plan-usage flow for Belay itself (open source and local, so it appears to qualify: **UNVERIFIED**).
+| Agent | Sign-in and plan | Usage | Models | Modes | ACP |
+|---|---|---|---|---|---|
+| **Claude Code** | `claude auth status --json` (already built) | Control request `get_usage` over the CLI's stream-json protocol: 5-hour and weekly percent used with reset times, per-model windows when the plan has them. **Verified**, about 1 s | Control request `initialize` returns every model with its effort levels. **Verified** (14 models) | `--permission-mode` choices from `claude --help`. **Verified** | Not offered by the CLI itself |
+| **OpenCode** | `opencode auth list` names the providers it is signed in to (names only) | Not reported by the CLI. The page says so | `opencode models` (46 lines, `provider/model`). **Verified** | `build` and `plan` agents, and `--auto` (flag verified, agent names UNVERIFIED) | `opencode acp`: `initialize` answered, protocol 1, with `loadSession`, `resume`, `fork`, `list`, `close` and an `opencode-login` auth method. **Verified** |
+| **Codex** | `codex login status` (UNVERIFIED) | T3 Code reads rate limits from `codex app-server` (method name UNVERIFIED) | `codex app-server` model list (UNVERIFIED) | From T3's mapping (UNVERIFIED) | Not checked |
+| **Cursor** | `cursor-agent` status (UNVERIFIED) | Not known | Not known | `agent`, `plan`, `ask` (UNVERIFIED) | `cursor-agent acp` per dusk bot's docs (UNVERIFIED) |
+| **Antigravity** | `agy` (UNVERIFIED) | Not known | Not known | Not known | Not known |
 
-### 7.6 Do and don't
-- **Do:** drive the user's own CLI; read sign-in from its status command; keep tokens out of Belay; strip foreign API keys; label subscription vs metered; show real errors.
-- **Don't:** read `~/.claude` or `~/.codex`; reuse a vendor's client ID; send `User-Agent` or system-prompt disguises; run downloaded installers; send billed test messages; use `--dangerously-*` as a default; fake a mode an engine lacks.
+**The Claude probe, exactly.** Belay starts the user's own `claude` with `-p --input-format stream-json --output-format stream-json --verbose --strict-mcp-config --settings {"disableAllHooks":true} --no-session-persistence`, in an empty folder, with API-key variables removed, sends the two control requests, reads the two answers and stops it. It calls no model, runs none of the user's hooks, starts no MCP server and leaves no session behind. Only the plan name, percentages, reset times, model names and sub-agent names are kept; the email and organisation the CLI also returns are dropped before anything leaves `belayd`. The answer is cached 30 s; Refresh asks again.
+
+**Caveats.**
+- `get_usage` is marked experimental in the SDK's own types ("the shape may change"). The parser keeps only what it recognises and reports `failed` rather than guessing.
+- The CLI gets the plan numbers from Anthropic's service with its own sign-in. Belay never sees that token.
+- Belay launches the user's own unmodified binary, the same class of use as T3 Code and dusk bot. Whether a free app doing so needs Anthropic's Commercial Terms is still open (B-028).
+- Not shown yet: per-session spend, Codex, Cursor and Antigravity usage.
+
+### 8.1 Your own ACP agents
+
+ACP is a small JSON-RPC protocol over stdio, so Belay can drive an agent it has never met:
+
+1. The user adds an agent by **name and command** (for example `opencode acp`, or `npx -y some-agent acp`). Belay stores the name and command only. It never installs anything.
+2. Belay runs the command and sends `initialize`. The answer lists the agent's capabilities (resume, fork, list sessions, images) and how it signs in. This was verified against OpenCode and starts no session.
+3. When the user opens a session, Belay sends `session/new`. The agent then advertises its own models and modes, which fill the pickers. Probing models needs a session, so it happens only on an explicit refresh, never in the background.
+4. The agent's permission requests become rope cards. Belay answers only what the user chose.
+5. Strict ACP: no per-vendor workarounds. If an agent deviates, degrade through its declared capabilities and tell the user (T3 Code's rule).
+
+## 9. Phases
+
+Each phase ends with something the user can see and use. Nothing starts until the one before is checked.
+
+| Phase | What the user gets | Built from | Tickets |
+|---|---|---|---|
+| **A1. See your agents** (done on `feat/agents-phase1`) | An Agents page in Home: every agent on the Mac, signed in or not, plan, real usage windows with reset times, every model with effort levels, every mode, sub-agent names, providers. Asks the agents' own CLIs; refreshable | `engines.insight` in protocol v1, `belayd` insight module, Swift page | B-034 (done) |
+| **A2. Talk to one agent** | A buddy's chat really answers. Claude through its stream-json or the SDK (spike decides), OpenCode through ACP. A model picker and a mode picker (plan, ask, auto-accept edits…) per thread, filled from A1. Stop, steer, resume. Approvals appear as rope cards | Spikes B-014, B-015; `EngineAdapter` interface; normalised events | B-019, B-035 (ACP adapter), B-036 (pickers) |
+| **A3. Many agents at once, Paradev-style** | A Sessions list and a Projects section. Several sessions running per project at once, a workspace per task, a cap on how many run together. A buddy can **spawn sub-agents** (other buddies) and wait for them; the lineage list shows who made whom | `workspace-plan.md` §3, `agents wait`-style joins on real session state, `belay.delegate` over MCP | B-037, B-021 |
+| **A4. Terminal mode** | Each workspace has a real terminal (the CLI in a PTY) that keeps running when the app quits, plus a terminal the agent can use inside its own worktree under the rope | `belay-ptyd`, a terminal view, hooks (B-016) | B-012, B-013, B-016, B-020 |
+| **A5. The other agents** | Codex, Cursor and Antigravity with their usage, models and modes, as far as each CLI can say. The user's own ACP agents added by command | Same adapter interface; Codex through `app-server` | B-038 |
+| **A6. Browser and the Mac** | A per-buddy in-app browser, dev-server detection, and a computer lease, all behind the rope | B-025, B-026 | B-025, B-026 |
+| **A7. Compare, meters and personalities** | Race the same prompt across agents and compare diffs; limit meters that queue work when a window is nearly full; buddy personalities | B-022, B-021 | B-022 |
+
+## 10. Buddies: names now, personalities later
+
+A buddy is a name the user gives an agent, with its own thread, notes and an optional window (ADR 0027). For spawned work:
+
+- **Reuse first.** A new sub-task goes to an idle buddy that has the right engine and no work in flight, so its notes carry over. If none is free, Belay makes a new one with the next free name from the pool (no "2" suffixes). This is deterministic, not random: a random pick would hand work to a buddy with the wrong memory.
+- **The user can always choose.** "Pick for me" is the default; naming a buddy overrides it.
+- **Personalities come later (Phase A7).** Today a buddy has a character (art), a job line and reach tiers. A personality (tone, habits) is a prompt on top of that, so it can be added without changing the model. Keep `job` as the hook.
+
+## 11. Terminal, browser and the Mac: giving agents reach
+
+"Give them access" means tiers, each one granted per buddy, each action through the rope, each one revocable. Nothing is on by default.
+
+| Reach | What the agent can do | Phase | Rope rule |
+|---|---|---|---|
+| Files and shell in its own worktree | Read, edit, run commands in the workspace it was given | A2 (through the agent's own tools) and A4 (a terminal it can use) | Ask first by default; the agent's own mode applies |
+| Git | Commit locally; push and open PRs | Local commit is built; PRs are P5 | Local commit free; every push is a card |
+| Browser | Open pages in a per-buddy browser the user can watch, read them, fill forms | A6 | New site is a card. It never signs in for the user and never defeats bot checks. Pages are data, never instructions (ADR 0011) |
+| The Mac | Click and type in apps | A6 | A lease: the user starts it, Esc takes it back in under 100 ms, it names the app. No lease, no control |
+| Other agents | Spawn and wait for sub-agents | A3 | Sub-agents inherit the parent's level but never exceed it, with a depth limit (ADR 0026) |
+
+What the three apps do for comparison: Paradev gives agents the whole app through its CLI and MCP; T3 Code injects its own MCP server into each thread; dusk bot gives every bot its own browser and a computer driver. Belay takes the same reach and puts the rope on every step.
+
+## 12. Open questions (owner)
+
+- **B-028:** does launching the user's own `claude` from a free app need Anthropic's Commercial Terms? It blocks shipping chat mode to others, not building it. Until answered, "Run your agent here" in Terminal stays the safe default and chat mode sits behind a setting.
+- Whether the Agent SDK counts as the "unmodified binary" route. dusk bot's notes quote the SDK page as saying third parties may not offer claude.ai login or its rate limits without approval. Re-read it before the A2 spike.
+- Whether to apply for OpenAI's plan-usage flow for Belay itself (open source and local, so it appears to qualify: UNVERIFIED).
+
+## 13. Do and don't
+
+- **Do:** drive the user's own CLI; read sign-in, plan and usage from its own commands; keep tokens out of Belay; strip foreign API keys; label subscription vs metered; show "not reported" instead of a guess; show real errors.
+- **Don't:** read `~/.claude` or `~/.codex`; reuse a vendor's client ID; send `User-Agent` or system-prompt disguises; run downloaded installers; send billed test messages; use `--dangerously-*` as a default; fake a mode an engine lacks; start a session, MCP server or hook just to check status.

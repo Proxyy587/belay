@@ -33,3 +33,4 @@ New decision: copy the newest file, bump the number, and link it here.
 | [0026](0026-buddies-and-tasks-are-made-by-you.md) | Buddies and tasks exist only because you (or a buddy you made) asked; money is never autonomous; trading is off | accepted |
 | [0027](0027-buddy-squads-and-workspaces.md) | Buddies are your named multi-agents with their own chat in Base camp (no count limit; 15 characters cycle with new names); worktree per task; free now, sign-in and paid plans later (supersedes 0026's count cap) | accepted |
 | [0028](0028-belay-is-a-mac-app-the-notch-is-a-feature.md) | Belay is a regular Mac app with Base camp as its home; Settings live inside it; the notch is an optional "Smart notch"; ships as a DMG with belayd inside | accepted |
+| [0030](0030-agents-are-the-users-own-clis-and-acp.md) | Agents are the user's own CLIs and ACP agents; plan, usage, models and modes are read by asking the agent itself; reach is a per-buddy tier behind the rope | accepted |

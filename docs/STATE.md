@@ -1,5 +1,5 @@
 # STATE: Belay
-Updated: 2026-11-30 by the docs fork (lead commits). Branch `feat/base-camp`.
+Updated: 2026-11-30. Branch `feat/agents-phase1` (agent layer Phase A1, on top of `docs/agent-integration`).
 
 ## How to use this file (ship-loop)
 - One ticket per fresh session. Pick the first `todo` ticket whose "Blocked by" tickets are `done`; set it to `doing`; work on its own branch (`<type>/<topic>`); one commit per task; update `CHANGELOG.md`; set it to `done` with the commit or branch.
@@ -9,7 +9,7 @@ Updated: 2026-11-30 by the docs fork (lead commits). Branch `feat/base-camp`.
 
 ## Read order (new agent: do this first)
 1. This file  2. `docs/status.md`  3. `docs/roadmap.md` (your phase)  4. `docs/feature-matrix.md` (why)  5. `docs/design.md` and `docs/ui-inventory.md` (frontend only)  6. your ticket.
-   Engine or agent-window tickets (B-014 to B-021, B-028): also read `docs/agent-integration.md`.
+   Engine or agent-window tickets (B-014 to B-021, B-028, B-034 to B-038): also read `docs/agent-integration.md` (the phases A1 to A7 are in §9) and ADR 0030.
 
 ## Repo rules (one line each)
 - Swift renders, TypeScript decides (ADR 0001). Protocol v1 is the only link (`core/packages/protocol`).
@@ -32,6 +32,7 @@ Updated: 2026-11-30 by the docs fork (lead commits). Branch `feat/base-camp`.
 | Chat parts | Code blocks (Copy, fold), Copy under messages, suggestion chips, 720 pt column, lettered approval card (demo data) |
 | Settings inside Base camp | The old panes as a page; separate Settings window removed |
 | Standalone app | `apps/mac/scripts/make-dmg.sh` builds a DMG with `belayd` compiled inside (ad-hoc signed); verified by launching from the mounted image |
+| Agents page (Phase A1) | Base camp rail item "Agents": every agent on the Mac with sign-in, plan, real usage windows (Claude: 5-hour and weekly with reset times), models with effort levels, modes, sub-agent names and providers, read by asking each agent's own CLI (`engines.insight`, ADR 0030). Claude and OpenCode checked on a real Mac; 117 `belayd` tests |
 | Research and plans | `feature-matrix.md`, `roadmap.md`, `paradev-analysis.md`, `workspace-plan.md`, ADRs 0022 to 0028 |
 
 **Demo-only (not real yet):** agent replies, running work, the approval card on a real agent, routines doing work, usage. **Unverified:** a Finder double-click launch bringing Base camp to the front; the real (non-demo) new-workspace flow through the folder chooser; notarization with a bundled binary.
@@ -41,6 +42,11 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 
 | ID | Title | Phase | Size | Blocked by | Acceptance test | Status |
 |---|---|---|---|---|---|---|
+| B-034 | Agent layer A1: Agents page (detect, plan, usage, models, modes) | A1 | L | – | The page shows real Claude usage and models and OpenCode models on a real Mac; not-installed agents say so; no demo data | **done** (2026-11-30, `feat/agents-phase1`) |
+| B-035 | Agent layer A2: ACP adapter. Add your own ACP agent by name and command; `initialize`, `session/new`, `session/prompt`, resume; models and modes from the agent; permission requests become rope cards | A2 | L | B-014, B-015 | `opencode acp` answers a prompt in a workspace; a custom command works; Stop works | todo |
+| B-036 | Agent layer A2: model picker and mode picker in the composer (plan, ask first, auto-accept edits, auto review, full access), filled from the Agents page data | A2 | M | B-035 | Switching mode or model changes the next turn; unsupported modes are not offered | todo |
+| B-037 | Agent layer A3: Sessions list and Projects section; several sessions at once; sub-agent spawn by buddies with reuse-first naming and `wait` | A3 | L | B-019 | Two agents work in two worktrees at once; a buddy spawns and waits for a sub-agent; lineage shows it | todo |
+| B-038 | Agent layer A5: Codex, Cursor and Antigravity insight (usage, models, modes) as far as each CLI can say | A5 | M | B-014 | Each agent shows real data or "not reported" with a reason; UNVERIFIED rows flip to verified | todo |
 | B-001 | Custom dropdown component (`BCDropdown`, menu host, replaces the macOS menu in Settings, composer, pickers, Open in) | FE | M | – | No `Menu`/`Picker(.menu)` left in Base camp or Settings; opens under the control, flips above near the bottom, Esc and outside click close; VoiceOver reads options | **done** (2026-11-30) |
 | B-002 | New Settings: side-panel sections (General, Notch, Widgets, Appearance, Buddies and agents, Workspaces, Privacy, Keyboard, About) with custom controls | FE | L | B-001 | Every existing option reachable; each setting changes something real; no dead toggles; no native tab bar | **done** (2026-11-30) |
 | B-003 | Title bar alignment: list toggle in line with the window buttons, safe-area fix, taller unified title bar | FE | S | – | Toggle and tabs centred with the traffic lights at 1000 pt and 1500 pt wide | **done** (2026-11-30) |
@@ -80,6 +86,7 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 - 2026-11-30: free now, sign-in and paid plans later; nothing depends on an account until a new ADR (ADR 0027).
 - 2026-11-30: Belay is a regular Mac app; Base camp is home; Settings live inside it; the notch is an optional "Smart notch"; ships as a DMG with `belayd` inside (ADR 0028).
 - 2026-11-30: a constant animation re-lays-out the whole Base camp window (a shimmer measured 22% CPU): no idle loops.
+- 2026-11-30: agents are the user's own CLIs and ACP agents; plan, usage, models and modes are read by asking the agent, never from credential files; phases A1 to A7 (ADR 0030, `docs/agent-integration.md`).
 - 2026-11-30: Paradev (MIT) is in `refs.lock` and may be vendored; dusk bot stays study-only.
 
 ## Open questions
