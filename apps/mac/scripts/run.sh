@@ -18,6 +18,10 @@ cp ../../brand/export/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # br
 vtool -set-build-version macos "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)" "$(xcrun --show-sdk-version)" \
   -replace -output "$APP/Contents/MacOS/Belay" ".build/$CONFIG/Belay"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" "$APP/Contents/Info.plist"
+# A dev build remembers where core/ is, so opening Belay.app by hand (Finder, Dock) still starts belayd. A build with belayd inside needs no path.
+if [ "${BELAY_BUNDLE_CORE:-}" != "1" ]; then
+  /usr/libexec/PlistBuddy -c "Add :BelayCoreDir string $(cd ../../core && pwd)" "$APP/Contents/Info.plist" 2>/dev/null || true
+fi
 # Ad hoc signature for local testing. It changes every build, so macOS may ask for the Automation permission again.
 # A release build carries belayd inside (scripts/build-core.sh), so the app runs with nothing else installed.
 if [ "${BELAY_BUNDLE_CORE:-}" = "1" ]; then

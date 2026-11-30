@@ -44,4 +44,10 @@ enum AgentsLogic {
         guard let p else { return 0 }
         return p >= 95 ? 2 : p >= 80 ? 1 : 0
     }
+
+    /// "2.1.326 (Claude Code)" and "opencode v2.4.1" both read as "2.1.326" and "2.4.1".
+    static func shortVersion(_ v: String?) -> String? {
+        guard let v, let r = v.range(of: #"\d+\.\d+(\.\d+)?"#, options: .regularExpression) else { return nil }
+        return String(v[r])
+    }
 }

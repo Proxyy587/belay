@@ -235,6 +235,8 @@ final class CoreLink: ObservableObject {
     enum State { case off, connecting, ready }
 
     @Published private(set) var state: State = .off
+    /// Why the core is not running, when Belay knows (shown on the pages that need it, with Retry).
+    @Published private(set) var startFailure: String?
     @Published private(set) var engines: [EngineRowDTO] = []
     /// The engine whose sign-in is open in Terminal, until the CLI reports it signed in (or the user cancels).
     @Published private(set) var signingIn: String?
@@ -272,7 +274,9 @@ final class CoreLink: ObservableObject {
         else if a.contains("--core-socket") || a.contains("--no-core") { if a.contains("--no-core") { return } }
         // Installed from the DMG: belayd ships inside the app as one compiled program, so Belay needs nothing else installed.
         else if let bundled = Bundle.main.url(forResource: "belayd", withExtension: nil), FileManager.default.isExecutableFile(atPath: bundled.path) { launch(executable: bundled.path, arguments: [], home: home) }
-        else { return }
+        // A dev build opened by hand: run.sh recorded where core/ is, so the core still starts without launch arguments.
+        else if let dir = Bundle.main.object(forInfoDictionaryKey: "BelayCoreDir") as? String, FileManager.default.fileExists(atPath: dir + "/packages/belayd/src/main.ts") { launch(coreDir: dir, home: home) }
+        else { startFailure = "Belay's engine isn't part of this build."; return }
         state = .connecting
         connect(attempt: 0)
     }
@@ -284,7 +288,7 @@ final class CoreLink: ObservableObject {
     }
 
     private func launch(coreDir: String, home: String) {
-        guard let bun = ["\(home)/.bun/bin/bun", "/opt/homebrew/bin/bun", "/usr/local/bin/bun"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return }
+        guard let bun = ["\(home)/.bun/bin/bun", "/opt/homebrew/bin/bun", "/usr/local/bin/bun"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { startFailure = "Bun isn't installed, and a dev build needs it to start Belay's engine."; return }
         launch(executable: bun, arguments: ["\(coreDir)/packages/belayd/src/main.ts"], home: home)
     }
 
@@ -312,6 +316,7 @@ final class CoreLink: ObservableObject {
         if s.open(path: socketPath) {
             socket = s
             state = .ready
+            startFailure = nil
             refresh()
             request("crew.list")
             request("workspace.list")
@@ -319,7 +324,17 @@ final class CoreLink: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.connect(attempt: attempt + 1) }
         } else {
             state = .off
+            startFailure = "Belay's engine started but didn't answer."
         }
+    }
+
+    /// Try to start the core again (the Retry button).
+    func retry() {
+        startFailure = nil
+        process?.terminate()
+        process = nil
+        state = .off
+        startIfRequested()
     }
 
     // MARK: requests

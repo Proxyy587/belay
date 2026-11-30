@@ -574,6 +574,8 @@ do {
     check(AgentsLogic.resets("2026-12-02T14:00:00Z", now: now)?.hasPrefix("Resets ") == true && AgentsLogic.resets("2026-12-02T14:00:00Z", now: now)?.contains(" in ") == false, "agents: more than a day away shows the day")
     check(AgentsLogic.resets(nil, now: now) == nil, "agents: no reset time says nothing")
     check(AgentsLogic.level(10) == 0 && AgentsLogic.level(79.9) == 0 && AgentsLogic.level(80) == 1 && AgentsLogic.level(94) == 1 && AgentsLogic.level(95) == 2 && AgentsLogic.level(nil) == 0, "agents: bar tint steps at 80 and 95")
+    check(AgentsLogic.level(nil) == 0, "agents: no percent is the normal tint")
+    check(AgentsLogic.shortVersion("2.1.326 (Claude Code)") == "2.1.326" && AgentsLogic.shortVersion("opencode v2.4.1") == "2.4.1" && AgentsLogic.shortVersion("nope") == nil && AgentsLogic.shortVersion(nil) == nil, "agents: short versions")
     check(AgentsLogic.providerName("opencode") == "OpenCode" && AgentsLogic.providerName("OpenAI") == "OpenAI" && AgentsLogic.providerName("groq") == "Groq", "agents: provider names")
 }
 

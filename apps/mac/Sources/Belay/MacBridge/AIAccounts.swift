@@ -9,6 +9,7 @@ final class AIAccounts: ObservableObject {
     var engines: [EngineRowDTO] { link.engines }
     var state: CoreLink.State { link.state }
     var signingIn: String? { link.signingIn }
+    var startFailure: String? { link.startFailure }
     var insights: [String: EngineInsightDTO] { link.insights }
     var insightLoading: Set<String> { link.insightLoading }
 
@@ -18,6 +19,7 @@ final class AIAccounts: ObservableObject {
     private var bag = Set<AnyCancellable>()
 
     func refresh() { link.refresh() }
+    func retryCore() { link.retry() }
     func signIn(_ id: String) { link.signIn(id) }
     func cancel(_ id: String) { link.cancelSignIn(id) }
     func loadInsight(_ id: String, refresh: Bool = false) { link.loadInsight(id, refresh: refresh) }

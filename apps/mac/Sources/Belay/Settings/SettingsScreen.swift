@@ -322,7 +322,14 @@ struct SettingsScreen: View {
                 Image(systemName: nav.settingsSection.symbol).font(.system(size: 13)).foregroundStyle(Tok.ink2)
                 Text("Settings").font(BC.text(13)).foregroundStyle(Tok.ink3)
                 Text("/").font(BC.text(13)).foregroundStyle(Tok.ink3)
-                Text(nav.settingsSection.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                if nav.settingsSection == .agents, let id = nav.agentId, let name = accounts.engines.first(where: { $0.id == id })?.status.name {
+                    Button { withAnimation(Tok.hover) { nav.agentId = nil } } label: { Text(nav.settingsSection.title).font(BC.text(13)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain)
+                        .accessibilityLabel("Back to Agents")
+                    Text("/").font(BC.text(13)).foregroundStyle(Tok.ink3)
+                    Text(name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                } else {
+                    Text(nav.settingsSection.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16).frame(height: 44)
@@ -333,7 +340,7 @@ struct SettingsScreen: View {
                 case .notch: NotchPage()
                 case .widgets: WidgetsPage()
                 case .appearance: AppearancePage()
-                case .agents: AgentsPage(accounts: accounts)
+                case .agents: AgentsPage(nav: nav, accounts: accounts)
                 case .privacy: PrivacyPage()
                 case .keyboard: KeyboardPage()
                 case .about: AboutPage()
@@ -707,27 +714,6 @@ private struct AppearancePage: View {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
         }.buttonStyle(.plain)
-    }
-}
-
-// MARK: - Agents
-
-private struct AgentsPage: View {
-    @ObservedObject var accounts: AIAccounts
-    var body: some View {
-        SPage(title: "Agents", subtitle: "The command-line agents Belay can use, signed in the way each one does it.") {
-            SGroup(title: "Command-line agents",
-                   footer: "Belay uses the agents you already have, signed in their own way, in Terminal. It never asks for or stores your passwords or tokens, and it never opens their credential files.") {
-                if accounts.state == .off {
-                    SRow(title: "Belay's core isn't running", detail: "Engines can't be checked until it is.") { EmptyView() }
-                } else if accounts.engines.isEmpty {
-                    SRow(title: "Checking…") { ProgressView().controlSize(.small) }
-                } else {
-                    ForEach(accounts.engines) { row in EngineRow(row: row, accounts: accounts) }
-                }
-                SButton(title: "Check again", label: "Check") { accounts.refresh() }
-            }
-        }
     }
 }
 

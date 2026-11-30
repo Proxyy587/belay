@@ -6,8 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed (core not running, tooltips)
+- **"Belay's engine isn't running" when you open the app by hand.** Only `run.sh` started belayd (by passing `--core-dir`); opening `Belay.app` from Finder or the Dock passed nothing, so a dev build had no engine and Agents, projects and workspaces did nothing. A dev build now records where `core/` is (`BelayCoreDir` in its Info.plist) and starts belayd itself. When the engine can't start, the page says why and has Retry.
+- **Tooltips** on the rail and every icon button: a label beside the control after 0.4 s (the system one waited 1.5 s).
+
+### Changed (agents move into Settings)
+- **Agents live in Settings → Agents, not the sidebar.** Installed agents are normal rows with plan, version and how full the 5-hour window is; agents that are not installed are dimmed with only their install actions. Pick one for its detail under a breadcrumb (Settings / Agents / Claude Code): plan and usage, models (folded after 5), modes, sub-agents.
+
 ### Added (agent layer, phase A1: see your agents)
-- **Agents page in Home** (rail item "Agents"): every coding agent on the Mac with its sign-in, plan, **real plan usage** (Claude Code: the 5-hour and weekly windows with reset times, bars that turn warning at 80% and danger at 95%), every **model** with its effort levels (grouped by provider, long lists fold), every **mode** (ask first, auto-accept edits, plan, auto review, don't ask, full access) with the flag that selects it, sub-agent names and signed-in providers. Not-installed agents show the install command and their modes. Refresh asks the agent again.
+- **Agents page** (first built as a Home rail item, now Settings → Agents): every coding agent on the Mac with its sign-in, plan, **real plan usage** (Claude Code: the 5-hour and weekly windows with reset times, bars that turn warning at 80% and danger at 95%), every **model** with its effort levels (grouped by provider, long lists fold), every **mode** (ask first, auto-accept edits, plan, auto review, don't ask, full access) with the flag that selects it, sub-agent names and signed-in providers. Not-installed agents show the install command and their modes. Refresh asks the agent again.
 - **How it reads them:** `engines.insight` (protocol v1, additive) makes `belayd` ask each agent's own CLI. For Claude Code that is two control requests over its stream protocol, with no model call, no hooks, no MCP servers, no session left behind, API keys removed and an empty folder; the email and organisation it returns are dropped. OpenCode answers `auth list` and `models`. Nothing is read from credential files (ADR 0004, 0030). Agents that cannot say show "not reported" and why.
 - 21 new `belayd` tests (117 total) and 10 new Swift self-test checks. Checked live on this Mac: Claude Code 2.1.326 (Pro, 14 models, usage windows) and OpenCode 2.4.1 (46 models); `opencode acp` answered an ACP `initialize`.
 

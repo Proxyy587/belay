@@ -14,7 +14,6 @@ struct CampSidebar: View {
     @ObservedObject var store: BuddyStore
     @ObservedObject var work: WorkspaceStore
     @ObservedObject var nav: CampNav
-    @ObservedObject var accounts: AIAccounts
     let section: CampSection
     @Binding var query: String
     var searching: FocusState<Bool>.Binding
@@ -47,7 +46,6 @@ struct CampSidebar: View {
                     case .buddies: buddies
                     case .tasks: tasks
                     case .routines: routines
-                    case .agents: agents
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 12)
@@ -57,10 +55,6 @@ struct CampSidebar: View {
     }
 
     private var footer: some View {
-        if section == .agents {
-            let n = accounts.engines.filter { $0.status.installed }.count
-            return Text("\(n) of \(accounts.engines.count) installed").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 14).padding(.vertical, 10)
-        }
         let n = store.buddies.count
         let working = store.buddies.filter { $0.state == .working }.count
         return Text("\(n) \(n == 1 ? "buddy" : "buddies")" + (working > 0 ? " · \(working) working" : "") + (work.isDemo || store.isDemo ? " · demo" : ""))
@@ -155,34 +149,6 @@ struct CampSidebar: View {
         }
         if buddyGroups.isEmpty { Text("No buddy called that").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
     }
-
-    // MARK: agents
-
-    @ViewBuilder private var agents: some View {
-        let all = accounts.engines.filter { q.isEmpty || $0.status.name.lowercased().contains(q) }
-        let installed = all.filter { $0.status.installed }
-        let missing = all.filter { !$0.status.installed }
-        if accounts.state != .ready {
-            Text("Belay's core isn't running, so agents can't be checked.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10)
-        } else if all.isEmpty {
-            Text(accounts.engines.isEmpty ? "Checking…" : "No agent called that").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10)
-        }
-        if !installed.isEmpty { agentGroup("Installed", installed) }
-        if !missing.isEmpty { agentGroup("Not installed", missing) }
-    }
-
-    private func agentGroup(_ title: String, _ rows: [EngineRowDTO]) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            label(title, count: rows.count)
-            ForEach(rows) { r in
-                AgentListRow(row: r, insight: accounts.insights[r.id], selected: nav.current == .agents && (nav.agentId ?? defaultAgent) == r.id) {
-                    withAnimation(Tok.hover) { nav.agentId = r.id; nav.open(.agents) }
-                }
-            }
-        }
-    }
-
-    private var defaultAgent: String? { (accounts.engines.first(where: { $0.status.installed }) ?? accounts.engines.first)?.id }
 
     // MARK: tasks, routines
 

@@ -29,10 +29,56 @@ import SwiftUI
     static var remove: Color { Color(hex: "#e5736b") }
 }
 
+/// A short label that appears beside a control after a moment of hovering (the system's own tooltip waits a second and a half).
+/// Drawn as an overlay, so it floats over its neighbours without moving anything; the label is also the accessibility label.
+struct BCTip: ViewModifier {
+    let text: String
+    var edge: Edge = .bottom
+    @State private var show = false
+    @State private var pending: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in
+                pending?.cancel()
+                if inside {
+                    pending = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        if !Task.isCancelled { withAnimation(Tok.hover) { show = true } }
+                    }
+                } else {
+                    withAnimation(Tok.hover) { show = false }
+                }
+            }
+            .onDisappear { pending?.cancel(); show = false }
+            .overlay(alignment: .trailing) {
+                if show, edge == .trailing { tip.alignmentGuide(.trailing) { d in d[.leading] - 8 }.transition(.opacity).allowsHitTesting(false) }
+            }
+            .overlay(alignment: .bottom) {
+                if show, edge != .trailing { tip.alignmentGuide(.bottom) { d in d[.top] - 6 }.transition(.opacity).allowsHitTesting(false) }
+            }
+            .zIndex(show ? 10 : 0)
+    }
+
+    private var tip: some View {
+        Text(text).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).lineLimit(1).fixedSize()
+            .padding(.horizontal, 9).frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: "#2e2c2b")))
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// A hover label beside the control: `.trailing` for the rail, `.bottom` (default) for the title bar.
+    func bcTip(_ text: String, edge: Edge = .bottom) -> some View { modifier(BCTip(text: text, edge: edge)) }
+}
+
 /// A round or square icon control with a tonal hover, as the rail and the bars use.
 struct BCIconButton: View {
     let symbol: String
     let label: String
+    var tip: Edge = .bottom
     var size: CGFloat = 28
     var round = false
     var active = false
@@ -48,7 +94,7 @@ struct BCIconButton: View {
         }
         .buttonStyle(.plain).pressable(pressed)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
-        .help(label).accessibilityLabel(label)
+        .bcTip(label, edge: tip).accessibilityLabel(label)
     }
 }
 

@@ -2,7 +2,7 @@ import SwiftUI
 
 // Base camp: Paradev's workspace shell with the buddy cast in it (docs/workspace-plan.md, ADR 0027).
 //   title bar     window buttons, then tabs for what you have open, then a plus for a new workspace
-//   rail          Workspaces, Buddies, Tasks, Routines, Agents
+//   rail          Workspaces, Buddies, Tasks, Routines
 //   sidebar       the list for that section (workspaces grouped by what needs you, then by project)
 //   content       the thing you opened: a workspace (conversation, and beside it its environment, lineage and changes),
 //                 a buddy (conversation and profile), or the new-workspace prompt
@@ -10,12 +10,9 @@ import SwiftUI
 enum CampTarget: Hashable {
     case workspace(String)
     case buddy(String)
-    /// The new-workspace prompt, the Settings page and the Agents page are places, not things to keep open: they never get a tab.
+    /// The new-workspace prompt and the Settings page are places, not things to keep open: they never get a tab.
     case new
     case settings
-    case agents
-
-    var isPlace: Bool { self == .new || self == .settings || self == .agents }
 }
 
 @MainActor
@@ -24,18 +21,18 @@ final class CampNav: ObservableObject {
     @Published var current: CampTarget = .new
     /// Which Settings section is showing (the list of sections lives in the sidebar).
     @Published var settingsSection = SettingsSection.general
-    /// Which agent the Agents page shows (the list lives in the sidebar). nil: the first installed one.
+    /// Which agent Settings → Agents is showing in detail (nil: the list).
     @Published var agentId: String?
 
     func open(_ t: CampTarget) {
-        if !t.isPlace, !tabs.contains(t) { tabs.append(t) }
+        if t != .new, t != .settings, !tabs.contains(t) { tabs.append(t) }
         current = t
     }
 
     /// A buddy or workspace that has gone leaves no dead tab behind.
     func prune(keeping exists: (CampTarget) -> Bool) {
         tabs.removeAll { !exists($0) }
-        if !current.isPlace, !exists(current) { current = tabs.last ?? .new }
+        if current != .new, current != .settings, !exists(current) { current = tabs.last ?? .new }
     }
 
     func close(_ t: CampTarget) {
@@ -45,7 +42,7 @@ final class CampNav: ObservableObject {
     }
 }
 
-enum CampSection: String, CaseIterable { case workspaces, buddies, tasks, routines, agents }
+enum CampSection: String, CaseIterable { case workspaces, buddies, tasks, routines }
 
 struct CampView: View {
     @ObservedObject var store = BuddyStore.shared
@@ -65,9 +62,9 @@ struct CampView: View {
         VStack(spacing: 0) {
             CampTitleBar(store: store, work: work, nav: nav, sidebar: $sidebar, sidebarWidth: CGFloat(settings.campSidebarWidth))
             HStack(spacing: 0) {
-                CampRail(section: $section, store: store, nav: nav, accounts: accounts)
+                CampRail(section: $section, store: store, nav: nav).zIndex(2)
                 if sidebar {
-                    CampSidebar(store: store, work: work, nav: nav, accounts: accounts, section: section, query: $query, searching: $searching)
+                    CampSidebar(store: store, work: work, nav: nav, section: section, query: $query, searching: $searching)
                         .frame(width: CGFloat(settings.campSidebarWidth))
                         .background(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).fill(BC.sidebar))
                         .padding(.bottom, 6)
@@ -115,13 +112,9 @@ struct CampView: View {
             work.refresh()
             #if DEBUG
             let a = CommandLine.arguments
-            if a.contains("--agents") {
-                if let i = a.firstIndex(of: "--agent"), i + 1 < a.count { nav.agentId = a[i + 1] }
-                section = .agents; nav.open(.agents)
-            }
-            else if let i = a.firstIndex(of: "--open-workspace"), i + 1 < a.count { nav.open(.workspace(a[i + 1])) }
+            if let i = a.firstIndex(of: "--open-workspace"), i + 1 < a.count { nav.open(.workspace(a[i + 1])) }
             else if let i = a.firstIndex(of: "--buddy"), i + 1 < a.count { nav.open(.buddy(a[i + 1])) }
-            else if nav.current == .new, !a.contains("--new-workspace"), !a.contains("--settings"), !a.contains("--agents"), let first = work.workspaces.first(where: { !$0.archived }) { nav.open(.workspace(first.id)) }
+            else if nav.current == .new, !a.contains("--new-workspace"), !a.contains("--settings"), let first = work.workspaces.first(where: { !$0.archived }) { nav.open(.workspace(first.id)) }
             #endif
         }
         .preferredColorScheme(.dark)
@@ -136,7 +129,7 @@ extension CampView {
             switch t {
             case .workspace(let id): work.workspace(id) != nil
             case .buddy(let id): store.buddy(id) != nil
-            case .new, .settings, .agents: true
+            case .new, .settings: true
             }
         }
     }
@@ -155,7 +148,6 @@ struct TargetScreen: View {
     var body: some View {
         switch target {
         case .settings: SettingsScreen(nav: nav, accounts: accounts ?? AIAccounts())
-        case .agents: AgentsScreen(nav: nav, accounts: accounts ?? AIAccounts())
         case .workspace(let id): WorkspaceScreen(store: store, work: work, id: id, standalone: standalone, openWindow: openWindow)
         case .buddy(let id): BuddyScreen(store: store, id: id, standalone: standalone, openWindow: openWindow)
         case .new: NewWorkspaceScreen(store: store, work: work, nav: nav)
@@ -244,7 +236,7 @@ struct CampTitleBar: View {
         case .buddy(let id):
             let b = store.buddy(id).map { store.shown($0) }
             return (b?.name ?? id, b?.sprite ?? .beepo, b?.state.bcDot)
-        case .new, .settings, .agents: return ("New workspace", .beepo, nil)
+        case .new, .settings: return ("New workspace", .beepo, nil)
         }
     }
 }
@@ -255,7 +247,6 @@ struct CampRail: View {
     @Binding var section: CampSection
     @ObservedObject var store: BuddyStore
     @ObservedObject var nav: CampNav
-    @ObservedObject var accounts: AIAccounts
 
     var body: some View {
         VStack(spacing: 6) {
@@ -263,29 +254,22 @@ struct CampRail: View {
             item(.buddies, "person.2", "Buddies", badge: false)
             item(.tasks, "checklist", "Tasks", badge: store.needsYouCount > 0)
             item(.routines, "clock.arrow.circlepath", "Routines", badge: false)
-            item(.agents, "cpu", "Agents", badge: false)
             Spacer(minLength: 0)
-            BCIconButton(symbol: "gearshape", label: "Settings  ⌘,", size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
+            BCIconButton(symbol: "gearshape", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
         }
         .padding(.top, 4).padding(.bottom, Tok.s3)
         .frame(width: BC.railWidth)
     }
 
     private func item(_ s: CampSection, _ symbol: String, _ label: String, badge: Bool) -> some View {
-        let on = section == s && nav.current != .settings && (s == .agents) == (nav.current == .agents)
-        return Button {
-            withAnimation(Tok.hover) {
-                section = s
-                if s == .agents { nav.open(.agents) }
-                else if nav.current == .settings || nav.current == .agents { nav.current = nav.tabs.last ?? .new }
-            }
-        } label: {
+        let on = section == s && nav.current != .settings
+        return Button { withAnimation(Tok.hover) { section = s; if nav.current == .settings { nav.current = nav.tabs.last ?? .new } } } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? BC.selected : .clear))
                 .overlay(alignment: .topTrailing) { if badge { Circle().fill(Tok.warning).frame(width: 7, height: 7).offset(x: -4, y: 4) } }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(label).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.plain).bcTip(label, edge: .trailing).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
