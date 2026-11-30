@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 // Base camp's look, taken from Paradev's desktop app (MIT; read for its numbers, written here in our own code): a dark warm shell,
 // 28 pt rows with 13 pt text, a 52 pt rail, a 44 pt title bar, 10 pt corners, fills that are the ink at 7% and 10%. The buddy
@@ -17,7 +18,11 @@ import SwiftUI
 
     static let rRow: CGFloat = 8
     static let rCard: CGFloat = 12
-    static let rPanel: CGFloat = 10
+    /// Concentric with the window: macOS 26 rounds a window with a toolbar by about 26 pt (measured), and the cards sit 6 pt inside it,
+    /// so their corners are 26 − 6. Any other radius leaves a thick wedge of frame at the window's corners.
+    static let windowRadius: CGFloat = 26
+    static let inset: CGFloat = 6
+    static let rPanel: CGFloat = windowRadius - inset
     static var rowHeight: CGFloat { AppSettings.shared.campComfortable ? 34 : 28 }
     static let railWidth: CGFloat = 52
     static let titleHeight: CGFloat = 52
@@ -30,42 +35,48 @@ import SwiftUI
 }
 
 /// A short label that appears beside a control after a moment of hovering (the system's own tooltip waits a second and a half).
-/// Drawn as an overlay, so it floats over its neighbours without moving anything; the label is also the accessibility label.
+/// It is drawn by the window's root layer (`BCMenuLayer`), not by the control, so it is always kept inside the window: near an edge it
+/// slides along it, and near the bottom it flips above. The label is also the accessibility label.
 struct BCTip: ViewModifier {
     let text: String
     var edge: Edge = .bottom
-    @State private var show = false
+    @EnvironmentObject private var host: BCMenuHost
+    @State private var frame: CGRect = .zero
+    @State private var owner = UUID()
     @State private var pending: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
+            .bcAnchor($frame)
             .onHover { inside in
                 pending?.cancel()
                 if inside {
                     pending = Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(400))
-                        if !Task.isCancelled { withAnimation(Tok.hover) { show = true } }
+                        if !Task.isCancelled { host.showTip(owner: owner, anchor: frame, text: text, edge: edge) }
                     }
                 } else {
-                    withAnimation(Tok.hover) { show = false }
+                    host.hideTip(owner: owner)
                 }
             }
-            .onDisappear { pending?.cancel(); show = false }
-            .overlay(alignment: .trailing) {
-                if show, edge == .trailing { tip.alignmentGuide(.trailing) { d in d[.leading] - 8 }.transition(.opacity).allowsHitTesting(false) }
-            }
-            .overlay(alignment: .bottom) {
-                if show, edge != .trailing { tip.alignmentGuide(.bottom) { d in d[.top] - 6 }.transition(.opacity).allowsHitTesting(false) }
-            }
-            .zIndex(show ? 10 : 0)
+            .onDisappear { pending?.cancel(); host.hideTip(owner: owner) }
+    }
+}
+
+/// How a hover label is placed: pure geometry, so it can be checked without a window.
+enum BCTipPlace {
+    static let height: CGFloat = 24
+    static let margin: CGFloat = 8
+
+    /// The label's width for its text: measured, plus its padding.
+    @MainActor static func width(_ text: String) -> CGFloat {
+        let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width
+        return ceil(w) + 20
     }
 
-    private var tip: some View {
-        Text(text).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).lineLimit(1).fixedSize()
-            .padding(.horizontal, 9).frame(height: 24)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: "#2e2c2b")))
-            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
-            .accessibilityHidden(true)
+    /// The top-left corner of a label of `size` for a control at `anchor`, kept inside `bounds`.
+    static func origin(anchor: CGRect, size: CGSize, edge: Edge, in bounds: CGSize) -> CGPoint {
+        TipGeometry.origin(anchor: anchor, size: size, beside: edge == .trailing, in: bounds)
     }
 }
 

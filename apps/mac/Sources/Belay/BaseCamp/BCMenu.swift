@@ -28,7 +28,18 @@ final class BCMenuHost: ObservableObject {
     }
     @Published private(set) var presented: Presented?
 
+    /// The hover label showing now, if any. One at a time; only the control that asked can take it away.
+    struct Tip: Equatable { let owner: UUID; let anchor: CGRect; let text: String; let edge: Edge }
+    @Published private(set) var tip: Tip?
+
+    func showTip(owner: UUID, anchor: CGRect, text: String, edge: Edge) {
+        guard presented == nil else { return }   // an open menu is already the answer
+        withAnimation(Tok.hover) { tip = Tip(owner: owner, anchor: anchor, text: text, edge: edge) }
+    }
+    func hideTip(owner: UUID) { if tip?.owner == owner { withAnimation(Tok.hover) { tip = nil } } }
+
     func show(anchor: CGRect, items: [BCMenuItem], trailing: Bool = false, minWidth: CGFloat = 0, pick: @escaping (String) -> Void) {
+        tip = nil
         withAnimation(Tok.reveal) { presented = Presented(anchor: anchor, items: items, trailing: trailing, minWidth: minWidth, pick: pick) }
     }
 
@@ -59,6 +70,7 @@ struct BCMenuLayer: View {
 
     var body: some View {
         GeometryReader { geo in
+            if let t = host.tip, host.presented == nil { tipView(t, in: geo.size) }
             if let m = host.presented {
                 ZStack(alignment: .topLeading) {
                     Color.black.opacity(0.001).contentShape(Rectangle()).onTapGesture { host.dismiss() }
@@ -68,6 +80,17 @@ struct BCMenuLayer: View {
             }
         }
         .background { Button("") { host.dismiss() }.keyboardShortcut(.escape, modifiers: []).opacity(0).allowsHitTesting(false) }
+    }
+
+    private func tipView(_ t: BCMenuHost.Tip, in size: CGSize) -> some View {
+        let w = BCTipPlace.width(t.text)
+        let o = BCTipPlace.origin(anchor: t.anchor, size: CGSize(width: w, height: BCTipPlace.height), edge: t.edge, in: size)
+        return Text(t.text).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
+            .frame(width: w, height: BCTipPlace.height)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: "#2e2c2b")))
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+            .offset(x: o.x, y: o.y)
+            .transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private func menu(_ m: BCMenuHost.Presented, in size: CGSize) -> some View {

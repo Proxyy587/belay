@@ -67,16 +67,16 @@ struct CampView: View {
                     CampSidebar(store: store, work: work, nav: nav, section: section, query: $query, searching: $searching)
                         .frame(width: CGFloat(settings.campSidebarWidth))
                         .background(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).fill(BC.sidebar))
-                        .padding(.bottom, 6)
+                        .padding(.bottom, BC.inset)
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
-                    BCResizeHandle(width: $settings.campSidebarWidth, range: 200...420, reset: 264).padding(.bottom, 6)
+                    BCResizeHandle(width: $settings.campSidebarWidth, range: 200...420, reset: 264).padding(.bottom, BC.inset)
                 }
                 TargetScreen(store: store, work: work, nav: nav, accounts: accounts, target: nav.current, standalone: false, openWindow: openWindow)
                     .id(nav.current)
-                    .background(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).fill(BC.content))
-                    .overlay(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+                    .background(BC.content)
                     .clipShape(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous))
-                    .padding(.leading, sidebar ? 0 : 6).padding(.trailing, 6).padding(.bottom, 6)
+                    .overlay(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+                    .padding(.leading, sidebar ? 0 : BC.inset).padding(.trailing, BC.inset).padding(.bottom, BC.inset)
             }
         }
         .animation(Tok.open, value: sidebar)
@@ -166,7 +166,8 @@ struct CampWindowView: View {
         TargetScreen(store: store, work: work, nav: nav, target: target, standalone: true, openWindow: { _ in })
             .background(BC.content)
             .clipShape(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous))
-            .padding(.horizontal, 6).padding(.bottom, 6).padding(.top, BC.titleHeight - 8)
+            .overlay(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+            .padding(.horizontal, BC.inset).padding(.bottom, BC.inset).padding(.top, BC.titleHeight - 8)
             .overlay(alignment: .top) { WindowDragArea().frame(height: BC.titleHeight - 8) }
             .ignoresSafeArea(.container, edges: .top)
             .background(BC.frame.ignoresSafeArea())

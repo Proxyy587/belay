@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed (window corners, tooltips)
+- **Concentric corners.** The window's own corner measures about 26 pt on macOS 26, and the cards inside it sit 6 pt in with 10 pt corners, which left a thick wedge of frame at each window corner. The cards now use 26 − 6 = 20 pt, so the band between card and window is an even width all the way round (`BC.windowRadius`, `BC.inset`).
+- **Tooltips can no longer leave the window.** A hover label used to be centred under its control, so the long ones next to the window buttons ran off the left edge and were cut. Labels are now drawn by the window's top layer and placed by `TipGeometry`: beside or under the control, flipped to the other side or above when there is no room, slid along the edge as a last resort. Six self-test checks pin it.
+- Under the hood: `ModelRanking` (which few models a picker shows first) and its seven self-test checks.
+
 ### Added (agent layer, phase A2: talk to an agent)
 - **A buddy's chat is real.** Under the prompt in the new-workspace box and in every conversation: **agent, model and mode** pills filled from what each agent reported (Claude Code: its models and six modes, Plan included; OpenCode: its models, Build and Plan), and send. The reply streams in, tool calls show as rows (a live dot while running), and a tool request is an **approval card**: nothing runs until you answer Allow or Don't allow. **Stop** ends the turn and refuses a waiting card. The conversation resumes later. Full access asks for confirmation each time you pick it.
 - **Worktree or Local.** Local works in the project folder itself on its current branch, with no new worktree; archiving a Local workspace never deletes your folder.
