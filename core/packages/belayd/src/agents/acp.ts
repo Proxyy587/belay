@@ -1,14 +1,14 @@
 // Any Agent Client Protocol agent, driven over stdio (JSON-RPC, one message per line). This is how the user's own ACP agents plug in:
 // Belay is given a command, starts it in the workspace folder, and the agent says which models and modes it has (`configOptions`).
 // Strict ACP: no per-vendor workarounds. What an agent lacks, it simply does not offer.
-import type { AgentEvent, EngineId } from "@belay/protocol";
+import type { AgentEvent, AgentId } from "@belay/protocol";
 import type { Adapter, Proc, Sink, Spawn } from "./process";
 
 type Json = Record<string, any>;
 type ConfigOption = { id: string; category?: string; currentValue?: string; options?: { value: string; name?: string }[] };
 
 export interface AcpOptions {
-  engine: EngineId;
+  engine: AgentId;
   command: string[];
   cwd: string;
   env: Record<string, string | undefined>;
@@ -28,6 +28,7 @@ export class AcpAdapter implements Adapter {
   private session: string | null = null;
   private config: ConfigOption[] = [];
   private announced = false;
+  private init: Json = {};
   private turn: { done(): void } | null = null;
   private closed = false;
   private n = 0;
@@ -124,6 +125,7 @@ export class AcpAdapter implements Adapter {
       this.proc = proc;
       void this.read(proc);
       const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+      this.init = init;
       const params = { cwd: this.o.cwd, mcpServers: [] };
       const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume);
       let res: Json | null = null;
@@ -137,6 +139,23 @@ export class AcpAdapter implements Adapter {
       if (Array.isArray(res.configOptions)) this.config = res.configOptions;
     })().catch((e) => { this.proc?.kill(); this.proc = null; this.starting = null; throw e; });
     return this.starting;
+  }
+
+  /** Start the agent, let it say what it can do, open a session so it lists its models and modes, and stop it. Used when the user adds an
+   * agent or presses refresh: starting a session is the only way ACP agents say which models they have. */
+  async probe(timeoutMs = 15_000): Promise<{ resume: boolean; models: { id: string; name: string }[]; modes: { id: string; name: string }[] }> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.ensure(),
+        new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("It did not answer ACP within 15 seconds. Check the command.")), timeoutMs); }),
+      ]);
+      const list = (cat: string) => (this.config.find((c) => c.category === cat)?.options ?? []).slice(0, 400).map((o) => ({ id: cap(o.value, 200), name: cap(o.name, 200) || cap(o.value, 200) }));
+      return { resume: Boolean(this.init.agentCapabilities?.sessionCapabilities?.resume), models: list("model"), modes: list("mode").map((m) => ({ ...m, id: m.id.slice(0, 64), name: m.name.slice(0, 64) })) };
+    } finally {
+      if (timer) clearTimeout(timer);
+      this.close();
+    }
   }
 
   private current(category: string): string | null {
@@ -153,7 +172,7 @@ export class AcpAdapter implements Adapter {
   }
 
   // ---- a turn ----
-  async prompt(text: string, opts: { model?: string; mode?: string }): Promise<void> {
+  async prompt(text: string, opts: { model?: string; mode?: string; effort?: string }): Promise<void> {
     const end = (e: Extract<AgentEvent, { kind: "done" }>) => this.o.sink(e);
     if (this.closed) return end({ kind: "done", reason: "error", message: "This session is closed." });
     try {

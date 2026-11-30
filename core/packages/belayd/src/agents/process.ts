@@ -39,7 +39,7 @@ export type Sink = (e: AgentEvent) => void;
 export interface Adapter {
   /** The agent's own session id once it has one, so a later run can resume it. */
   sessionId(): string | null;
-  prompt(text: string, opts: { model?: string; mode?: string }): Promise<void>;
+  prompt(text: string, opts: { model?: string; mode?: string; effort?: string }): Promise<void>;
   cancel(): void;
   /** Answer an approval card. False: no such approval is waiting. */
   resolveApproval(id: string, optionId: string): boolean;

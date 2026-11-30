@@ -17,6 +17,8 @@ export interface ClaudeOptions {
   /** The mode and model the first turn starts with (the CLI's own ids). */
   mode?: string;
   model?: string;
+  /** Thinking effort (`--effort`): low, medium, high, xhigh or max. */
+  effort?: string;
 }
 
 /** "Read a.ts", "Ran bun test", "Edited a.ts": the verb first, so the row gets the right icon. */
@@ -47,6 +49,7 @@ export class ClaudeAdapter implements Adapter {
   private announced = false;
   private mode: string | null;
   private model: string | null;
+  private effort: string | null;
   private closed = false;
   /** Set when the user stopped the turn, so whatever the CLI reports afterwards still ends it as cancelled. */
   private stopped = false;
@@ -56,6 +59,7 @@ export class ClaudeAdapter implements Adapter {
     this.session = o.resume ?? null;
     this.mode = o.mode ?? null;
     this.model = o.model ?? null;
+    this.effort = o.effort ?? null;
   }
 
   sessionId() { return this.session; }
@@ -76,6 +80,7 @@ export class ClaudeAdapter implements Adapter {
       "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
       "--permission-mode", this.mode ?? "manual", "--permission-prompt-tool=stdio",
       ...(this.model ? ["--model", this.model] : []),
+      ...(this.effort ? ["--effort", this.effort] : []),
       ...(this.session ? ["--resume", this.session] : []),
     ];
     const proc = this.o.spawn([this.o.command, ...args], { cwd: this.o.cwd, env: this.o.env });
@@ -84,6 +89,7 @@ export class ClaudeAdapter implements Adapter {
       let code = 0;
       try { for await (const line of proc.lines) this.handle(line); } catch { /* ended */ }
       code = await proc.exited.catch(() => 1);
+      if (this.proc !== proc) return; // replaced on purpose (a new effort) or closed: nothing to report
       for (const p of this.pending.values()) p.reject(new Error("Claude Code stopped."));
       this.pending.clear();
       this.approvals.clear();
@@ -182,12 +188,18 @@ export class ClaudeAdapter implements Adapter {
     return true;
   }
 
-  async prompt(text: string, opts: { model?: string; mode?: string }): Promise<void> {
+  async prompt(text: string, opts: { model?: string; mode?: string; effort?: string }): Promise<void> {
     const end = (e: Extract<AgentEvent, { kind: "done" }>) => this.o.sink(e);
     if (this.closed) return end({ kind: "done", reason: "error", message: "This session is closed." });
     try {
       if (opts.mode && !this.proc) this.mode = opts.mode;
       if (opts.model && !this.proc) this.model = opts.model;
+      // Effort is a start-up setting of the CLI. Changing it between turns restarts the process on the same session, so the conversation
+      // continues (UNVERIFIED live: covered by a spec fake only).
+      if (opts.effort && opts.effort !== this.effort) {
+        this.effort = opts.effort;
+        if (this.proc && this.session) this.restart();
+      }
       this.start();
       // A running process takes a new mode or model by control request, so the conversation continues.
       if (this.announced && opts.mode && opts.mode !== this.mode) { await this.control({ subtype: "set_permission_mode", mode: opts.mode }); this.mode = opts.mode; }
@@ -200,6 +212,16 @@ export class ClaudeAdapter implements Adapter {
       this.turn = null;
       end({ kind: "done", reason: "error", message: e instanceof Error ? e.message : "Claude Code failed." });
     }
+  }
+
+  /** Stop the process between turns so the next start picks up new settings, and resumes the same session. */
+  private restart() {
+    const old = this.proc;
+    this.proc = null;
+    for (const p of this.pending.values()) p.reject(new Error("Claude Code restarted."));
+    this.pending.clear();
+    this.approvals.clear();
+    old?.kill();
   }
 
   cancel() {

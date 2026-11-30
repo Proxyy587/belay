@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent, EngineStatus } from "@belay/protocol";
 import { AcpAdapter } from "./acp";
 import { ClaudeAdapter, toolTitle } from "./claude";
 import { AgentManager } from "./manager";
+import { CustomAgents, splitCommand, idFor } from "./custom";
+import { Transcripts } from "./transcript";
 import type { Proc, Spawn } from "./process";
 
 type Out = (o: object) => void;
@@ -426,5 +428,160 @@ describe("agent manager", () => {
     await until(() => pushed.some(([, e]) => e.kind === "done"));
     expect(spawns[0]!.cmd).toEqual(["/opt/bin/opencode", "acp"]);
     m.closeAll();
+  });
+});
+
+// ---------------------------------------------------------------- Effort, transcripts, your own agents, buddy chat
+
+describe("effort", () => {
+  test("it starts with --effort, and a new effort between turns restarts the process on the same session", async () => {
+    const p1 = claudeAgent();
+    const p2 = claudeAgent();
+    const procs = [p1, p2];
+    const c = collect();
+    const calls: string[][] = [];
+    const spawn: Spawn = (cmd) => { calls.push(cmd); return procs[calls.length - 1]!; };
+    const a = new ClaudeAdapter({ command: "/bin/claude", cwd: "/w", env, spawn, sink: c.sink, effort: "low" });
+    await a.prompt("one", { effort: "low" });
+    expect(calls[0]!.join(" ")).toContain("--effort low");
+    await a.prompt("two", { effort: "low" });
+    expect(calls.length).toBe(1); // same effort: same process
+    await a.prompt("three", { effort: "high" });
+    expect(calls.length).toBe(2);
+    expect(calls[1]!.join(" ")).toContain("--effort high");
+    expect(calls[1]!.join(" ")).toContain("--resume cs-1");
+    expect(c.events.filter((e) => e.kind === "started").length).toBe(1); // the restart is not a new conversation
+    expect(c.events.filter((e) => e.kind === "done").every((e: any) => e.reason === "end")).toBe(true); // and the old process ending is not reported as a failure
+    a.close();
+  });
+});
+
+describe("transcripts", () => {
+  test("they keep what was said, with tool rows, and replay it after a restart", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "tr-")), "chats.json");
+    const t = new Transcripts(file);
+    t.user("ws-a", "fix it");
+    t.event("ws-a", { kind: "text", text: "Looking " });
+    t.event("ws-a", { kind: "text", text: "now." });
+    t.event("ws-a", { kind: "tool", id: "t1", title: "Read a.ts", status: "running" });
+    t.event("ws-a", { kind: "tool", id: "t1", title: "", status: "done" });
+    t.event("ws-a", { kind: "approval", id: "ap-1", title: "x", detail: null, options: [{ id: "allow", label: "Allow", allow: true }] });
+    t.event("ws-a", { kind: "done", reason: "end", message: null });
+    t.user("ws-a", "thanks");
+    t.event("ws-a", { kind: "done", reason: "error", message: "It broke." });
+    const again = new Transcripts(file).lines("ws-a");
+    expect(again.map((l) => l.role)).toEqual(["you", "agent", "you", "agent"]);
+    expect(again[1]).toEqual({ role: "agent", text: "Looking now.", steps: [{ id: "t1", label: "Read a.ts", status: "done" }] });
+    expect(again[3]!.text).toBe("I couldn't finish. It broke.");
+    expect(new Transcripts(file).lines("ws-other")).toEqual([]);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  test("a broken file is an empty history, and only the latest lines are kept", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tr-"));
+    const bad = join(dir, "bad.json");
+    writeFileSync(bad, "{nope");
+    expect(new Transcripts(bad).lines("x")).toEqual([]);
+    const t = new Transcripts(join(dir, "ok.json"));
+    for (let i = 0; i < 350; i++) t.user("ws-a", `m${i}`);
+    expect(t.lines("ws-a").length).toBe(300);
+    expect(t.lines("ws-a").at(-1)!.text).toBe("m349");
+  });
+
+  test("the manager records your message and the agent's words", async () => {
+    const { m, pushed } = manager();
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "hi" });
+    await until(() => pushed.some(([, e]) => e.kind === "done"));
+    expect(m.transcripts.lines("ws-aaaaaa").map((l) => [l.role, l.text])).toEqual([["you", "hi"], ["agent", "ok"]]);
+    m.closeAll();
+  });
+});
+
+describe("your own ACP agents", () => {
+  test("commands are split into words, and shell syntax is refused", () => {
+    expect(splitCommand("my-agent acp")).toEqual({ ok: true, value: ["my-agent", "acp"] });
+    expect(splitCommand(`npx -y "some agent" --flag='a b'`)).toEqual({ ok: true, value: ["npx", "-y", "some agent", "--flag=a b"] });
+    for (const bad of ["a | b", "a && b", "a > out", "echo $HOME", "a `b`", "a; b"]) expect(splitCommand(bad).ok).toBe(false);
+    expect(splitCommand("   ").ok).toBe(false);
+    expect(splitCommand(`a "open`).ok).toBe(false);
+    expect(idFor("My Agent!")).toBe("x-my-agent");
+  });
+
+  function custom(p = acpAgent({ resume: true }), e: Record<string, string> = env) {
+    const dir = mkdtempSync(join(tmpdir(), "custom-"));
+    const calls: { cmd: string[]; opts: any }[] = [];
+    const spawn: Spawn = (cmd, opts) => { calls.push({ cmd, opts }); return p; };
+    const store = () => new CustomAgents({ file: join(dir, "custom.json"), probeDir: join(dir, "probe"), env: e, home: "/h", spawn, now: () => new Date("2026-12-01T00:00:00Z") });
+    return { dir, calls, store, p };
+  }
+
+  test("adding one runs it once, reads what it offers, stores only the name and command, and stops it", async () => {
+    const { dir, calls, store, p } = custom();
+    const c = store();
+    const r = await c.add("My Agent", "my-agent acp");
+    expect(r.ok).toBe(true);
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.cmd).toEqual(["my-agent", "acp"]);
+    expect(calls[0]!.opts.cwd).toBe(join(dir, "probe")); // never inside one of your projects
+    expect(p.sent.map((m: any) => m.method)).toEqual(["initialize", "session/new"]);
+    expect(p.sent.some((m: any) => m.method === "session/prompt")).toBe(false); // it was never given a task
+    const a = c.list()[0]!;
+    expect(a).toMatchObject({ id: "x-my-agent", name: "My Agent", command: ["my-agent", "acp"], resume: true, models: [{ id: "m-a" }, { id: "m-b" }], modes: [{ id: "build" }, { id: "plan" }] });
+    expect(store().list().map((x) => x.id)).toEqual(["x-my-agent"]); // survives a restart
+    expect(JSON.stringify(readFileSync(join(dir, "custom.json"), "utf8"))).not.toContain("ANTHROPIC");
+    expect((await c.add("my agent", "other")).ok).toBe(false); // the same name
+    expect(c.remove("x-my-agent")).toBe(true);
+    expect(store().list()).toEqual([]);
+  });
+
+  test("a command that does not speak ACP is refused and not stored", async () => {
+    const silent = fakeProc(() => {}); // never answers initialize
+    const { store } = custom(silent as any);
+    const c = new CustomAgents({ ...(store() as any).d, spawn: () => silent });
+    const probe = AcpAdapter.prototype.probe;
+    AcpAdapter.prototype.probe = function (this: AcpAdapter) { return probe.call(this, 40); };
+    try {
+      const r = await c.add("Quiet", "quiet-agent");
+      expect(r.ok).toBe(false);
+      expect((r as any).why).toContain("did not answer as an ACP agent");
+      expect(c.list()).toEqual([]);
+    } finally { AcpAdapter.prototype.probe = probe; }
+  });
+
+  test("the manager chats with it through ACP in the thread's folder, with the user's environment", async () => {
+    const reply = () => acpAgent({ onPrompt: (mm, out) => { out(update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hello from mine" } })); out({ jsonrpc: "2.0", id: mm.id, result: { stopReason: "end_turn" } }); } });
+    const userEnv = { PATH: "/usr/bin", USER: "u", MY_KEY: "k" };
+    const { calls, store } = custom(reply(), userEnv);
+    const c = store();
+    await c.add("Mine", "mine acp");
+    const pushed: [string, AgentEvent][] = [];
+    const dir = mkdtempSync(join(tmpdir(), "agents-"));
+    const m = new AgentManager({
+      workspacePath: (id) => (id === "ws-aaaaaa" ? dir : null), engine: async () => status(), custom: c,
+      push: (ws, e) => pushed.push([ws, e]), env: userEnv, home: "/h",
+      spawn: (cmd, opts) => { calls.push({ cmd, opts }); return reply(); },
+    });
+    expect(await m.send({ workspaceId: "ws-aaaaaa", engine: "x-mine", text: "hi" })).toEqual({ ok: true });
+    await until(() => pushed.some(([, e]) => e.kind === "done"));
+    expect(pushed.some(([, e]) => e.kind === "text" && e.text === "hello from mine")).toBe(true);
+    const last = calls.at(-1)!;
+    expect(last.cmd).toEqual(["mine", "acp"]);
+    expect(last.opts.cwd).toBe(dir);
+    expect(last.opts.env.MY_KEY).toBe("k"); // an agent of your own keeps its own keys
+    expect(await m.send({ workspaceId: "ws-aaaaaa", engine: "x-gone", text: "hi" })).toEqual({ ok: false, why: "that agent was removed: pick another" });
+    m.closeAll();
+  });
+});
+
+describe("how many at once", () => {
+  test("the limit can be changed; turns already running are not cut short", async () => {
+    const { m } = manager({ max: 1 });
+    expect(m.limit()).toBe(1);
+    m.setMax(4);
+    expect(m.limit()).toBe(4);
+    m.setMax(99);
+    expect(m.limit()).toBe(16);
+    m.setMax(0);
+    expect(m.limit()).toBe(1);
   });
 });

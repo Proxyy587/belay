@@ -6,8 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (agent layer, phase A2b: finish chat)
+- **Talk to a buddy directly.** A buddy's own chat used to answer "No agent is picked": chat only ran inside workspaces. It now runs through your agent in the buddy's own folder (`Application Support/Belay/buddies/<id>`, never inside one of your projects), with the same approval cards and Stop.
+- **Chats survive a restart.** `belayd` keeps what you and each agent said (`chats.json`, 0600, 300 lines per thread) and replays it when a conversation opens (`agent.history`).
+- **One model dropdown, one effort meter.** The box lists only the active agent's models: its five best (your recent ones first), then "Show all N models", then "Change agent in Settings…". Which agent answers new chats is chosen once in Settings → Agents (the old agent pill is gone, so the box has room). **Effort** is a row of rising bars (like a signal meter) beside the model, shown only for models that list levels; Claude Code starts with `--effort` and a change restarts the process on the same session (UNVERIFIED live).
+- **Settings → Agents:** "Agent for new chats", "Agents working at once" (1 to 16), and **Your own agents** (name and command, Refresh, Remove).
+- **Your own ACP agents** in the engine: `agents.custom.add/refresh/remove/list`. Belay runs the command once, checks it speaks ACP, reads its models and modes from `session/new`, and stores only name and command. Shell syntax is refused; the agent keeps your environment (its own keys).
+- **Run limit** (`agent.limit`, 1 to 16, default 6) changeable at runtime.
+- Tests: 160 in `belayd` (was 148).
+
+### Changed (look)
+- **Send button** is readable disabled (grey disc, grey arrow) and ready (white disc, dark arrow); one component for the box and the conversation.
+- **Window is less rounded.** The empty toolbar was what made macOS round the window by 26 pt. Without it the window is rounded by about 16 pt, the buttons are placed level with the tabs, and the cards use 16 − 6 = 10 pt, still concentric.
+
 ### Fixed (window corners, tooltips)
-- **Concentric corners.** The window's own corner measures about 26 pt on macOS 26, and the cards inside it sit 6 pt in with 10 pt corners, which left a thick wedge of frame at each window corner. The cards now use 26 − 6 = 20 pt, so the band between card and window is an even width all the way round (`BC.windowRadius`, `BC.inset`).
+- **Concentric corners.** The window's own corner measures about 26 pt on macOS 26, and the cards inside it sat 6 pt in with 10 pt corners, which left a wedge of frame at each window corner. The cards are now concentric with the window, so the band between card and window is an even width all the way round (`BC.windowRadius`, `BC.inset`).
 - **Tooltips can no longer leave the window.** A hover label used to be centred under its control, so the long ones next to the window buttons ran off the left edge and were cut. Labels are now drawn by the window's top layer and placed by `TipGeometry`: beside or under the control, flipped to the other side or above when there is no room, slid along the edge as a last resort. Six self-test checks pin it.
 - Under the hood: `ModelRanking` (which few models a picker shows first) and its seven self-test checks.
 

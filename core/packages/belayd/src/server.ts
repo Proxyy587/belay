@@ -13,9 +13,11 @@ import { Workspaces } from "./workspaces/service";
 import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
 import { AgentManager } from "./agents/manager";
+import { CustomAgents } from "./agents/custom";
 import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
+import { mkdirSync as mkdirp } from "node:fs";
 
 export interface ServerOptions {
   socketPath: string;
@@ -82,8 +84,18 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const send = (s: import("bun").Socket<Conn>, id: string, type: string, data: object) => s.write(JSON.stringify({ v: 1, id, type, data }) + "\n");
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
+  const state = stateDir ?? dirname(socketPath);
+  const custom = new CustomAgents({ file: join(state, "custom-agents.json"), probeDir: join(state, "probe", "custom"), env: deps.env, home: deps.home, spawn });
+  /** A chat with a buddy itself runs in the buddy's own folder (never inside one of your projects), so what it makes there stays there. */
+  const buddyHome = (id: string): string | null => {
+    if (!registry.get(id)) return null;
+    const dir = join(state, "buddies", id);
+    mkdirp(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  };
   const agents = new AgentManager({
-    workspacePath: (id) => { const w = workspaces.workspace(id); return w && !w.archived ? w.path : null; },
+    custom, transcriptFile: join(state, "chats.json"),
+    workspacePath: (id) => { const w = workspaces.workspace(id); return w ? (w.archived ? null : w.path) : buddyHome(id); },
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => push("agent.event", { workspaceId, event }),
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
@@ -128,6 +140,15 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
         return send(s, env.id, "pong", { type: "pong" });
       }
+      case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
+      case "agent.limit": agents.setMax(req.max); return send(s, env.id, "pong", { type: "pong" });
+      case "agents.custom.list": return send(s, env.id, "agents.custom.result", { type: "agents.custom.result", agents: custom.list() });
+      case "agents.custom.add": case "agents.custom.refresh": {
+        const r = req.type === "agents.custom.add" ? await custom.add(req.name, req.command) : await custom.refresh(req.id);
+        if (!r.ok) return send(s, env.id, "agents.custom.refused", { type: "agents.custom.refused", why: r.why });
+        return push("agents.custom.result", { agents: custom.list() });
+      }
+      case "agents.custom.remove": custom.remove(req.id); return push("agents.custom.result", { agents: custom.list() });
       case "agent.stop": agents.stop(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.approve":
         if (!agents.approve(req.workspaceId, req.approvalId, req.optionId)) return push("agent.refused", { workspaceId: req.workspaceId, why: "that question is no longer waiting" });

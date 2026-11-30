@@ -3,18 +3,24 @@
 // settled only by `approve` (the user) or `stop` (which refuses them): nothing is ever allowed on a timer (ADR 0005).
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AgentEvent, EngineId, EngineStatus } from "@belay/protocol";
+import type { AgentEvent, AgentId, Effort, EngineId, EngineStatus } from "@belay/protocol";
 import { AcpAdapter } from "./acp";
 import { ClaudeAdapter } from "./claude";
+import type { CustomAgents } from "./custom";
+import { Transcripts } from "./transcript";
 import type { Adapter, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
 
 export interface ManagerDeps {
-  /** The workspace's folder, or null when it does not exist or is archived. */
+  /** The thread's folder: a workspace's, or a buddy's own for a chat with the buddy; null when it does not exist or is archived. */
   workspacePath(id: string): string | null;
   /** The engine as detected right now. */
   engine(id: EngineId): Promise<EngineStatus>;
+  /** The agents the user added by command. */
+  custom?: CustomAgents;
+  /** Where each conversation's words are kept, so they survive a restart. */
+  transcriptFile?: string;
   push(workspaceId: string, event: AgentEvent): void;
   env: Record<string, string | undefined>;
   home: string;
@@ -25,7 +31,7 @@ export interface ManagerDeps {
   maxRunning?: number;
 }
 
-interface Session { engine: EngineId; adapter: Adapter; running: boolean; cwd: string }
+interface Session { engine: AgentId; adapter: Adapter; running: boolean; cwd: string }
 export type SendResult = { ok: true } | { ok: false; why: string };
 
 /** Engines that speak ACP through a subcommand, and the subcommand. Verified: opencode. The others are UNVERIFIED and not offered yet. */
@@ -33,21 +39,27 @@ const ACP_ARGS: Partial<Record<EngineId, string[]>> = { opencode: ["acp"] };
 
 export class AgentManager {
   private sessions = new Map<string, Session>();
-  private saved: Record<string, { engine: EngineId; sessionId: string }> = {};
+  private saved: Record<string, { engine: AgentId; sessionId: string }> = {};
+  readonly transcripts: Transcripts;
   private spawn: Spawn;
   private max: number;
 
   constructor(private d: ManagerDeps) {
     this.spawn = d.spawn ?? realSpawn;
     this.max = d.maxRunning ?? 6;
+    this.transcripts = new Transcripts(d.transcriptFile);
     if (d.stateFile && existsSync(d.stateFile)) {
       try { this.saved = JSON.parse(readFileSync(d.stateFile, "utf8")); } catch { this.saved = {}; }
     }
   }
 
+  /** Change how many turns may run at once. Turns already running are never cut short. */
+  setMax(n: number) { this.max = Math.max(1, Math.min(16, Math.floor(n))); }
+  limit(): number { return this.max; }
+
   running(): number { return [...this.sessions.values()].filter((s) => s.running).length; }
 
-  private persist(ws: string, engine: EngineId, sessionId: string | null) {
+  private persist(ws: string, engine: AgentId, sessionId: string | null) {
     if (!this.d.stateFile || !sessionId) return;
     this.saved[ws] = { engine, sessionId };
     try {
@@ -58,7 +70,7 @@ export class AgentManager {
     } catch { /* a lost session id only costs the resume */ }
   }
 
-  async send(req: { workspaceId: string; engine: EngineId; text: string; model?: string; mode?: string }): Promise<SendResult> {
+  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort }): Promise<SendResult> {
     const ws = req.workspaceId;
     const cwd = this.d.workspacePath(ws);
     if (!cwd || !existsSync(cwd)) return { ok: false, why: "that workspace is gone or archived" };
@@ -66,30 +78,42 @@ export class AgentManager {
     if (s?.running) return { ok: false, why: "it is still working on the last message: stop it or wait" };
     if (this.running() >= this.max) return { ok: false, why: `${this.max} agents are already working: wait for one to finish` };
 
-    const status = await this.d.engine(req.engine);
-    if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
-    if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
-    if (req.engine !== "claude" && !ACP_ARGS[req.engine]) return { ok: false, why: `${status.name} can't be used for chat yet` };
+    const custom = req.engine.startsWith("x-") ? this.d.custom?.get(req.engine) : undefined;
+    if (req.engine.startsWith("x-") && !custom) return { ok: false, why: "that agent was removed: pick another" };
+    const status = custom ? undefined : await this.d.engine(req.engine as EngineId);
+    if (status) {
+      if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
+      if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
+      if (req.engine !== "claude" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet` };
+    }
 
     if (s && s.engine !== req.engine) { s.adapter.close(); this.sessions.delete(ws); s = undefined; }
     if (!s) {
-      const dir = status.path.slice(0, status.path.lastIndexOf("/"));
-      const env = { ...subscriptionEnv(this.d.env), PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
       const sink: Sink = (e) => {
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId);
+        this.transcripts.event(ws, e);
         this.d.push(ws, e);
       };
       const resume = this.saved[ws]?.engine === req.engine ? this.saved[ws]!.sessionId : null;
-      const adapter: Adapter = req.engine === "claude"
-        ? new ClaudeAdapter({ command: status.path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model })
-        : new AcpAdapter({ engine: req.engine, command: [status.path, ...ACP_ARGS[req.engine]!], cwd, env, spawn: this.spawn, sink, resume });
+      let adapter: Adapter;
+      if (custom) {
+        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume });
+      } else {
+        const path = status!.path!;
+        const dir = path.slice(0, path.lastIndexOf("/"));
+        const env = { ...subscriptionEnv(this.d.env), PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
+        adapter = req.engine === "claude"
+          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort })
+          : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume });
+      }
       s = { engine: req.engine, adapter, running: false, cwd };
       this.sessions.set(ws, s);
     }
+    this.transcripts.user(ws, req.text);
     const session = s;
     session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.
-    void session.adapter.prompt(req.text, { model: req.model, mode: req.mode }).finally(() => {
+    void session.adapter.prompt(req.text, { model: req.model, mode: req.mode, effort: req.effort }).finally(() => {
       session.running = false;
       this.persist(ws, session.engine, session.adapter.sessionId());
     });

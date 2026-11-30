@@ -41,12 +41,13 @@ function fakeClaude(): Proc & { sent: any[] } {
 
 let server: ReturnType<typeof startServer>;
 let agent: ReturnType<typeof fakeClaude>;
+let lastCwd = "";
 beforeAll(async () => {
   mkdirSync(repo, { recursive: true });
   const g = (a: string[]) => gitRun(a, repo);
   await g(["init", "-b", "main"]); await g(["config", "user.name", "T"]); await g(["config", "user.email", "t@e.c"]);
   writeFileSync(join(repo, "a.txt"), "x\n"); await g(["add", "-A"]); await g(["commit", "-m", "init"]);
-  const spawn: Spawn = () => (agent = fakeClaude());
+  const spawn: Spawn = (_cmd, opts) => { lastCwd = opts.cwd; return (agent = fakeClaude()); };
   server = startServer({ socketPath: sock, deps, spawn, stateDir: join(tmp, "state"), worktreeRoot: join(tmp, "wt"), watch: { intervalMs: 20, timeoutMs: 3000 } });
 });
 afterAll(() => server.stop());
@@ -83,5 +84,37 @@ test("a message to a workspace's agent streams back, waits for the user's answer
   expect(c.got.find((m) => m.type === "agent.event" && m.data.event.kind === "done").data.event.reason).toBe("end");
   expect(agent.sent.find((m) => m.type === "control_response").response.response.behavior).toBe("allow");
   expect(agent.sent.find((m) => m.type === "user").message.content[0].text).toBe("list the files");
+  c.close();
+});
+
+test("you can talk to a buddy itself: it runs in the buddy's own folder, and the chat is still there after reconnecting", async () => {
+  const c = await connect();
+  c.ask("agent.send", { workspaceId: "beepo", engine: "claude", text: "hello beepo", mode: "manual" });
+  const card = (await c.until((m) => m.type === "agent.event" && m.data.workspaceId === "beepo" && m.data.event.kind === "approval")).data.event;
+  expect(lastCwd).toBe(join(tmp, "state", "buddies", "beepo")); // not inside any of your projects
+  c.ask("agent.approve", { workspaceId: "beepo", approvalId: card.id, optionId: "allow" });
+  await c.until((m) => m.type === "agent.event" && m.data.workspaceId === "beepo" && m.data.event.kind === "done");
+  c.close();
+
+  const again = await connect(); // a new connection, as after the app restarts
+  again.ask("agent.history", { workspaceId: "beepo" });
+  const h = (await again.until((m) => m.type === "agent.history.result")).data;
+  expect(h.workspaceId).toBe("beepo");
+  expect(h.lines.map((l: any) => [l.role, l.text])).toEqual([["you", "hello beepo"], ["agent", "working"]]);
+  again.ask("agent.send", { workspaceId: "nobody", engine: "claude", text: "hi" });
+  expect((await again.until((m) => m.type === "agent.refused" && m.data.workspaceId === "nobody")).data.why).toContain("gone or archived");
+  again.close();
+});
+
+test("the run limit and your own agents are set over the socket; a bad command is refused in words", async () => {
+  const c = await connect();
+  c.ask("agent.limit", { max: 3 });
+  await c.until((m) => m.type === "pong");
+  c.ask("agents.custom.list");
+  expect((await c.until((m) => m.type === "agents.custom.result")).data.agents).toEqual([]);
+  c.ask("agents.custom.add", { name: "Mine", command: "a | b" });
+  expect((await c.until((m) => m.type === "agents.custom.refused")).data.why).toContain("Pipes");
+  c.ask("agent.limit", { max: 0 }); // out of range is not a known request
+  await c.until((m) => m.type === "error");
   c.close();
 });
