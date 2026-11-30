@@ -114,6 +114,7 @@ final class NotchController {
     private let settings = AppSettings.shared
     private var settingsSub: Any?
     var onOpenSettings: () -> Void = {}
+    var onOpenBaseCamp: () -> Void = {}
     private var hoverSince: Date?
     private let stopwatch = NotchStopwatch()
     private let notes = NotesStore()
@@ -136,6 +137,7 @@ final class NotchController {
     /// notch), bars on, motion allowed, screens awake. Everything else stops the tap (battery, privacy).
     private func updateBeat() {
         guard !probing else { return }
+        guard smartNotchOn else { beat.listen(to: nil); return }
         let visible = music.isPlaying && !model.isOpen && activities.current == .nowPlaying && !screensAsleep
         let wanted = visible && settings.equalizerWhilePlaying && !Tok.reduceMotion
         beat.listen(to: wanted ? music.player?.bundleID : nil)
@@ -157,6 +159,7 @@ final class NotchController {
     private var heightHold = HeightHold()
     private var timer: Timer?
     private var fastPolling = true
+    private var smartNotchOn = true
     private var screenObserver: NSObjectProtocol?
 
     /// The panel is sized for the largest state; the SwiftUI shape animates inside it.
@@ -169,13 +172,15 @@ final class NotchController {
         panel = NotchPanel(rect: frame(on: screen))
         let root = NotchRoot(model: model, music: music, status: status, shots: shots, timer: countdown, stopwatch: stopwatch, notes: notes, activities: activities, beat: beat,
                              openSettings: { [weak self] in self?.close(); self?.onOpenSettings() },
+                             openBaseCamp: { [weak self] in self?.close(); self?.onOpenBaseCamp() },
                              openFromClick: { [weak self] in self?.openFromClick() })
         let host = FirstClickHostingView(rootView: root)
         // The canvas never changes size; don't let SwiftUI recompute intrinsic size and constraints on every frame.
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: Self.canvas)
         panel.contentView = host
-        panel.orderFrontRegardless()
+        smartNotchOn = settings.smartNotch
+        if smartNotchOn { panel.orderFrontRegardless() }
 
         notes.onCaptured = { [weak self] in self?.close() }
         CalendarService.shared.start()   // loads only if access was already granted; never prompts
@@ -190,6 +195,7 @@ final class NotchController {
                 guard let self else { return }
                 withAnimation(Tok.open) { self.model.openWidth = Tok.openWidth }
                 self.shots.apply()
+                self.applySmartNotch()
                 self.updateWings()
             }
         }
@@ -207,7 +213,7 @@ final class NotchController {
         }
         updateWings()
         music.refreshIfUnknown()
-        startPolling()
+        if smartNotchOn { startPolling() }
         #if DEBUG
         // `--beat-probe <bundle id>`: start the tap on that (running, not necessarily playing) player for 5 s, then
         // stop, to check the start/stop path and logs without playing anything. Nothing is played or recorded.
@@ -228,7 +234,7 @@ final class NotchController {
         }
         if a.contains("--calendar-demo") { CalendarService.shared.loadDemo() }
         // `--buddies-demo`: sample buddies, thread and routines, in memory only (docs/buddies.md).
-        if a.contains("--buddies-demo") { BuddyStore.shared.loadDemo() }
+        if a.contains("--buddies-demo") { BuddyStore.shared.loadDemo(); WorkspaceStore.shared.loadDemo() }
         if a.contains("--start-stopwatch") { stopwatch.start() }
         if a.contains("--demo-stopwatch") { stopwatch.demo() }
         if let i = a.firstIndex(of: "--start-timer"), a.indices.contains(i + 1), let m = Int(a[i + 1]) { countdown.start(minutes: m) }
@@ -283,9 +289,28 @@ final class NotchController {
     }
     private var notesKeyRegistered = false
 
-    func open() { pinned = true; setOpen(true) }
+    /// The Smart notch switch: off hides the panel and stops everything that only the notch needs (hover polling, the audio tap).
+    private func applySmartNotch() {
+        let on = settings.smartNotch
+        guard on != smartNotchOn else { return }
+        smartNotchOn = on
+        if on {
+            panel.orderFrontRegardless()
+            startPolling()
+            updateWings(); updateBeat()
+        } else {
+            close()
+            timer?.invalidate(); timer = nil
+            beat.listen(to: nil)
+            panel.orderOut(nil)
+        }
+    }
+
+    var isEnabled: Bool { smartNotchOn }
+
+    func open() { guard smartNotchOn else { return }; pinned = true; setOpen(true) }
     /// Click mode: opened under the pointer, so it closes when the pointer leaves (like hover).
-    func openFromClick() { pinned = false; setOpen(true) }
+    func openFromClick() { guard smartNotchOn else { return }; pinned = false; setOpen(true) }
     func close() { pinned = false; setOpen(false) }
 
     // MARK: - Hover

@@ -19,13 +19,18 @@ vtool -set-build-version macos "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSy
   -replace -output "$APP/Contents/MacOS/Belay" ".build/$CONFIG/Belay"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" "$APP/Contents/Info.plist"
 # Ad hoc signature for local testing. It changes every build, so macOS may ask for the Automation permission again.
+# A release build carries belayd inside (scripts/build-core.sh), so the app runs with nothing else installed.
+if [ "${BELAY_BUNDLE_CORE:-}" = "1" ]; then
+  [ -x build/belayd ] || { echo "build/belayd is missing: run scripts/build-core.sh" >&2; exit 1; }
+  cp build/belayd "$APP/Contents/Resources/belayd"
+fi
 codesign --force --sign - "$APP" >/dev/null
 [ "${1:-}" = "--build-only" ] && { echo "Built $(pwd)/$APP"; exit 0; }
 pkill -x Belay 2>/dev/null || true
 for _ in $(seq 50); do pgrep -x Belay >/dev/null || break; sleep 0.1; done
 sleep 0.5   # LaunchServices still holds the old process briefly; opening too soon fails with error -600
 # Dev builds start belayd (core/) with the app unless BELAY_NO_CORE=1; the app quits it with itself.
-CORE_ARGS=(); [ "${BELAY_NO_CORE:-}" = "1" ] || CORE_ARGS=(--core-dir "$(cd ../../core && pwd)")
+CORE_ARGS=(); if [ "${BELAY_NO_CORE:-}" = "1" ]; then CORE_ARGS=(--no-core); elif [ "${BELAY_BUNDLE_CORE:-}" != "1" ]; then CORE_ARGS=(--core-dir "$(cd ../../core && pwd)"); fi
 ARGS=(--args ${CORE_ARGS[@]+"${CORE_ARGS[@]}"} "$@")
 for attempt in 1 2 3; do open "$APP" ${ARGS[@]+"${ARGS[@]}"} 2>/dev/null && break; sleep 1; done
 pgrep -x Belay >/dev/null || { echo "Belay did not start" >&2; exit 1; }

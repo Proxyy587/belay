@@ -11,7 +11,7 @@ struct NeedsYouBar: View {
         if let t = store.tasks.filter({ $0.state.needsYou }).sorted(by: { $0.state.urgency < $1.state.urgency }).first {
             let more = store.needsYouCount - 1
             HStack(spacing: Tok.s2) {
-                BuddyView(id: t.buddy, style: .smooth, mood: .idle, size: 22)
+                BuddyView(id: store.sprite(of: t.buddy), style: .smooth, mood: .idle, size: 22)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(t.goal).font(Tok.rowTitle).foregroundStyle(Tok.ink).lineLimit(1).truncationMode(.tail)
                     StatusLine(text: t.state == .planOK ? "plan ready" : (t.current?.kind == "payment" ? "your turn to pay" : "needs your OK") + (more > 0 ? " · +\(more) more" : ""))
@@ -86,6 +86,8 @@ struct PageRail: View {
 /// Schedule a goal: what, how often, and when. When its time comes the core makes a task, and the task waits for your OK.
 struct ScheduleForm: View {
     @ObservedObject var store: BuddyStore
+    /// Whose goal this is; the buddy on screen in the notch when nil.
+    var buddy: String? = nil
     var close: () -> Void
     @State private var goal = ""
     @State private var every: RoutineRepeat = .daily
@@ -96,7 +98,7 @@ struct ScheduleForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tok.s2) {
-            BuddyField(placeholder: "What should \(store.current?.name ?? "beepo") do?", text: $goal, onSubmit: save)
+            BuddyField(placeholder: "What should \((buddy.flatMap { store.buddy($0) } ?? store.current)?.name ?? "beepo") do?", text: $goal, onSubmit: save)
             HStack(spacing: Tok.s1) {
                 ForEach(RoutineRepeat.allCases, id: \.self) { r in
                     ToggleChip(title: r.title, on: every == r, help: r.title) { every = r }
@@ -117,7 +119,7 @@ struct ScheduleForm: View {
 
     private func save() {
         guard valid, let t = parsed else { return }
-        store.schedule(goal: goal, every: every, time: t)
+        store.schedule(goal: goal, every: every, time: t, for: buddy)
         close()
     }
 }

@@ -1,0 +1,195 @@
+import SwiftUI
+
+// Belay's own menus (replacing the system pop-up menus): one floating list, drawn by the window's root so a scroll view can never
+// clip it, in Base camp's tones, with a 120 ms grow from the trigger (dusk-feel §4). Triggers: `BCDropdown` (a value picker in
+// Settings), `BCPill` (the small pickers under a prompt), and `BCMenuHost.show` for anything else.
+
+struct BCMenuItem: Identifiable, Equatable {
+    let id: String
+    var title: String
+    var symbol: String? = nil
+    var face: BuddyID? = nil
+    var detail: String? = nil
+    var checked = false
+    var destructive = false
+    var divider = false
+
+    static var line: BCMenuItem { BCMenuItem(id: UUID().uuidString, title: "", divider: true) }
+}
+
+@MainActor
+final class BCMenuHost: ObservableObject {
+    struct Presented {
+        let anchor: CGRect
+        let items: [BCMenuItem]
+        let trailing: Bool
+        let minWidth: CGFloat
+        let pick: (String) -> Void
+    }
+    @Published private(set) var presented: Presented?
+
+    func show(anchor: CGRect, items: [BCMenuItem], trailing: Bool = false, minWidth: CGFloat = 0, pick: @escaping (String) -> Void) {
+        withAnimation(Tok.reveal) { presented = Presented(anchor: anchor, items: items, trailing: trailing, minWidth: minWidth, pick: pick) }
+    }
+
+    func dismiss() { withAnimation(Tok.hover) { presented = nil } }
+}
+
+/// The root's frame, so a menu knows where there is room.
+struct BCRootSpace {
+    static let name = "bcroot"
+}
+
+extension View {
+    /// Reports this view's frame in the window's root space, for a menu to open beside it.
+    func bcAnchor(_ frame: Binding<CGRect>) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(BCRootSpace.name)) } action: { frame.wrappedValue = $0 }
+    }
+
+    /// Mount at the root of a window: names the space and draws whatever menu is open on top of everything.
+    func bcMenus(_ host: BCMenuHost) -> some View {
+        coordinateSpace(name: BCRootSpace.name)
+            .environmentObject(host)
+            .overlay { BCMenuLayer(host: host) }
+    }
+}
+
+struct BCMenuLayer: View {
+    @ObservedObject var host: BCMenuHost
+
+    var body: some View {
+        GeometryReader { geo in
+            if let m = host.presented {
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.001).contentShape(Rectangle()).onTapGesture { host.dismiss() }
+                    menu(m, in: geo.size)
+                }
+                .transition(.opacity)
+            }
+        }
+        .background { Button("") { host.dismiss() }.keyboardShortcut(.escape, modifiers: []).opacity(0).allowsHitTesting(false) }
+    }
+
+    private func menu(_ m: BCMenuHost.Presented, in size: CGSize) -> some View {
+        let width = max(m.minWidth, m.anchor.width, 190)
+        let rows = m.items.reduce(0) { $0 + ($1.divider ? 9 : 30) }
+        let height = CGFloat(rows) + 12
+        let below = m.anchor.maxY + 6
+        let openUp = below + height > size.height - 8 && m.anchor.minY - 6 - height > 8
+        let y = openUp ? m.anchor.minY - 6 - height : min(below, max(8, size.height - height - 8))
+        let x = m.trailing ? m.anchor.maxX - width : m.anchor.minX
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(m.items) { item in
+                if item.divider { Rectangle().fill(BC.line).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6) }
+                else { BCMenuRow(item: item) { host.dismiss(); m.pick(item.id) } }
+            }
+        }
+        .padding(6)
+        .frame(width: width, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BC.card))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+        .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
+        .offset(x: max(8, min(x, size.width - width - 8)), y: y)
+        .transition(Tok.reduceMotion ? .opacity : .scale(scale: 0.96, anchor: openUp ? .bottomLeading : .topLeading).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct BCMenuRow: View {
+    let item: BCMenuItem
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Group {
+                    if let face = item.face { BuddyView(id: face, size: 16) }
+                    else if let s = item.symbol { Image(systemName: s).font(.system(size: 12)).foregroundStyle(item.destructive ? Tok.danger : Tok.ink2) }
+                }
+                .frame(width: 18)
+                Text(item.title).font(BC.text(13)).foregroundStyle(item.destructive ? Tok.danger : Tok.ink).lineLimit(1)
+                Spacer(minLength: 8)
+                if let d = item.detail { Text(d).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(1) }
+                if item.checked { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tok.ink) }
+            }
+            .padding(.horizontal, 8).frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .accessibilityLabel(item.title).accessibilityAddTraits(item.checked ? .isSelected : [])
+    }
+}
+
+/// A value picker: the current choice and a chevron; opens Belay's menu. Replaces `Picker(.menu)`.
+struct BCDropdown<T: Hashable>: View {
+    let options: [(value: T, title: String)]
+    @Binding var selection: T
+    var width: CGFloat = 200
+    var placeholder = "Choose"
+    @EnvironmentObject private var host: BCMenuHost
+    @State private var frame: CGRect = .zero
+    @State private var hover = false
+
+    private var current: String { options.first { $0.value == selection }?.title ?? placeholder }
+
+    var body: some View {
+        Button {
+            host.show(anchor: frame, items: options.enumerated().map { BCMenuItem(id: String($0.offset), title: $0.element.title, checked: $0.element.value == selection) },
+                      trailing: true, minWidth: width) { id in if let i = Int(id), options.indices.contains(i) { selection = options[i].value } }
+        } label: {
+            HStack(spacing: 8) {
+                Text(current).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Tok.ink3)
+            }
+            .padding(.horizontal, 10).frame(width: width, height: 30)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : BC.field))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .bcAnchor($frame)
+        .onHover { h in withAnimation(Tok.hover) { hover = h } }
+        .accessibilityLabel(current).accessibilityHint("Opens a list of choices")
+    }
+}
+
+/// The small picker chip under a prompt or beside a button. Replaces `Menu`.
+struct BCPill: View {
+    var symbol: String? = nil
+    let title: String
+    var face: BuddyID? = nil
+    var items: [BCMenuItem]
+    var openUp = false
+    let pick: (String) -> Void
+    @EnvironmentObject private var host: BCMenuHost
+    @State private var frame: CGRect = .zero
+    @State private var hover = false
+
+    var body: some View {
+        Button { host.show(anchor: frame, items: items, pick: pick) } label: {
+            HStack(spacing: 6) {
+                if let face { BuddyView(id: face, size: 16) }
+                else if let symbol { Image(systemName: symbol).font(.system(size: 12)) }
+                Text(title).font(BC.text(12, .medium)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Tok.ink3)
+            }
+            .foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : BC.hover))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .bcAnchor($frame)
+        .onHover { h in withAnimation(Tok.hover) { hover = h } }
+        .accessibilityLabel(title).accessibilityHint("Opens a list of choices")
+        #if DEBUG
+        .onAppear {
+            // `--demo-pill`: open this pill's menu by itself, to check it appears beside its trigger.
+            if CommandLine.arguments.contains("--demo-pill"), title == "Ask" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { host.show(anchor: frame, items: items, pick: pick) }
+            }
+        }
+        #endif
+    }
+}

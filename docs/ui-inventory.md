@@ -143,6 +143,30 @@ away instead.
 - **Player quit:** state clears; nothing relaunches it.
 - **Reduced motion:** springs become fades, blur is off, and the bars are a still glyph.
 
+### 1.9 Belay Home (the main window) and per-target windows (ADR 0027, `feat/base-camp`)
+
+The place for long work: the notch is for glances. Opened from the notch band (macwindow glyph), the menu bar item ("Open Base camp", ⌘B), or a conversation's "open in its own window" button. **Paradev's workspace with the buddy cast in it**: Paradev supplies the shell (title bar with tabs, 52 pt rail, 28 pt rows at 13 pt, warm dark tones, 10 pt corners, an environment side panel, a Changes pane with diffs); the faces, the buddy list, the lettered rope card and the lineage list are ours. Numbers come from reading `refs/paradev` (MIT); no code or assets copied. Dark only for now.
+
+| Element | Purpose (user job) | Appears | Default | Interactions | States | A11y label | Status |
+|---|---|---|---|---|---|---|---|
+| Title bar tabs | Keep several workspaces and buddies open | Always | The first workspace | Click, × to close, + for a new workspace, ⌘N, ⌘⇧W | Dot: orange needs you, green working | "<title>" | built |
+| Rail: Workspaces, Buddies, Tasks, Routines, Settings (⌘,) | Switch what the list shows | Always | Workspaces | Click; a dot on Tasks when something needs you | | "Workspaces" etc. | built |
+| Workspace list: Needs you, Working, then per project, Settled | See every task, grouped by what wants you | Workspaces section | On | Click opens a tab; ⌘K searches; right side shows +N −N or how long ago | Empty: how to add a project | "<title>, <buddy>, <state>" | built |
+| Buddy list, two lines | See every buddy and what it last said (orange when it waits) | Buddies section | | Click opens its conversation | | "<name>, <preview>" | built |
+| New workspace screen | Give a buddy a task in its own worktree | + or ⌘N | | Prompt, buddy, project, base branch; creates a real worktree through belayd | No project: "Add a project" with a folder chooser | "Describe a task" | built |
+| Conversation | Talk to a buddy about this workspace | Always | | Your lines in a bubble, its lines as text, tool calls as rows; Ask or Task; drafts kept | Empty: one line. No engine runtime yet: the buddy says so | "Conversation: <title>" | built |
+| Lettered answer card (the rope) | Answer what a buddy waits on you for | While a task needs you | | A / B: Allow or Skip, Approve plan or Cancel, I paid or Stop | | the option | built |
+| Lineage line and list | See the buddies this one made and which work | When it made some | | Click opens that buddy | | "<name>, <state>" | built |
+| Environment panel: folder, Open in…, Run your agent here, branch, Commit, Changes | Open the worktree, start your own CLI in it, commit | Workspace tab | On | Finder, Terminal, installed editors, `claude` or `codex` in a Terminal at the worktree | | | built |
+| Changes pane | See what changed, with the diff, and commit | Changes tab | | Expand a file for numbered diff lines; Commit is local, never pushes | No changes: the worktree path | "Diff of <path>" | built |
+| Profile (buddies) | See what a buddy is, is doing, will do | Buddy tab | On | Details, Tasks, Routines with on/off switches; Remove (two presses) | Beepo can't be removed | "Profile of <name>" | built |
+| Settings page | Everything that used to be the Settings window, in Base camp | Rail gear, ⌘,, the notch's gear | General | A list of sections in the sidebar (General, Base camp, Notch, Notch widgets, Notch appearance, Agents, Privacy, Keyboard, About); grouped cards of rows; Belay's own switch, slider, segmented control and dropdown (no system forms or pop-up menus); a Reset on any group that differs from its default | Smart notch off greys the notch's groups | the row's label | built |
+| Chat parts (after chatcn) | Read and copy what a buddy wrote | In conversations | | Code blocks with a language header, Copy and a fold after 24 lines; Copy under each message on hover; suggestion chips on an empty chat; a still "Working · …" line with a live dot | No animation loops (a shimmer measured 22% CPU and was dropped) | "Copy", "Copy code" | built |
+| Resize handles | Make the sidebar and side panel the size you like | Between the sidebar and the content; at the side panel's left edge | 264 and 332 pt | Drag; double-click resets; sidebar 200 to 420 pt, side panel 260 to 560 pt, never smaller than the chat; sizes persist (Settings → Home) | Only the title bar moves the window | "Resize panel" | built |
+| Menus (dropdowns) | Pick one of several without the system pop-up | Pickers under the prompt, the Ask/Task switch, Open in…, Settings | | Belay's own floating list drawn by the window root, measured from the trigger; opens up when there is no room below; Esc or a click outside closes | | the chosen row, checked | built |
+
+Not shown on purpose (only real things): push and pull requests (outward, they go through the rope later), a terminal pane, voice, engine choice, cloud.
+
 ## 2. Information hierarchy
 
 1. **First (and, soon, always):** whether any agent needs you: the rope drop or catch in the closed notch (A1–A3).

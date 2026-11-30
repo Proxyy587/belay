@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_BUDDIES, MAX_CHILDREN, Registry, slug } from "./registry";
+import { MAX_CHILDREN, SPRITES, Registry, slug } from "./registry";
 import { MAX_HOPS, Talk } from "./talk";
 
 const spec = (name: string, sprite: string, extra = {}) => ({ name, sprite, job: "does a thing", ...extra });
@@ -14,22 +14,19 @@ describe("the roster", () => {
     const made = r.create("you", spec("Sprout", "sprout", { tiers: ["observe", "errands"] }));
     expect(made.ok && made.value).toMatchObject({ id: "sprout", createdBy: "you", tiers: ["observe", "errands"], autonomy: "ask" });
   });
-  test("names and characters are unique; unknown characters are refused", () => {
+  test("names are unique; unknown characters are refused; a character may repeat", () => {
     const r = new Registry();
     r.create("you", spec("pip", "pip"));
     expect(r.create("you", spec("Pip", "willo")).ok).toBe(false);
-    expect(r.create("you", spec("other", "pip")).ok).toBe(false);
+    expect(r.create("you", spec("other", "pip")).ok).toBe(true);
     expect(r.create("you", spec("zed", "nobody")).ok).toBe(false);
     expect(r.create("you", spec("!", "willo")).ok).toBe(false);
   });
   test("slug", () => expect(slug("  Fizz the DJ! ")).toBe("fizz-the-dj"));
-  test("the crew is capped", () => {
+  test("there is no limit on how many buddies you make, and characters repeat", () => {
     const r = new Registry();
-    const names = ["sprout", "willo", "pip", "gloop", "barnaby", "fig", "poko", "crush", "fizz"];
-    let made = 0;
-    for (const n of names) if (r.create("you", spec(n, n)).ok) made++;
-    expect(r.buddies.length).toBe(MAX_BUDDIES);
-    expect(made).toBe(MAX_BUDDIES - 1);
+    for (let n = 0; n < 40; n++) expect(r.create("you", spec(`buddy ${n}`, SPRITES[n % SPRITES.length])).ok).toBe(true);
+    expect(r.buddies.length).toBe(41);
   });
 });
 

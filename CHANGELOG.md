@@ -6,6 +6,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Docs
+- `docs/feature-matrix.md` (Paradev, T3 Code, dusk bot, Claude desktop vs Belay, why switch, what not to copy), `docs/roadmap.md` (phases P1 to P14 including the computer-lease permission model and accessibility for normal users), `docs/STATE.md` (ticket board and handoff). `docs/status.md` refreshed for the standalone app; `AGENTS.md` links the three new docs.
+
+### Fixed (resize, menus, widgets page, names)
+- **Resize:** the sidebar and the side panel have draggable edges with a minimum and maximum (double-click resets, sizes persist and are in Settings → Home). Dragging anywhere but the title bar no longer moves the window.
+- **Menus:** they now open beside the control you pressed (the old measuring left them at the top-left); they open upward when there is no room below.
+- **Notch widgets settings** rebuilt: page chips, a small grid of the page's widgets with size badges, and one inspector for the picked widget, instead of the same row repeated for every widget.
+- "Base camp" is now just **Belay** (open actions, window menu) and **Home** (Settings section).
+
+### Changed (frontend pass: menus, Settings, title bar)
+- **Our own menus:** a floating list drawn by the window root (never clipped), used for the Ask/Task switch, the new-workspace pickers, Open in… and every dropdown in Settings. No more system pop-up menus.
+- **New Settings page:** a list of sections down the side (General, Base camp, Notch, Notch widgets, Notch appearance, Agents, Privacy, Keyboard, About), grouped cards with Belay's own switch, slider, segmented control and dropdown. Every old option moved over. New Base camp options: roomy lists, sidebar width, chat text size, +N −N in the list, preferred editor, open Base camp at launch.
+- **Title bar:** the list toggle now sits level with the window's buttons and the tabs (taller title bar, content no longer pushed down by the safe area).
+
+### Added (a standalone app, ADR 0028)
+- **Belay is a normal Mac app:** Dock icon, a real menu bar (so copy and paste work everywhere), Base camp opens at launch and from the Dock. **Settings are a page inside Base camp** (rail gear, ⌘,), and there is a **Smart notch** switch at the top of General: off hides the notch and stops its hover polling and audio tap.
+- **DMG:** `apps/mac/scripts/make-dmg.sh` builds `Belay-<version>.dmg` with `belayd` compiled into the app, so nothing else needs installing. Ad-hoc signed until the Apple Developer Program exists (`docs/prerequisites.md`).
+- **Chat parts after chatcn:** code blocks with Copy and a fold, Copy under messages, suggestion chips, a 720 pt column, 15 pt prose.
+- **Fixed:** the list toggle overlapped the first tab; a wide tab bar or side panel pushed content past the window (the window is now sized by you, tabs scroll, and the side panel tucks away when the window is narrow); tabs for removed buddies or workspaces are dropped; the "Working" shimmer cost 22% CPU (now a still dot); the notch's live preview covered the Settings page (off by default).
+
+### Added (workspaces, belayd)
+- belayd runs real git workspaces like Paradev's: add a project (repo), make a workspace (a worktree on its own `belay/<title>` branch under `~/.belay/worktrees`), read its status and diff, commit locally, archive. Never pushes. Persisted to `workspaces.json`; 12 new tests. API in `core/WORKSPACES.md`.
+
+### Added (Base camp, rebuilt as Paradev's workspace with the buddy cast)
+- **Base camp** (menu bar item, ⌘B, or the new button in the open notch's band): a title bar with tabs, a rail (Workspaces, Buddies, Tasks, Routines), a project-grouped workspace list (Needs you, Working, per project, Settled), and the conversation with a side panel.
+- **Real workspaces:** the new-workspace screen makes a git worktree on its own branch through belayd and sends your prompt to the buddy you chose. The side panel opens the worktree in Finder, Terminal or your editor, starts your own `claude` or `codex` in a Terminal there, commits locally, and shows the changes with real diffs. The conversation shows the buddies this one made (lineage).
+- **Buddy page:** two-line buddy list like dusk bot, profile with Details, Tasks and Routines (switches pause a routine). Approvals are a lettered A / B card in the thread.
+- A window per workspace or buddy; debug flags `--basecamp`, `--open-workspace <id>`, `--buddy <id>`, `--workspace-window <id>`, `--buddy-window <id>`, `--new-workspace`, `--changes` (with `--buddies-demo`).
+
+### Changed (buddies are unlimited, ADR 0027)
+- The notch keys buddies by name, not by character: the new-buddy form offers all 15 faces, suggests the next free name from that character's pool (sprout, then bramble, clover...), and the crew can be any size.
+- belayd no longer caps the crew at 8 or allows one buddy per character: make as many as you like; a character may repeat under a new name.
+
+### Added (plan)
+- `docs/paradev-analysis.md`: what Paradev does, what to take, where it is weak. `paradev` added to `refs.lock` (MIT).
+- `docs/workspace-plan.md`: combined plan for notch, buddy workspaces, mobile, USPs and build order. ADR 0027 accepted: buddies are unlimited named multi-agents with their own chat; free now, sign-in and paid plans later.
+### Changed (skills)
+- Project skills trimmed to `belay`, `belay-design`, `dusk-feel`, `swiftui-macos`, `frontend-design`; removed `agent-browser`, `codebase-design`, `improve-codebase-architecture`, `dxe-apple-native-ui`, `verification-before-completion`.
+- Installed `ship-loop`, `work-habits`, `grill-me` from skills-kit (symlinks).
+
 ### Fixed (review pass)
 - belayd no longer dies on an unhandled error in one request or a due routine: the request gets an error reply instead.
 - Blank goals are refused for tasks and routines; finished tasks are dropped oldest first past 200 so the core can't grow without bound.

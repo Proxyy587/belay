@@ -74,7 +74,8 @@ The mode toggle is the existing Expand button, so nothing new to learn. Base cam
 
 ## 5. Chat design (what it looks like)
 
-- **A message is text, not a bubble.** Left-aligned buddy text in `ink`, your text in `ink2`, no avatars repeated per
+- **Base camp (2026-11-30, owner direction): your lines are a quiet bubble on the right, a buddy's lines are plain text under its name, tool calls are rows with a glyph.** The notch card keeps the rule below.
+- **A message is text, not a bubble (the notch).** Left-aligned buddy text in `ink`, your text in `ink2`, no avatars repeated per
   line (the sprite sits once at the top of a run). Matches the anti-slop list: no cards inside cards.
 - **Tool calls are rows, not chatter.** A buddy that opens an app shows `OPENED SAFARI` as a status line (SF Mono 10),
   tap to expand its arguments. The reply text stays short.

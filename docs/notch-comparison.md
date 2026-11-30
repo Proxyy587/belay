@@ -63,5 +63,5 @@
 4. **Not taking:** HUD replacement, calendar, camera mirror. They duplicate the system or need permissions without a notch-only job.
 
 ## 5. Open checks
-- Boring Notch's look in detail (spacing, type, motion) is **UNVERIFIED** here. Capture its app or site with `agent-browser` before making visual claims.
+- Boring Notch's look in detail (spacing, type, motion) is **UNVERIFIED** here. Capture its app or site in a browser before making visual claims.
 - Its behaviour with several activities at once and its haptics are **UNVERIFIED**.

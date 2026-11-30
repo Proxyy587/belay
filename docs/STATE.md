@@ -1,0 +1,93 @@
+# STATE: Belay
+Updated: 2026-11-30 by the docs fork (lead commits). Branch `feat/base-camp`.
+
+## How to use this file (ship-loop)
+- One ticket per fresh session. Pick the first `todo` ticket whose "Blocked by" tickets are `done`; set it to `doing`; work on its own branch (`<type>/<topic>`); one commit per task; update `CHANGELOG.md`; set it to `done` with the commit or branch.
+- Before you start: read this file, then `status.md` (what exists), then `roadmap.md` for the ticket's phase, then only the docs the ticket names.
+- When you finish, fill the handoff note at the bottom and add any new tickets you discovered. Never present a guess as a fact: write **UNVERIFIED**.
+- Ticket format (when a ticket needs more than one line): `.claude/skills/ship-loop/templates/TICKET.md` into `docs/tickets/B-0xx-<slug>.md`.
+
+## Read order (new agent: do this first)
+1. This file  2. `docs/status.md`  3. `docs/roadmap.md` (your phase)  4. `docs/feature-matrix.md` (why)  5. `docs/design.md` and `docs/ui-inventory.md` (frontend only)  6. your ticket.
+
+## Repo rules (one line each)
+- Swift renders, TypeScript decides (ADR 0001). Protocol v1 is the only link (`core/packages/protocol`).
+- Fail open, never auto-allow (ADR 0005). Never read agent credentials (ADR 0004). No GPL code (ADR 0003). dusk bot is study-only (ADR 0008, 0018).
+- Only real things on screen; demo data only behind `--buddies-demo`. Unknowns are written UNVERIFIED.
+- Build: `cd apps/mac && swift build` (0 warnings); tests: `apps/mac/scripts/widgets-selftest.sh`, `cd core/packages/belayd && bun test`; checks: `.claude/skills/belay/scripts/verify-repo.sh`.
+- Conventional Commits, one task per commit, `CHANGELOG.md` under `[Unreleased]`, attribution trailer. `main` is checked out in another worktree: do not move it; do not push unless asked.
+- Never press macOS permission prompts, start playback, or change the owner's settings.
+
+## Done (exists today)
+| Area | What exists |
+|---|---|
+| Notch shell | Own non-activating panel, live activities, widgets and pages, themes (tokens), performance modes, haptics. 0% CPU closed |
+| Smart notch | Settings switch (ADR 0028): off hides the panel and stops hover polling and the audio tap |
+| Regular Mac app | Dock icon, real menu bar, Base camp at launch, reopen from the Dock, menu bar item |
+| Buddies | Unlimited, 15 characters cycle with new names (ADR 0027); buddies make buddies with depth, reach and freedom rules (ADR 0026); lineage list |
+| Crew core (`belayd`) | Registry, router, routines and scheduler, task state machine with limits, engine detection and sign-in through the vendor CLI (ADR 0025) |
+| Workspaces (`belayd`) | Add project, worktree per task on `belay/<title>`, status, diff, local commit (never pushes), archive inside the managed root; persisted; 96 tests; API in `core/WORKSPACES.md` |
+| Base camp UI | Title bar tabs, rail, workspace and buddy lists, new-workspace prompt, conversation, side panel (environment, lineage, Changes with real diffs and commit), profile, per-target windows; sentence-case, Paradev-shaped |
+| Chat parts | Code blocks (Copy, fold), Copy under messages, suggestion chips, 720 pt column, lettered approval card (demo data) |
+| Settings inside Base camp | The old panes as a page; separate Settings window removed |
+| Standalone app | `apps/mac/scripts/make-dmg.sh` builds a DMG with `belayd` compiled inside (ad-hoc signed); verified by launching from the mounted image |
+| Research and plans | `feature-matrix.md`, `roadmap.md`, `paradev-analysis.md`, `workspace-plan.md`, ADRs 0022 to 0028 |
+
+**Demo-only (not real yet):** agent replies, running work, the approval card on a real agent, routines doing work, usage. **Unverified:** a Finder double-click launch bringing Base camp to the front; the real (non-demo) new-workspace flow through the folder chooser; notarization with a bundled binary.
+
+## Board (next work, in order)
+Sizes: S under half a day, M about a day, L several days. "Owner" marks items only the owner can do.
+
+| ID | Title | Phase | Size | Blocked by | Acceptance test | Status |
+|---|---|---|---|---|---|---|
+| B-001 | Custom dropdown component (`BCDropdown`, menu host, replaces the macOS menu in Settings, composer, pickers, Open in) | FE | M | – | No `Menu`/`Picker(.menu)` left in Base camp or Settings; opens under the control, flips above near the bottom, Esc and outside click close; VoiceOver reads options | **done** (2026-11-30) |
+| B-002 | New Settings: side-panel sections (General, Notch, Widgets, Appearance, Buddies and agents, Workspaces, Privacy, Keyboard, About) with custom controls | FE | L | B-001 | Every existing option reachable; each setting changes something real; no dead toggles; no native tab bar | **done** (2026-11-30) |
+| B-003 | Title bar alignment: list toggle in line with the window buttons, safe-area fix, taller unified title bar | FE | S | – | Toggle and tabs centred with the traffic lights at 1000 pt and 1500 pt wide | **done** (2026-11-30) |
+| B-031 | Draggable resize handles (sidebar 200 to 420 pt, side panel 260 to 560 pt, double-click resets); only the title bar drags the window | FE | S | – | Dragging a handle never moves the window; sizes persist and are clamped | **done** (2026-11-30) |
+| B-032 | Notch widgets settings as page chips, a widget tile grid and one inspector | FE | M | B-002 | No repeated per-widget rows; every widget size, page, order and visibility still editable | **done** (2026-11-30) |
+| B-033 | Rename "Base camp" in the UI to "Belay" / "Home" | FE | S | – | No visible "Base camp" string | **done** (2026-11-30) |
+| B-004 | Light theme for Base camp (dusk-like light, follows system or a setting) | FE | M | B-002 | Every Base camp screen legible in light and dark; screenshots of both | todo |
+| B-005 | Command palette (⌘K): jump to a buddy, workspace, setting, or run "new workspace" | FE | M | B-001 | ⌘K opens, fuzzy match, Return acts, Esc closes | todo |
+| B-006 | Keyboard shortcut editor (Settings → Keyboard): list, rebind, conflict warning | FE | M | B-002 | Rebinding ⌘N persists and works; conflicts are shown | todo |
+| B-007 | Notification sounds and dock badge for "needs you" (chime on finish, badge count) | FE | S | B-002 | A task finishing plays the chosen sound; badge shows the count; both can be turned off | todo |
+| B-008 | Onboarding: first run finds installed AI CLIs, explains hooks, offers a first task | FE | M | – | A new user reaches a first workspace in under 2 minutes; nothing runs unasked | todo |
+| B-009 | Empty and error states pass (no project, no engine, offline, denied permission) | FE | S | – | Each state has one calm line and one next action; listed in `ui-inventory.md` | todo |
+| B-010 | Accessibility pass: labels, focus order, reduced motion, contrast, text size and density in Settings | FE | M | B-002 | VoiceOver reads every control; Tab reaches everything; contrast clears 4.5:1 | todo |
+| B-011 | Plain-language mode: hide git words by default, show them with a switch | FE | S | B-002 | Default view says "task" and "its own copy", not "worktree" and "branch" | todo |
+| B-012 | Spike: PTY owner (can Bun host a PTY, else Swift `forkpty` or Node) | P3 | M | – | `docs/spikes/pty-owner.md`: survives app quit, reattaches with replay, CPU measured with 4 busy terminals | todo |
+| B-013 | Spike: terminal view (SwiftTerm licence and fit, or xterm.js in WKWebView) | P3 | M | – | `docs/spikes/terminal-view.md` with licence, screenshots and CPU | todo |
+| B-014 | Spike: non-interactive flags and resume for `claude`, `codex`, `cursor-agent`, `gemini`, `opencode`, `grok` | P3 | M | – | `docs/spikes/engine-flags.md` with commands run and results | todo |
+| B-015 | Spike: rope on chat mode (map an adapter's approval request onto `ApprovalBroker` with no second path) | P2 | M | B-014 | `docs/spikes/rope-chat.md`; one real approval round trip | todo |
+| B-016 | Session bus: `belay-hook` shim, session store and states, Claude Code and Codex hooks with a diff-previewed, removable installer | P1 | L | – | Three agents show correct states in under 150 ms; uninstall leaves the user's own hooks untouched | todo |
+| B-017 | Real Agents list in the notch and Base camp (replace demo data), jump to terminal | P1 | M | B-016 | A real session appears and updates; click focuses its terminal | todo |
+| B-018 | Rope: approval card, Needs-you inbox, danger rules, audit log, levels Ask / Auto-accept edits / Auto-review / Full access (default Ask) | P2 | L | B-016 | A real command is approved from the notch in under 1 s; ≥ 50 rule tests pass; Full access needs a warning | todo |
+| B-019 | Engine runtime v1 in chat mode (Claude Code and Codex), replies, steer, stop | P3 | L | B-014, B-015 | A buddy answers in a workspace; "engine isn't built" notice gone | todo |
+| B-020 | `belay-ptyd` and the embedded terminal pane | P3 | L | B-012, B-013 | Quit Belay, reopen: the shell is still running with its output | todo |
+| B-021 | Working-at-once setting, usage and limit meters | P4 | M | B-019 | Extra work queues; the meter shows session and weekly use | todo |
+| B-022 | Race agents on one prompt with a diff compare view | P4 | L | B-019 | One prompt, three worktrees, side-by-side diffs, pick one | todo |
+| B-023 | Push, PR create and merge through the rope; `gh` optional | P5 | L | B-018 | A buddy's change becomes a merged PR with one approval card for the push | todo |
+| B-024 | Spike: pairing crypto and the relay (X25519 or Noise-style, Cloudflare Worker splice, cost) | P10 | M | – | `docs/spikes/pairing-relay.md` with a threat model | todo |
+| B-025 | Spike: in-app browser (WKWebView vs Chromium) and dev-port detection cost | P6 | M | – | `docs/spikes/browser.md` with CPU numbers | todo |
+| B-026 | Spike: computer lease and Accessibility driver (`cua-driver` licence, Esc takeback) | P7 | M | B-018 | `docs/spikes/computer-lease.md`; one lease, Esc revokes in under 100 ms | todo |
+| B-027 | Owner: Apple Developer Program, Developer ID certificate, notarization of app and DMG | P14 | – | – | Opens with a double-click on another Mac, no warnings | todo (owner) |
+| B-028 | Owner: send the Anthropic question about launching the user's own `claude` from Belay | P3 | – | – | A written answer is saved in `docs/` | todo (owner) |
+| B-029 | Owner: decide the free/paid line and write ADR 0029 (accounts and plans) | P13 | – | – | ADR accepted; nothing depends on an account before it | todo (owner) |
+| B-030 | Owner: Expo/EAS, Cloudflare and APNs accounts for the phone app | P10 | – | – | Accounts exist; keys stored outside the repo | todo (owner) |
+
+## Decisions log
+- 2026-11-30: buddies are unlimited; limits are on work in progress, not on count (ADR 0027).
+- 2026-11-30: free now, sign-in and paid plans later; nothing depends on an account until a new ADR (ADR 0027).
+- 2026-11-30: Belay is a regular Mac app; Base camp is home; Settings live inside it; the notch is an optional "Smart notch"; ships as a DMG with `belayd` inside (ADR 0028).
+- 2026-11-30: a constant animation re-lays-out the whole Base camp window (a shimmer measured 22% CPU): no idle loops.
+- 2026-11-30: Paradev (MIT) is in `refs.lock` and may be vendored; dusk bot stays study-only.
+
+## Open questions
+- Does Bun host PTYs, or do we write `belay-ptyd` in Swift or Node? (B-012)
+- Is a Finder double-click launch brought to the front reliably? (UNVERIFIED; owner can check)
+- WKWebView or Chromium for the in-app browser? (B-025, owner)
+- Does the hosted relay need a new ADR given "no accounts, no cloud" history? (owner, with B-029)
+- Notarization with an 89 MB bundled Bun binary: hardened-runtime entitlements needed? (UNVERIFIED, B-027)
+
+## Handoff note
+Last session: Base camp rebuilt after Paradev and T3 Code, Settings merged into it, Smart notch switch, DMG with `belayd` inside, chatcn-style chat parts; docs fork wrote `feature-matrix.md`, `roadmap.md`, this file, and refreshed `status.md`. The lead is building the custom dropdown (B-001), new Settings (B-002) and the title bar fix (B-003) at the same time as this was written.
+Next: B-016 (session bus) is the first backend ticket; B-012 to B-015 are spikes that can run in parallel. Gotchas: `main` lives in another worktree; the demo flag `--buddies-demo` fills Base camp with sample data and must never be the default; the notch opens when the pointer is near the top of the screen, which inflates CPU measurements.

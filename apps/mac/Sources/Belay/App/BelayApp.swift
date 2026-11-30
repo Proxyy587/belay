@@ -1,14 +1,13 @@
 import AppKit
 import os
 
-/// Belay's entry point. A dock-less agent app (LSUIElement); the notch is the UI.
-/// v0.0 prototype: notch shell, music, Wi-Fi, battery, volume, screenshot auto-copy, Settings. No agent features yet.
+/// Belay: a normal Mac app (Dock, menu bar, windows) whose home is Base camp. The notch is a feature inside it ("Smart notch" in
+/// Settings), not the app. Installed from a DMG (scripts/make-dmg.sh).
 @main
 @MainActor
 final class BelayApp: NSObject, NSApplicationDelegate {
     private var notch: NotchController?
     private var statusItem: NSStatusItem?
-    private let settingsWindow = SettingsWindowController()
 
     static func main() {
         #if DEBUG
@@ -17,7 +16,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         let app = NSApplication.shared
         let delegate = BelayApp()
         app.delegate = delegate
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(.regular)
         app.run()
     }
 
@@ -29,24 +28,59 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         defer { perf.notice("setup done \(Self.msSinceProcessStart(), privacy: .public) ms") }
         #endif
         AppSettings.shared.observePowerState()
+        installMainMenu()
+        let camp = BaseCampController.shared
         let controller = NotchController()
-        controller.onOpenSettings = { [weak self] in self?.settingsWindow.show() }
-        // Live preview: keep the notch open while Settings is open.
-        settingsWindow.onShow = { [weak controller] in if AppSettings.shared.previewWhileEditing { controller?.open() } }
-        settingsWindow.onClose = { [weak controller] in if AppSettings.shared.previewWhileEditing { controller?.close() } }
+        controller.onOpenSettings = { camp.showSettings() }
+        controller.onOpenBaseCamp = { camp.show() }
+        // Live preview: keep the notch open while the Settings page is showing, so changes can be seen as they are made.
+        camp.onSettingsVisible = { [weak controller] visible in
+            guard AppSettings.shared.previewWhileEditing else { return }
+            if visible { controller?.open() } else { controller?.close() }
+        }
         notch = controller
         controller.start(openOnLaunch: CommandLine.arguments.contains("--expand"))
         installStatusItem()
         CoreLink.shared.startIfRequested()
         BuddyStore.shared.attach(CoreLink.shared)
-        if CommandLine.arguments.contains("--settings") { settingsWindow.show() }
+        WorkspaceStore.shared.attach(CoreLink.shared)
+
+        let args = CommandLine.arguments
         #if DEBUG
+        if let name = Self.argument("--settings-pane"), let s = SettingsSection.allCases.first(where: { $0.rawValue.hasPrefix(name.lowercased()) }) { camp.nav.settingsSection = s }
+        #endif
+        if args.contains("--settings") { camp.showSettings() }
+        else if !args.contains("--no-window"), !Self.launchedAsLoginItem, AppSettings.shared.openCampAtLaunch { camp.show() }
+        #if DEBUG
+        if let id = Self.argument("--buddy-window") { camp.open(.buddy(id)) }
+        if let id = Self.argument("--workspace-window") { camp.open(.workspace(id)) }
         BuddyReviewWindow.showIfRequested()
         #endif
         // Launch time from process start to here (docs/performance.md budget: < 300 ms). Counts only.
         DispatchQueue.main.async {
             Logger(subsystem: "app.belay.mac", category: "perf").notice("ready \(Self.msSinceProcessStart(), privacy: .public) ms after launch")
         }
+    }
+
+    /// Opened at login: stay quiet (the notch is there; Base camp opens from the Dock or the menu bar).
+    private static var launchedAsLoginItem: Bool {
+        NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    /// A click on the Dock icon with no window open brings Base camp back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { BaseCampController.shared.show() }
+        return true
+    }
+
+    /// With the notch on, Belay keeps running when you close Base camp. With it off there would be nothing left, so it quits.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !AppSettings.shared.smartNotch }
+
+    /// `--flag value` from the command line (debug launches).
+    private static func argument(_ flag: String) -> String? {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: flag), i + 1 < a.count else { return nil }
+        return a[i + 1]
     }
 
     func applicationWillTerminate(_ notification: Notification) { CoreLink.shared.stop() }
@@ -61,19 +95,68 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         return Int((Date().timeIntervalSince1970 - started) * 1000)
     }
 
-    /// A small menu bar item so a dock-less app can be opened, configured and quit.
+    // MARK: menus
+
+    /// A real menu bar, so Edit shortcuts (copy, paste, undo) work in every text field and the app behaves like a Mac app.
+    private func installMainMenu() {
+        let main = NSMenu()
+        func add(_ title: String, _ items: (NSMenu) -> Void) {
+            let item = NSMenuItem(); main.addItem(item)
+            let menu = NSMenu(title: title); item.submenu = menu; items(menu)
+        }
+        func entry(_ menu: NSMenu, _ title: String, _ action: Selector?, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) {
+            let i = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            i.keyEquivalentModifierMask = mods
+            if let target { i.target = target }
+        }
+        add("Belay") { m in
+            entry(m, "About Belay", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+            m.addItem(.separator())
+            entry(m, "Settings…", #selector(openSettings), ",", target: self)
+            m.addItem(.separator())
+            entry(m, "Hide Belay", #selector(NSApplication.hide(_:)), "h")
+            entry(m, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
+            m.addItem(.separator())
+            entry(m, "Quit Belay", #selector(NSApplication.terminate(_:)), "q")
+        }
+        add("File") { m in
+            entry(m, "New Workspace", #selector(newWorkspace), "n", target: self)
+            m.addItem(.separator())
+            entry(m, "Close Window", #selector(NSWindow.performClose(_:)), "w")
+        }
+        add("Edit") { m in
+            entry(m, "Undo", Selector(("undo:")), "z")
+            entry(m, "Redo", Selector(("redo:")), "z", [.command, .shift])
+            m.addItem(.separator())
+            entry(m, "Cut", #selector(NSText.cut(_:)), "x")
+            entry(m, "Copy", #selector(NSText.copy(_:)), "c")
+            entry(m, "Paste", #selector(NSText.paste(_:)), "v")
+            entry(m, "Select All", #selector(NSText.selectAll(_:)), "a")
+        }
+        add("Window") { m in
+            entry(m, "Belay Home", #selector(openBaseCamp), "0", target: self)
+            entry(m, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
+            entry(m, "Zoom", #selector(NSWindow.performZoom(_:)))
+        }
+        NSApp.mainMenu = main
+    }
+
+    /// A small menu bar item beside the clock: open Base camp or the notch from anywhere.
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = BeepoMark.menuBarImage()
         let menu = NSMenu()
+        menu.addItem(withTitle: "Open Belay", action: #selector(openBaseCamp), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Open notch", action: #selector(openNotch), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Belay", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Belay", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         item.menu = menu
         statusItem = item
     }
 
     @objc private func openNotch() { notch?.open() }
-    @objc private func openSettings() { settingsWindow.show() }
+    @objc private func openBaseCamp() { BaseCampController.shared.show() }
+    @objc private func openSettings() { BaseCampController.shared.showSettings() }
+    @objc private func newWorkspace() { BaseCampController.shared.showNew() }
 }
