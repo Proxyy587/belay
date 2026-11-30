@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added (Base camp)
+- **Redesigned after Paradev and dusk bot:** a rail (Buddies, Tasks, Routines), two-line rows with the last message and an orange "Waiting for you", tabs for open conversations, bubbles and tool rows in the thread, a lettered A / B answer card for approvals, a big rounded composer with Ask or Task, and a dusk-style profile with Details, Tasks and Routines (switches pause a routine).
 - **Base camp window** (menu bar item, ⌘B, or the new button in the open notch's band): a crew sidebar grouped by what needs you, one buddy's conversation in the middle with its approval pinned above the box, and a details panel (tasks, schedule, about). ⌘K finds a buddy, ⌘N makes one, ⌘⌥I hides the details.
 - **A window per buddy:** the arrow in a buddy's header opens just its conversation and details; the position is remembered.
 - Debug launch flags: `--basecamp [--buddy <id>]`, `--buddy-window <id>`, `--new-buddy` (with `--buddies-demo`).

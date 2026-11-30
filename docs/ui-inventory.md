@@ -145,18 +145,21 @@ away instead.
 
 ### 1.9 Base camp window and buddy windows (ADR 0027, `feat/base-camp`)
 
-The place for long work: the notch is for glances. Opened from the notch band (macwindow glyph), the menu bar item ("Open Base camp", ⌘B), or a buddy's "open in its own window" button. Dark ground derived from the notch colour; panels one tonal step up, no borders.
+The place for long work: the notch is for glances. Opened from the notch band (macwindow glyph), the menu bar item ("Open Base camp", ⌘B), or a buddy's "open in its own window" button. Look taken from Paradev (rail, tabs, tool rows, big composer) and dusk bot (two-line rows, profile, lettered answer card), in Belay's tokens: a lifted ground, tonal panels, no borders, sentence-case text at reading sizes (the mono uppercase status line stays on the notch).
 
 | Element | Purpose (user job) | Appears | Default | Interactions | States | A11y label | Status |
 |---|---|---|---|---|---|---|---|
-| Crew sidebar, grouped needs you / working / ready / paused | See every buddy and which ones want you, as a queue | Always in Base camp | On | Click selects; ⌘K finds; Return opens the first match | Empty search: "no buddy called that" | "<name>, <state>" | built |
-| New buddy (⌘N) | Name another agent and give it a face | Always | On | Opens a panel with all 15 faces and the next free name prefilled | Core refuses: the reason shows in the form | "New buddy" | built |
-| Conversation panel | Talk to one buddy; read what it did | Always | On | Ask or task box; steps are rows; yours in quiet ink | Empty: one line. No engine runtime yet: the buddy says so | "Conversation with <name>" | built |
-| Rope card pinned above the box | Answer what the buddy waits on you for without leaving the thread | While a task needs you | On | Allow / Deny / I paid / Stop | Plan ready, spend, payment | the task's goal | built |
-| Details panel: tasks, schedule, about | See and manage what this buddy is doing, will do, and is allowed to do | Toggle ⌘⌥I | On | Add a schedule; remove the buddy (two presses) | Beepo can't be removed | "Details for <name>" | built |
-| Buddy window | Keep one buddy's conversation open beside your work | On request | Off | Same panels, no sidebar | Position remembered | "<name>" | built |
+| Rail: Buddies, Tasks, Routines | Switch what the list shows | Always in Base camp | Buddies | Click; a dot on Tasks when something needs you | Demo label under `--buddies-demo` | "Buddies", "Tasks", "Routines" | built |
+| Buddy list, two lines per buddy, grouped Needs you / Working / Ready / Paused | See every buddy, what it last said, and which want you | Always | On | Click opens a tab; Search (⌘K), Return opens the first match | Orange "Waiting for you: …", green dot working | "<name>, <preview>" | built |
+| Tabs | Keep several conversations open | Always | The buddy you picked | Click, close (×, ⌘⇧W), + makes a buddy | The last tab can't be closed | "<name>" | built |
+| New buddy (+, ⌘N) | Name another agent and give it a face | Always | On | Panel with all 15 faces and the next free name prefilled | Core refuses: the reason shows | "New buddy" | built |
+| Conversation | Talk to one buddy; read what it did | Always | On | Your lines as bubbles; its lines as text; tool calls as rows with a glyph | Empty: one line. No engine runtime yet: the buddy says so | "Conversation with <name>" | built |
+| Lettered answer card (the rope) | Answer what the buddy waits on you for, in the thread | While a task needs you | On | A / B: Allow or Skip, Approve plan or Cancel, I paid or Stop | Plan ready, spend, payment | the option's title | built |
+| Composer | Reply or give a task | Always | Ask | Return sends; menu switches Ask or Task; Task has a spending limit | Drafts kept per buddy | "Reply to <name>" | built |
+| Profile: Details, Tasks, Routines | See what this buddy is, is doing and will do | ⌘⌥I toggles | On | Routine switches pause or resume; + schedules; Remove (two presses) | Beepo can't be removed | "Profile of <name>" | built |
+| Buddy window | Keep one buddy beside your work | On request | Off | Same panels, a name pill on top, no list | Position remembered | "<name>" | built |
 
-Not shown on purpose (only real things): workspaces, Changes, terminals and engine choice arrive with their phases (`docs/workspace-plan.md` §7).
+Not shown on purpose (only real things): workspaces, Changes, terminals, voice and engine choice arrive with their phases (`docs/workspace-plan.md` §7). Dark only for now; a light skin like dusk's is a follow-up.
 
 ## 2. Information hierarchy
 

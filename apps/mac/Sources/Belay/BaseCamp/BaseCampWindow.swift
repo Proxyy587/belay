@@ -13,8 +13,8 @@ final class BaseCampController: NSObject, NSWindowDelegate {
     func show(selecting buddy: String? = nil) {
         if let buddy, BuddyStore.shared.buddy(buddy) != nil { BuddyStore.shared.select(buddy) }
         if main == nil {
-            main = makeWindow(title: "Belay Base camp", size: NSSize(width: 1120, height: 720), minimum: NSSize(width: 820, height: 520),
-                              autosave: "BelayBaseCamp",
+            main = makeWindow(title: "Belay Base camp", size: NSSize(width: 1320, height: 820), minimum: NSSize(width: 900, height: 560),
+                              autosave: "BelayBaseCamp2",
                               root: BaseCampView(openWindow: { [weak self] in self?.openBuddy($0) }))
         }
         bringFront(main)

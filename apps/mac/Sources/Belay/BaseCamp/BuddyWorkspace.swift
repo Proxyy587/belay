@@ -1,13 +1,13 @@
 import SwiftUI
 
-// One buddy's workspace: the conversation and, beside it, what the buddy is doing. Shared by Base camp and the per-buddy window.
+// One buddy's workspace: the conversation, and beside it the buddy's profile. Shared by Base camp and the per-buddy window.
 
 struct BuddyWorkspace: View {
     @ObservedObject var store: BuddyStore
     let id: String
     @Binding var inspector: Bool
     var openWindow: (String) -> Void
-    /// In a window of its own: the window's buttons need room, and "open in a window" makes no sense.
+    /// In a window of its own: "open in a window" makes no sense there.
     let standalone: Bool
 
     var body: some View {
@@ -16,24 +16,15 @@ struct BuddyWorkspace: View {
                 let b = store.shown(raw)
                 ConversationPanel(store: store, buddy: b, inspector: $inspector, openWindow: openWindow, standalone: standalone)
                 if inspector {
-                    InspectorPanel(store: store, buddy: b, standalone: standalone)
-                        .frame(width: 292)
+                    BCProfile(store: store, buddy: b) { withAnimation(Tok.open) { inspector = false } }
+                        .frame(width: 320)
                         .transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace))
                 }
             } else {
-                Text("this buddy is gone").font(Tok.body).foregroundStyle(Tok.ink3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text("This buddy is gone").font(BC.text(14)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .animation(Tok.open, value: inspector)
-    }
-}
-
-private extension View {
-    /// The one surface Base camp's panels share: a tonal step up from the ground.
-    func panel() -> some View {
-        self.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: Tok.rCard + 2, style: .continuous).fill(Tok.raised))
     }
 }
 
@@ -55,6 +46,11 @@ private func runs(_ lines: [ChatLine]) -> [Run] {
     return out
 }
 
+/// Inline code and emphasis in a message, as Markdown, falling back to the plain text.
+private func inline(_ s: String) -> AttributedString {
+    (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+}
+
 struct ConversationPanel: View {
     @ObservedObject var store: BuddyStore
     let buddy: BuddyEntry
@@ -62,116 +58,175 @@ struct ConversationPanel: View {
     var openWindow: (String) -> Void
     let standalone: Bool
 
+    private var waiting: TaskEntry? {
+        store.tasks.filter { $0.buddy == buddy.id && $0.state.needsYou }.min { $0.state.urgency < $1.state.urgency }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            header
-            if let t = store.tasks.filter({ $0.buddy == buddy.id && $0.state.needsYou }).min(by: { $0.state.urgency < $1.state.urgency }) {
-                RopeCard(store: store, task: t).padding(.horizontal, Tok.s5).padding(.bottom, Tok.s3)
-                    .transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace))
-            }
             thread
-            Composer(store: store, buddy: buddy).padding(.horizontal, Tok.s5).padding(.bottom, Tok.s5).padding(.top, Tok.s2)
+            Composer(store: store, buddy: buddy).padding(.horizontal, Tok.s5).padding(.bottom, Tok.s4).padding(.top, Tok.s2)
         }
+        .overlay(alignment: .top) { topBar }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).fill(BC.panel))
         .animation(Tok.open, value: store.tasks.map(\.state))
-        .panel()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Conversation with \(buddy.name)")
     }
 
-    private var header: some View {
-        HStack(spacing: Tok.s3) {
-            BuddyFace(entry: buddy, size: 40)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(buddy.name).font(Tok.title).foregroundStyle(Tok.ink).lineLimit(1)
-                StatusLine(text: BuddyLogic.statusText(buddy.state, detail: buddy.detail), live: buddy.state == .working)
+    /// The name floats over the thread in a frosted pill (dusk), with the two window actions at the edge.
+    private var topBar: some View {
+        ZStack {
+            // In Base camp the tab already names the buddy; in a window of its own the pill does.
+            if standalone {
+                HStack(spacing: 8) {
+                    BuddyView(id: buddy.sprite, size: 22)
+                    Text(buddy.name).font(BC.text(15, .semibold)).foregroundStyle(Tok.ink)
+                }
+                .padding(.horizontal, 14).frame(height: 38)
+                .background(Capsule().fill(.ultraThinMaterial))
+                .background(Capsule().fill(BC.panel))
             }
-            Text(buddy.job).font(Tok.meta).foregroundStyle(Tok.ink3).lineLimit(1).padding(.leading, Tok.s2)
-            Spacer(minLength: Tok.s2)
-            if !standalone { IconButton(symbol: "arrow.up.forward.app", label: "Open \(buddy.name) in its own window") { openWindow(buddy.id) }.help("Open in its own window") }
-            IconButton(symbol: "sidebar.right", label: inspector ? "Hide details" : "Show details") { withAnimation(Tok.open) { inspector.toggle() } }
-                .help("Details  ⌘⌥I")
+            HStack(spacing: Tok.s2) {
+                Spacer(minLength: 0)
+                if !standalone { BCRoundButton(symbol: "arrow.up.forward.app", label: "Open \(buddy.name) in its own window") { openWindow(buddy.id) } }
+                if !inspector { BCRoundButton(symbol: "sidebar.right", label: "Show profile  ⌘⌥I") { withAnimation(Tok.open) { inspector = true } } }
+            }
         }
-        .padding(.horizontal, Tok.s5).padding(.top, standalone ? 40 : Tok.s4).padding(.bottom, Tok.s3)
+        .padding(.horizontal, Tok.s4).padding(.top, Tok.s3)
     }
 
     private var thread: some View {
         let lines = store.thread(buddy.id)
         return ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: Tok.s4) {
-                if lines.isEmpty { emptyState }
+            VStack(alignment: .leading, spacing: Tok.s5) {
+                if lines.isEmpty && waiting == nil { emptyState }
                 ForEach(runs(lines)) { run in
-                    VStack(alignment: .leading, spacing: Tok.s1) {
-                        HStack(spacing: Tok.s2) {
-                            if let f = run.from {
-                                BuddyView(id: store.sprite(of: f), size: 18)
-                                StatusLine(text: store.buddy(f)?.name ?? f)
-                            } else {
-                                StatusLine(text: "you")
-                            }
-                        }
-                        ForEach(run.lines) { line in
-                            VStack(alignment: .leading, spacing: Tok.s1) {
-                                Text(line.text).font(Tok.body).foregroundStyle(run.from == nil ? Tok.ink2 : Tok.ink)
-                                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                                ForEach(line.steps) { StepRow(label: $0.label) }
-                            }
-                        }
-                    }
+                    if run.from == nil { youRun(run) } else { buddyRun(run) }
                 }
+                if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
             }
-            .frame(maxWidth: 720, alignment: .leading)
-            .padding(.horizontal, Tok.s5).padding(.vertical, Tok.s3)
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(.horizontal, Tok.s5).padding(.vertical, Tok.s4)
             .frame(maxWidth: .infinity, alignment: .center)
         }
+        .contentMargins(.top, standalone ? 52 : 12, for: .scrollContent)
         .defaultScrollAnchor(.bottom)
         .frame(maxHeight: .infinity)
     }
 
+    private func youRun(_ run: Run) -> some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            Text("You").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
+            ForEach(run.lines) { line in
+                Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BC.field))
+                    .frame(maxWidth: 560, alignment: .trailing)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func buddyRun(_ run: Run) -> some View {
+        VStack(alignment: .leading, spacing: Tok.s3) {
+            HStack(spacing: 8) {
+                BuddyView(id: store.sprite(of: run.from ?? buddy.id), size: 22)
+                Text(store.buddy(run.from ?? "")?.name ?? run.from ?? "").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
+            }
+            ForEach(run.lines) { line in
+                VStack(alignment: .leading, spacing: Tok.s3) {
+                    Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
+                        .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                    ForEach(line.steps) { StepRow(label: $0.label) }
+                }
+            }
+        }
+    }
+
     private var emptyState: some View {
         VStack(spacing: Tok.s3) {
-            BuddyView(id: buddy.sprite, mood: .sleep, size: 64)
-            Text("nothing yet").font(Tok.rowTitle).foregroundStyle(Tok.ink2)
-            Text("ask \(buddy.name) something, or switch the box to task to give it a goal.")
-                .font(Tok.meta).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
+            BuddyView(id: buddy.sprite, mood: .sleep, size: 84)
+            Text("Nothing yet").font(BC.text(16, .medium)).foregroundStyle(Tok.ink2)
+            Text("Ask \(buddy.name) something, or switch the box to Task to give it a goal.")
+                .font(BC.text(14)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity).padding(.top, 72)
+        .frame(maxWidth: .infinity).padding(.top, 64)
     }
 }
 
-/// A tool call, as a row and not as chatter (docs/buddies.md §5).
+/// A tool call as a row, the way Paradev lists them: a small glyph and what was done.
 private struct StepRow: View {
     let label: String
     var body: some View {
-        HStack(spacing: Tok.s2) {
-            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Tok.ink3)
-            StatusLine(text: label)
+        HStack(spacing: 10) {
+            Image(systemName: bcStepSymbol(label)).font(.system(size: 13, weight: .regular)).foregroundStyle(Tok.ink3).frame(width: 18)
+            Text(bcSentence(label)).font(BC.text(14)).foregroundStyle(Tok.ink2).lineLimit(1)
         }
-        .padding(.leading, 2)
     }
 }
 
-/// What the buddy is waiting on you for, pinned above the box: the rope, in the conversation where it belongs.
+/// What the buddy waits on you for, in the thread, as a question with lettered answers (dusk's A / B card). The rope.
 private struct RopeCard: View {
     @ObservedObject var store: BuddyStore
     let task: TaskEntry
+
+    private var options: [(String, String)] {
+        switch task.state {
+        case .planOK: [("approve", "Approve the plan"), ("deny", "Cancel the task")]
+        default: task.current?.kind == "payment" ? [("approve", "I paid"), ("stop", "Stop the task")] : [("approve", "Allow"), ("deny", "Skip this step")]
+        }
+    }
+
     var body: some View {
-        HStack(alignment: .center, spacing: Tok.s3) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(task.goal).font(Tok.rowTitle).foregroundStyle(Tok.ink).lineLimit(2)
-                StatusLine(text: task.state == .planOK ? "plan ready" : (task.current?.kind == "payment" ? "your turn to pay" : "needs your ok"))
-                if let note = task.note { Text(note).font(Tok.meta).foregroundStyle(Tok.ink2).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
+        VStack(alignment: .leading, spacing: Tok.s3) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.goal).font(BC.text(16, .semibold)).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true)
+                if let step = task.current { Text(step.label).font(BC.text(14)).foregroundStyle(Tok.ink2) }
+                if let note = task.note { Text(note).font(BC.text(13)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true) }
             }
-            Spacer(minLength: Tok.s2)
-            TaskActions(store: store, task: task)
+            .padding(.horizontal, 6)
+            VStack(spacing: 6) {
+                ForEach(Array(options.enumerated()), id: \.offset) { i, o in
+                    Option(letter: String(UnicodeScalar(65 + i)!), title: o.1, first: i == 0) { store.act(task.id, o.0) }
+                }
+            }
         }
         .padding(Tok.s3)
-        .background(RoundedRectangle(cornerRadius: Tok.rRow, style: .continuous).fill(Tok.warning.opacity(0.14)))
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BC.panel))
+        .frame(maxWidth: 640, alignment: .leading)
         .accessibilityElement(children: .contain)
+    }
+
+    private struct Option: View {
+        let letter: String
+        let title: String
+        let first: Bool
+        let action: () -> Void
+        @State private var hover = false
+        var body: some View {
+            Button(action: action) {
+                HStack(spacing: Tok.s3) {
+                    Text(letter).font(BC.text(13, .medium)).foregroundStyle(Tok.ink2).frame(width: 28, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                    Text(title).font(BC.text(15)).foregroundStyle(Tok.ink)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(first || hover ? BC.field : .clear))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h } }
+            .accessibilityLabel(title)
+        }
     }
 }
 
 // MARK: - Composer
 
+/// A big rounded box: the words on top, Ask or Task and send underneath (Paradev), with a round send button (dusk).
 private struct Composer: View {
     @ObservedObject var store: BuddyStore
     let buddy: BuddyEntry
@@ -183,30 +238,49 @@ private struct Composer: View {
         let draft = store.draft(for: buddy.id)
         let empty = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: Tok.s2) {
-            HStack(alignment: .bottom, spacing: Tok.s2) {
-                Mode(task: $task)
-                TextField(task ? "tell \(buddy.name) what to do" : "ask \(buddy.name)", text: draft, axis: .vertical)
-                    .textFieldStyle(.plain).font(Tok.body).foregroundStyle(Tok.ink)
-                    .lineLimit(1...6).focused($focused)
+            VStack(alignment: .leading, spacing: 10) {
+                TextField(task ? "Tell \(buddy.name) what to do" : "Reply to \(buddy.name)…", text: draft, axis: .vertical)
+                    .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
+                    .lineLimit(1...8).focused($focused)
                     .onSubmit { if !empty { send(draft) } }
-                    .padding(.vertical, 6)
-                    .accessibilityLabel(task ? "Task for \(buddy.name)" : "Ask \(buddy.name)")
-                if task {
-                    TextField("limit", text: $limit)
-                        .textFieldStyle(.plain).font(Tok.digits).foregroundStyle(Tok.ink)
-                        .multilineTextAlignment(.trailing).frame(width: 56).padding(.vertical, 6)
+                    .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
+                HStack(spacing: Tok.s2) {
+                    Menu {
+                        Button("Ask") { withAnimation(Tok.hover) { task = false } }
+                        Button("Task: it plans, then waits for your ok") { withAnimation(Tok.hover) { task = true } }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: task ? "checklist" : "bubble.left").font(.system(size: 12, weight: .medium))
+                            Text(task ? "Task" : "Ask").font(BC.text(13, .medium))
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3)
+                        }
+                        .foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28)
+                        .background(Capsule().fill(BC.hover))
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Send as a message or as a task")
+                    if task {
+                        HStack(spacing: 4) {
+                            Text("Limit").font(BC.text(13)).foregroundStyle(Tok.ink3)
+                            TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).foregroundStyle(Tok.ink).frame(width: 52)
+                        }
+                        .padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.hover))
                         .help("The most this task may spend. Leave empty if it spends nothing.")
-                        .accessibilityLabel("Spending limit")
+                    }
+                    Spacer(minLength: 0)
+                    Button { send(draft) } label: {
+                        Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(Tok.notch)
+                            .frame(width: 32, height: 32).background(Circle().fill(Tok.ink)).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain).disabled(empty).opacity(empty ? 0.25 : 1)
+                    .accessibilityLabel(task ? "Send task" : "Send")
                 }
-                IconButton(symbol: "arrow.up.circle.fill", label: task ? "Send task" : "Send") { send(draft) }
-                    .disabled(empty).opacity(empty ? 0.4 : 1)
             }
-            .padding(.leading, Tok.s2).padding(.trailing, 2).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: Tok.rCard, style: .continuous).fill(Tok.hoverFill))
-            if let n = store.notice { Text(n).font(Tok.meta).foregroundStyle(Tok.warning).lineLimit(2) }
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(BC.field))
+            if let n = store.notice { Text(n).font(BC.text(13)).foregroundStyle(Tok.warning).lineLimit(2).padding(.horizontal, Tok.s3) }
         }
-        .frame(maxWidth: 720)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: 760).frame(maxWidth: .infinity)
     }
 
     private func send(_ draft: Binding<String>) {
@@ -220,36 +294,16 @@ private struct Composer: View {
     }
 }
 
-/// Ask or Task: a two-part track whose chosen half is a solid ink pill (dusk-feel §2).
-private struct Mode: View {
-    @Binding var task: Bool
-    var body: some View {
-        HStack(spacing: 2) {
-            seg("ask", on: !task) { task = false }
-            seg("task", on: task) { task = true }
-        }
-        .padding(2).background(Capsule().fill(Tok.raised))
-        .help(task ? "Sending a task: the buddy plans it and asks you before it runs" : "Send as a task instead of a message")
-    }
-    private func seg(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button { withAnimation(Tok.hover) { action() } } label: {
-            Text(title).font(Tok.font(12, .medium)).foregroundStyle(on ? Tok.notch : Tok.ink2)
-                .padding(.horizontal, Tok.s3).frame(height: 24)
-                .background(Capsule().fill(on ? Tok.ink : .clear)).contentShape(Capsule())
-        }
-        .buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
+// MARK: - Profile
 
-// MARK: - Inspector
+private enum ProfileTab: Hashable { case details, tasks, routines }
 
-private enum InspectorTab: String, CaseIterable { case tasks, schedule, about }
-
-struct InspectorPanel: View {
+/// The buddy's profile, as dusk bot lays it out: a big face, a name, three tabs, and cards.
+struct BCProfile: View {
     @ObservedObject var store: BuddyStore
     let buddy: BuddyEntry
-    let standalone: Bool
-    @State private var tab = InspectorTab.tasks
+    var close: () -> Void
+    @State private var tab = ProfileTab.details
     @State private var scheduling = false
     @State private var confirmRemove = false
 
@@ -257,106 +311,129 @@ struct InspectorPanel: View {
     private var routines: [RoutineEntry] { store.routines.filter { $0.buddy == buddy.id } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tok.s3) {
-            HStack(spacing: Tok.s1) {
-                tabChip(.tasks, count: tasks.filter { $0.state.isActive }.count)
-                tabChip(.schedule, count: routines.count)
-                tabChip(.about, count: 0)
-                Spacer(minLength: 0)
-                if tab == .schedule {
-                    IconButton(symbol: scheduling ? "minus" : "plus", label: scheduling ? "Close" : "Schedule something") { withAnimation(Tok.open) { scheduling.toggle() } }
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: Tok.s4) {
+                BuddyView(id: buddy.sprite, mood: buddy.state == .paused ? .sleep : buddy.state == .done ? .happy : .idle, size: 112,
+                          eyeColor: buddy.state == .working ? Tok.live : nil)
+                    .padding(.top, Tok.s6)
+                VStack(spacing: 4) {
+                    Text(buddy.name).font(BC.text(22, .semibold)).foregroundStyle(Tok.ink)
+                    Text(buddy.job).font(BC.text(14)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            ScrollView(.vertical, showsIndicators: false) {
+                BCSegmented(items: [(.details, "Details"), (.tasks, tasks.isEmpty ? "Tasks" : "Tasks \(tasks.count)"), (.routines, "Routines")], selection: $tab)
                 VStack(alignment: .leading, spacing: Tok.s3) {
                     switch tab {
+                    case .details: details
                     case .tasks: tasksTab
-                    case .schedule: scheduleTab
-                    case .about: aboutTab
+                    case .routines: routinesTab
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.bottom, Tok.s2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, Tok.s4).padding(.bottom, Tok.s5)
         }
-        .padding(Tok.s4).padding(.top, standalone ? 28 : 0)
-        .panel()
+        .overlay(alignment: .topTrailing) { BCRoundButton(symbol: "xmark", label: "Hide profile  ⌘⌥I", action: close).padding(Tok.s3) }
+        .frame(maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).fill(BC.panel))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Details for \(buddy.name)")
+        .accessibilityLabel("Profile of \(buddy.name)")
     }
 
-    private func tabChip(_ t: InspectorTab, count: Int) -> some View {
-        let on = tab == t
-        return Button { withAnimation(Tok.hover) { tab = t } } label: {
-            HStack(spacing: 5) {
-                Text(t.rawValue).font(Tok.font(12, .medium))
-                if count > 0 { Text("\(count)").font(Tok.font(11, .medium)).opacity(0.7) }
-            }
-            .foregroundStyle(on ? Tok.notch : Tok.ink2)
-            .padding(.horizontal, Tok.s3).frame(height: 26)
-            .background(Capsule().fill(on ? Tok.ink : Tok.hoverFill)).contentShape(Capsule())
+    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: Tok.s3) { content() }
+            .padding(Tok.s4).frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.hover))
+    }
+
+    private func row(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(key).font(BC.text(14)).foregroundStyle(Tok.ink2)
+            Spacer(minLength: Tok.s3)
+            Text(value).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
         }
-        .buttonStyle(.plain).accessibilityLabel(t.rawValue).accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    @ViewBuilder private var details: some View {
+        card {
+            row("Status", BuddyLogic.statusText(buddy.state, detail: buddy.detail).replacingOccurrences(of: " · ", with: ", "))
+            row("Made by", buddy.madeBy)
+            row("Can", Self.reach(buddy.tiers))
+        }
+        if buddy.id != "beepo" {
+            if confirmRemove {
+                Button { withAnimation(Tok.open) { store.remove(buddy.id) } } label: {
+                    Text("Remove \(buddy.name)?").font(BC.text(14, .medium)).foregroundStyle(Tok.notch)
+                        .frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(Tok.danger))
+                }.buttonStyle(.plain)
+            } else {
+                Button { withAnimation(Tok.hover) { confirmRemove = true } } label: {
+                    Text("Remove buddy").font(BC.text(14, .medium)).foregroundStyle(Tok.danger)
+                        .frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(BC.hover))
+                }.buttonStyle(.plain).accessibilityLabel("Remove \(buddy.name)")
+            }
+            Text("Removing a buddy also removes the tasks it is running and any buddy it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+        }
     }
 
     @ViewBuilder private var tasksTab: some View {
         if tasks.isEmpty {
-            hint("nothing running. switch the box to task and tell \(buddy.name) what to do; it plans first and waits for your ok.")
+            Text("Nothing running. Switch the box to Task and tell \(buddy.name) what to do; it plans first and waits for your ok.")
+                .font(BC.text(13)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
         }
-        ForEach(tasks) { TaskRow(store: store, task: $0, compact: true) }
-    }
-
-    @ViewBuilder private var scheduleTab: some View {
-        if scheduling { ScheduleForm(store: store, buddy: buddy.id) { withAnimation(Tok.open) { scheduling = false } }.transition(.opacity) }
-        if routines.isEmpty && !scheduling {
-            hint("nothing scheduled. press + to run a goal every day, on weekdays or every hour. each time it comes round, a task is made and waits for your ok.")
-        }
-        TimelineView(.everyMinute) { ctx in
-            VStack(alignment: .leading, spacing: Tok.s1) { ForEach(routines) { RoutineRow(store: store, routine: $0, now: ctx.date) } }
-        }
-    }
-
-    @ViewBuilder private var aboutTab: some View {
-        VStack(alignment: .leading, spacing: Tok.s3) {
-            BuddyFace(entry: buddy, size: 64)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(buddy.name).font(Tok.title).foregroundStyle(Tok.ink)
-                Text(buddy.job).font(Tok.body).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+        ForEach(tasks) { t in
+            card {
+                Text(t.goal).font(BC.text(14, .medium)).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true)
+                Text(Self.line(t)).font(BC.text(13)).foregroundStyle(t.state.needsYou ? Tok.warning : Tok.ink2)
+                if let note = t.note, t.state.needsYou || t.state == .blocked || t.state == .stopped || t.state == .failed {
+                    Text(note).font(BC.text(13)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+                }
+                TaskActions(store: store, task: t)
             }
-            fact("made by", buddy.madeBy)
-            fact("can", Self.reach(buddy.tiers))
-            if buddy.id != "beepo" {
-                Group {
-                    if confirmRemove {
-                        PillButton(title: "remove \(buddy.name)?") { withAnimation(Tok.open) { store.remove(buddy.id) } }
-                    } else {
-                        Button { withAnimation(Tok.hover) { confirmRemove = true } } label: {
-                            Text("remove").font(Tok.font(12, .medium)).foregroundStyle(Tok.ink2)
-                                .padding(.horizontal, Tok.s3).frame(height: 24)
-                                .background(Capsule().fill(Tok.hoverFill)).contentShape(Capsule())
+        }
+    }
+
+    @ViewBuilder private var routinesTab: some View {
+        HStack {
+            Text("Routines").font(BC.text(14)).foregroundStyle(Tok.ink2)
+            Spacer(minLength: 0)
+            BCRoundButton(symbol: scheduling ? "minus" : "plus", label: scheduling ? "Close" : "Schedule something", size: 28) { withAnimation(Tok.open) { scheduling.toggle() } }
+        }
+        if scheduling { card { ScheduleForm(store: store, buddy: buddy.id) { withAnimation(Tok.open) { scheduling = false } } }.transition(.opacity) }
+        if routines.isEmpty && !scheduling {
+            Text("Nothing scheduled. Press + to run a goal every day, on weekdays or every hour. Each time it comes round, a task is made and waits for your ok.")
+                .font(BC.text(13)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+        }
+        if !routines.isEmpty {
+            TimelineView(.everyMinute) { ctx in
+                card {
+                    ForEach(routines) { r in
+                        HStack(spacing: Tok.s3) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.goal).font(BC.text(14)).foregroundStyle(r.paused ? Tok.ink3 : Tok.ink).lineLimit(2)
+                                Text(r.paused ? "Paused" : "\(bcSentence(r.when)), \(BuddyLogic.until(r.next, now: ctx.date))").font(BC.text(13)).foregroundStyle(Tok.ink2)
+                            }
+                            Spacer(minLength: Tok.s2)
+                            Toggle("", isOn: Binding(get: { !r.paused }, set: { on in store.setPaused(r.id, !on) }))
+                                .toggleStyle(.switch).labelsHidden().tint(Tok.accent)
+                                .accessibilityLabel(r.paused ? "Resume routine" : "Pause routine")
                         }
-                        .buttonStyle(.plain).accessibilityLabel("Remove \(buddy.name)")
+                        .contextMenu { Button("Remove routine") { withAnimation(Tok.open) { store.removeRoutine(r.id) } } }
                     }
                 }
-                .padding(.top, Tok.s2)
-                hint("removing a buddy also removes the tasks it is running and any buddy it made.")
             }
         }
+    }
+
+    private static func line(_ t: TaskEntry) -> String {
+        var parts = [bcSentence(t.state.label)]
+        if let s = t.current { parts.append(s.label) }
+        if let p = BuddyLogic.progress(done: t.done, total: t.steps.count), t.state != .done { parts.append(p) }
+        if let m = t.maxMoney { parts.append("\(BuddyLogic.money(t.moved, currency: nil)) of \(BuddyLogic.money(m, currency: t.currency))") }
+        return parts.joined(separator: " · ")
     }
 
     private static func reach(_ tiers: [String]) -> String {
-        let words = ["observe": "look", "errands": "run errands", "hands": "click and type, asking first", "sandbox": "work in a sandbox"]
+        let words = ["observe": "Look", "errands": "Errands", "hands": "Click and type", "sandbox": "Sandbox"]
         return tiers.compactMap { words[$0] }.joined(separator: ", ")
-    }
-
-    private func fact(_ key: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            StatusLine(text: key)
-            Text(value).font(Tok.body).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func hint(_ text: String) -> some View {
-        Text(text).font(Tok.meta).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
     }
 }
