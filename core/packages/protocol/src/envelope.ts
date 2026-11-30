@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { BuddyState, Buddy, BuddyId, CrewRequest, CrewEvent } from "./crew";
 import { ConnectStep, EngineId, EngineInsight, EngineStatus } from "./engines";
+import { AgentReply, AgentRequest } from "./agents";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 
@@ -17,6 +18,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   /** Ask the agent's own CLI for its models, modes and plan usage. `refresh` skips the short cache. */
   z.object({ type: z.literal("engines.insight"), id: EngineId, refresh: z.boolean().optional() }),
   ...CrewRequest.options,
+  ...AgentRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
 ]);
@@ -34,6 +36,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.roster"), buddies: z.array(Buddy), states: z.record(BuddyId, BuddyState), notes: z.array(z.object({ key: z.string(), by: z.string(), text: z.string() })) }),
   ...CrewEvent.options.filter((o) => o.shape.type.value !== "crew.roster"),
   ...TaskEvent.options,
+  ...AgentReply.options,
   ...WorkspaceEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

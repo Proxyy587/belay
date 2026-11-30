@@ -1,0 +1,115 @@
+// One agent session per workspace. The manager owns sessions, enforces the rules (one turn at a time per workspace, a cap on how many
+// run at once, the engine must be installed and signed in), and turns an adapter's events into `agent.event` pushes. Approvals are
+// settled only by `approve` (the user) or `stop` (which refuses them): nothing is ever allowed on a timer (ADR 0005).
+import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
+import { dirname } from "node:path";
+import type { AgentEvent, EngineId, EngineStatus } from "@belay/protocol";
+import { AcpAdapter } from "./acp";
+import { ClaudeAdapter } from "./claude";
+import type { Adapter, Sink, Spawn } from "./process";
+import { realSpawn } from "./process";
+import { searchDirs, subscriptionEnv } from "../engines/detect";
+
+export interface ManagerDeps {
+  /** The workspace's folder, or null when it does not exist or is archived. */
+  workspacePath(id: string): string | null;
+  /** The engine as detected right now. */
+  engine(id: EngineId): Promise<EngineStatus>;
+  push(workspaceId: string, event: AgentEvent): void;
+  env: Record<string, string | undefined>;
+  home: string;
+  spawn?: Spawn;
+  /** Where session ids are kept so a later run resumes the conversation. */
+  stateFile?: string;
+  /** How many turns may run at once (workspace-plan: default 6, to protect plan rate limits). */
+  maxRunning?: number;
+}
+
+interface Session { engine: EngineId; adapter: Adapter; running: boolean; cwd: string }
+export type SendResult = { ok: true } | { ok: false; why: string };
+
+/** Engines that speak ACP through a subcommand, and the subcommand. Verified: opencode. The others are UNVERIFIED and not offered yet. */
+const ACP_ARGS: Partial<Record<EngineId, string[]>> = { opencode: ["acp"] };
+
+export class AgentManager {
+  private sessions = new Map<string, Session>();
+  private saved: Record<string, { engine: EngineId; sessionId: string }> = {};
+  private spawn: Spawn;
+  private max: number;
+
+  constructor(private d: ManagerDeps) {
+    this.spawn = d.spawn ?? realSpawn;
+    this.max = d.maxRunning ?? 6;
+    if (d.stateFile && existsSync(d.stateFile)) {
+      try { this.saved = JSON.parse(readFileSync(d.stateFile, "utf8")); } catch { this.saved = {}; }
+    }
+  }
+
+  running(): number { return [...this.sessions.values()].filter((s) => s.running).length; }
+
+  private persist(ws: string, engine: EngineId, sessionId: string | null) {
+    if (!this.d.stateFile || !sessionId) return;
+    this.saved[ws] = { engine, sessionId };
+    try {
+      mkdirSync(dirname(this.d.stateFile), { recursive: true, mode: 0o700 });
+      const tmp = `${this.d.stateFile}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.saved), { mode: 0o600 });
+      renameSync(tmp, this.d.stateFile);
+    } catch { /* a lost session id only costs the resume */ }
+  }
+
+  async send(req: { workspaceId: string; engine: EngineId; text: string; model?: string; mode?: string }): Promise<SendResult> {
+    const ws = req.workspaceId;
+    const cwd = this.d.workspacePath(ws);
+    if (!cwd || !existsSync(cwd)) return { ok: false, why: "that workspace is gone or archived" };
+    let s = this.sessions.get(ws);
+    if (s?.running) return { ok: false, why: "it is still working on the last message: stop it or wait" };
+    if (this.running() >= this.max) return { ok: false, why: `${this.max} agents are already working: wait for one to finish` };
+
+    const status = await this.d.engine(req.engine);
+    if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
+    if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
+    if (req.engine !== "claude" && !ACP_ARGS[req.engine]) return { ok: false, why: `${status.name} can't be used for chat yet` };
+
+    if (s && s.engine !== req.engine) { s.adapter.close(); this.sessions.delete(ws); s = undefined; }
+    if (!s) {
+      const dir = status.path.slice(0, status.path.lastIndexOf("/"));
+      const env = { ...subscriptionEnv(this.d.env), PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
+      const sink: Sink = (e) => {
+        if (e.kind === "started") this.persist(ws, req.engine, e.sessionId);
+        this.d.push(ws, e);
+      };
+      const resume = this.saved[ws]?.engine === req.engine ? this.saved[ws]!.sessionId : null;
+      const adapter: Adapter = req.engine === "claude"
+        ? new ClaudeAdapter({ command: status.path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model })
+        : new AcpAdapter({ engine: req.engine, command: [status.path, ...ACP_ARGS[req.engine]!], cwd, env, spawn: this.spawn, sink, resume });
+      s = { engine: req.engine, adapter, running: false, cwd };
+      this.sessions.set(ws, s);
+    }
+    const session = s;
+    session.running = true;
+    // The turn runs on its own: the request is answered now, the events follow.
+    void session.adapter.prompt(req.text, { model: req.model, mode: req.mode }).finally(() => {
+      session.running = false;
+      this.persist(ws, session.engine, session.adapter.sessionId());
+    });
+    return { ok: true };
+  }
+
+  stop(ws: string): boolean {
+    const s = this.sessions.get(ws);
+    if (!s?.running) return false;
+    s.adapter.cancel();
+    return true;
+  }
+
+  approve(ws: string, approvalId: string, optionId: string): boolean {
+    return this.sessions.get(ws)?.adapter.resolveApproval(approvalId, optionId) ?? false;
+  }
+
+  /** Close every session (belayd is quitting). A waiting approval is refused by the adapter. */
+  closeAll() {
+    for (const s of this.sessions.values()) { try { s.adapter.cancel(); } catch { /* closing */ } s.adapter.close(); }
+    this.sessions.clear();
+  }
+}

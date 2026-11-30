@@ -12,6 +12,8 @@ import { connectPlan, watchSignIn, type WatchOptions } from "./engines/connect";
 import { Workspaces } from "./workspaces/service";
 import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
+import { AgentManager } from "./agents/manager";
+import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
 
@@ -27,12 +29,16 @@ export interface ServerOptions {
   control?: ControlRunner;
   /** How long an engine's insight is kept before it is asked again (default 30 s). */
   insightTtlMs?: number;
+  /** Starts an agent process (default: really spawns it). Injected by tests. */
+  spawn?: Spawn;
+  /** How many agent turns may run at once (default 6). */
+  maxAgents?: number;
 }
 
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000 }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -76,6 +82,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const send = (s: import("bun").Socket<Conn>, id: string, type: string, data: object) => s.write(JSON.stringify({ v: 1, id, type, data }) + "\n");
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
+  const agents = new AgentManager({
+    workspacePath: (id) => { const w = workspaces.workspace(id); return w && !w.archived ? w.path : null; },
+    engine: async (id) => (await row(id)).status,
+    push: (workspaceId, event) => push("agent.event", { workspaceId, event }),
+    env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
+    stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
+  });
   const roster = () => ({ buddies: registry.buddies, states: Object.fromEntries(registry.buddies.map((b) => [b.id, "idle"])), notes: talk.notes() });
   const world = async (): Promise<M.World> => ({ engineReady: (await rows()).some((r) => r.status.auth === "signed-in"), tradingEnabled: false, now: new Date() });
   const put = (t: Task) => {
@@ -110,6 +123,15 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
       case "engines.insight": return send(s, env.id, "engines.insight.result", { type: "engines.insight.result", insight: await insight(req.id, req.refresh === true) });
+      case "agent.send": {
+        const r = await agents.send(req);
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
+        return send(s, env.id, "pong", { type: "pong" });
+      }
+      case "agent.stop": agents.stop(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
+      case "agent.approve":
+        if (!agents.approve(req.workspaceId, req.approvalId, req.optionId)) return push("agent.refused", { workspaceId: req.workspaceId, why: "that question is no longer waiting" });
+        return send(s, env.id, "pong", { type: "pong" });
       case "engines.list": return send(s, env.id, "engines.list.result", { type: "engines.list.result", engines: await rows() });
       case "crew.list":
         send(s, env.id, "crew.roster", { type: "crew.roster", ...roster() });
@@ -171,7 +193,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return r.ok ? send(s, env.id, "workspace.project.remove.result", { type: "workspace.project.remove.result", id: r.value }) : refuse(r.why);
       }
       case "workspace.create": {
-        const r = await workspaces.createWorkspace(req.projectId, req.title, req.buddy, req.base);
+        const r = await workspaces.createWorkspace(req.projectId, req.title, req.buddy, req.base, req.local);
         if (!r.ok) return refuse(r.why);
         send(s, env.id, "workspace.create.result", { type: "workspace.create.result", workspace: r.value });
         return push("workspace.updated", { workspace: r.value });
@@ -235,6 +257,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   chmodSync(socketPath, 0o600);
   return {
     socketPath,
-    stop() { clearInterval(clock); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearInterval(clock); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

@@ -1,0 +1,430 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AgentEvent, EngineStatus } from "@belay/protocol";
+import { AcpAdapter } from "./acp";
+import { ClaudeAdapter, toolTitle } from "./claude";
+import { AgentManager } from "./manager";
+import type { Proc, Spawn } from "./process";
+
+type Out = (o: object) => void;
+type Ctl = { end(code?: number): void };
+
+/** A fake agent process: whatever the adapter writes goes to `handler`, which answers through `out`. */
+function fakeProc(handler: (msg: any, out: Out, ctl: Ctl) => void) {
+  const queue: string[] = [];
+  let wake: (() => void) | null = null;
+  let ended = false;
+  let resolveExit!: (n: number) => void;
+  const exited = new Promise<number>((r) => (resolveExit = r));
+  const out: Out = (o) => { queue.push(JSON.stringify(o)); wake?.(); };
+  const end = (c = 0) => { ended = true; wake?.(); resolveExit(c); };
+  const sent: any[] = [];
+  async function* lines() {
+    while (true) {
+      if (queue.length) { yield queue.shift()!; continue; }
+      if (ended) return;
+      await new Promise<void>((r) => (wake = r));
+      wake = null;
+    }
+  }
+  const proc: Proc = { write(line) { const m = JSON.parse(line); sent.push(m); queueMicrotask(() => handler(m, out, { end })); }, lines: lines(), kill() { end(0); }, exited };
+  return Object.assign(proc, { sent, out, end });
+}
+
+async function until(cond: () => boolean, ms = 1500) {
+  const t = Date.now();
+  while (!cond()) { if (Date.now() - t > ms) throw new Error("timed out waiting"); await new Promise((r) => setTimeout(r, 2)); }
+}
+
+const collect = () => { const events: AgentEvent[] = []; return { events, sink: (e: AgentEvent) => void events.push(e), kinds: () => events.map((e) => e.kind) }; };
+const env = { PATH: "/usr/bin", HOME: "/h", USER: "u" };
+
+// ---------------------------------------------------------------- ACP
+
+interface AcpScript { resume?: boolean; onPrompt?: (m: any, out: Out, ctl: Ctl) => void; options?: any[] }
+function acpAgent(script: AcpScript = {}) {
+  let config = script.options ?? [
+    { id: "model", category: "model", type: "select", currentValue: "m-a", options: [{ value: "m-a" }, { value: "m-b" }] },
+    { id: "mode", category: "mode", type: "select", currentValue: "build", options: [{ value: "build" }, { value: "plan" }] },
+  ];
+  const p = fakeProc((m, out, ctl) => {
+    const reply = (result: object) => out({ jsonrpc: "2.0", id: m.id, result });
+    switch (m.method) {
+      case "initialize": return reply({ protocolVersion: 1, agentCapabilities: { sessionCapabilities: script.resume ? { resume: {} } : {} } });
+      case "session/new": return reply({ sessionId: "s1", configOptions: config });
+      case "session/resume": return reply({ configOptions: config });
+      case "session/set_config_option":
+        config = config.map((c) => (c.id === m.params.configId ? { ...c, currentValue: m.params.value } : c));
+        return reply({ configOptions: config });
+      case "session/prompt": return script.onPrompt ? script.onPrompt(m, out, ctl) : reply({ stopReason: "end_turn" });
+      case "session/cancel": return script.onPrompt && out({ jsonrpc: "2.0", id: (p as any).promptId, result: { stopReason: "cancelled" } });
+    }
+  });
+  return p;
+}
+const update = (u: object) => ({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s1", update: u } });
+function acp(p: ReturnType<typeof acpAgent>, resume: string | null = null) {
+  const c = collect();
+  const spawn: Spawn = () => p;
+  const a = new AcpAdapter({ engine: "opencode", command: ["opencode", "acp"], cwd: "/w", env, spawn, sink: c.sink, resume });
+  return { a, ...c };
+}
+
+describe("ACP adapter", () => {
+  test("a turn streams text and tools, announces the session, and ends", async () => {
+    const p = acpAgent({ onPrompt: (m, out) => {
+      out(update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hmm" } }));
+      out(update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Read a.ts", status: "pending" }));
+      out(update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }));
+      out(update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hel" } }));
+      out(update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "lo" } }));
+      out({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
+    } });
+    const { a, events } = acp(p);
+    await a.prompt("hi", {});
+    expect(events[0]).toEqual({ kind: "started", engine: "opencode", model: "m-a", mode: "build", sessionId: "s1" });
+    expect(events.filter((e) => e.kind === "text").map((e: any) => e.text).join("")).toBe("Hello");
+    expect(events).toContainEqual({ kind: "thought", text: "hmm" });
+    expect(events).toContainEqual({ kind: "tool", id: "t1", title: "Read a.ts", status: "running" });
+    expect(events).toContainEqual({ kind: "tool", id: "t1", title: "Tool", status: "done" });
+    expect(events.at(-1)).toEqual({ kind: "done", reason: "end", message: null });
+    expect(a.sessionId()).toBe("s1");
+    expect(p.sent.find((m) => m.method === "initialize").params.clientCapabilities).toEqual({});
+    expect(p.sent.find((m) => m.method === "session/new").params).toEqual({ cwd: "/w", mcpServers: [] });
+    a.close();
+  });
+
+  test("a model or mode the agent offers is set; one it does not offer is never sent", async () => {
+    const p = acpAgent();
+    const { a } = acp(p);
+    await a.prompt("one", { model: "m-b", mode: "plan" });
+    const sets = p.sent.filter((m) => m.method === "session/set_config_option").map((m) => [m.params.configId, m.params.value]);
+    expect(sets).toEqual([["model", "m-b"], ["mode", "plan"]]);
+    await a.prompt("two", { model: "not-offered", mode: "plan" });
+    expect(p.sent.filter((m) => m.method === "session/set_config_option").length).toBe(2);
+    a.close();
+  });
+
+  test("a permission request becomes an approval card, and only the user's answer settles it", async () => {
+    const p = acpAgent({ onPrompt: (m, out) => {
+      (p as any).promptId = m.id;
+      out({ jsonrpc: "2.0", id: 77, method: "session/request_permission", params: { sessionId: "s1", toolCall: { toolCallId: "t9", title: "Run rm -rf build", rawInput: { command: "rm -rf build" } },
+        options: [{ optionId: "yes", name: "Allow once", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] } });
+    } });
+    const { a, events } = acp(p);
+    const turn = a.prompt("clean", {});
+    await until(() => events.some((e) => e.kind === "approval"));
+    const card = events.find((e) => e.kind === "approval") as Extract<AgentEvent, { kind: "approval" }>;
+    expect(card.title).toBe("Run rm -rf build");
+    expect(card.options).toEqual([{ id: "yes", label: "Allow once", allow: true }, { id: "no", label: "Reject", allow: false }]);
+    // nothing was answered on its own
+    expect(p.sent.some((m) => m.id === 77)).toBe(false);
+    expect(a.resolveApproval(card.id, "bogus")).toBe(false);
+    expect(a.resolveApproval(card.id, "yes")).toBe(true);
+    expect(p.sent.find((m) => m.id === 77)).toMatchObject({ result: { outcome: { outcome: "selected", optionId: "yes" } } });
+    expect(events).toContainEqual({ kind: "approval.resolved", id: card.id, allowed: true });
+    p.out({ jsonrpc: "2.0", id: (p as any).promptId, result: { stopReason: "end_turn" } });
+    await turn;
+    expect(events.at(-1)).toMatchObject({ kind: "done", reason: "end" });
+    a.close();
+  });
+
+  test("stop refuses a waiting approval and ends the turn as cancelled", async () => {
+    const p = acpAgent({ onPrompt: (m, out) => {
+      (p as any).promptId = m.id;
+      out({ jsonrpc: "2.0", id: 5, method: "session/request_permission", params: { toolCall: { toolCallId: "t", title: "Write x" }, options: [{ optionId: "ok", name: "Allow", kind: "allow_once" }] } });
+    } });
+    const { a, events } = acp(p);
+    const turn = a.prompt("go", {});
+    await until(() => events.some((e) => e.kind === "approval"));
+    a.cancel();
+    await turn;
+    expect(p.sent.find((m) => m.id === 5)).toMatchObject({ result: { outcome: { outcome: "cancelled" } } });
+    expect(p.sent.some((m) => m.method === "session/cancel")).toBe(true);
+    expect(events.some((e) => e.kind === "approval.resolved" && e.allowed === false)).toBe(true);
+    expect(events.at(-1)).toEqual({ kind: "done", reason: "cancelled", message: null });
+    a.close();
+  });
+
+  test("the agent's own error words reach the user", async () => {
+    const p = acpAgent({ onPrompt: (m, out) => out({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Free usage limit reached. Connect a provider." } }) });
+    const { a, events } = acp(p);
+    await a.prompt("hi", {});
+    expect(events.at(-1)).toEqual({ kind: "done", reason: "error", message: "Free usage limit reached. Connect a provider." });
+    a.close();
+  });
+
+  test("the process dying mid-turn ends it with an error, not a hang", async () => {
+    const p = acpAgent({ onPrompt: (_m, _out, ctl) => ctl.end(1) });
+    const { a, events } = acp(p);
+    await a.prompt("hi", {});
+    expect(events.at(-1)).toMatchObject({ kind: "done", reason: "error" });
+    a.close();
+  });
+
+  test("requests the agent makes of Belay (files, terminals) are refused, not honoured", async () => {
+    const p = acpAgent({ onPrompt: (m, out) => { out({ jsonrpc: "2.0", id: 40, method: "fs/read_text_file", params: { path: "/etc/passwd" } }); setTimeout(() => out({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } }), 5); } });
+    const { a } = acp(p);
+    await a.prompt("x", {});
+    expect(p.sent.find((m) => m.id === 40)).toMatchObject({ error: { code: -32601 } });
+    a.close();
+  });
+
+  test("a saved session is resumed when the agent can, else a new one is made", async () => {
+    const can = acpAgent({ resume: true });
+    const a1 = acp(can, "old-1");
+    await a1.a.prompt("hi", {});
+    expect(can.sent.some((m) => m.method === "session/resume" && m.params.sessionId === "old-1")).toBe(true);
+    expect(can.sent.some((m) => m.method === "session/new")).toBe(false);
+    a1.a.close();
+    const cannot = acpAgent({ resume: false });
+    const a2 = acp(cannot, "old-2");
+    await a2.a.prompt("hi", {});
+    expect(cannot.sent.some((m) => m.method === "session/new")).toBe(true);
+    a2.a.close();
+  });
+});
+
+// ---------------------------------------------------------------- Claude
+
+interface ClaudeScript { onUser?: (m: any, out: Out, ctl: Ctl) => void }
+const init = (over: object = {}) => ({ type: "system", subtype: "init", session_id: "cs-1", permissionMode: "manual", model: "claude-haiku-5-5", ...over });
+const result = (over: object = {}) => ({ type: "result", subtype: "success", is_error: false, result: "ok", ...over });
+const delta = (text: string) => ({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
+function claudeAgent(script: ClaudeScript = {}) {
+  return fakeProc((m, out, ctl) => {
+    if (m.type === "control_request") return out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: {} } });
+    if (m.type === "user") return script.onUser ? script.onUser(m, out, ctl) : (out(init()), out(delta("ok")), out(result()));
+  });
+}
+function claude(p: ReturnType<typeof claudeAgent>, extra: object = {}) {
+  const c = collect();
+  const calls: { cmd: string[]; opts: any }[] = [];
+  const spawn: Spawn = (cmd, opts) => { calls.push({ cmd, opts }); return p; };
+  const a = new ClaudeAdapter({ command: "/bin/claude", cwd: "/w", env, spawn, sink: c.sink, ...extra });
+  return { a, calls, ...c };
+}
+
+describe("Claude adapter", () => {
+  test("a turn streams text, shows tools as rows, and ends; text is never shown twice", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => {
+      out(init());
+      out({ type: "stream_event", event: { type: "message_start", message: { id: "msg1" } } });
+      out(delta("Hel")); out(delta("lo"));
+      out({ type: "assistant", message: { id: "msg1", content: [{ type: "text", text: "Hello" }, { type: "tool_use", id: "tu1", name: "Bash", input: { command: "bun test" } }] } });
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", is_error: false }] } });
+      out(result());
+    } });
+    const { a, events } = claude(p);
+    await a.prompt("hi", {});
+    expect(events[0]).toEqual({ kind: "started", engine: "claude", model: "claude-haiku-5-5", mode: "manual", sessionId: "cs-1" });
+    expect(events.filter((e) => e.kind === "text").map((e: any) => e.text).join("")).toBe("Hello");
+    expect(events).toContainEqual({ kind: "tool", id: "tu1", title: "Ran bun test", status: "running" });
+    expect(events).toContainEqual({ kind: "tool", id: "tu1", title: "", status: "done" });
+    expect(events.at(-1)).toEqual({ kind: "done", reason: "end", message: null });
+    expect(a.sessionId()).toBe("cs-1");
+    a.close();
+  });
+
+  test("it starts the user's own claude with approvals routed to Belay, in the workspace, resuming a saved session", async () => {
+    const p = claudeAgent();
+    const { a, calls } = claude(p, { resume: "old", mode: "plan", model: "opus" });
+    await a.prompt("hi", {});
+    const args = calls[0]!.cmd;
+    expect(args[0]).toBe("/bin/claude");
+    expect(args).toContain("--permission-prompt-tool=stdio");
+    expect(args.join(" ")).toContain("--input-format stream-json --output-format stream-json");
+    expect(args.join(" ")).toContain("--permission-mode plan");
+    expect(args.join(" ")).toContain("--model opus");
+    expect(args.join(" ")).toContain("--resume old");
+    expect(calls[0]!.opts.cwd).toBe("/w");
+    a.close();
+  });
+
+  test("a tool request is an approval card; Allow sends the allow answer with the input, Don't allow sends a refusal", async () => {
+    for (const choice of ["allow", "deny"] as const) {
+      const p = claudeAgent({ onUser: (_m, out) => {
+        out(init());
+        out({ type: "control_request", request_id: "rq1", request: { subtype: "can_use_tool", tool_name: "Write", input: { file_path: "/w/a.txt", content: "x" }, description: "Write a file" } });
+      } });
+      const { a, events } = claude(p);
+      const turn = a.prompt("write", {});
+      await until(() => events.some((e) => e.kind === "approval"));
+      const card = events.find((e) => e.kind === "approval") as Extract<AgentEvent, { kind: "approval" }>;
+      expect(card.title).toBe("Wrote a.txt");
+      expect(card.options.map((o) => o.id)).toEqual(["allow", "deny"]);
+      expect(p.sent.some((m) => m.type === "control_response")).toBe(false); // nothing answered on its own
+      expect(a.resolveApproval(card.id, "maybe")).toBe(false);
+      expect(a.resolveApproval(card.id, choice)).toBe(true);
+      const answer = p.sent.find((m) => m.type === "control_response");
+      expect(answer.response.request_id).toBe("rq1");
+      if (choice === "allow") expect(answer.response.response).toEqual({ behavior: "allow", updatedInput: { file_path: "/w/a.txt", content: "x" } });
+      else expect(answer.response.response.behavior).toBe("deny");
+      p.out(result());
+      await turn;
+      a.close();
+    }
+  });
+
+  test("stop refuses a waiting approval, interrupts, and the turn ends as cancelled", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => { out(init()); out({ type: "control_request", request_id: "rq2", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } } }); } });
+    const { a, events } = claude(p);
+    const turn = a.prompt("ls", {});
+    await until(() => events.some((e) => e.kind === "approval"));
+    a.cancel();
+    expect(p.sent.find((m) => m.type === "control_response").response.response.behavior).toBe("deny");
+    expect(p.sent.some((m) => m.type === "control_request" && m.request.subtype === "interrupt")).toBe(true);
+    p.out(result({ subtype: "error_during_execution", is_error: true, result: "interrupted" }));
+    await turn;
+    expect(events.at(-1)).toEqual({ kind: "done", reason: "cancelled", message: null });
+    a.close();
+  });
+
+  test("the second turn reuses the process and changes mode and model by control request", async () => {
+    const p = claudeAgent();
+    const { a, calls } = claude(p);
+    await a.prompt("one", {});
+    await a.prompt("two", { mode: "plan", model: "opus" });
+    expect(calls.length).toBe(1);
+    const subtypes = p.sent.filter((m) => m.type === "control_request").map((m) => m.request);
+    expect(subtypes).toContainEqual({ subtype: "set_permission_mode", mode: "plan" });
+    expect(subtypes).toContainEqual({ subtype: "set_model", model: "opus" });
+    a.close();
+  });
+
+  test("an error result carries Claude's own words", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => { out(init()); out(result({ subtype: "error_max_turns", is_error: true, result: "Reached the maximum number of turns" })); } });
+    const { a, events } = claude(p);
+    await a.prompt("x", {});
+    expect(events.at(-1)).toEqual({ kind: "done", reason: "error", message: "Reached the maximum number of turns" });
+    a.close();
+  });
+
+  test("the process dying mid-turn ends it with an error", async () => {
+    const p = claudeAgent({ onUser: (_m, _out, ctl) => ctl.end(2) });
+    const { a, events } = claude(p);
+    await a.prompt("x", {});
+    expect(events.at(-1)).toMatchObject({ kind: "done", reason: "error" });
+    expect((events.at(-1) as any).message).toContain("exit 2");
+    a.close();
+  });
+
+  test("work inside a sub-agent does not leak into the main answer", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => { out(init()); out({ ...delta("secret"), parent_tool_use_id: "t" }); out(delta("main")); out(result()); } });
+    const { a, events } = claude(p);
+    await a.prompt("x", {});
+    expect(events.filter((e) => e.kind === "text").map((e: any) => e.text).join("")).toBe("main");
+    a.close();
+  });
+
+  test("tool rows start with the verb the list's icons expect", () => {
+    expect(toolTitle("Read", { file_path: "a.ts" })).toBe("Read a.ts");
+    expect(toolTitle("Edit", { file_path: "a.ts" })).toBe("Edited a.ts");
+    expect(toolTitle("Bash", { command: "a\n  b" })).toBe("Ran a b");
+    expect(toolTitle("Grep", { pattern: "x" })).toBe("Searched x");
+    expect(toolTitle("Mystery", {})).toBe("Used Mystery");
+    expect(toolTitle("Read", { file_path: "/w/src/a.ts" }, "/w")).toBe("Read src/a.ts");
+    expect(toolTitle("Bash", { command: "cat /w/x > /w/y" }, "/w")).toBe("Ran cat x > y");
+  });
+});
+
+// ---------------------------------------------------------------- Manager
+
+const status = (over: Partial<EngineStatus> = {}): EngineStatus => ({ id: "claude", name: "Claude Code", installed: true, path: "/opt/bin/claude", version: "2", auth: "signed-in", method: "claude.ai", plan: "pro", verified: true, ...over });
+function manager(over: { engine?: (id: string) => EngineStatus; path?: string | null; max?: number; p?: ReturnType<typeof claudeAgent>; stateFile?: string; env?: Record<string, string> } = {}) {
+  const pushed: [string, AgentEvent][] = [];
+  const spawns: { cmd: string[]; opts: any }[] = [];
+  const p = over.p ?? claudeAgent();
+  const spawn: Spawn = (cmd, opts) => { spawns.push({ cmd, opts }); return p; };
+  const dir = mkdtempSync(join(tmpdir(), "agents-"));
+  const m = new AgentManager({
+    workspacePath: (id) => (id === "ws-aaaaaa" ? (over.path === undefined ? dir : over.path) : null),
+    engine: async (id) => (over.engine ? over.engine(id) : status({ id })),
+    push: (ws, e) => pushed.push([ws, e]), env: over.env ?? { PATH: "/usr/bin", USER: "u", ANTHROPIC_API_KEY: "sk-secret" }, home: "/h", spawn, maxRunning: over.max, stateFile: over.stateFile,
+  });
+  return { m, pushed, spawns, p, dir };
+}
+
+describe("agent manager", () => {
+  test("it refuses, in words, what cannot run", async () => {
+    const { m } = manager();
+    expect(await m.send({ workspaceId: "ws-bbbbbb", engine: "claude", text: "x" })).toEqual({ ok: false, why: "that workspace is gone or archived" });
+    const n = manager({ engine: (id) => status({ id: id as any, installed: false, path: null }) });
+    expect((await n.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" }))).toEqual({ ok: false, why: "Claude Code is not installed" });
+    const o = manager({ engine: (id) => status({ id: id as any, auth: "signed-out" }) });
+    expect(((await o.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" })) as any).why).toContain("not signed in");
+    const c = manager({ engine: (id) => status({ id: id as any, name: "Cursor" }) });
+    expect(await c.m.send({ workspaceId: "ws-aaaaaa", engine: "cursor", text: "x" })).toEqual({ ok: false, why: "Cursor can't be used for chat yet" });
+  });
+
+  test("it runs the user's claude in the workspace with API keys removed, and pushes events to everyone", async () => {
+    const { m, pushed, spawns, p } = manager();
+    expect(await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "hi" })).toEqual({ ok: true });
+    await until(() => pushed.some(([, e]) => e.kind === "done"));
+    expect(spawns[0]!.opts.env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(spawns[0]!.opts.env.PATH.startsWith("/opt/bin")).toBe(true);
+    expect(pushed.every(([ws]) => ws === "ws-aaaaaa")).toBe(true);
+    expect(p.sent.find((x) => x.type === "user").message.content[0].text).toBe("hi");
+    m.closeAll();
+  });
+
+  test("one turn at a time per workspace, and a cap on how many run together", async () => {
+    const slow = claudeAgent({ onUser: (_m, out) => out(init()) }); // never finishes
+    const { m } = manager({ p: slow, max: 1 });
+    expect((await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "one" })).ok).toBe(true);
+    expect(((await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "two" })) as any).why).toContain("still working");
+    const capped = manager({ p: claudeAgent({ onUser: () => undefined }), max: 0 });
+    expect(((await capped.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" })) as any).why).toContain("0 agents are already working");
+    m.closeAll();
+  });
+
+  test("stop and approve reach the right session, and unknown ones are refused", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => { out(init()); out({ type: "control_request", request_id: "r", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } } }); } });
+    const { m, pushed } = manager({ p });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" });
+    await until(() => pushed.some(([, e]) => e.kind === "approval"));
+    const card = pushed.find(([, e]) => e.kind === "approval")![1] as any;
+    expect(m.approve("ws-aaaaaa", "nope", "allow")).toBe(false);
+    expect(m.approve("ws-zzzzzz", card.id, "allow")).toBe(false);
+    expect(m.approve("ws-aaaaaa", card.id, "deny")).toBe(true);
+    expect(m.stop("ws-aaaaaa")).toBe(true);
+    expect(m.stop("ws-zzzzzz")).toBe(false);
+    m.closeAll();
+  });
+
+  test("the session id is kept, so a new run resumes the same conversation", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "state-"));
+    const stateFile = join(dir, "agent-sessions.json");
+    const a = manager({ stateFile });
+    await a.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "hi" });
+    await until(() => a.pushed.some(([, e]) => e.kind === "done"));
+    await until(() => { try { return JSON.parse(readFileSync(stateFile, "utf8"))["ws-aaaaaa"]?.sessionId === "cs-1"; } catch { return false; } });
+    a.m.closeAll();
+    const b = manager({ stateFile });
+    await b.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "again" });
+    await until(() => b.pushed.some(([, e]) => e.kind === "done"));
+    expect(b.spawns[0]!.cmd.join(" ")).toContain("--resume cs-1");
+    b.m.closeAll();
+  });
+
+  test("a corrupt state file costs only the resume", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "state-"));
+    const stateFile = join(dir, "x.json");
+    writeFileSync(stateFile, "{not json");
+    const { m, pushed } = manager({ stateFile });
+    expect((await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "hi" })).ok).toBe(true);
+    await until(() => pushed.some(([, e]) => e.kind === "done"));
+    m.closeAll();
+  });
+
+  test("OpenCode goes through ACP with its own subcommand", async () => {
+    const p = acpAgent();
+    const { m, spawns, pushed } = manager({ p: p as any, engine: (id) => status({ id: id as any, name: "OpenCode", path: "/opt/bin/opencode", auth: "unknown" }) });
+    expect((await m.send({ workspaceId: "ws-aaaaaa", engine: "opencode", text: "hi" })).ok).toBe(true);
+    await until(() => pushed.some(([, e]) => e.kind === "done"));
+    expect(spawns[0]!.cmd).toEqual(["/opt/bin/opencode", "acp"]);
+    m.closeAll();
+  });
+});

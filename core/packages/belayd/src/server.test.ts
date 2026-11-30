@@ -144,3 +144,20 @@ test("engines.insight rejects an unknown engine id", async () => {
   const r = await ask("engines.insight", { id: "nope" }, (m) => m.type === "error");
   expect(r.at(-1).type).toBe("error");
 });
+
+// ---- agents over the socket ----
+
+test("agent.send for a workspace that does not exist is refused in words", async () => {
+  const r = await ask("agent.send", { workspaceId: "ws-nope00", engine: "claude", text: "hi" }, (m) => m.type === "agent.refused");
+  expect(r.at(-1).data.why).toBe("that workspace is gone or archived");
+});
+
+test("agent.send validates its input like every request", async () => {
+  expect((await ask("agent.send", { workspaceId: "ws-a", engine: "claude", text: "" }, (m) => m.type === "error")).at(-1).type).toBe("error");
+  expect((await ask("agent.send", { workspaceId: "ws-a", engine: "nope", text: "x" }, (m) => m.type === "error")).at(-1).type).toBe("error");
+});
+
+test("agent.approve for a question that is not waiting is refused", async () => {
+  const r = await ask("agent.approve", { workspaceId: "ws-nope00", approvalId: "ap-1", optionId: "allow" }, (m) => m.type === "agent.refused");
+  expect(r.at(-1).data.why).toContain("no longer waiting");
+});

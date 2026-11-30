@@ -1,0 +1,198 @@
+// Any Agent Client Protocol agent, driven over stdio (JSON-RPC, one message per line). This is how the user's own ACP agents plug in:
+// Belay is given a command, starts it in the workspace folder, and the agent says which models and modes it has (`configOptions`).
+// Strict ACP: no per-vendor workarounds. What an agent lacks, it simply does not offer.
+import type { AgentEvent, EngineId } from "@belay/protocol";
+import type { Adapter, Proc, Sink, Spawn } from "./process";
+
+type Json = Record<string, any>;
+type ConfigOption = { id: string; category?: string; currentValue?: string; options?: { value: string; name?: string }[] };
+
+export interface AcpOptions {
+  engine: EngineId;
+  command: string[];
+  cwd: string;
+  env: Record<string, string | undefined>;
+  spawn: Spawn;
+  sink: Sink;
+  resume?: string | null;
+}
+
+const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
+
+export class AcpAdapter implements Adapter {
+  private proc: Proc | null = null;
+  private starting: Promise<void> | null = null;
+  private nextId = 0;
+  private pending = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>();
+  private approvals = new Map<string, { rpcId: number | string; options: { id: string; allow: boolean }[] }>();
+  private session: string | null = null;
+  private config: ConfigOption[] = [];
+  private announced = false;
+  private turn: { done(): void } | null = null;
+  private closed = false;
+  private n = 0;
+
+  constructor(private o: AcpOptions) { this.session = o.resume ?? null; }
+
+  sessionId() { return this.session; }
+
+  // ---- JSON-RPC plumbing ----
+  private send(o: Json) { this.proc?.write(JSON.stringify({ jsonrpc: "2.0", ...o })); }
+  private request(method: string, params: Json): Promise<Json> {
+    return new Promise((resolve, reject) => {
+      const id = ++this.nextId;
+      this.pending.set(id, { resolve, reject });
+      this.send({ id, method, params });
+    });
+  }
+
+  private async read(proc: Proc) {
+    try {
+      for await (const line of proc.lines) {
+        let m: Json;
+        try { m = JSON.parse(line); } catch { continue; }
+        if (m.method && m.id !== undefined) this.incoming(m);
+        else if (m.method) this.notification(m);
+        else if (m.id !== undefined && this.pending.has(m.id)) {
+          const p = this.pending.get(m.id)!;
+          this.pending.delete(m.id);
+          if (m.error) p.reject(new Error(cap(m.error.message, 600) || "The agent returned an error."));
+          else p.resolve(m.result ?? {});
+        }
+      }
+    } finally {
+      // The process ended: nothing pending can be answered any more.
+      for (const p of this.pending.values()) p.reject(new Error("The agent stopped unexpectedly."));
+      this.pending.clear();
+      this.approvals.clear();
+      this.proc = null;
+      this.starting = null;
+    }
+  }
+
+  // ---- what the agent tells us ----
+  private notification(m: Json) {
+    if (m.method !== "session/update") return;
+    const u = m.params?.update as Json | undefined;
+    if (!u) return;
+    switch (u.sessionUpdate) {
+      case "agent_message_chunk": if (u.content?.type === "text" && u.content.text) this.o.sink({ kind: "text", text: cap(u.content.text, 100_000) }); break;
+      case "agent_thought_chunk": if (u.content?.type === "text" && u.content.text) this.o.sink({ kind: "thought", text: cap(u.content.text, 100_000) }); break;
+      case "tool_call":
+      case "tool_call_update": {
+        const id = cap(u.toolCallId, 200);
+        if (!id) break;
+        const status = u.status === "completed" ? "done" : u.status === "failed" ? "failed" : "running";
+        const title = cap(u.title, 300) || (u.sessionUpdate === "tool_call" ? "Used a tool" : "");
+        if (title || u.sessionUpdate === "tool_call_update") this.o.sink({ kind: "tool", id, title: title || "Tool", status });
+        break;
+      }
+      case "config_option_update": if (Array.isArray(u.configOptions)) this.config = u.configOptions; break;
+      default: break; // plan, commands, mode changes: a later phase
+    }
+  }
+
+  /** A request from the agent. Only permission is answered; the agent was told we offer no files or terminals. */
+  private incoming(m: Json) {
+    if (m.method !== "session/request_permission") return this.send({ id: m.id, error: { code: -32601, message: "Belay does not offer that." } });
+    const opts = (Array.isArray(m.params?.options) ? m.params.options : []) as Json[];
+    const options = opts.slice(0, 8).map((o) => ({ id: cap(o.optionId, 200), label: cap(o.name, 120) || cap(o.optionId, 120), allow: String(o.kind ?? "").startsWith("allow") }));
+    if (!options.length) return this.send({ id: m.id, result: { outcome: { outcome: "cancelled" } } });
+    const id = `ap-${++this.n}`;
+    this.approvals.set(id, { rpcId: m.id, options });
+    const call = (m.params?.toolCall ?? {}) as Json;
+    const raw = call.rawInput && typeof call.rawInput === "object" ? JSON.stringify(call.rawInput).slice(0, 500) : null;
+    this.o.sink({ kind: "approval", id, title: cap(call.title, 300) || "The agent asks to continue", detail: raw, options });
+  }
+
+  resolveApproval(id: string, optionId: string): boolean {
+    const a = this.approvals.get(id);
+    const opt = a?.options.find((x) => x.id === optionId);
+    if (!a || !opt) return false;
+    this.approvals.delete(id);
+    this.send({ id: a.rpcId, result: { outcome: { outcome: "selected", optionId } } });
+    this.o.sink({ kind: "approval.resolved", id, allowed: opt.allow });
+    return true;
+  }
+
+  // ---- starting ----
+  private ensure(): Promise<void> {
+    if (this.proc && this.session) return this.starting ?? Promise.resolve();
+    if (this.starting) return this.starting;
+    this.starting = (async () => {
+      const proc = this.o.spawn(this.o.command, { cwd: this.o.cwd, env: this.o.env });
+      this.proc = proc;
+      void this.read(proc);
+      const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+      const params = { cwd: this.o.cwd, mcpServers: [] };
+      const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume);
+      let res: Json | null = null;
+      if (this.session && canResume) {
+        try { res = await this.request("session/resume", { sessionId: this.session, ...params }); } catch { res = null; }
+      }
+      if (!res) {
+        res = await this.request("session/new", params);
+        this.session = cap(res.sessionId, 200) || null;
+      }
+      if (Array.isArray(res.configOptions)) this.config = res.configOptions;
+    })().catch((e) => { this.proc?.kill(); this.proc = null; this.starting = null; throw e; });
+    return this.starting;
+  }
+
+  private current(category: string): string | null {
+    return this.config.find((c) => c.category === category)?.currentValue ?? null;
+  }
+
+  /** Set a model or mode the agent offers, if it offers it. A value it does not list is ignored, never sent. */
+  private async setOption(category: string, value: string | undefined) {
+    if (!value || value === this.current(category)) return;
+    const opt = this.config.find((c) => c.category === category);
+    if (!opt || !opt.options?.some((o) => o.value === value)) return;
+    const res = await this.request("session/set_config_option", { sessionId: this.session, configId: opt.id, value });
+    if (Array.isArray(res.configOptions)) this.config = res.configOptions;
+  }
+
+  // ---- a turn ----
+  async prompt(text: string, opts: { model?: string; mode?: string }): Promise<void> {
+    const end = (e: Extract<AgentEvent, { kind: "done" }>) => this.o.sink(e);
+    if (this.closed) return end({ kind: "done", reason: "error", message: "This session is closed." });
+    try {
+      await this.ensure();
+      await this.setOption("model", opts.model);
+      await this.setOption("mode", opts.mode);
+      if (!this.announced) {
+        this.announced = true;
+        this.o.sink({ kind: "started", engine: this.o.engine, model: this.current("model"), mode: this.current("mode"), sessionId: this.session });
+      }
+      const turn = new Promise<void>((resolve) => { this.turn = { done: resolve }; });
+      const result = await Promise.race([
+        this.request("session/prompt", { sessionId: this.session, prompt: [{ type: "text", text }] }),
+        turn.then(() => null),
+      ]);
+      this.turn = null;
+      if (result === null) return end({ kind: "done", reason: "error", message: "The agent stopped unexpectedly." });
+      end({ kind: "done", reason: result.stopReason === "cancelled" ? "cancelled" : "end", message: null });
+    } catch (e) {
+      this.turn = null;
+      end({ kind: "done", reason: "error", message: e instanceof Error ? e.message : "The agent failed." });
+    }
+  }
+
+  cancel() {
+    if (!this.session) return;
+    // A waiting approval is refused, never left hanging and never allowed.
+    for (const [id, a] of this.approvals) {
+      this.send({ id: a.rpcId, result: { outcome: { outcome: "cancelled" } } });
+      this.o.sink({ kind: "approval.resolved", id, allowed: false });
+    }
+    this.approvals.clear();
+    this.send({ method: "session/cancel", params: { sessionId: this.session } });
+  }
+
+  close() {
+    this.closed = true;
+    this.turn?.done();
+    this.proc?.kill();
+    this.proc = null;
+  }
+}

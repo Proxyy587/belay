@@ -46,11 +46,10 @@ const CURSOR_MODES: ModeOption[] = [
   { id: "ask", name: "Ask", detail: "Answers questions about the code, read-only.", flag: "--mode ask", verified: false },
 ];
 
-/** OpenCode's two primary agents are `build` and `plan` (its docs). UNVERIFIED: this CLI has no command that lists them. */
+/** OpenCode over ACP offers a `mode` option with `build` and `plan` (verified 2026-11-30: `session/new` on OpenCode 2.4.1). */
 const OPENCODE_MODES: ModeOption[] = [
-  { id: "build", name: "Build", detail: "Edits and runs commands, asking first.", flag: null, verified: false },
-  { id: "plan", name: "Plan", detail: "Plans without changing files.", flag: null, verified: false },
-  { id: "auto", name: "Auto-approve", detail: "Approves anything not explicitly denied.", flag: "--auto", verified: true },
+  { id: "build", name: "Build", detail: "Edits and runs commands, asking first.", flag: null, verified: true },
+  { id: "plan", name: "Plan", detail: "Plans without changing files.", flag: null, verified: true },
 ];
 
 const ANTIGRAVITY_MODES: ModeOption[] = [
