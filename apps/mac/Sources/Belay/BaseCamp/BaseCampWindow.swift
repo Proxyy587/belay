@@ -69,6 +69,7 @@ final class BaseCampController: NSObject, NSWindowDelegate {
     private func bringFront(_ w: NSWindow?) {
         // The user asked for it, so taking focus is right; order front explicitly in case activation is refused.
         NSApp.activate()
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
         w?.makeKeyAndOrderFront(nil)
         w?.orderFrontRegardless()
     }
