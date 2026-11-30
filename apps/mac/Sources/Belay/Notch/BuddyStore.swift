@@ -237,7 +237,7 @@ final class BuddyStore: ObservableObject {
         guard !isDemo else { return }
         if let pick, pick.canChat, key.hasPrefix("ws-") || buddy(key) != nil {
             agentRunning.insert(key)
-            CoreLink.shared.agentSend(workspace: key, engine: pick.engine, text: text, model: pick.model, mode: pick.mode, effort: pick.effort)
+            CoreLink.shared.agentSend(workspace: key, engine: pick.engine, text: text, model: pick.model, mode: pick.mode, effort: pick.effort, account: pick.account)
         } else {
             threads[key, default: []].append(ChatLine(from: buddyID, text: "No agent is picked. Choose a model under the box (install an agent in Settings, Agents), and I'll answer."))
         }

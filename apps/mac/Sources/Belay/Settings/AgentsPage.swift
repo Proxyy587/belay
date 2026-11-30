@@ -159,10 +159,13 @@ private struct AgentDetail: View {
 
     private var insight: EngineInsightDTO? { accounts.insights[row.id] }
     private var loading: Bool { accounts.insightLoading.contains(row.id) }
+    /// Claude Code and Codex can be signed in under several accounts (ADR 0032); their usage is shown per account, below.
+    private var hasAccounts: Bool { row.id == "claude" || row.id == "codex" }
 
     var body: some View {
         SPage(title: row.status.name, subtitle: row.status.path) {
             plan
+            if hasAccounts { AccountsGroup(agent: row.id, agentName: row.status.name) }
             models
             if let insight { modes(insight) }
             if let insight, !(insight.agents.isEmpty && insight.providers.isEmpty) {
@@ -180,7 +183,9 @@ private struct AgentDetail: View {
     @ViewBuilder private var plan: some View {
         SGroup(title: "Plan") {
             EngineRow(row: row, accounts: accounts)
-            if let u = insight?.usage {
+            if hasAccounts {
+                // usage lives on each account's card
+            } else if let u = insight?.usage {
                 switch u.state {
                 case "ok":
                     ForEach(u.windows) { w in
@@ -199,9 +204,9 @@ private struct AgentDetail: View {
             } else if loading {
                 SRow(title: "Asking \(row.status.name)…") { ProgressView().controlSize(.small) }
             }
-            SRow(title: "Refresh", detail: insight.flatMap { AgentsLogic.asked($0.fetchedAt) }.map { "Asked at \($0). Nothing is sent to a model." }) {
+            if !hasAccounts { SRow(title: "Refresh", detail: insight.flatMap { AgentsLogic.asked($0.fetchedAt) }.map { "Asked at \($0). Nothing is sent to a model." }) {
                 chip(loading ? "Asking…" : "Refresh") { accounts.loadInsight(row.id, refresh: true) }
-            }
+            } }
         }
     }
 
@@ -318,5 +323,165 @@ private struct CustomAgentsGroup: View {
         TextField(title, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(width: width, height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+    }
+}
+
+
+// MARK: - Accounts (Paradev's multi-account model: a profile is a config folder the agent's own CLI is pointed at)
+
+private struct AccountsGroup: View {
+    let agent: String
+    let agentName: String
+    @ObservedObject private var core = CoreLink.shared
+    @State private var name = ""
+    @State private var adding = false
+
+    private var list: [AccountDTO] { core.accounts.filter { $0.agent == agent } }
+    private var found: [FoundProfileDTO] { core.foundProfiles.filter { $0.agent == agent } }
+
+    var body: some View {
+        Group {
+            ForEach(list) { a in AccountCard(account: a, several: list.count > 1) }
+            SGroup(title: "Add an account", footer: "Run \(agentName) under another login, such as work and personal. Belay makes a folder for it in your home folder (\(agent == "claude" ? "~/.claude-name" : "~/.codex-name")) and opens \(agentName)'s own sign-in in Terminal. Belay never sees the password or the token, and removing an account here leaves its folder alone.") {
+                SRow(title: "Name") {
+                    HStack(spacing: 8) {
+                        TextField("Work", text: $name).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                            .padding(.horizontal, 10).frame(width: 200, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                            .onSubmit(add)
+                        chip("Add and sign in") { add() }.opacity(name.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1).allowsHitTesting(!name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                if let n = core.accountNotice { SRow(title: n) { EmptyView() }.foregroundStyle(Tok.warning) }
+            }
+            if !found.isEmpty {
+                SGroup(title: "Found on this Mac", footer: "Folders in your home folder that look like profiles you made yourself. Only their names were read.") {
+                    ForEach(found) { f in
+                        SRow(title: f.label) { chip("Use") { core.addAccount(agent: agent, name: Self.suggest(f.label, agent: agent), dir: f.dir) } }
+                    }
+                }
+            }
+        }
+        .onAppear { core.loadAccounts() }
+    }
+
+    private func add() {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return }
+        core.addAccount(agent: agent, name: n)
+        name = ""
+    }
+
+    /// "~/.claude-team" reads as "Team".
+    static func suggest(_ label: String, agent: String) -> String {
+        let base = label.split(separator: "/").last.map(String.init) ?? label
+        let prefix = agent == "claude" ? ".claude-" : ".codex-"
+        let n = base.hasPrefix(prefix) ? String(base.dropFirst(prefix.count)) : base
+        return n.prefix(1).uppercased() + n.dropFirst()
+    }
+}
+
+/// One login: who it is, whether new chats use it, and its own plan usage.
+private struct AccountCard: View {
+    let account: AccountDTO
+    let several: Bool
+    @ObservedObject private var core = CoreLink.shared
+    @EnvironmentObject private var host: BCMenuHost
+    @State private var frame: CGRect = .zero
+    @State private var renaming = false
+    @State private var newName = ""
+
+    private var insight: EngineInsightDTO? { core.accountInsights[account.id] }
+
+    var body: some View {
+        SGroup(title: account.name + (account.label.map { "  ·  " + $0 } ?? "")) {
+            SRow(title: stateTitle, detail: stateDetail) {
+                HStack(spacing: 10) {
+                    if account.auth == "signed-out" { chip("Sign in") { core.signInAccount(account.id) } }
+                    if several || !account.isDefault { defaultChip }
+                    Button { openMenu() } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(Tok.ink2).frame(width: 28, height: 26).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).bcAnchor($frame).accessibilityLabel("More for \(account.name)")
+                }
+            }
+            if renaming {
+                SRow(title: "Rename") {
+                    HStack(spacing: 8) {
+                        TextField("Name", text: $newName).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                            .padding(.horizontal, 10).frame(width: 180, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                            .onSubmit(commitRename)
+                        chip("Save") { commitRename() }
+                    }
+                }
+            }
+            if account.auth == "signed-in" { usage }
+        }
+        .onAppear { if account.auth == "signed-in", insight == nil { core.loadAccountInsight(account.id) } }
+        .onChange(of: account.auth) { _, a in if a == "signed-in" { core.loadAccountInsight(account.id, refresh: true) } }
+    }
+
+    private var stateTitle: String {
+        switch account.auth {
+        case "signed-in": return [account.plan.map(bcSentence), "signed in"].compactMap { $0 }.joined(separator: " · ")
+        case "signed-out": return "Signed out"
+        default: return "Can't tell if it is signed in"
+        }
+    }
+    private var stateDetail: String? { account.label == nil ? "The login \(account.agent == "claude" ? "Claude Code" : "Codex") uses on its own." : nil }
+
+    /// A radio when there are several accounts, as Paradev's cards read: the checked one is where new chats go.
+    private var defaultChip: some View {
+        Button { core.setDefaultAccount(account.id) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: account.isDefault ? "checkmark.circle.fill" : "circle").font(.system(size: 12)).foregroundStyle(account.isDefault ? Tok.ink : Tok.ink3)
+                Text(account.isDefault ? "Default for new chats" : "Make default").font(BC.text(12)).foregroundStyle(account.isDefault ? Tok.ink : Tok.ink2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(account.isDefault ? "Default account" : "Make \(account.name) the default").accessibilityAddTraits(account.isDefault ? .isSelected : [])
+    }
+
+    @ViewBuilder private var usage: some View {
+        if let u = insight?.usage, u.state == "ok" {
+            ForEach(u.windows) { w in
+                SRow(title: w.label, detail: AgentsLogic.resets(w.resetsAt)) {
+                    HStack(spacing: 12) {
+                        BCMeter(percent: w.percent)
+                        Text(AgentsLogic.percent(w.percent)).font(BC.mono(12)).foregroundStyle(Tok.ink2).frame(width: 44, alignment: .trailing)
+                    }
+                    .accessibilityElement(children: .ignore).accessibilityLabel("\(w.label), \(AgentsLogic.percent(w.percent)) used")
+                }
+            }
+        } else if let u = insight?.usage {
+            SRow(title: u.state == "failed" ? "Couldn't read usage" : "No plan limit to show", detail: u.note) { EmptyView() }
+        } else if core.accountLoading.contains(account.id) {
+            SRow(title: "Asking \(account.agent == "claude" ? "Claude Code" : "Codex")…") { ProgressView().controlSize(.small) }
+        }
+    }
+
+    private func openMenu() {
+        var items: [BCMenuItem] = []
+        items.append(BCMenuItem(id: "refresh", title: "Refresh usage", symbol: "arrow.clockwise"))
+        items.append(BCMenuItem(id: "signin", title: "Sign in again…", symbol: "person.badge.key"))
+        if account.label != nil {
+            items.append(BCMenuItem(id: "rename", title: "Rename…", symbol: "pencil"))
+            items.append(.line)
+            items.append(BCMenuItem(id: "forget", title: "Forget this account", symbol: "minus.circle", detail: "keeps the folder", destructive: true))
+        }
+        host.show(anchor: frame, items: items, trailing: true, minWidth: 240) { id in
+            switch id {
+            case "refresh": core.loadAccountInsight(account.id, refresh: true)
+            case "signin": core.signInAccount(account.id)
+            case "rename": newName = account.name; withAnimation(Tok.hover) { renaming = true }
+            case "forget": core.removeAccount(account.id)
+            default: break
+            }
+        }
+    }
+
+    private func commitRename() {
+        let n = newName.trimmingCharacters(in: .whitespaces)
+        if !n.isEmpty { core.renameAccount(account.id, to: n) }
+        withAnimation(Tok.hover) { renaming = false }
     }
 }

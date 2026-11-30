@@ -7,6 +7,7 @@ import type { AgentEvent, AgentId, Effort, EngineId, EngineStatus } from "@belay
 import { AcpAdapter } from "./acp";
 import { ClaudeAdapter } from "./claude";
 import type { CustomAgents } from "./custom";
+import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
 import type { Adapter, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
@@ -19,6 +20,8 @@ export interface ManagerDeps {
   engine(id: EngineId): Promise<EngineStatus>;
   /** The agents the user added by command. */
   custom?: CustomAgents;
+  /** The logins of each agent (CLAUDE_CONFIG_DIR, CODEX_HOME). */
+  accounts?: Accounts;
   /** Where each conversation's words are kept, so they survive a restart. */
   transcriptFile?: string;
   push(workspaceId: string, event: AgentEvent): void;
@@ -31,7 +34,7 @@ export interface ManagerDeps {
   maxRunning?: number;
 }
 
-interface Session { engine: AgentId; adapter: Adapter; running: boolean; cwd: string }
+interface Session { engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string }
 export type SendResult = { ok: true } | { ok: false; why: string };
 
 /** Engines that speak ACP through a subcommand, and the subcommand. Verified: opencode. The others are UNVERIFIED and not offered yet. */
@@ -39,7 +42,7 @@ const ACP_ARGS: Partial<Record<EngineId, string[]>> = { opencode: ["acp"] };
 
 export class AgentManager {
   private sessions = new Map<string, Session>();
-  private saved: Record<string, { engine: AgentId; sessionId: string }> = {};
+  private saved: Record<string, { engine: AgentId; sessionId: string; account?: string | null }> = {};
   readonly transcripts: Transcripts;
   private spawn: Spawn;
   private max: number;
@@ -59,9 +62,9 @@ export class AgentManager {
 
   running(): number { return [...this.sessions.values()].filter((s) => s.running).length; }
 
-  private persist(ws: string, engine: AgentId, sessionId: string | null) {
+  private persist(ws: string, engine: AgentId, sessionId: string | null, account: string | null = null) {
     if (!this.d.stateFile || !sessionId) return;
-    this.saved[ws] = { engine, sessionId };
+    this.saved[ws] = { engine, sessionId, account };
     try {
       mkdirSync(dirname(this.d.stateFile), { recursive: true, mode: 0o700 });
       const tmp = `${this.d.stateFile}.tmp`;
@@ -70,7 +73,7 @@ export class AgentManager {
     } catch { /* a lost session id only costs the resume */ }
   }
 
-  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort }): Promise<SendResult> {
+  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string }): Promise<SendResult> {
     const ws = req.workspaceId;
     const cwd = this.d.workspacePath(ws);
     if (!cwd || !existsSync(cwd)) return { ok: false, why: "that workspace is gone or archived" };
@@ -87,26 +90,37 @@ export class AgentManager {
       if (req.engine !== "claude" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet` };
     }
 
-    if (s && s.engine !== req.engine) { s.adapter.close(); this.sessions.delete(ws); s = undefined; }
+    // Which login answers: the one asked for, else the agent's default. Only Claude Code and Codex have accounts.
+    let account: string | null = null;
+    let accountEnv: Record<string, string> = {};
+    if ((req.engine === "claude" || req.engine === "codex") && this.d.accounts) {
+      account = req.account ?? this.d.accounts.defaultFor(req.engine);
+      const e = this.d.accounts.env(account);
+      if (!e.ok) return { ok: false, why: e.why };
+      if (this.d.accounts.agentOf(account) !== req.engine) return { ok: false, why: "that account belongs to another agent" };
+      accountEnv = e.value;
+    }
+    // A new login is a new session: its history is not the other account's (Claude Code keeps conversations per config folder).
+    if (s && (s.engine !== req.engine || s.account !== account)) { s.adapter.close(); this.sessions.delete(ws); s = undefined; }
     if (!s) {
       const sink: Sink = (e) => {
-        if (e.kind === "started") this.persist(ws, req.engine, e.sessionId);
+        if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
         this.transcripts.event(ws, e);
         this.d.push(ws, e);
       };
-      const resume = this.saved[ws]?.engine === req.engine ? this.saved[ws]!.sessionId : null;
+      const resume = this.saved[ws]?.engine === req.engine && (this.saved[ws]!.account ?? null) === account ? this.saved[ws]!.sessionId : null;
       let adapter: Adapter;
       if (custom) {
         adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume });
       } else {
         const path = status!.path!;
         const dir = path.slice(0, path.lastIndexOf("/"));
-        const env = { ...subscriptionEnv(this.d.env), PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
+        const env = { ...subscriptionEnv(this.d.env), ...accountEnv, PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
         adapter = req.engine === "claude"
           ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort })
           : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume });
       }
-      s = { engine: req.engine, adapter, running: false, cwd };
+      s = { engine: req.engine, account, adapter, running: false, cwd };
       this.sessions.set(ws, s);
     }
     this.transcripts.user(ws, req.text);
@@ -115,7 +129,7 @@ export class AgentManager {
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(req.text, { model: req.model, mode: req.mode, effort: req.effort }).finally(() => {
       session.running = false;
-      this.persist(ws, session.engine, session.adapter.sessionId());
+      this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
     });
     return { ok: true };
   }

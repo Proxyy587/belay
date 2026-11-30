@@ -118,3 +118,17 @@ test("the run limit and your own agents are set over the socket; a bad command i
   await c.until((m) => m.type === "error");
   c.close();
 });
+
+test("accounts: the system login of each agent is listed and default; unknown ones are refused in words", async () => {
+  const c = await connect();
+  c.ask("accounts.list");
+  const r = (await c.until((m) => m.type === "accounts.result")).data;
+  expect(r.accounts.map((a: any) => [a.id, a.isDefault])).toEqual([["default-claude", true], ["default-codex", true]]);
+  expect(r.accounts[0].auth).toBe("signed-in"); // what the (fake) CLI said
+  expect(r.accounts[1].auth).toBe("unknown"); // codex is not installed in this test
+  c.ask("accounts.default", { id: "ac-gone123" });
+  expect((await c.until((m) => m.type === "accounts.refused")).data.why).toContain("gone");
+  c.ask("accounts.insight", { id: "ac-gone123" });
+  await c.until((m) => m.type === "accounts.refused" && m.data.why.includes("gone"));
+  c.close();
+});

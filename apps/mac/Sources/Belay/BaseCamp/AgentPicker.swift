@@ -11,6 +11,8 @@ struct AgentPick: Equatable, Codable {
     var model: String? = nil
     var mode: String? = nil
     var effort: String? = nil
+    /// Which login of the agent answers (an `accounts` id). nil: the agent's default account.
+    var account: String? = nil
 
     /// Agents Belay can hold a conversation with: Claude Code (its own stream protocol), OpenCode (ACP), and any ACP agent you added.
     static let chatEngines = ["claude", "opencode"]
@@ -68,7 +70,12 @@ final class AgentPrefs: ObservableObject {
         let ids = usable.map(\.id)
         var pick = thread.flatMap { threads[$0] }
         if pick == nil || (thread != nil && !(ids.contains(pick!.engine)) && !ids.isEmpty) {
-            let engine = store.string(forKey: "agent.engine") ?? ""
+            var engine = store.string(forKey: "agent.engine") ?? ""
+            #if DEBUG
+            // `--demo-engine claude`: look at another agent's box without changing the saved choice.
+            let a = CommandLine.arguments
+            if let i = a.firstIndex(of: "--demo-engine"), i + 1 < a.count { engine = a[i + 1] }
+            #endif
             let fallback: String? = ids.contains("claude") ? "claude" : ids.first
             let chosen: String? = ids.contains(engine) ? engine : fallback
             guard let chosen else { return pick }
@@ -100,6 +107,15 @@ final class AgentPrefs: ObservableObject {
         store.set(Array(r.prefix(5)), forKey: "agent.recent.\(engine)")
     }
 
+    /// Starred models, per agent. They sit at the top of its list.
+    func favorites(_ engine: String) -> [String] { store.stringArray(forKey: "agent.fav.\(engine)") ?? [] }
+    func toggleFavorite(_ model: String, engine: String) {
+        var f = favorites(engine)
+        if let i = f.firstIndex(of: model) { f.remove(at: i) } else { f.append(model) }
+        store.set(f, forKey: "agent.fav.\(engine)")
+        revision += 1
+    }
+
     private func trim() { if threads.count > Self.maxThreads { for k in threads.keys.sorted().prefix(threads.count - Self.maxThreads) { threads[k] = nil } } }
     private func persistThreads() { if let d = try? JSONEncoder().encode(threads) { store.set(d, forKey: "agent.threads") } }
 }
@@ -116,8 +132,14 @@ enum AgentPickText {
         let isDefault = pick.model == nil || pick.model == "default"
         var name = isDefault ? "Default" : name(model?.name ?? pick.model ?? "Default")
         if name.count > 24 { name = String(name.prefix(23)) + "…" }
-        if let e = pick.effort, model?.efforts.contains(e) == true { name += " · " + e.prefix(1).uppercased() + e.dropFirst() }
         return name
+    }
+
+    /// "High", "Extra high": the effort in words, when the model has levels and one is chosen.
+    static func effortName(_ e: String) -> String { bcSentence(e == "xhigh" ? "extra high" : e) }
+    static func effortLabel(model: ModelOptionDTO?, pick: AgentPick) -> String? {
+        guard let e = pick.effort, model?.efforts.contains(e) == true else { return nil }
+        return effortName(e)
     }
 }
 
@@ -132,7 +154,6 @@ struct AgentPickerBar: View {
             if let pick = prefs.resolved(thread: thread), prefs.choice(pick.engine) != nil {
                 HStack(spacing: 6) {
                     ModelPill(thread: thread, pick: pick)
-                    effortMeter(pick)
                     modePill(pick)
                 }
             } else {
@@ -141,17 +162,6 @@ struct AgentPickerBar: View {
             }
         }
         .onAppear { for c in prefs.usable where !c.custom && core.insights[c.id] == nil { core.loadInsight(c.id) } }
-    }
-
-    @ViewBuilder private func effortMeter(_ pick: AgentPick) -> some View {
-        let model = prefs.choice(pick.engine)?.models.first { $0.id == (pick.model ?? "default") }
-        if let efforts = model?.efforts, !efforts.isEmpty {
-            EffortMeter(levels: efforts, level: pick.effort) { level in
-                var p = pick
-                p.effort = level
-                prefs.set(p, thread: thread)
-            }
-        }
     }
 
     private func modePill(_ pick: AgentPick) -> some View {
@@ -195,30 +205,24 @@ struct AgentPickerBar: View {
     }
 }
 
-/// One pill for agent, model and effort. Its menu lists each agent's few best models, then "Show all"; the agent is a heading, not a
-/// pill of its own, so the box has room for the words you type.
-private struct ModelPill: View {
+/// The pill under the prompt: the model's name, the effort in grey beside it, a chevron. It opens `ModelPanel`.
+struct ModelPill: View {
     let thread: String?
     let pick: AgentPick
     @ObservedObject private var prefs = AgentPrefs.shared
-    @ObservedObject private var core = CoreLink.shared
     @EnvironmentObject private var host: BCMenuHost
     @State private var frame: CGRect = .zero
     @State private var hover = false
-    /// True while this pill's menu is the one open, so the list can fill in when an agent's models arrive.
-    @State private var showing = false
-    /// Agents whose whole list is showing.
-    @State private var expanded: Set<String> = []
 
     private var choice: AgentChoice? { prefs.choice(pick.engine) }
     private var model: ModelOptionDTO? { choice?.models.first { $0.id == (pick.model ?? "default") } }
 
     var body: some View {
-        Button { expanded = []; open() } label: {
+        Button(action: open) {
             HStack(spacing: 6) {
-                Image(systemName: "cpu").font(.system(size: 12))
                 Text(AgentPickText.label(model: model, pick: pick)).font(BC.text(12, .medium)).lineLimit(1).fixedSize()
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Tok.ink3)
+                if let e = AgentPickText.effortLabel(model: model, pick: pick) { Text(e).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(1).fixedSize() }
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Tok.ink3)
             }
             .foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : BC.hover))
@@ -227,107 +231,22 @@ private struct ModelPill: View {
         .buttonStyle(.plain)
         .bcAnchor($frame)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
-        .onChange(of: host.presented == nil) { _, closed in if closed { showing = false } }
-        .onChange(of: core.insights) { _, _ in if showing { open() } }
-        .onChange(of: core.insightLoading) { _, _ in if showing { open() } }
-        .help("\(choice?.name ?? "Agent"): choose the model" + (choice?.plan.map { " (\(bcSentence($0)) plan)" } ?? ""))
-        .accessibilityLabel("Model: \(AgentPickText.label(model: model, pick: pick)), \(choice?.name ?? "")").accessibilityHint("Opens a list of models")
+        .help("\(choice?.name ?? "Agent"): model and effort" + (choice?.plan.map { " (\(bcSentence($0)) plan)" } ?? ""))
+        .accessibilityLabel("Model: \(AgentPickText.label(model: model, pick: pick))" + (AgentPickText.effortLabel(model: model, pick: pick).map { ", effort \($0)" } ?? "")).accessibilityHint("Opens the model list")
         #if DEBUG
         .onAppear {
-            // `--demo-models` and `--demo-models-all`: open this menu by itself, to look at it without clicking.
-            let a = CommandLine.arguments
-            guard a.contains("--demo-models") || a.contains("--demo-models-all") else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
-                if a.contains("--demo-models-all") { expanded = Set(prefs.usable.map(\.id)) }
-                open()
-            }
+            // `--demo-models`: open the panel by itself, to look at it without clicking.
+            guard CommandLine.arguments.contains("--demo-models") else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 9) { open() }
         }
         #endif
     }
 
     private func open() {
-        for a in prefs.usable where !a.custom && a.models.isEmpty { CoreLink.shared.loadInsight(a.id) }   // asks once; the core keeps the answer
-        let items = menu()
-        showing = true
-        host.show(anchor: frame, items: items, trailing: true, minWidth: 290) { id in handle(id) }
-    }
-
-    /// The active agent's models only: Default, its five best (your recent ones first), then "Show all". Other agents live in Settings.
-    private func menu() -> [BCMenuItem] {
-        guard let a = choice else { return [] }
-        var items: [BCMenuItem] = [BCMenuItem(id: "h|agent", title: a.name + (a.plan.map { " · " + bcSentence($0) } ?? ""), header: true)]
-        let isDefault = pick.model == nil || pick.model == "default"
-        items.append(BCMenuItem(id: "m|", title: "Default", detail: "the agent's own choice", checked: isDefault))
-        let all = a.models.filter { $0.id != "default" }
-        let ranked = ModelRanking.featured(all.map { ModelRanking.Item(id: $0.id, name: $0.name, hasProvider: $0.provider != nil || $0.id.contains("/")) }, recent: prefs.recent(a.id), limit: 5)
-        let open = expanded.contains(a.id)
-        let shown: [ModelOptionDTO] = open ? all : ranked.compactMap { r in all.first { $0.id == r.id } }
-        for m in shown {
-            items.append(BCMenuItem(id: "m|\(m.id)", title: AgentPickText.name(m.name), detail: m.provider.map(AgentsLogic.providerName), checked: pick.model == m.id))
+        for a in prefs.usable where !a.custom && a.models.isEmpty { CoreLink.shared.loadInsight(a.id) }
+        CoreLink.shared.loadAccounts()
+        host.showPanel(anchor: frame, width: 300, trailing: true) { [thread, host] in
+            AnyView(ModelPanel(thread: thread, dismiss: { host.dismiss() }))
         }
-        if all.count > shown.count {
-            items.append(BCMenuItem(id: "more", title: "Show all \(all.count) models", symbol: "chevron.down", keepsOpen: true))
-        } else if open, all.count > 5 {
-            items.append(BCMenuItem(id: "less", title: "Show fewer", symbol: "chevron.up", keepsOpen: true))
-        }
-        if all.isEmpty { items.append(BCMenuItem(id: "h|none", title: CoreLink.shared.insightLoading.contains(a.id) ? "Loading its models…" : "This agent listed no models", header: true)) }
-        items.append(.line)
-        items.append(BCMenuItem(id: "settings", title: "Change agent in Settings…", symbol: "gearshape"))
-        return items
-    }
-
-    private func handle(_ id: String) {
-        let parts = id.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-        switch parts.first {
-        case "more": expanded.insert(pick.engine); open()
-        case "less": expanded.remove(pick.engine); open()
-        case "settings":
-            let camp = BaseCampController.shared
-            camp.nav.settingsSection = .agents
-            camp.nav.agentId = nil
-            camp.showSettings()
-        case "m":
-            var p = pick
-            p.model = parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
-            // Effort belongs to a model: keep it only if the new one lists it.
-            let next = choice?.models.first { $0.id == (p.model ?? "default") }
-            if let e = p.effort, next?.efforts.contains(e) != true { p.effort = nil }
-            prefs.set(p, thread: thread)
-        default: break
-        }
-    }
-}
-
-
-/// Effort as a short row of rising bars, like a signal meter: the more bars lit, the harder it thinks. Press a bar to set that level,
-/// the lit one again to go back to the agent's own default. Shown only for a model that lists levels.
-struct EffortMeter: View {
-    let levels: [String]
-    let level: String?
-    let set: (String?) -> Void
-    @State private var hover = false
-
-    private var index: Int? { level.flatMap { levels.firstIndex(of: $0) } }
-    private func name(_ l: String) -> String { bcSentence(l == "xhigh" ? "extra high" : l) }
-
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 3) {
-            ForEach(Array(levels.enumerated()), id: \.offset) { i, l in
-                let lit = index.map { i <= $0 } ?? false
-                Button { set(index == i ? nil : l) } label: {
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(lit ? Tok.ink : Tok.ink.opacity(0.22))
-                        .frame(width: 4, height: 6 + CGFloat(i) * 3)
-                        .frame(width: 8, height: 22, alignment: .bottom).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Effort \(name(l))").accessibilityAddTraits(index == i ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 8).frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : BC.hover))
-        .onHover { h in withAnimation(Tok.hover) { hover = h } }
-        .bcTip("Effort: " + (level.map(name) ?? "the agent's default"), edge: .bottom)
-        .accessibilityElement(children: .contain).accessibilityLabel("Effort")
     }
 }

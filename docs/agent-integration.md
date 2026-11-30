@@ -232,3 +232,24 @@ What the three apps do for comparison: Paradev gives agents the whole app throug
 
 - **Do:** drive the user's own CLI; read sign-in, plan and usage from its own commands; keep tokens out of Belay; strip foreign API keys; label subscription vs metered; show "not reported" instead of a guess; show real errors.
 - **Don't:** read `~/.claude` or `~/.codex`; reuse a vendor's client ID; send `User-Agent` or system-prompt disguises; run downloaded installers; send billed test messages; use `--dangerously-*` as a default; fake a mode an engine lacks; start a session, MCP server or hook just to check status.
+
+## 14. Several accounts per agent (ADR 0032)
+
+How Paradev does it (read in `refs/paradev`, MIT): an account is a **profile folder** (`~/.claude-<name>`, `~/.codex-<name>`); the agent is started with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointing at it; one account is the **default for new agents**; Usage shows a card per account with its own quota meters; "Add account" opens the agent's own login in a terminal and notices when it succeeds; skills, plugins and settings are shared, logins are not.
+
+What Belay takes, and changes:
+
+| | Paradev | Belay |
+|---|---|---|
+| Account | profile folder | same |
+| Quota per account | reads the credential file or Keychain item and calls the provider | **asks that account's own CLI** (`get_usage` with the folder set). No credential is read (ADR 0004) |
+| Finding old profiles | reads each folder's `.claude.json` for the email | lists folder **names** only; you press Use |
+| Remove | deletes the profile and its credentials | **forgets it**; the folder stays |
+| Emails | shown, with "Hide emails" | not shown; a name you chose and the plan |
+| Choosing | default for new launches | default **and** a per-chat choice in the model panel (shown only when an agent has more than one account) |
+
+Where it shows: Settings → Agents → Claude Code (or Codex): a card per account with plan, 5-hour and weekly meters, "Default for new chats", a menu (refresh, sign in again, rename, forget), "Add an account" and "Found on this Mac". In the box: the model panel lists the accounts of the active agent when there are several. A chat under another account starts a new session.
+
+## 15. The model panel (Paradev's composer, in Belay's style)
+
+Paradev's composer has one pill (model, effort in grey, chevron) that opens a 296 pt panel: a search field, agent tabs with Favorites, the model list with stars and ⌘1 to ⌘9, then under a line the **effort slider card**: the level in words, a 24 pt track, a 28 pt white thumb that snaps between levels, a dot per level, and the fill up to the thumb. The agent is told once, on release. Belay's panel is the same shape with two differences: no agent tabs (the agent is chosen in Settings), and the list shows the five best models first (your stars, then your recent ones, then a ranking) with "Show all N models". Until you pick an effort the card says "Default", because the agents do not say what their default is.

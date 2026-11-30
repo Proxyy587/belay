@@ -4,3 +4,4 @@ export * from "./envelope";
 export * from "./tasks";
 export * from "./workspaces";
 export * from "./agents";
+export * from "./accounts";

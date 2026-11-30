@@ -32,12 +32,20 @@ final class BCMenuHost: ObservableObject {
     }
     @Published private(set) var presented: Presented?
 
+    /// A panel with its own views (the model picker): placed like a menu, drawn in the same chrome, but it keeps its own state.
+    struct PanelPresented { let anchor: CGRect; let width: CGFloat; let trailing: Bool; let content: AnyView }
+    @Published private(set) var panel: PanelPresented?
+    func showPanel(anchor: CGRect, width: CGFloat, trailing: Bool = false, content: () -> AnyView) {
+        tip = nil
+        withAnimation(Tok.reveal) { panel = PanelPresented(anchor: anchor, width: width, trailing: trailing, content: content()) }
+    }
+
     /// The hover label showing now, if any. One at a time; only the control that asked can take it away.
     struct Tip: Equatable { let owner: UUID; let anchor: CGRect; let text: String; let edge: Edge }
     @Published private(set) var tip: Tip?
 
     func showTip(owner: UUID, anchor: CGRect, text: String, edge: Edge) {
-        guard presented == nil else { return }   // an open menu is already the answer
+        guard presented == nil, panel == nil else { return }   // an open menu is already the answer
         withAnimation(Tok.hover) { tip = Tip(owner: owner, anchor: anchor, text: text, edge: edge) }
     }
     func hideTip(owner: UUID) { if tip?.owner == owner { withAnimation(Tok.hover) { tip = nil } } }
@@ -49,7 +57,7 @@ final class BCMenuHost: ObservableObject {
         if presented != nil { presented = next } else { withAnimation(Tok.reveal) { presented = next } }
     }
 
-    func dismiss() { withAnimation(Tok.hover) { presented = nil } }
+    func dismiss() { withAnimation(Tok.hover) { presented = nil; panel = nil } }
 }
 
 /// The root's frame, so a menu knows where there is room.
@@ -76,7 +84,14 @@ struct BCMenuLayer: View {
 
     var body: some View {
         GeometryReader { geo in
-            if let t = host.tip, host.presented == nil { tipView(t, in: geo.size) }
+            if let t = host.tip, host.presented == nil, host.panel == nil { tipView(t, in: geo.size) }
+            if let p = host.panel {
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.001).contentShape(Rectangle()).onTapGesture { host.dismiss() }
+                    panelView(p, in: geo.size)
+                }
+                .transition(.opacity)
+            }
             if let m = host.presented {
                 ZStack(alignment: .topLeading) {
                     Color.black.opacity(0.001).contentShape(Rectangle()).onTapGesture { host.dismiss() }
@@ -97,6 +112,26 @@ struct BCMenuLayer: View {
             .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
             .offset(x: o.x, y: o.y)
             .transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// Opens above its trigger when there is room above (the box sits low), else below; always inside the window, aligned to the trigger's edge.
+    private func panelView(_ p: BCMenuHost.PanelPresented, in size: CGSize) -> some View {
+        let above = p.anchor.minY - 6 - 8
+        let below = size.height - (p.anchor.maxY + 6) - 8
+        let up = above >= min(420, below) || above > below
+        let room = max(160, up ? above : below)
+        let x = max(8, min(p.trailing ? p.anchor.maxX - p.width : p.anchor.minX, size.width - p.width - 8))
+        return p.content
+            .frame(width: p.width)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BC.card))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
+            .environment(\.bcPanelRoom, room - 16)
+            .frame(width: p.width, height: room, alignment: up ? .bottom : .top)
+            .offset(x: x, y: up ? 8 : p.anchor.maxY + 6)
+            .transition(Tok.reduceMotion ? .opacity : .scale(scale: 0.97, anchor: up ? .bottomTrailing : .topTrailing).combined(with: .opacity))
+            .accessibilityElement(children: .contain)
     }
 
     private func menu(_ m: BCMenuHost.Presented, in size: CGSize) -> some View {
@@ -227,4 +262,10 @@ struct BCPill: View {
         }
         #endif
     }
+}
+
+/// How tall a panel may be where it opened, so its list scrolls instead of leaving the window.
+private struct BCPanelRoomKey: EnvironmentKey { static let defaultValue: CGFloat = 400 }
+extension EnvironmentValues {
+    var bcPanelRoom: CGFloat { get { self[BCPanelRoomKey.self] } set { self[BCPanelRoomKey.self] = newValue } }
 }

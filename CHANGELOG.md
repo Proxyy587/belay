@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (several accounts per agent, Paradev's composer)
+- **Accounts** (ADR 0032, `docs/agent-integration.md` §14). Run Claude Code (or Codex) under several logins, as Paradev does: an account is a folder (`~/.claude-work`) the agent's own CLI is pointed at (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Settings → Agents → Claude Code shows a card per account with its own 5-hour and weekly meters, "Default for new chats", a menu (refresh, sign in again, rename, forget), "Add an account" (opens the agent's own sign-in in Terminal and notices when it succeeds) and "Found on this Mac" (folders named like profiles; only the names are read). A chat can use any account (the model panel lists them when there are several); a different account is a new session. Belay never reads a credential: it asks each account's own CLI. Forgetting an account keeps its folder. Checked: an empty `CLAUDE_CONFIG_DIR` reports signed out while the default reports Pro.
+- **The model panel, after Paradev's composer.** One pill (model, effort in grey) opens a panel with a search field, favourites (stars), the five best models, "Show all N models", and the **effort slider card**: the level in words, a stepped track with a dot per level and a white thumb you drag; the agent is told when you let go. This replaces the bars meter.
+- Engine: `accounts.*` and `account` on `agent.send`; 9 more `belayd` tests (169).
+
 ### Added (agent layer, phase A2b: finish chat)
 - **Talk to a buddy directly.** A buddy's own chat used to answer "No agent is picked": chat only ran inside workspaces. It now runs through your agent in the buddy's own folder (`Application Support/Belay/buddies/<id>`, never inside one of your projects), with the same approval cards and Stop.
 - **Chats survive a restart.** `belayd` keeps what you and each agent said (`chats.json`, 0600, 300 lines per thread) and replays it when a conversation opens (`agent.history`).

@@ -98,6 +98,27 @@ struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: Stri
 struct TranscriptLineDTO: Decodable, Equatable { let role: String; let text: String; let steps: [TranscriptStepDTO] }
 private struct HistoryData: Decodable { let workspaceId: String; let lines: [TranscriptLineDTO] }
 
+/// One login of Claude Code or Codex: the system login, or a profile folder you added (ADR 0032).
+struct AccountDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let agent: String
+    let name: String
+    let label: String?
+    let isDefault: Bool
+    let auth: String            // signed-in | signed-out | unknown
+    let plan: String?
+    let method: String?
+}
+struct FoundProfileDTO: Decodable, Equatable, Identifiable {
+    let agent: String
+    let dir: String
+    let label: String
+    var id: String { dir }
+}
+private struct AccountsData: Decodable { let accounts: [AccountDTO]; let found: [FoundProfileDTO] }
+private struct AccountLoginData: Decodable { let account: AccountDTO; let command: String }
+private struct AccountInsightData: Decodable { let id: String; let insight: EngineInsightDTO }
+
 /// An agent you added by command, with the models and modes it said it has.
 struct CustomOptionDTO: Decodable, Equatable, Identifiable { let id: String; let name: String }
 struct CustomAgentDTO: Decodable, Equatable, Identifiable {
@@ -292,6 +313,12 @@ final class CoreLink: ObservableObject {
     /// Agents you added by command (Settings → Agents), why the last add failed, and whether one is being checked now.
     @Published private(set) var customAgents: [CustomAgentDTO] = []
     @Published var customNotice: String?
+    /// Every login of Claude Code and Codex, folders that look like profiles made earlier, each account's own usage, and why the last change failed.
+    @Published private(set) var accounts: [AccountDTO] = []
+    @Published private(set) var foundProfiles: [FoundProfileDTO] = []
+    @Published private(set) var accountInsights: [String: EngineInsightDTO] = [:]
+    @Published private(set) var accountLoading: Set<String> = []
+    @Published var accountNotice: String?
     @Published private(set) var customBusy = false
     @Published private(set) var insights: [String: EngineInsightDTO] = [:]
     @Published private(set) var insightLoading: Set<String> = []
@@ -373,6 +400,7 @@ final class CoreLink: ObservableObject {
             request("crew.list")
             request("workspace.list")
             request("agents.custom.list")
+            request("accounts.list")
             setAgentLimit(AppSettings.shared.agentLimit)
         } else if attempt < 20 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.connect(attempt: attempt + 1) }
@@ -445,11 +473,12 @@ final class CoreLink: ObservableObject {
     }
     // MARK: agents (the core runs them; these only ask)
 
-    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil) {
+    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil) {
         var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text]
         if let model { d["model"] = model }
         if let mode { d["mode"] = mode }
         if let effort { d["effort"] = effort }
+        if let account { d["account"] = account }
         request("agent.send", d)
     }
     /// The saved conversation of a thread (a workspace's id or a buddy's), so it is there after a restart.
@@ -468,6 +497,27 @@ final class CoreLink: ObservableObject {
         request("agents.custom.refresh", ["id": id])
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.customBusy = false }
     }
+    // MARK: accounts (the core asks each agent's own CLI; these only ask)
+
+    func loadAccounts() { request("accounts.list") }
+    func loadAccountInsight(_ id: String, refresh: Bool = false) {
+        guard !accountLoading.contains(id) else { return }
+        accountLoading.insert(id)
+        request("accounts.insight", ["id": id, "refresh": refresh])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.accountLoading.remove(id) }
+    }
+    /// A new profile folder (or an existing one from `foundProfiles`), then the agent's own sign-in in a visible Terminal.
+    func addAccount(agent: String, name: String, dir: String? = nil) {
+        accountNotice = nil
+        var d: [String: Any] = ["agent": agent, "name": name]
+        if let dir { d["dir"] = dir }
+        request("accounts.add", d)
+    }
+    func signInAccount(_ id: String) { accountNotice = nil; request("accounts.signin", ["id": id]) }
+    func removeAccount(_ id: String) { request("accounts.remove", ["id": id]) }
+    func setDefaultAccount(_ id: String) { request("accounts.default", ["id": id]) }
+    func renameAccount(_ id: String, to name: String) { request("accounts.rename", ["id": id, "name": name]) }
+
     func removeCustomAgent(_ id: String) { request("agents.custom.remove", ["id": id]) }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
@@ -517,6 +567,19 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<AgentRefusedData>.self, from: data) { onAgentRefused?(r.data.workspaceId, r.data.why) }
         case "agent.history.result":
             if let r = try? dec.decode(Reply<HistoryData>.self, from: data) { onAgentHistory?(r.data.workspaceId, r.data.lines) }
+        case "accounts.result":
+            if let r = try? dec.decode(Reply<AccountsData>.self, from: data) {
+                accounts = r.data.accounts
+                foundProfiles = r.data.found
+                // A login that just finished: its usage is asked for again.
+                accountInsights = accountInsights.filter { k, _ in r.data.accounts.contains { $0.id == k && $0.auth == "signed-in" } }
+            }
+        case "accounts.login":
+            if let r = try? dec.decode(Reply<AccountLoginData>.self, from: data) { Self.openInTerminal(r.data.command, engine: r.data.account.id) }
+        case "accounts.insight.result":
+            if let r = try? dec.decode(Reply<AccountInsightData>.self, from: data) { accountInsights[r.data.id] = r.data.insight; accountLoading.remove(r.data.id) }
+        case "accounts.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { accountNotice = r.data.why }
         case "agents.custom.result":
             if let r = try? dec.decode(Reply<CustomData>.self, from: data) { customAgents = r.data.agents; customBusy = false }
         case "agents.custom.refused":

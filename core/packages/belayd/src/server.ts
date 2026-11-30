@@ -8,12 +8,14 @@ import { Routines } from "./crew/routines";
 import { Talk } from "./crew/talk";
 import * as M from "./tasks/machine";
 import { ENGINES } from "./engines/catalog";
-import { connectPlan, watchSignIn, type WatchOptions } from "./engines/connect";
+import { connectPlan, shQuote, watchSignIn, type WatchOptions } from "./engines/connect";
 import { Workspaces } from "./workspaces/service";
 import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
 import { AgentManager } from "./agents/manager";
 import { CustomAgents } from "./agents/custom";
+import { Accounts, defaultId } from "./accounts/accounts";
+import type { AccountAgent, AccountRow } from "@belay/protocol";
 import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
@@ -93,8 +95,28 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     mkdirp(dir, { recursive: true, mode: 0o700 });
     return dir;
   };
+  const accounts = new Accounts({ file: join(state, "accounts.json"), home: deps.home });
+  /** What the agent's own CLI says with this account's folder set: the CLI owns the login, Belay only asks (ADR 0032). */
+  const accountStatus = async (id: string) => {
+    const agent = accounts.agentOf(id)!;
+    const env = accounts.env(id);
+    return detectEngine(ENGINES.find((e) => e.id === agent)!, { ...deps, env: { ...deps.env, ...(env.ok ? env.value : {}) } });
+  };
+  const accountRows = async (): Promise<AccountRow[]> => {
+    const specs = (["claude", "codex"] as const).flatMap((agent) => [
+      { id: defaultId(agent), agent, name: "System login", label: null as string | null },
+      ...accounts.profiles().filter((a) => a.agent === agent).map((a) => ({ id: a.id, agent, name: a.name, label: accounts.tilde(a.dir) as string | null })),
+    ]);
+    return Promise.all(specs.map(async (sp) => {
+      const st = await accountStatus(sp.id);
+      return { ...sp, isDefault: accounts.defaultFor(sp.agent) === sp.id, auth: st.auth, plan: st.plan, method: st.method };
+    }));
+  };
+  const pushAccounts = async () => push("accounts.result", { accounts: await accountRows(), found: accounts.found() });
+  const accountInsightCache = new Map<string, { at: number; insight: EngineInsight }>();
+  const accountWatch = new Map<string, AbortController>();
   const agents = new AgentManager({
-    custom, transcriptFile: join(state, "chats.json"),
+    custom, accounts, transcriptFile: join(state, "chats.json"),
     workspacePath: (id) => { const w = workspaces.workspace(id); return w ? (w.archived ? null : w.path) : buddyHome(id); },
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => push("agent.event", { workspaceId, event }),
@@ -125,6 +147,18 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   }, 15_000);
   clock.unref();
 
+  /** After the user runs the sign-in command in Terminal: re-ask that account's CLI until it says signed in, then tell the shell. */
+  function watchAccount(id: string) {
+    accountWatch.get(id)?.abort();
+    const ac = new AbortController();
+    accountWatch.set(id, ac);
+    void watchSignIn(async () => (await accountStatus(id)).auth, { ...watch, signal: ac.signal }).then(async () => {
+      if (accountWatch.get(id) === ac) accountWatch.delete(id);
+      accountInsightCache.delete(id);
+      await pushAccounts();
+    });
+  }
+
   async function handle(s: import("bun").Socket<Conn>, line: string) {
     let env;
     try { env = Envelope.parse(JSON.parse(line)); } catch { return send(s, "", "error", { type: "error", message: "bad envelope" }); }
@@ -142,6 +176,45 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       }
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       case "agent.limit": agents.setMax(req.max); return send(s, env.id, "pong", { type: "pong" });
+      case "accounts.list": return send(s, env.id, "accounts.result", { type: "accounts.result", accounts: await accountRows(), found: accounts.found() });
+      case "accounts.add": {
+        const r = accounts.add(req.agent, req.name, req.dir);
+        if (!r.ok) return push("accounts.refused", { why: r.why });
+        const st = (await row(req.agent)).status;
+        if (!st.installed || !st.path) { accounts.remove(r.value.id); return push("accounts.refused", { why: `${st.name} is not installed.` }); }
+        await pushAccounts();
+        const acct = (await accountRows()).find((a) => a.id === r.value.id)!;
+        send(s, env.id, "accounts.login", { type: "accounts.login", account: acct, command: accounts.loginCommand(r.value, st.path) });
+        watchAccount(r.value.id);
+        return;
+      }
+      case "accounts.signin": {
+        const agent = accounts.agentOf(req.id);
+        if (!agent) return push("accounts.refused", { why: "That account is gone." });
+        const st = (await row(agent)).status;
+        if (!st.installed || !st.path) return push("accounts.refused", { why: `${st.name} is not installed.` });
+        const a = accounts.get(req.id);
+        const def = ENGINES.find((e) => e.id === agent)!;
+        const command = a ? accounts.loginCommand(a, st.path) : [st.path, ...def.login].map(shQuote).join(" ");
+        const acct = (await accountRows()).find((x) => x.id === req.id)!;
+        send(s, env.id, "accounts.login", { type: "accounts.login", account: acct, command });
+        watchAccount(req.id);
+        return;
+      }
+      case "accounts.remove": accountWatch.get(req.id)?.abort(); accounts.remove(req.id); accountInsightCache.delete(req.id); return pushAccounts();
+      case "accounts.default": if (!accounts.setDefault(req.id)) return push("accounts.refused", { why: "That account is gone." }); return pushAccounts();
+      case "accounts.rename": { const r = accounts.rename(req.id, req.name); if (!r.ok) return push("accounts.refused", { why: r.why }); return pushAccounts(); }
+      case "accounts.insight": {
+        const agent = accounts.agentOf(req.id);
+        if (!agent) return push("accounts.refused", { why: "That account is gone." });
+        const hit = accountInsightCache.get(req.id);
+        if (!req.refresh && hit && Date.now() - hit.at < insightTtlMs) return send(s, env.id, "accounts.insight.result", { type: "accounts.insight.result", id: req.id, insight: hit.insight });
+        const envv = accounts.env(req.id);
+        const st = await accountStatus(req.id);
+        const got = await insightFor(st, { ...deps, env: { ...deps.env, ...(envv.ok ? envv.value : {}) }, control: control ?? realControl, probeDir, now: () => new Date() });
+        accountInsightCache.set(req.id, { at: Date.now(), insight: got });
+        return send(s, env.id, "accounts.insight.result", { type: "accounts.insight.result", id: req.id, insight: got });
+      }
       case "agents.custom.list": return send(s, env.id, "agents.custom.result", { type: "agents.custom.result", agents: custom.list() });
       case "agents.custom.add": case "agents.custom.refresh": {
         const r = req.type === "agents.custom.add" ? await custom.add(req.name, req.command) : await custom.refresh(req.id);
@@ -278,6 +351,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   chmodSync(socketPath, 0o600);
   return {
     socketPath,
-    stop() { clearInterval(clock); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearInterval(clock); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

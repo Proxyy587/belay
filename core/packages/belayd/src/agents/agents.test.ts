@@ -8,6 +8,7 @@ import { ClaudeAdapter, toolTitle } from "./claude";
 import { AgentManager } from "./manager";
 import { CustomAgents, splitCommand, idFor } from "./custom";
 import { Transcripts } from "./transcript";
+import { Accounts } from "../accounts/accounts";
 import type { Proc, Spawn } from "./process";
 
 type Out = (o: object) => void;
@@ -583,5 +584,48 @@ describe("how many at once", () => {
     expect(m.limit()).toBe(16);
     m.setMax(0);
     expect(m.limit()).toBe(1);
+  });
+});
+
+describe("accounts in chat", () => {
+  test("a chat runs under the account asked for (or the default), a new account is a new session, and an unknown one is refused", async () => {
+    const home = mkdtempSync(join(tmpdir(), "acct-home-"));
+    const accounts = new Accounts({ file: join(mkdtempSync(join(tmpdir(), "acct-")), "a.json"), home });
+    const work = (accounts.add("claude", "Work") as any).value;
+    const spawns: { cmd: string[]; opts: any }[] = [];
+    const pushed: [string, AgentEvent][] = [];
+    const dir = mkdtempSync(join(tmpdir(), "agents-"));
+    const stateFile = join(mkdtempSync(join(tmpdir(), "st-")), "sessions.json");
+    const m = new AgentManager({
+      workspacePath: (id) => (id === "ws-aaaaaa" ? dir : null), engine: async (id) => status({ id }), accounts, stateFile,
+      push: (ws, e) => pushed.push([ws, e]), env: { PATH: "/usr/bin", USER: "u", CLAUDE_CONFIG_DIR: "/somewhere/else" }, home,
+      spawn: (cmd, opts) => { spawns.push({ cmd, opts }); return claudeAgent(); },
+    });
+    const done = async (n: number) => until(() => pushed.filter(([, e]) => e.kind === "done").length >= n);
+
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "one", account: work.id });
+    await done(1);
+    expect(spawns[0]!.opts.env.CLAUDE_CONFIG_DIR).toBe(work.dir); // the account's folder wins over a stray variable
+    expect(spawns[0]!.cmd.join(" ")).not.toContain("--resume");
+
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "two", account: work.id });
+    await done(2);
+    expect(spawns.length).toBe(1); // same account, same process
+
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "three", account: "default-claude" });
+    await done(3);
+    expect(spawns.length).toBe(2); // another login: a new process...
+    expect(spawns[1]!.cmd.join(" ")).not.toContain("--resume"); // ...that does not borrow the other login's conversation
+    expect(spawns[1]!.opts.env.CLAUDE_CONFIG_DIR).toBe("/somewhere/else"); // the system login keeps whatever the CLI would use
+
+    accounts.setDefault(work.id);
+    m.closeAll();
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "four" });
+    await done(4);
+    expect(spawns[2]!.opts.env.CLAUDE_CONFIG_DIR).toBe(work.dir); // no account named: the default one
+
+    expect(await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x", account: "ac-gone123" })).toEqual({ ok: false, why: "that account was removed: pick another" });
+    expect((await m.send({ workspaceId: "ws-aaaaaa", engine: "codex", text: "x", account: work.id })).ok).toBe(false); // Codex can't chat yet, and a Claude account is not its login
+    m.closeAll();
   });
 });

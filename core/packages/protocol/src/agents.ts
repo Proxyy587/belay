@@ -55,6 +55,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("agent.send"), workspaceId: ThreadKey, engine: AgentId, text: z.string().min(1).max(20_000),
     model: z.string().max(200).optional(), mode: z.string().max(64).optional(), effort: Effort.optional(),
+    /** Which login of that agent answers (accounts.list). Omitted: the agent's default account. */
+    account: z.string().max(40).optional(),
   }),
   z.object({ type: z.literal("agent.stop"), workspaceId: ThreadKey }),
   z.object({ type: z.literal("agent.approve"), workspaceId: ThreadKey, approvalId: z.string().max(64), optionId: z.string().max(200) }),
