@@ -15,7 +15,9 @@ const deps: Deps = {
     : { code: 0, stdout: JSON.stringify({ loggedIn: signedIn, authMethod: "claude.ai", subscriptionType: "pro" }), stderr: "" },
 };
 let server: ReturnType<typeof startServer>;
-beforeAll(() => { server = startServer({ socketPath: sock, deps, watch: { intervalMs: 20, timeoutMs: 3000 } }); });
+let controlCalls = 0;
+const control = async () => { controlCalls++; return new Map<string, unknown>([["init", { models: [{ value: "opus", displayName: "Opus 5.5" }], agents: [{ name: "Plan" }] }], ["usage", { rate_limits_available: true, rate_limits: { five_hour: { utilization: 20, resets_at: null } } }]]); };
+beforeAll(() => { server = startServer({ socketPath: sock, deps, control, insightTtlMs: 60_000, watch: { intervalMs: 20, timeoutMs: 3000 } }); });
 afterAll(() => server.stop());
 
 /** A tiny client: send one request, collect lines until `until` matches. */
@@ -117,4 +119,45 @@ test("workspace.list answers, and a non-repo is refused with a reason", async ()
   const [r] = await ask("workspace.project.add", { path: dir });
   expect(r.type).toBe("workspace.refused");
   expect(r.data.why).toContain("not a git repository");
+});
+
+test("engines.insight answers from the CLI, keeps it briefly, and refresh asks again", async () => {
+  signedIn = true;
+  const before = controlCalls;
+  const a = await ask("engines.insight", { id: "claude" }, (m) => m.type === "engines.insight.result");
+  expect(a.at(-1).data.insight.usage.windows[0]).toMatchObject({ label: "5-hour", percent: 20 });
+  expect(a.at(-1).data.insight.models.items[0].name).toBe("Opus 5.5");
+  await ask("engines.insight", { id: "claude" }, (m) => m.type === "engines.insight.result");
+  expect(controlCalls).toBe(before + 1);
+  await ask("engines.insight", { id: "claude", refresh: true }, (m) => m.type === "engines.insight.result");
+  expect(controlCalls).toBe(before + 2);
+});
+
+test("engines.insight for an agent that is not installed answers without starting anything", async () => {
+  const before = controlCalls;
+  const r = await ask("engines.insight", { id: "codex" }, (m) => m.type === "engines.insight.result");
+  expect(r.at(-1).data.insight.usage.note).toBe("Not installed.");
+  expect(controlCalls).toBe(before);
+});
+
+test("engines.insight rejects an unknown engine id", async () => {
+  const r = await ask("engines.insight", { id: "nope" }, (m) => m.type === "error");
+  expect(r.at(-1).type).toBe("error");
+});
+
+// ---- agents over the socket ----
+
+test("agent.send for a workspace that does not exist is refused in words", async () => {
+  const r = await ask("agent.send", { workspaceId: "ws-nope00", engine: "claude", text: "hi" }, (m) => m.type === "agent.refused");
+  expect(r.at(-1).data.why).toBe("that workspace is gone or archived");
+});
+
+test("agent.send validates its input like every request", async () => {
+  expect((await ask("agent.send", { workspaceId: "ws-a", engine: "claude", text: "" }, (m) => m.type === "error")).at(-1).type).toBe("error");
+  expect((await ask("agent.send", { workspaceId: "ws-a", engine: "nope", text: "x" }, (m) => m.type === "error")).at(-1).type).toBe("error");
+});
+
+test("agent.approve for a question that is not waiting is refused", async () => {
+  const r = await ask("agent.approve", { workspaceId: "ws-nope00", approvalId: "ap-1", optionId: "allow" }, (m) => m.type === "agent.refused");
+  expect(r.at(-1).data.why).toContain("no longer waiting");
 });

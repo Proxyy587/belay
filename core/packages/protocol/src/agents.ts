@@ -1,0 +1,81 @@
+// Protocol v1, agents subset: talking to a coding agent inside a workspace (docs/agent-integration.md, phase A2). Additive within v1.
+import { z } from "zod";
+
+/** Who answers: one of Belay's known agents, or one the user added by command (`x-` and a name, ADR 0030). */
+export const AgentId = z.string().regex(/^(claude|codex|cursor|antigravity|opencode|x-[a-z0-9][a-z0-9-]{0,39})$/);
+export type AgentId = z.infer<typeof AgentId>;
+/** What a conversation is called to the engine: a workspace's id, or a buddy's id for a chat with the buddy itself. */
+export const ThreadKey = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+export const Effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export type Effort = z.infer<typeof Effort>;
+
+/** What the agent is doing, one small event at a time, the same for every engine. */
+export const AgentEvent = z.discriminatedUnion("kind", [
+  /** The session is open. `model` and `mode` are what the agent says it runs with now (null: it did not say). */
+  z.object({ kind: z.literal("started"), engine: AgentId, model: z.string().max(200).nullable(), mode: z.string().max(64).nullable(), sessionId: z.string().max(200).nullable() }),
+  /** A piece of the agent's answer. Append it to the message being written. */
+  z.object({ kind: z.literal("text"), text: z.string().max(100_000) }),
+  z.object({ kind: z.literal("thought"), text: z.string().max(100_000) }),
+  /** A tool call as one line ("Ran bun test", "Read src/a.ts"). The same id again updates it. */
+  z.object({ kind: z.literal("tool"), id: z.string().max(200), title: z.string().max(300), status: z.enum(["running", "done", "failed"]) }),
+  /** The agent waits for you. Nothing runs until you answer (ADR 0005). */
+  z.object({
+    kind: z.literal("approval"), id: z.string().max(64), title: z.string().max(300), detail: z.string().max(600).nullable(),
+    options: z.array(z.object({ id: z.string().max(200), label: z.string().max(120), allow: z.boolean() })).min(1).max(8),
+  }),
+  z.object({ kind: z.literal("approval.resolved"), id: z.string().max(64), allowed: z.boolean() }),
+  /** The turn is over. `error` carries the agent's own words. */
+  z.object({ kind: z.literal("done"), reason: z.enum(["end", "cancelled", "error"]), message: z.string().max(2000).nullable() }),
+]);
+export type AgentEvent = z.infer<typeof AgentEvent>;
+
+/** One line of a saved conversation, in the order it happened. */
+export const TranscriptLine = z.object({
+  role: z.enum(["you", "agent"]),
+  text: z.string().max(100_000),
+  steps: z.array(z.object({ id: z.string().max(200), label: z.string().max(300), status: z.enum(["running", "done", "failed"]) })).max(200),
+});
+export type TranscriptLine = z.infer<typeof TranscriptLine>;
+
+/** An agent the user added by name and command. Models and modes are what it said in `session/new` (empty until asked). */
+export const CustomAgent = z.object({
+  id: z.string().regex(/^x-[a-z0-9][a-z0-9-]{0,39}$/),
+  name: z.string().min(1).max(60),
+  command: z.array(z.string().max(500)).min(1).max(16),
+  /** What `initialize` said it can do. */
+  resume: z.boolean(),
+  models: z.array(z.object({ id: z.string().max(200), name: z.string().max(200) })).max(400),
+  modes: z.array(z.object({ id: z.string().max(64), name: z.string().max(64) })).max(16),
+  checkedAt: z.string().max(40),
+});
+export type CustomAgent = z.infer<typeof CustomAgent>;
+
+export const AgentRequest = z.discriminatedUnion("type", [
+  /** Give the thread's agent a message. `model`, `mode` and `effort` are the agent's own ids (see engines.insight); omitted: leave as they are. */
+  z.object({
+    type: z.literal("agent.send"), workspaceId: ThreadKey, engine: AgentId, text: z.string().min(1).max(20_000),
+    model: z.string().max(200).optional(), mode: z.string().max(64).optional(), effort: Effort.optional(),
+    /** Which login of that agent answers (accounts.list). Omitted: the agent's default account. */
+    account: z.string().max(40).optional(),
+  }),
+  z.object({ type: z.literal("agent.stop"), workspaceId: ThreadKey }),
+  z.object({ type: z.literal("agent.approve"), workspaceId: ThreadKey, approvalId: z.string().max(64), optionId: z.string().max(200) }),
+  /** The saved conversation of a thread, so it is there after a restart. */
+  z.object({ type: z.literal("agent.history"), workspaceId: ThreadKey }),
+  /** How many agents may work at once (protects plan rate limits). */
+  z.object({ type: z.literal("agent.limit"), max: z.number().int().min(1).max(16) }),
+  z.object({ type: z.literal("agents.custom.list") }),
+  /** Add an agent by command. Belay runs it once to check it speaks ACP, and asks it for its models and modes. It installs nothing. */
+  z.object({ type: z.literal("agents.custom.add"), name: z.string().min(1).max(60), command: z.string().min(1).max(1000) }),
+  z.object({ type: z.literal("agents.custom.refresh"), id: z.string().max(48) }),
+  z.object({ type: z.literal("agents.custom.remove"), id: z.string().max(48) }),
+]);
+
+export const AgentReply = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("agent.event"), workspaceId: z.string(), event: AgentEvent }),
+  /** The request was not accepted, and why in words. */
+  z.object({ type: z.literal("agent.refused"), workspaceId: z.string(), why: z.string().max(400) }),
+  z.object({ type: z.literal("agent.history.result"), workspaceId: z.string(), lines: z.array(TranscriptLine) }),
+  z.object({ type: z.literal("agents.custom.result"), agents: z.array(CustomAgent) }),
+  z.object({ type: z.literal("agents.custom.refused"), why: z.string().max(600) }),
+]);

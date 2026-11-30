@@ -34,6 +34,8 @@ final class AppSettings: ObservableObject {
     @Published var campPanelWidth: Double { didSet { save(campPanelWidth, "campPanelWidth") } }
     @Published var campChatSize: Double { didSet { save(campChatSize, "campChatSize") } }
     @Published var campShowDiffStats: Bool { didSet { save(campShowDiffStats, "campShowDiffStats") } }
+    /// How many agents may work at once (Settings → Agents). Each running turn uses your plan, so the engine caps them (default 6).
+    @Published var agentLimit: Int { didSet { save(agentLimit, "agentLimit"); CoreLink.shared.setAgentLimit(agentLimit) } }
     /// Open Base camp when Belay starts (not when it starts at login).
     @Published var openCampAtLaunch: Bool { didSet { save(openCampAtLaunch, "openCampAtLaunch") } }
 
@@ -211,6 +213,7 @@ final class AppSettings: ObservableObject {
         campChatSize = d.object(forKey: "campChatSize") as? Double ?? 15
         campShowDiffStats = d.object(forKey: "campShowDiffStats") as? Bool ?? true
         openCampAtLaunch = d.object(forKey: "openCampAtLaunch") as? Bool ?? true
+        agentLimit = min(16, max(1, d.object(forKey: "agentLimit") as? Int ?? 6))
         // Instant by default; an older "hoverDelay" preference carries over as the open delay.
         openDelay = d.object(forKey: "openDelay") as? Double ?? d.object(forKey: "hoverDelay") as? Double ?? 0
         closeDelay = d.object(forKey: "closeDelay") as? Double ?? 0

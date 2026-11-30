@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 // Base camp's look, taken from Paradev's desktop app (MIT; read for its numbers, written here in our own code): a dark warm shell,
 // 28 pt rows with 13 pt text, a 52 pt rail, a 44 pt title bar, 10 pt corners, fills that are the ink at 7% and 10%. The buddy
@@ -17,7 +18,11 @@ import SwiftUI
 
     static let rRow: CGFloat = 8
     static let rCard: CGFloat = 12
-    static let rPanel: CGFloat = 10
+    /// Concentric with the window: a plain titled window (no toolbar) is rounded by about 16 pt on macOS 26 (measured; a toolbar makes it 26),
+    /// and the cards sit 6 pt inside it, so their corners are 16 − 6. Any other radius leaves a wedge of frame at the window's corners.
+    static let windowRadius: CGFloat = 16
+    static let inset: CGFloat = 6
+    static let rPanel: CGFloat = windowRadius - inset
     static var rowHeight: CGFloat { AppSettings.shared.campComfortable ? 34 : 28 }
     static let railWidth: CGFloat = 52
     static let titleHeight: CGFloat = 52
@@ -29,10 +34,62 @@ import SwiftUI
     static var remove: Color { Color(hex: "#e5736b") }
 }
 
+/// A short label that appears beside a control after a moment of hovering (the system's own tooltip waits a second and a half).
+/// It is drawn by the window's root layer (`BCMenuLayer`), not by the control, so it is always kept inside the window: near an edge it
+/// slides along it, and near the bottom it flips above. The label is also the accessibility label.
+struct BCTip: ViewModifier {
+    let text: String
+    var edge: Edge = .bottom
+    @EnvironmentObject private var host: BCMenuHost
+    @State private var frame: CGRect = .zero
+    @State private var owner = UUID()
+    @State private var pending: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .bcAnchor($frame)
+            .onHover { inside in
+                pending?.cancel()
+                if inside {
+                    pending = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        if !Task.isCancelled { host.showTip(owner: owner, anchor: frame, text: text, edge: edge) }
+                    }
+                } else {
+                    host.hideTip(owner: owner)
+                }
+            }
+            .onDisappear { pending?.cancel(); host.hideTip(owner: owner) }
+    }
+}
+
+/// How a hover label is placed: pure geometry, so it can be checked without a window.
+enum BCTipPlace {
+    static let height: CGFloat = 24
+    static let margin: CGFloat = 8
+
+    /// The label's width for its text: measured, plus its padding.
+    @MainActor static func width(_ text: String) -> CGFloat {
+        let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width
+        return ceil(w) + 20
+    }
+
+    /// The top-left corner of a label of `size` for a control at `anchor`, kept inside `bounds`.
+    static func origin(anchor: CGRect, size: CGSize, edge: Edge, in bounds: CGSize) -> CGPoint {
+        TipGeometry.origin(anchor: anchor, size: size, beside: edge == .trailing, in: bounds)
+    }
+}
+
+extension View {
+    /// A hover label beside the control: `.trailing` for the rail, `.bottom` (default) for the title bar.
+    func bcTip(_ text: String, edge: Edge = .bottom) -> some View { modifier(BCTip(text: text, edge: edge)) }
+}
+
 /// A round or square icon control with a tonal hover, as the rail and the bars use.
 struct BCIconButton: View {
     let symbol: String
     let label: String
+    var tip: Edge = .bottom
     var size: CGFloat = 28
     var round = false
     var active = false
@@ -48,7 +105,7 @@ struct BCIconButton: View {
         }
         .buttonStyle(.plain).pressable(pressed)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
-        .help(label).accessibilityLabel(label)
+        .bcTip(label, edge: tip).accessibilityLabel(label)
     }
 }
 
@@ -94,5 +151,28 @@ struct BCSegmented<T: Hashable>: View {
                 .buttonStyle(.plain).accessibilityLabel(item.1).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+    }
+}
+
+/// The round send button. Disabled it is a quiet grey disc with a visible grey arrow (not a faded white one); ready it is the ink disc
+/// with a dark arrow. Stop is the same disc with a square.
+struct BCSendButton: View {
+    var size: CGFloat = 32
+    var enabled: Bool
+    var stop = false
+    var label = "Send"
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(enabled || stop ? Tok.ink : Tok.ink.opacity(0.12))
+                if stop { RoundedRectangle(cornerRadius: 3, style: .continuous).fill(BC.frame).frame(width: 11, height: 11) }
+                else { Image(systemName: "arrow.up").font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(enabled ? BC.frame : Tok.ink.opacity(0.45)) }
+            }
+            .frame(width: size, height: size).contentShape(Circle())
+        }
+        .buttonStyle(.plain).disabled(!enabled && !stop)
+        .animation(Tok.hover, value: enabled)
+        .bcTip(stop ? "Stop" : label, edge: .bottom).accessibilityLabel(stop ? "Stop" : label)
     }
 }

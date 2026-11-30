@@ -129,15 +129,29 @@ export class Workspaces {
     try { return this.inside(realpathSync(this.root), realpathSync(p)); } catch { return false; }
   }
 
-  createWorkspace(projectId: string, title: string, buddy: string, base?: string): Promise<Result<Workspace>> {
+  createWorkspace(projectId: string, title: string, buddy: string, base?: string, local = false): Promise<Result<Workspace>> {
     return this.serial(async () => {
       const project = this.projects.find((p) => p.id === projectId);
       if (!project) return no("no such project");
       if (!title.trim()) return no("give the workspace a title");
       if (buddy && !/^[a-z][a-z0-9-]{1,23}$/.test(buddy)) return no("that is not a buddy id");
+      const repo = project.path;
+      if (local) {
+        // Local: the agent works in the project folder itself, on the branch it is on. No worktree, nothing to delete later.
+        if (!existsSync(repo)) return no("the project folder is missing");
+        const cur = await this.git(["rev-parse", "--abbrev-ref", "HEAD"], repo);
+        const here = cur.code === 0 && cur.stdout.trim() && cur.stdout.trim() !== "HEAD" ? cur.stdout.trim() : project.defaultBranch;
+        let lid = `ws-${randomAlnum(6)}`;
+        while (this.workspaces.some((w) => w.id === lid)) lid = `ws-${randomAlnum(6)}`;
+        let lreal = repo;
+        try { lreal = realpathSync(repo); } catch { /* keep */ }
+        const lws: Workspace = { id: lid, projectId, title: title.trim().slice(0, 200), branch: here, base: here, path: lreal, buddy, createdAt: new Date().toISOString(), archived: false, local: true };
+        this.workspaces.push(lws);
+        this.save();
+        return ok(lws);
+      }
       const from = base?.trim() || project.defaultBranch;
       if (!validRef(from)) return no("that base branch name is not allowed");
-      const repo = project.path;
       const baseOk = await this.git(["rev-parse", "--verify", "--quiet", `${from}^{commit}`], repo);
       if (baseOk.code !== 0) return no(`base branch ${from} does not exist (or the repo has no commits yet)`);
 
@@ -170,7 +184,7 @@ export class Workspaces {
       while (this.workspaces.some((w) => w.id === id)) id = `ws-${randomAlnum(6)}`;
       let real = path;
       try { real = realpathSync(path); } catch { /* keep */ }
-      const ws: Workspace = { id, projectId, title: title.trim().slice(0, 200), branch, base: from, path: real, buddy, createdAt: new Date().toISOString(), archived: false };
+      const ws: Workspace = { id, projectId, title: title.trim().slice(0, 200), branch, base: from, path: real, buddy, createdAt: new Date().toISOString(), archived: false, local: false };
       this.workspaces.push(ws);
       project.branches = await this.branches(repo);
       this.save();
@@ -289,7 +303,8 @@ export class Workspaces {
       const ws = this.workspace(id);
       if (!ws) return no("no such workspace");
       if (ws.archived) return ok(ws);
-      if (removeWorktree && existsSync(ws.path)) {
+      // A local workspace is the project folder itself: archiving only hides it, whatever was asked.
+      if (removeWorktree && !ws.local && existsSync(ws.path)) {
         if (!this.insideRoot(ws.path)) return no("that folder is outside Belay's workspace folder, so Belay will not delete it");
         const project = this.projects.find((p) => p.id === ws.projectId);
         if (!project) return no("the project for this workspace is gone");

@@ -209,7 +209,8 @@ private struct LiveCost: View {
     }
 }
 
-private struct EngineRow: View {
+/// One agent: its name and version, how it is signed in, and the next step. Settings → Agents and Base camp → Agents both use it.
+struct EngineRow: View {
     let row: EngineRowDTO
     @ObservedObject var accounts: AIAccounts
 
@@ -279,23 +280,40 @@ private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
 
 struct SettingsNav: View {
     @ObservedObject var nav: CampNav
+    @State private var query = ""
+
+    /// Paradev groups its settings under small headings and has a search over them; so does this. Words beside each section are what the
+    /// search also matches ("model" finds Agents).
+    private static let groups: [(title: String, sections: [(SettingsSection, String)])] = [
+        ("Personal", [(.general, "startup login dock menu bar language"), (.basecamp, "sidebar width comfortable text size diff chat")]),
+        ("Notch", [(.notch, "smart notch hover open close delay screen"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius")]),
+        ("Agents and workflow", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel")]),
+        ("System", [(.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
+    ]
+
+    private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
+    private func matches(_ s: SettingsSection, _ words: String) -> Bool { q.isEmpty || s.title.lowercased().contains(q) || words.contains(q) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Settings").font(BC.text(15, .semibold)).foregroundStyle(Tok.ink).padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 10)
-            ForEach(SettingsSection.allCases) { s in
-                let on = nav.settingsSection == s
-                Button { withAnimation(Tok.hover) { nav.settingsSection = s } } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: s.symbol).font(.system(size: 13)).foregroundStyle(on ? Tok.ink : Tok.ink2).frame(width: 18)
-                        Text(s.title).font(BC.text(13, on ? .medium : .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 10).frame(height: BC.rowHeight)
-                    .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
-                    .contentShape(Rectangle())
+            Text("Settings").font(BC.text(15, .semibold)).foregroundStyle(Tok.ink).padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 8)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
+                TextField("Search settings", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    .onSubmit { if let first = Self.groups.flatMap(\.sections).first(where: { matches($0.0, $0.1) }) { nav.settingsSection = first.0 } }
+                    .accessibilityLabel("Search settings")
+            }
+            .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+            .padding(.horizontal, 8).padding(.bottom, 8)
+            ForEach(Self.groups, id: \.title) { g in
+                let shown = g.sections.filter { matches($0.0, $0.1) }
+                if !shown.isEmpty {
+                    Text(g.title.uppercased()).font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 2)
+                    ForEach(shown, id: \.0.id) { item in row(item.0) }
                 }
-                .buttonStyle(.plain).padding(.horizontal, 6)
-                .accessibilityLabel(s.title).accessibilityAddTraits(on ? .isSelected : [])
+            }
+            if !Self.groups.contains(where: { $0.sections.contains { matches($0.0, $0.1) } }) {
+                Text("Nothing matches").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.top, 8)
             }
             Spacer(minLength: 0)
             Button { withAnimation(Tok.hover) { nav.current = nav.tabs.last ?? .new } } label: {
@@ -307,6 +325,22 @@ struct SettingsNav: View {
             }
             .buttonStyle(.plain).padding(.bottom, 8)
         }
+    }
+
+    private func row(_ s: SettingsSection) -> some View {
+        let on = nav.settingsSection == s
+        return Button { withAnimation(Tok.hover) { nav.settingsSection = s } } label: {
+            HStack(spacing: 10) {
+                Image(systemName: s.symbol).font(.system(size: 13)).foregroundStyle(on ? Tok.ink : Tok.ink2).frame(width: 18)
+                Text(s.title).font(BC.text(13, on ? .medium : .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).frame(height: BC.rowHeight)
+            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).padding(.horizontal, 6)
+        .accessibilityLabel(s.title).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -321,7 +355,14 @@ struct SettingsScreen: View {
                 Image(systemName: nav.settingsSection.symbol).font(.system(size: 13)).foregroundStyle(Tok.ink2)
                 Text("Settings").font(BC.text(13)).foregroundStyle(Tok.ink3)
                 Text("/").font(BC.text(13)).foregroundStyle(Tok.ink3)
-                Text(nav.settingsSection.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                if nav.settingsSection == .agents, let id = nav.agentId, let name = accounts.engines.first(where: { $0.id == id })?.status.name {
+                    Button { withAnimation(Tok.hover) { nav.agentId = nil } } label: { Text(nav.settingsSection.title).font(BC.text(13)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain)
+                        .accessibilityLabel("Back to Agents")
+                    Text("/").font(BC.text(13)).foregroundStyle(Tok.ink3)
+                    Text(name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                } else {
+                    Text(nav.settingsSection.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16).frame(height: 44)
@@ -332,7 +373,7 @@ struct SettingsScreen: View {
                 case .notch: NotchPage()
                 case .widgets: WidgetsPage()
                 case .appearance: AppearancePage()
-                case .agents: AgentsPage(accounts: accounts)
+                case .agents: AgentsPage(nav: nav, accounts: accounts)
                 case .privacy: PrivacyPage()
                 case .keyboard: KeyboardPage()
                 case .about: AboutPage()
@@ -706,27 +747,6 @@ private struct AppearancePage: View {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
         }.buttonStyle(.plain)
-    }
-}
-
-// MARK: - Agents
-
-private struct AgentsPage: View {
-    @ObservedObject var accounts: AIAccounts
-    var body: some View {
-        SPage(title: "Agents", subtitle: "The command-line agents Belay can use, signed in the way each one does it.") {
-            SGroup(title: "Command-line agents",
-                   footer: "Belay uses the agents you already have, signed in their own way, in Terminal. It never asks for or stores your passwords or tokens, and it never opens their credential files.") {
-                if accounts.state == .off {
-                    SRow(title: "Belay's core isn't running", detail: "Engines can't be checked until it is.") { EmptyView() }
-                } else if accounts.engines.isEmpty {
-                    SRow(title: "Checking…") { ProgressView().controlSize(.small) }
-                } else {
-                    ForEach(accounts.engines) { row in EngineRow(row: row, accounts: accounts) }
-                }
-                SButton(title: "Check again", label: "Check") { accounts.refresh() }
-            }
-        }
     }
 }
 

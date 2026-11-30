@@ -154,3 +154,42 @@ test("state persists at 0600 in a 0700 folder, and a corrupt file is tolerated",
   expect(new Workspaces({ stateDir: state, root, run }).list()).toEqual({ projects: [], workspaces: [] });
   expect(readFileSync(join(state, "workspaces.json"), "utf8")).toBe("{not json"); // untouched until the next save
 });
+
+// ---- Local workspaces: the agent works in the project folder itself ----
+
+test("a local workspace is the project folder on its current branch, with no worktree", async () => {
+  const proj = await ws.addProject(repo);
+  expect(proj.ok).toBe(true);
+  if (!proj.ok) return;
+  await git(["checkout", "-b", "feature-x"]);
+  const worktreesBefore = (await git(["worktree", "list"])).trim().split("\n").length;
+  const r = await ws.createWorkspace(proj.value.id, "Fix the thing", "", undefined, true);
+  expect(r.ok).toBe(true);
+  if (!r.ok) return;
+  expect(r.value.local).toBe(true);
+  expect(r.value.path).toBe(realpathSync(repo));
+  expect(r.value.branch).toBe("feature-x");
+  expect(r.value.base).toBe("feature-x");
+  // no worktree was made and no belay/ branch was created
+  expect((await git(["worktree", "list"])).trim().split("\n").length).toBe(worktreesBefore);
+  expect(await git(["branch", "--list", "belay/fix-the-thing*"])).toBe("");
+  await git(["checkout", "main"]);
+});
+
+test("archiving a local workspace only hides it: the project folder is never removed, even when removal is asked", async () => {
+  const proj = ws.list().projects[0]!;
+  const r = await ws.createWorkspace(proj.id, "Local two", "", undefined, true);
+  expect(r.ok).toBe(true);
+  if (!r.ok) return;
+  const a = await ws.archive(r.value.id, true);
+  expect(a.ok).toBe(true);
+  expect(existsSync(join(repo, "a.txt"))).toBe(true);
+  expect(ws.workspace(r.value.id)?.archived).toBe(true);
+});
+
+test("a worktree workspace is not local", async () => {
+  const proj = ws.list().projects[0]!;
+  const r = await ws.createWorkspace(proj.id, "Own copy", "");
+  expect(r.ok).toBe(true);
+  if (r.ok) { expect(r.value.local).toBe(false); expect(r.value.path).not.toBe(realpathSync(repo)); }
+});

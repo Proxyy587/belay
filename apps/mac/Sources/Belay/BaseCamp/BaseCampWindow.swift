@@ -53,9 +53,8 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         w.titleVisibility = .hidden
         w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         w.titlebarAppearsTransparent = true
-        // An empty unified toolbar makes the title bar tall, so the window's buttons sit level with our tabs and list toggle.
-        w.toolbar = NSToolbar(identifier: "BelayBar")
-        w.toolbarStyle = .unified
+        // No toolbar: a window with one is rounded by about 26 pt on macOS 26, a plain titled window by less, and the cards inside follow
+        // the window (BC.windowRadius). The buttons are placed by `alignButtons` so they still sit level with our tabs.
         w.isMovableByWindowBackground = false
         w.appearance = NSAppearance(named: .darkAqua)
         w.backgroundColor = NSColor(BC.frame)
@@ -64,6 +63,7 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         w.isReleasedWhenClosed = false
         w.isRestorable = false
         w.delegate = self
+        DispatchQueue.main.async { [weak self] in self?.alignButtons(w) }
         if !w.setFrameUsingName(autosave) { w.center() }
         w.setFrameAutosaveName(autosave)
         return w
@@ -76,6 +76,25 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         w?.makeKeyAndOrderFront(nil)
         w?.orderFrontRegardless()
     }
+
+    /// Centre the close, minimise and zoom buttons in our 52 pt title bar. AppKit lays them out for its own shorter bar, so this runs
+    /// whenever the window is resized or changes state.
+    private func alignButtons(_ w: NSWindow) {
+        guard let close = w.standardWindowButton(.closeButton), let bar = close.superview else { return }
+        let h = BC.titleHeight
+        if w.styleMask.contains(.fullScreen) { return }
+        if let container = bar.superview, bar.frame.height != h {
+            bar.setFrameSize(NSSize(width: bar.frame.width, height: h))
+            bar.setFrameOrigin(NSPoint(x: bar.frame.origin.x, y: container.bounds.height - h))
+        }
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let b = w.standardWindowButton(kind) else { continue }
+            b.setFrameOrigin(NSPoint(x: b.frame.origin.x, y: (h - b.frame.height) / 2))
+        }
+    }
+    func windowDidResize(_ notification: Notification) { if let w = notification.object as? NSWindow { alignButtons(w) } }
+    func windowDidBecomeKey(_ notification: Notification) { if let w = notification.object as? NSWindow { alignButtons(w) } }
+    func windowDidEndLiveResize(_ notification: Notification) { if let w = notification.object as? NSWindow { alignButtons(w) } }
 
     func windowWillClose(_ notification: Notification) {
         guard let w = notification.object as? NSWindow else { return }

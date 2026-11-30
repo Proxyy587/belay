@@ -132,6 +132,8 @@ struct ConversationPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(Tok.open, value: store.tasks.map(\.state))
+        .animation(Tok.open, value: store.approvals[threadKey]?.id)
+        .onAppear { store.loadHistory(threadKey) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Conversation: \(crumb.title)")
     }
@@ -175,6 +177,7 @@ struct ConversationPanel: View {
                 }
                 if !children.isEmpty { LineageRow(children: children) }
                 if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
+                if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 if buddy.state == .working { ThinkingRow(label: "Working" + (buddy.detail.map { " · \($0)" } ?? "")) }
             }
             .animation(Tok.reveal, value: lines.count)
@@ -208,7 +211,7 @@ struct ConversationPanel: View {
             ForEach(run.lines) { line in
                 VStack(alignment: .leading, spacing: 8) {
                     MessageText(text: line.text)
-                    ForEach(line.steps) { StepRow(label: $0.label) }
+                    ForEach(line.steps) { StepRow(label: $0.label, status: $0.status) }
                     MessageActions(text: line.text)
                 }
             }
@@ -219,7 +222,7 @@ struct ConversationPanel: View {
         VStack(spacing: 10) {
             BuddyView(id: buddy.sprite, mood: .sleep, size: 72)
             Text("Nothing yet").font(BC.text(14, .medium)).foregroundStyle(Tok.ink2)
-            Text("Ask \(buddy.name) something, or switch the box to Task to give it a goal.")
+            Text("Ask \(buddy.name) something. It answers through the agent and model you pick under the box.")
                 .font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
             SuggestionChips(items: ["Plan the change before editing", "Run the tests and fix what fails", "Explain what this branch changes", "Review my uncommitted changes"]) { store.drafts[threadKey] = $0 }
                 .padding(.top, 6).frame(maxWidth: 520)
@@ -241,14 +244,19 @@ private struct MessageActions: View {
     }
 }
 
-/// A tool call as a row, the way Paradev lists them: a small glyph and what was done.
+/// A tool call as a row, the way Paradev lists them: a small glyph and what was done. A call still running shows a live dot;
+/// one that failed reads in the danger colour. No animation: nothing here loops.
 private struct StepRow: View {
     let label: String
+    var status = "done"
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: bcStepSymbol(label)).font(.system(size: 12)).foregroundStyle(Tok.ink3).frame(width: 16)
-            Text(bcSentence(label)).font(BC.text(13)).foregroundStyle(Tok.ink2).lineLimit(1)
+            Image(systemName: bcStepSymbol(label)).font(.system(size: 12)).foregroundStyle(status == "failed" ? Tok.danger : Tok.ink3).frame(width: 16)
+            Text(bcSentence(label)).font(BC.text(13)).foregroundStyle(status == "failed" ? Tok.danger : Tok.ink2).lineLimit(1).truncationMode(.middle)
+            if status == "running" { Circle().fill(Tok.live).frame(width: 5, height: 5) }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(label + (status == "running" ? ", running" : status == "failed" ? ", failed" : ""))
     }
 }
 
@@ -336,6 +344,60 @@ private struct RopeCard: View {
     }
 }
 
+/// What a working agent waits on you for: the tool it wants to use, and lettered answers. Nothing runs until you choose.
+private struct AgentApprovalCard: View {
+    @ObservedObject var store: BuddyStore
+    let threadKey: String
+    let approval: AgentApproval
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "hand.raised").font(.system(size: 11)).foregroundStyle(Tok.warning)
+                Text("Needs your approval").font(BC.text(12, .medium)).foregroundStyle(Tok.warning)
+            }
+            .padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(bcSentence(approval.title)).font(BC.text(14, .semibold)).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                if let d = approval.detail { Text(d).font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true).lineLimit(4) }
+            }
+            .padding(.horizontal, 4)
+            VStack(spacing: 4) {
+                ForEach(Array(approval.options.enumerated()), id: \.element.id) { i, o in
+                    AnswerRow(letter: String(UnicodeScalar(65 + i)!), title: o.label, first: i == 0) { store.answer(threadKey, option: o.id) }
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BC.card))
+        .frame(maxWidth: 560, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+
+    private struct AnswerRow: View {
+        let letter: String
+        let title: String
+        let first: Bool
+        let action: () -> Void
+        @State private var hover = false
+        var body: some View {
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    Text(letter).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).frame(width: 24, height: 24)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(BC.field))
+                    Text(title).font(BC.text(14)).foregroundStyle(Tok.ink)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8).frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(first || hover ? BC.field : .clear))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h } }
+            .accessibilityLabel(title)
+        }
+    }
+}
+
 // MARK: - Composer
 
 /// A big rounded box: the words on top, Ask or Task and send underneath.
@@ -350,12 +412,13 @@ struct Composer: View {
     var body: some View {
         let draft = store.draft(for: threadKey)
         let empty = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let running = store.agentRunning.contains(threadKey)
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 8) {
                 TextField(task ? "Tell \(buddy.name) what to do" : "Reply to \(buddy.name)…", text: draft, axis: .vertical)
                     .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink)
                     .lineLimit(1...8).focused($focused)
-                    .onSubmit { if !empty { send(draft) } }
+                    .onSubmit { if !empty && !running { send(draft) } }
                     .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
                 HStack(spacing: 8) {
                     BCPill(symbol: task ? "checklist" : "bubble.left", title: task ? "Task" : "Ask", items: [
@@ -371,12 +434,8 @@ struct Composer: View {
                         .help("The most this task may spend. Leave empty if it spends nothing.")
                     }
                     Spacer(minLength: 0)
-                    Button { send(draft) } label: {
-                        Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(BC.frame)
-                            .frame(width: 32, height: 32).background(Circle().fill(Tok.ink)).contentShape(Circle())
-                    }
-                    .buttonStyle(.plain).disabled(empty).opacity(empty ? 0.25 : 1).animation(Tok.hover, value: empty)
-                    .accessibilityLabel(task ? "Send task" : "Send")
+                    if !task { AgentPickerBar(thread: threadKey) }
+                    BCSendButton(enabled: !empty, stop: running, label: task ? "Send task" : "Send") { if running { store.stopAgent(threadKey) } else { send(draft) } }
                 }
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
@@ -389,7 +448,7 @@ struct Composer: View {
 
     private func send(_ draft: Binding<String>) {
         if task { store.startTask(for: buddy.id, goal: draft.wrappedValue, limit: BuddyLogic.parseLimit(limit)); limit = ""; task = false }
-        else { store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue) }
+        else { store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue, pick: AgentPrefs.shared.resolved(thread: threadKey)) }
         draft.wrappedValue = ""
     }
 }

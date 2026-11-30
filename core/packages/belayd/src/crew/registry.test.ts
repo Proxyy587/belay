@@ -118,4 +118,10 @@ describe("talking and sharing", () => {
     t.forget("willo");
     expect(t.thread("sprout", "willo")).toEqual([]);
   });
+
+  test("a buddy can't be named so its id could be taken for a workspace's", () => {
+    const r = new Registry();
+    const out = r.create("you", { name: "ws-one", sprite: "pip", job: "x" } as any);
+    expect(out.ok).toBe(false);
+  });
 });

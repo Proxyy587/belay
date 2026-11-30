@@ -23,6 +23,8 @@ export const Workspace = z.object({
   buddy: z.string(), // buddy id, or ""
   createdAt: z.string().datetime(),
   archived: z.boolean(),
+  /** True: the agent works in the project folder itself, on its current branch, with no worktree. Never deleted by Belay. */
+  local: z.boolean().default(false),
 });
 export type Workspace = z.infer<typeof Workspace>;
 
@@ -51,7 +53,7 @@ export const WorkspaceRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.list") }),
   z.object({ type: z.literal("workspace.project.add"), path: z.string().min(1).max(4096) }),
   z.object({ type: z.literal("workspace.project.remove"), id: z.string().max(64) }),
-  z.object({ type: z.literal("workspace.create"), projectId: z.string().max(64), title: z.string().max(200), buddy: z.string().max(40).default(""), base: z.string().max(200).optional() }),
+  z.object({ type: z.literal("workspace.create"), projectId: z.string().max(64), title: z.string().max(200), buddy: z.string().max(40).default(""), base: z.string().max(200).optional(), local: z.boolean().default(false) }),
   z.object({ type: z.literal("workspace.status"), id: z.string().max(16) }),
   z.object({ type: z.literal("workspace.diff"), id: z.string().max(16), path: z.string().max(4096).optional() }),
   /** Commits locally. Belay never pushes from here: pushing is outward and needs the rope. */

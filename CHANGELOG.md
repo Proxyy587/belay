@@ -6,7 +6,51 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (several accounts per agent, Paradev's composer)
+- **Accounts** (ADR 0032, `docs/agent-integration.md` §14). Run Claude Code (or Codex) under several logins, as Paradev does: an account is a folder (`~/.claude-work`) the agent's own CLI is pointed at (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Settings → Agents → Claude Code shows a card per account with its own 5-hour and weekly meters, "Default for new chats", a menu (refresh, sign in again, rename, forget), "Add an account" (opens the agent's own sign-in in Terminal and notices when it succeeds) and "Found on this Mac" (folders named like profiles; only the names are read). A chat can use any account (the model panel lists them when there are several); a different account is a new session. Belay never reads a credential: it asks each account's own CLI. Forgetting an account keeps its folder. Checked: an empty `CLAUDE_CONFIG_DIR` reports signed out while the default reports Pro.
+- **The model panel, after Paradev's composer.** One pill (model, effort in grey) opens a panel with a search field, favourites (stars), the five best models, "Show all N models", and the **effort slider card**: the level in words, a stepped track with a dot per level and a white thumb you drag; the agent is told when you let go. This replaces the bars meter.
+- Engine: `accounts.*` and `account` on `agent.send`; 9 more `belayd` tests (169).
+
+### Added (agent layer, phase A2b: finish chat)
+- **Talk to a buddy directly.** A buddy's own chat used to answer "No agent is picked": chat only ran inside workspaces. It now runs through your agent in the buddy's own folder (`Application Support/Belay/buddies/<id>`, never inside one of your projects), with the same approval cards and Stop.
+- **Chats survive a restart.** `belayd` keeps what you and each agent said (`chats.json`, 0600, 300 lines per thread) and replays it when a conversation opens (`agent.history`).
+- **One model dropdown, one effort meter.** The box lists only the active agent's models: its five best (your recent ones first), then "Show all N models", then "Change agent in Settings…". Which agent answers new chats is chosen once in Settings → Agents (the old agent pill is gone, so the box has room). **Effort** is a row of rising bars (like a signal meter) beside the model, shown only for models that list levels; Claude Code starts with `--effort` and a change restarts the process on the same session (UNVERIFIED live).
+- **Settings → Agents:** "Agent for new chats", "Agents working at once" (1 to 16), and **Your own agents** (name and command, Refresh, Remove).
+- **Your own ACP agents** in the engine: `agents.custom.add/refresh/remove/list`. Belay runs the command once, checks it speaks ACP, reads its models and modes from `session/new`, and stores only name and command. Shell syntax is refused; the agent keeps your environment (its own keys).
+- **Run limit** (`agent.limit`, 1 to 16, default 6) changeable at runtime.
+- Tests: 160 in `belayd` (was 148).
+
+### Changed (look)
+- **Sidebar: Sessions and Projects.** Alive work (needs you, working) is listed first under SESSIONS with "N working of 6"; every project follows under PROJECTS with a folder-plus button.
+- **Settings: grouped and searchable** (Personal, Notch, Agents and workflow, System) with a search that also matches words like "model" or "quota".
+- **Send button** is readable disabled (grey disc, grey arrow) and ready (white disc, dark arrow); one component for the box and the conversation.
+- **Window is less rounded.** The empty toolbar was what made macOS round the window by 26 pt. Without it the window is rounded by about 16 pt, the buttons are placed level with the tabs, and the cards use 16 − 6 = 10 pt, still concentric.
+
+### Fixed (window corners, tooltips)
+- **Concentric corners.** The window's own corner measures about 26 pt on macOS 26, and the cards inside it sat 6 pt in with 10 pt corners, which left a wedge of frame at each window corner. The cards are now concentric with the window, so the band between card and window is an even width all the way round (`BC.windowRadius`, `BC.inset`).
+- **Tooltips can no longer leave the window.** A hover label used to be centred under its control, so the long ones next to the window buttons ran off the left edge and were cut. Labels are now drawn by the window's top layer and placed by `TipGeometry`: beside or under the control, flipped to the other side or above when there is no room, slid along the edge as a last resort. Six self-test checks pin it.
+- Under the hood: `ModelRanking` (which few models a picker shows first) and its seven self-test checks.
+
+### Added (agent layer, phase A2: talk to an agent)
+- **A buddy's chat is real.** Under the prompt in the new-workspace box and in every conversation: **agent, model and mode** pills filled from what each agent reported (Claude Code: its models and six modes, Plan included; OpenCode: its models, Build and Plan), and send. The reply streams in, tool calls show as rows (a live dot while running), and a tool request is an **approval card**: nothing runs until you answer Allow or Don't allow. **Stop** ends the turn and refuses a waiting card. The conversation resumes later. Full access asks for confirmation each time you pick it.
+- **Worktree or Local.** Local works in the project folder itself on its current branch, with no new worktree; archiving a Local workspace never deletes your folder.
+- **Under the hood** (ADR 0031): `agent.send`, `agent.stop`, `agent.approve`, `agent.event` and `agent.refused` in protocol v1; an agent manager in `belayd` (one session per workspace, at most 6 turns at once, API keys removed, session ids kept); Claude Code driven as your own `claude` over stream-json with `--permission-prompt-tool=stdio`; any ACP agent driven over stdio (OpenCode wired; your own ACP agents plug into the same adapter, adding one in Settings is B-039). Menus scroll when a list is long (46 models).
+- **Checked live on this Mac:** real `belayd` and real Claude (Haiku) in a scratch repo: the card appeared before the file existed, Allow wrote it, Plan mode applied on the next turn, Stop ended as cancelled and the session kept working; in the real window the tool row and the card rendered as designed. ACP verified up to session setup, `set_config_option` and the error path; a real ACP prompt could not be run (OpenCode's free quota is used up), so that path is covered by an agent that follows the ACP spec. 31 new tests (148 total).
+
+### Fixed (core not running, tooltips)
+- **"Belay's engine isn't running" when you open the app by hand.** Only `run.sh` started belayd (by passing `--core-dir`); opening `Belay.app` from Finder or the Dock passed nothing, so a dev build had no engine and Agents, projects and workspaces did nothing. A dev build now records where `core/` is (`BelayCoreDir` in its Info.plist) and starts belayd itself. When the engine can't start, the page says why and has Retry.
+- **Tooltips** on the rail and every icon button: a label beside the control after 0.4 s (the system one waited 1.5 s).
+
+### Changed (agents move into Settings)
+- **Agents live in Settings → Agents, not the sidebar.** Installed agents are normal rows with plan, version and how full the 5-hour window is; agents that are not installed are dimmed with only their install actions. Pick one for its detail under a breadcrumb (Settings / Agents / Claude Code): plan and usage, models (folded after 5), modes, sub-agents.
+
+### Added (agent layer, phase A1: see your agents)
+- **Agents page** (first built as a Home rail item, now Settings → Agents): every coding agent on the Mac with its sign-in, plan, **real plan usage** (Claude Code: the 5-hour and weekly windows with reset times, bars that turn warning at 80% and danger at 95%), every **model** with its effort levels (grouped by provider, long lists fold), every **mode** (ask first, auto-accept edits, plan, auto review, don't ask, full access) with the flag that selects it, sub-agent names and signed-in providers. Not-installed agents show the install command and their modes. Refresh asks the agent again.
+- **How it reads them:** `engines.insight` (protocol v1, additive) makes `belayd` ask each agent's own CLI. For Claude Code that is two control requests over its stream protocol, with no model call, no hooks, no MCP servers, no session left behind, API keys removed and an empty folder; the email and organisation it returns are dropped. OpenCode answers `auth list` and `models`. Nothing is read from credential files (ADR 0004, 0030). Agents that cannot say show "not reported" and why.
+- 21 new `belayd` tests (117 total) and 10 new Swift self-test checks. Checked live on this Mac: Claude Code 2.1.326 (Pro, 14 models, usage windows) and OpenCode 2.4.1 (46 models); `opencode acp` answered an ACP `initialize`.
+
 ### Docs
+- `docs/agent-integration.md` (revised): phases A1 to A7, your own ACP agents, how usage is read and what was verified, buddy reuse and naming, terminal/browser/Mac reach behind the rope; ADR 0030. First version: how Paradev, T3 Code (read from source, MIT) and dusk bot (study only, own words) reach an LLM: all drive the vendor's own signed-in CLI (Claude Agent SDK on the user's `claude`, `codex app-server` JSON-RPC, ACP), none proxy a subscription. Covers the user's-subscription question, approval-mode mapping per engine, and Belay's order of work (B-014, B-015, B-019, B-028).
 - `docs/feature-matrix.md` (Paradev, T3 Code, dusk bot, Claude desktop vs Belay, why switch, what not to copy), `docs/roadmap.md` (phases P1 to P14 including the computer-lease permission model and accessibility for normal users), `docs/STATE.md` (ticket board and handoff). `docs/status.md` refreshed for the standalone app; `AGENTS.md` links the three new docs.
 
 ### Fixed (resize, menus, widgets page, names)

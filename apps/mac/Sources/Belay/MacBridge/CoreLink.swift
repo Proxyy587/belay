@@ -30,6 +30,110 @@ struct EngineRowDTO: Decodable, Equatable, Identifiable {
     var id: String { status.id }
 }
 
+/// What an installed agent can do and how much of its plan is used (protocol `EngineInsight`). Hand-mirrored from
+/// `core/packages/protocol/src/engines.ts` like the rows above. Read by asking the vendor's own CLI; no emails, no tokens.
+struct UsageWindowDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let label: String
+    let percent: Double?
+    let resetsAt: String?
+}
+struct ModelOptionDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let provider: String?
+    let efforts: [String]
+}
+struct ModeOptionDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let detail: String
+    let flag: String?
+    let verified: Bool
+}
+struct InsightUsageDTO: Decodable, Equatable {
+    let state: String           // "ok" | "not-reported" | "failed"
+    let windows: [UsageWindowDTO]
+    let note: String?
+}
+struct InsightModelsDTO: Decodable, Equatable {
+    let state: String
+    let items: [ModelOptionDTO]
+    let note: String?
+}
+struct EngineInsightDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let fetchedAt: String
+    let usage: InsightUsageDTO
+    let models: InsightModelsDTO
+    let modes: [ModeOptionDTO]
+    let agents: [String]
+    let providers: [String]
+}
+
+/// One event from an agent working in a workspace (protocol `AgentEvent`), flattened: only the fields its `kind` uses are set.
+struct AgentOptionDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let label: String
+    let allow: Bool
+}
+struct AgentEventDTO: Decodable, Equatable {
+    let kind: String            // started | text | thought | tool | approval | approval.resolved | done
+    let engine: String?
+    let model: String?
+    let mode: String?
+    let sessionId: String?
+    let text: String?
+    let id: String?
+    let title: String?
+    let status: String?         // running | done | failed
+    let detail: String?
+    let options: [AgentOptionDTO]?
+    let allowed: Bool?
+    let reason: String?         // end | cancelled | error
+    let message: String?
+}
+/// One saved line of a conversation, replayed after a restart.
+struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String }
+struct TranscriptLineDTO: Decodable, Equatable { let role: String; let text: String; let steps: [TranscriptStepDTO] }
+private struct HistoryData: Decodable { let workspaceId: String; let lines: [TranscriptLineDTO] }
+
+/// One login of Claude Code or Codex: the system login, or a profile folder you added (ADR 0032).
+struct AccountDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let agent: String
+    let name: String
+    let label: String?
+    let isDefault: Bool
+    let auth: String            // signed-in | signed-out | unknown
+    let plan: String?
+    let method: String?
+}
+struct FoundProfileDTO: Decodable, Equatable, Identifiable {
+    let agent: String
+    let dir: String
+    let label: String
+    var id: String { dir }
+}
+private struct AccountsData: Decodable { let accounts: [AccountDTO]; let found: [FoundProfileDTO] }
+private struct AccountLoginData: Decodable { let account: AccountDTO; let command: String }
+private struct AccountInsightData: Decodable { let id: String; let insight: EngineInsightDTO }
+
+/// An agent you added by command, with the models and modes it said it has.
+struct CustomOptionDTO: Decodable, Equatable, Identifiable { let id: String; let name: String }
+struct CustomAgentDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let command: [String]
+    let resume: Bool
+    let models: [CustomOptionDTO]
+    let modes: [CustomOptionDTO]
+    let checkedAt: String
+}
+private struct CustomData: Decodable { let agents: [CustomAgentDTO] }
+private struct AgentEventData: Decodable { let workspaceId: String; let event: AgentEventDTO }
+private struct AgentRefusedData: Decodable { let workspaceId: String; let why: String }
+
 /// Crew and task shapes, hand-mirrored from core/packages/protocol/src/crew.ts and tasks.ts until codegen.
 struct BuddyDTO: Decodable, Equatable, Identifiable {
     let id: String
@@ -89,6 +193,7 @@ private struct WorkspaceDiffData: Decodable { let id: String; let diff: String }
 private struct WorkspaceCommitData: Decodable { let id: String; let sha: String; let status: WorkspaceStatusDTO }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
+private struct InsightData: Decodable { let insight: EngineInsightDTO }
 private struct Reply<T: Decodable>: Decodable { let id: String; let type: String; let data: T }
 private struct Head: Decodable { let id: String; let type: String }
 
@@ -167,6 +272,7 @@ struct WorkspaceDTO: Decodable {
     let buddy: String
     let createdAt: String
     let archived: Bool
+    let local: Bool?
 }
 struct FileChangeDTO: Decodable {
     let path: String
@@ -193,9 +299,29 @@ final class CoreLink: ObservableObject {
     enum State { case off, connecting, ready }
 
     @Published private(set) var state: State = .off
+    /// Why the core is not running, when Belay knows (shown on the pages that need it, with Retry).
+    @Published private(set) var startFailure: String?
     @Published private(set) var engines: [EngineRowDTO] = []
     /// The engine whose sign-in is open in Terminal, until the CLI reports it signed in (or the user cancels).
     @Published private(set) var signingIn: String?
+    /// What each agent said when asked for its models, modes and plan usage, and which are being asked now.
+    /// An agent's events and refusals go to whoever shows the conversation (the chat store); the link only decodes and forwards.
+    var onAgentEvent: ((String, AgentEventDTO) -> Void)?
+    var onAgentRefused: ((String, String) -> Void)?
+    /// A thread's saved conversation, to put back when the app starts again.
+    var onAgentHistory: ((String, [TranscriptLineDTO]) -> Void)?
+    /// Agents you added by command (Settings → Agents), why the last add failed, and whether one is being checked now.
+    @Published private(set) var customAgents: [CustomAgentDTO] = []
+    @Published var customNotice: String?
+    /// Every login of Claude Code and Codex, folders that look like profiles made earlier, each account's own usage, and why the last change failed.
+    @Published private(set) var accounts: [AccountDTO] = []
+    @Published private(set) var foundProfiles: [FoundProfileDTO] = []
+    @Published private(set) var accountInsights: [String: EngineInsightDTO] = [:]
+    @Published private(set) var accountLoading: Set<String> = []
+    @Published var accountNotice: String?
+    @Published private(set) var customBusy = false
+    @Published private(set) var insights: [String: EngineInsightDTO] = [:]
+    @Published private(set) var insightLoading: Set<String> = []
     /// The crew as the core last reported it (beepo alone until you make a buddy), and the tasks it holds.
     @Published private(set) var buddies: [BuddyDTO] = []
     @Published private(set) var tasks: [TaskDTO] = []
@@ -227,7 +353,9 @@ final class CoreLink: ObservableObject {
         else if a.contains("--core-socket") || a.contains("--no-core") { if a.contains("--no-core") { return } }
         // Installed from the DMG: belayd ships inside the app as one compiled program, so Belay needs nothing else installed.
         else if let bundled = Bundle.main.url(forResource: "belayd", withExtension: nil), FileManager.default.isExecutableFile(atPath: bundled.path) { launch(executable: bundled.path, arguments: [], home: home) }
-        else { return }
+        // A dev build opened by hand: run.sh recorded where core/ is, so the core still starts without launch arguments.
+        else if let dir = Bundle.main.object(forInfoDictionaryKey: "BelayCoreDir") as? String, FileManager.default.fileExists(atPath: dir + "/packages/belayd/src/main.ts") { launch(coreDir: dir, home: home) }
+        else { startFailure = "Belay's engine isn't part of this build."; return }
         state = .connecting
         connect(attempt: 0)
     }
@@ -239,7 +367,7 @@ final class CoreLink: ObservableObject {
     }
 
     private func launch(coreDir: String, home: String) {
-        guard let bun = ["\(home)/.bun/bin/bun", "/opt/homebrew/bin/bun", "/usr/local/bin/bun"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return }
+        guard let bun = ["\(home)/.bun/bin/bun", "/opt/homebrew/bin/bun", "/usr/local/bin/bun"].first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { startFailure = "Bun isn't installed, and a dev build needs it to start Belay's engine."; return }
         launch(executable: bun, arguments: ["\(coreDir)/packages/belayd/src/main.ts"], home: home)
     }
 
@@ -263,18 +391,32 @@ final class CoreLink: ObservableObject {
     private func connect(attempt: Int) {
         let s = LineSocket()
         s.onLine = { [weak self] line in Task { @MainActor in self?.handle(line) } }
-        s.onClose = { [weak self] in Task { @MainActor in self?.state = .off; self?.signingIn = nil } }
+        s.onClose = { [weak self] in Task { @MainActor in self?.state = .off; self?.signingIn = nil; self?.insightLoading = [] } }
         if s.open(path: socketPath) {
             socket = s
             state = .ready
+            startFailure = nil
             refresh()
             request("crew.list")
             request("workspace.list")
+            request("agents.custom.list")
+            request("accounts.list")
+            setAgentLimit(AppSettings.shared.agentLimit)
         } else if attempt < 20 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.connect(attempt: attempt + 1) }
         } else {
             state = .off
+            startFailure = "Belay's engine started but didn't answer."
         }
+    }
+
+    /// Try to start the core again (the Retry button).
+    func retry() {
+        startFailure = nil
+        process?.terminate()
+        process = nil
+        state = .off
+        startIfRequested()
     }
 
     // MARK: requests
@@ -290,6 +432,16 @@ final class CoreLink: ObservableObject {
 
     func refresh() {
         request("engines.list")
+    }
+
+    /// Ask belayd to ask the agent's own CLI for its models, modes and usage. The core keeps an answer for 30 s; `refresh` asks again.
+    /// It never reaches a model and never opens a credential file (docs/agent-integration.md §8).
+    func loadInsight(_ id: String, refresh: Bool = false) {
+        guard state == .ready, !insightLoading.contains(id) else { return }
+        insightLoading.insert(id)
+        request("engines.insight", ["id": id, "refresh": refresh])
+        // A probe that never answers must not leave the page spinning.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.insightLoading.remove(id) }
     }
 
     /// Ask the core what signing in takes, open the vendor's own command in a visible Terminal window, and let the core
@@ -314,11 +466,62 @@ final class CoreLink: ObservableObject {
 
     func listWorkspaces() { request("workspace.list") }
     func addProject(path: String) { request("workspace.project.add", ["path": path]) }
-    func createWorkspace(project: String, title: String, buddy: String, base: String?) {
-        var d: [String: Any] = ["projectId": project, "title": title, "buddy": buddy]
+    func createWorkspace(project: String, title: String, buddy: String, base: String?, local: Bool = false) {
+        var d: [String: Any] = ["projectId": project, "title": title, "buddy": buddy, "local": local]
         if let base { d["base"] = base }
         request("workspace.create", d)
     }
+    // MARK: agents (the core runs them; these only ask)
+
+    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil) {
+        var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text]
+        if let model { d["model"] = model }
+        if let mode { d["mode"] = mode }
+        if let effort { d["effort"] = effort }
+        if let account { d["account"] = account }
+        request("agent.send", d)
+    }
+    /// The saved conversation of a thread (a workspace's id or a buddy's), so it is there after a restart.
+    func agentHistory(_ thread: String) { request("agent.history", ["workspaceId": thread]) }
+    func setAgentLimit(_ n: Int) { request("agent.limit", ["max": min(16, max(1, n))]) }
+
+    func addCustomAgent(name: String, command: String) {
+        customNotice = nil
+        customBusy = true
+        request("agents.custom.add", ["name": name, "command": command])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.customBusy = false }
+    }
+    func refreshCustomAgent(_ id: String) {
+        customNotice = nil
+        customBusy = true
+        request("agents.custom.refresh", ["id": id])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.customBusy = false }
+    }
+    // MARK: accounts (the core asks each agent's own CLI; these only ask)
+
+    func loadAccounts() { request("accounts.list") }
+    func loadAccountInsight(_ id: String, refresh: Bool = false) {
+        guard !accountLoading.contains(id) else { return }
+        accountLoading.insert(id)
+        request("accounts.insight", ["id": id, "refresh": refresh])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.accountLoading.remove(id) }
+    }
+    /// A new profile folder (or an existing one from `foundProfiles`), then the agent's own sign-in in a visible Terminal.
+    func addAccount(agent: String, name: String, dir: String? = nil) {
+        accountNotice = nil
+        var d: [String: Any] = ["agent": agent, "name": name]
+        if let dir { d["dir"] = dir }
+        request("accounts.add", d)
+    }
+    func signInAccount(_ id: String) { accountNotice = nil; request("accounts.signin", ["id": id]) }
+    func removeAccount(_ id: String) { request("accounts.remove", ["id": id]) }
+    func setDefaultAccount(_ id: String) { request("accounts.default", ["id": id]) }
+    func renameAccount(_ id: String, to name: String) { request("accounts.rename", ["id": id, "name": name]) }
+
+    func removeCustomAgent(_ id: String) { request("agents.custom.remove", ["id": id]) }
+    func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
+    func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
+
     func workspaceStatus(_ id: String) { request("workspace.status", ["id": id]) }
     func workspaceDiff(_ id: String) { request("workspace.diff", ["id": id]) }
     func commitWorkspace(_ id: String, message: String) { request("workspace.commit", ["id": id, "message": message]) }
@@ -357,6 +560,39 @@ final class CoreLink: ObservableObject {
                     NSApp.terminate(nil)
                 }
                 if head.type == "engines.updated", let s = signingIn, engines.first(where: { $0.id == s })?.status.auth == "signed-in" { signingIn = nil }
+            }
+        case "agent.event":
+            if let r = try? dec.decode(Reply<AgentEventData>.self, from: data) { onAgentEvent?(r.data.workspaceId, r.data.event) }
+        case "agent.refused":
+            if let r = try? dec.decode(Reply<AgentRefusedData>.self, from: data) { onAgentRefused?(r.data.workspaceId, r.data.why) }
+        case "agent.history.result":
+            if let r = try? dec.decode(Reply<HistoryData>.self, from: data) { onAgentHistory?(r.data.workspaceId, r.data.lines) }
+        case "accounts.result":
+            if let r = try? dec.decode(Reply<AccountsData>.self, from: data) {
+                accounts = r.data.accounts
+                foundProfiles = r.data.found
+                // A login that just finished: its usage is asked for again.
+                accountInsights = accountInsights.filter { k, _ in r.data.accounts.contains { $0.id == k && $0.auth == "signed-in" } }
+            }
+        case "accounts.login":
+            if let r = try? dec.decode(Reply<AccountLoginData>.self, from: data) { Self.openInTerminal(r.data.command, engine: r.data.account.id) }
+        case "accounts.insight.result":
+            if let r = try? dec.decode(Reply<AccountInsightData>.self, from: data) { accountInsights[r.data.id] = r.data.insight; accountLoading.remove(r.data.id) }
+        case "accounts.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { accountNotice = r.data.why }
+        case "agents.custom.result":
+            if let r = try? dec.decode(Reply<CustomData>.self, from: data) { customAgents = r.data.agents; customBusy = false }
+        case "agents.custom.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { customNotice = r.data.why; customBusy = false }
+        case "engines.insight.result":
+            if let r = try? dec.decode(Reply<InsightData>.self, from: data) {
+                insights[r.data.insight.id] = r.data.insight
+                insightLoading.remove(r.data.insight.id)
+                if CommandLine.arguments.contains("--insight-probe") {
+                    let i = r.data.insight
+                    print("insight-probe", i.id, i.usage.state, i.usage.windows.map { "\($0.label) \($0.percent ?? -1)" }, i.models.items.count, i.modes.count)
+                    fflush(stdout)
+                }
             }
         case "engines.signin.result":
             if let r = try? dec.decode(Reply<SignInData>.self, from: data) {
@@ -412,7 +648,7 @@ final class CoreLink: ObservableObject {
         let plain = ISO8601DateFormatter()
         let frac = ISO8601DateFormatter(); frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let date = frac.date(from: w.createdAt) ?? plain.date(from: w.createdAt) ?? Date()
-        return WorkspaceEntry(id: w.id, projectId: w.projectId, title: w.title, branch: w.branch, base: w.base, path: w.path, buddy: w.buddy, createdAt: date, archived: w.archived)
+        return WorkspaceEntry(id: w.id, projectId: w.projectId, title: w.title, branch: w.branch, base: w.base, path: w.path, buddy: w.buddy, createdAt: date, archived: w.archived, local: w.local ?? false)
     }
 
     private static func entry(_ s: WorkspaceStatusDTO) -> WorkspaceStatusEntry {

@@ -562,5 +562,52 @@ do {
     check(Pages.remove(.now, in: &first) == .day, "pages: removing the first page hands over to the next")
 }
 
+// Agents page logic: usage windows read from the agents' own CLIs, shown as percents and reset times.
+do {
+    let now = ISO8601DateFormatter().date(from: "2026-11-30T12:00:00Z")!
+    check(AgentsLogic.percent(17.4) == "17%" && AgentsLogic.percent(0.4) == "<1%" && AgentsLogic.percent(0) == "0%" && AgentsLogic.percent(nil) == "n/a", "agents: percent text")
+    check(AgentsLogic.date("2026-11-30T18:50:00.548874+00:00") != nil, "agents: six-digit fractional seconds parse")
+    check(AgentsLogic.date("2026-11-30T18:50:00Z") != nil && AgentsLogic.date("nope") == nil && AgentsLogic.date(nil) == nil, "agents: plain and bad dates")
+    check(AgentsLogic.resets("2026-11-30T12:41:00Z", now: now) == "Resets in 41 min", "agents: minutes away")
+    check(AgentsLogic.resets("2026-11-30T14:14:00Z", now: now) == "Resets in 2 h 14 min", "agents: hours away")
+    check(AgentsLogic.resets("2026-11-30T11:00:00Z", now: now) == "Reset due", "agents: a past reset is due")
+    check(AgentsLogic.resets("2026-12-02T14:00:00Z", now: now)?.hasPrefix("Resets ") == true && AgentsLogic.resets("2026-12-02T14:00:00Z", now: now)?.contains(" in ") == false, "agents: more than a day away shows the day")
+    check(AgentsLogic.resets(nil, now: now) == nil, "agents: no reset time says nothing")
+    check(AgentsLogic.level(10) == 0 && AgentsLogic.level(79.9) == 0 && AgentsLogic.level(80) == 1 && AgentsLogic.level(94) == 1 && AgentsLogic.level(95) == 2 && AgentsLogic.level(nil) == 0, "agents: bar tint steps at 80 and 95")
+    check(AgentsLogic.level(nil) == 0, "agents: no percent is the normal tint")
+    check(AgentsLogic.shortVersion("2.1.326 (Claude Code)") == "2.1.326" && AgentsLogic.shortVersion("opencode v2.4.1") == "2.4.1" && AgentsLogic.shortVersion("nope") == nil && AgentsLogic.shortVersion(nil) == nil, "agents: short versions")
+    check(AgentsLogic.providerName("opencode") == "OpenCode" && AgentsLogic.providerName("OpenAI") == "OpenAI" && AgentsLogic.providerName("groq") == "Groq", "agents: provider names")
+}
+
+// Model picker: the few models shown first, the rest behind "Show all".
+do {
+    let claude = ["default", "opus", "sonnet", "fable", "haiku", "claude-fable-5-1", "claude-sonnet-5"].map { ModelRanking.Item(id: $0, name: $0.capitalized, hasProvider: false) }
+    check(ModelRanking.featured(claude).map(\.id) == ["opus", "sonnet", "fable", "haiku", "claude-fable-5-1"], "models: an agent that ranks its own list is kept in its order, without Default")
+    check(ModelRanking.featured(claude, recent: ["claude-sonnet-5"]).first?.id == "claude-sonnet-5", "models: the one you used last comes first")
+    check(ModelRanking.featured(claude, recent: ["gone"]).count == 5 && ModelRanking.featured(claude, limit: 3).count == 3, "models: a stale recent is ignored; the limit holds")
+    let oc = ["beam-free", "claude-haiku-5-5", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-sonnet-5-5", "gemini-3.8-flash", "gemini-4-neon", "gpt-5.1-codex-mini", "gpt-5.5", "gpt-6.2-sol", "grok-4.7", "kimi-k3.1-pro", "iceman-free"].map { ModelRanking.Item(id: "opencode/\($0)", name: $0, hasProvider: true) }
+    let top = ModelRanking.featured(oc).map(\.name)
+    check(top.count == 5 && !top.contains("beam-free") && !top.contains("iceman-free") && !top.contains("gpt-5.1-codex-mini") && !top.contains("claude-haiku-5-5"), "models: free, mini and haiku tiers are not featured")
+    check(top.filter { ModelRanking.family($0) == "opus" }.count <= 2 && top.first == "claude-opus-5-5", "models: at most two per family, newest flagship first")
+    check(ModelRanking.family("claude-opus-5-5") == "opus" && ModelRanking.family("Opus 5.5") == "opus" && ModelRanking.family("gpt-6.2-sol") == "gpt", "models: family names")
+    check(ModelRanking.version("claude-opus-5-5") == 5.5 && ModelRanking.version("gpt-6.2-sol") == 6.2 && ModelRanking.version("nope") == 0, "models: version numbers")
+}
+
+// Hover labels never leave the window.
+do {
+    let win = CGSize(width: 1000, height: 700), tip = CGSize(width: 190, height: 24)
+    func inside(_ o: CGPoint) -> Bool { o.x >= 8 && o.y >= 8 && o.x + tip.width <= win.width - 8 && o.y + tip.height <= win.height - 8 }
+    let toggle = CGRect(x: 84, y: 12, width: 28, height: 28)   // the list toggle, by the window buttons: a centred label would start at x = -3
+    check(inside(TipGeometry.origin(anchor: toggle, size: tip, beside: false, in: win)), "tips: a long label under a control at the left edge stays inside")
+    check(inside(TipGeometry.origin(anchor: CGRect(x: 960, y: 12, width: 28, height: 28), size: tip, beside: false, in: win)), "tips: and at the right edge")
+    check(inside(TipGeometry.origin(anchor: CGRect(x: 500, y: 670, width: 28, height: 28), size: tip, beside: false, in: win)), "tips: at the bottom it goes above, inside")
+    let above = TipGeometry.origin(anchor: CGRect(x: 500, y: 670, width: 28, height: 28), size: tip, beside: false, in: win)
+    check(above.y + tip.height <= 670, "tips: above means above the control")
+    let rail = TipGeometry.origin(anchor: CGRect(x: 8, y: 300, width: 36, height: 36), size: tip, beside: true, in: win)
+    check(rail.x == 52 && inside(rail), "tips: beside a rail button, 8 pt to its right")
+    let far = TipGeometry.origin(anchor: CGRect(x: 950, y: 300, width: 36, height: 36), size: tip, beside: true, in: win)
+    check(inside(far) && far.x + tip.width <= 950, "tips: no room on the right, so it goes to the left of the control")
+}
+
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")
 exit(failures == 0 ? 0 : 1)
