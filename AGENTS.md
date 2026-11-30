@@ -13,6 +13,9 @@ is not started. **Start with `docs/status.md`**: what exists, what's unverified,
 | Need | Doc |
 |---|---|
 | What we're building (locked list, acceptance tests) | `docs/features-final.md` |
+| What's left to build, phase by phase (P1 to P14), with demos, prerequisites and owner decisions | `docs/roadmap.md` |
+| How Belay compares with Paradev, T3 Code, dusk bot and Claude desktop (what to build, what not to copy) | `docs/feature-matrix.md` |
+| The ticket board, done list and handoff note (start a work session here) | `docs/STATE.md` |
 | How it fits together (processes, modules, protocol, flows) | `docs/architecture.md` |
 | Stack and why | `docs/tech-stack.md` |
 | Decisions you must not silently reverse | `docs/decisions/` (ADRs) |
