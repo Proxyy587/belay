@@ -26,6 +26,8 @@ struct ChatStep: Equatable, Identifiable {
     var toolId: String? = nil
     /// running | done | failed
     var status = "done"
+    /// What the tool was given and returned (a command and its output, an edit as a diff), opened by clicking the row.
+    var detail: String? = nil
 }
 
 /// A question an agent is waiting on you for, in one conversation. Nothing runs until it is answered (ADR 0005).
@@ -229,18 +231,27 @@ final class BuddyStore: ObservableObject {
 
     /// A line into one conversation: a buddy's own chat, or one of its workspaces (the thread key is then the workspace's id).
     /// With an agent picked, the line goes to that agent in the workspace's folder and its answer streams back as events.
-    func send(thread key: String, from buddyID: String, text raw: String, pick: AgentPick? = nil) {
+    func send(thread key: String, from buddyID: String, text raw: String, pick: AgentPick? = nil, attachments: [[String: Any]] = [], shown: [String] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, buddy(buddyID) != nil else { return }
-        threads[key, default: []].append(ChatLine(from: nil, text: text))
+        threads[key, default: []].append(ChatLine(from: nil, text: shown.isEmpty ? text : text + "\n\n" + shown.map { "📎 \($0)" }.joined(separator: "\n")))
         openLine[key] = nil
         guard !isDemo else { return }
         if let pick, pick.canChat, key.hasPrefix("ws-") || buddy(key) != nil {
             agentRunning.insert(key)
-            CoreLink.shared.agentSend(workspace: key, engine: pick.engine, text: text, model: pick.model, mode: pick.mode, effort: pick.effort, account: pick.account)
+            CoreLink.shared.agentSend(workspace: key, engine: pick.engine, text: text, model: pick.model, mode: pick.mode, effort: pick.effort, account: pick.account, attachments: attachments)
         } else {
             threads[key, default: []].append(ChatLine(from: buddyID, text: "No agent is picked. Choose a model under the box (install an agent in Settings, Agents), and I'll answer."))
         }
+    }
+
+    /// Start a fresh session in this thread, or go back to an earlier one. The words on screen are replaced by the ones belayd keeps for it.
+    func useSession(_ key: String, id: String?) {
+        guard !agentRunning.contains(key) else { notice = "It is still working: stop it first."; return }
+        threads[key] = []
+        openLine[key] = nil
+        approvals[key] = nil
+        CoreLink.shared.useSession(key, id: id)
     }
 
     /// Stop the agent in this conversation. A question it was waiting on is refused, never allowed.
@@ -284,7 +295,7 @@ final class BuddyStore: ObservableObject {
         guard threads[key]?.isEmpty ?? true, !lines.isEmpty else { return }
         let who = owner(of: key)
         threads[key] = lines.map { l in
-            ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status) })
+            ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status, detail: $0.detail) })
         }
     }
 
@@ -302,12 +313,14 @@ final class BuddyStore: ObservableObject {
             if let j = threads[key]![i].steps.firstIndex(where: { $0.toolId == id }) {
                 if let t = e.title, !t.isEmpty { threads[key]![i].steps[j].label = t }
                 threads[key]![i].steps[j].status = e.status ?? "done"
+                if let d = e.detail { threads[key]![i].steps[j].detail = d }
             } else if let t = e.title, !t.isEmpty {
-                threads[key]![i].steps.append(ChatStep(label: t, toolId: id, status: e.status ?? "running"))
+                threads[key]![i].steps.append(ChatStep(label: t, toolId: id, status: e.status ?? "running", detail: e.detail))
             } else if let owner = threads[key]!.indices.reversed().first(where: { threads[key]![$0].steps.contains { $0.toolId == id } }),
                       let j = threads[key]![owner].steps.firstIndex(where: { $0.toolId == id }) {
                 // The result arrives after the next message started: it still belongs to the row that asked.
                 threads[key]![owner].steps[j].status = e.status ?? "done"
+                if let d = e.detail { threads[key]![owner].steps[j].detail = d }
             }
         case "approval":
             guard let id = e.id, let options = e.options else { return }

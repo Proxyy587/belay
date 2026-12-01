@@ -27,6 +27,7 @@ import { Terminals, terminalTools } from "./tools/terminal";
 import { Browser, browserTools } from "./tools/browser";
 import { Computer, computerTools } from "./tools/computer";
 import { gitTools } from "./tools/git";
+import { PtyClient } from "./tools/ptyclient";
 import { drain, writeAll } from "./tools/sockwrite";
 
 export interface ServerOptions {
@@ -49,6 +50,8 @@ export interface ServerOptions {
   mcpCommand?: string[];
   /** Run the agent's browser without a window (tests). */
   headlessBrowser?: boolean;
+  /** Keep shells in a separate process so they outlive this one (default off; `main.ts` turns it on). */
+  ptyd?: boolean;
 }
 
 /** This same program, started as the MCP shim: `bun main.ts --mcp` in development, `belayd --mcp` when compiled. */
@@ -60,7 +63,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, mcpCommand, headlessBrowser }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, mcpCommand, headlessBrowser, ptyd }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -140,7 +143,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const toolHost = new ToolHost(saved);
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
   const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); return w ? (w.archived ? null : w.path) : buddyHome(thread); };
-  const terminals = new Terminals({ env: deps.env });
+  const ptyClient = ptyd ? new PtyClient({ socketPath: join(state, "ptyd.sock"), command: mcpCommand ?? defaultMcpCommand() }) : null;
+  const terminals = new Terminals({ env: deps.env, pty: ptyClient?.spawner() });
+  // Shells a previous run left in the daemon come back with their output and keep running.
+  if (ptyClient) void ptyClient.list().then((rows) => terminals.adopt(rows, (tid, on) => ptyClient.pty(tid, on))).catch(() => undefined);
   const browser = new Browser({ profileDir: join(state, "browser"), headless: headlessBrowser });
   const computer = new Computer({ onChange: (thread, active) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended") });
   const toolSocket = join(state, "tools.sock");
@@ -148,7 +154,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   toolServer.start();
   const agents: AgentManager = new AgentManager({
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
-    custom, accounts, transcriptFile: join(state, "chats.json"),
+    custom, accounts, transcriptFile: join(state, "chats.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => { const w = workspaces.workspace(id); return w ? (w.archived ? null : w.path) : buddyHome(id); },
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => push("agent.event", { workspaceId, event }),
@@ -214,6 +220,16 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
         return send(s, env.id, "pong", { type: "pong" });
       }
+      case "agent.commands": return send(s, env.id, "agent.commands.result", { type: "agent.commands.result", workspaceId: req.workspaceId, items: await agents.commands(req.workspaceId) });
+      case "agent.files": return send(s, env.id, "agent.files.result", { type: "agent.files.result", workspaceId: req.workspaceId, query: req.query, items: await agents.files(req.workspaceId, req.query) });
+      case "agent.context": await agents.context(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
+      case "agent.sessions": return send(s, env.id, "agent.sessions.result", { type: "agent.sessions.result", workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
+      case "agent.session.use": {
+        const r = agents.useSession(req.workspaceId, req.sessionId);
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
+        push("agent.sessions.result", { workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
+        return push("agent.history.result", { workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
+      }
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       case "agent.limit": agents.setMax(req.max); return send(s, env.id, "pong", { type: "pong" });
       case "accounts.list": return send(s, env.id, "accounts.result", { type: "accounts.result", accounts: await accountRows(), found: accounts.found() });
@@ -275,6 +291,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return send(s, env.id, "terminal.read.result", { type: "terminal.read.result", id: req.id, text: t ? terminals.text(t, req.lines ?? 120).slice(-100_000) : "", exit: t?.exit ?? null });
       }
       case "terminal.close": terminals.close(req.id); return send(s, env.id, "pong", { type: "pong" });
+      case "terminal.open": {
+        const cwd = cwdOf(req.workspaceId);
+        if (!cwd) return refuse("there is no folder for that conversation");
+        try { terminals.open(req.workspaceId, cwd, req.name ?? "shell"); } catch (e) { return refuse(e instanceof Error ? e.message : "could not open a terminal"); }
+        return send(s, env.id, "pong", { type: "pong" });
+      }
+      case "terminal.write": { const t = terminals.get(req.id); if (t && t.exit === null) t.pty.write(req.data); return send(s, env.id, "pong", { type: "pong" }); }
       case "browser.view": {
         const info = await browser.info(req.workspaceId);
         let png: string | null = null;
@@ -400,7 +423,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       close(s) { clients.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();
-        if (s.data.buf.length > 1_000_000) return s.end();
+        if (s.data.buf.length > 16_000_000) return s.end();
         let nl: number;
         while ((nl = s.data.buf.indexOf("\n")) >= 0) {
           const line = s.data.buf.slice(0, nl);
@@ -413,6 +436,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   chmodSync(socketPath, 0o600);
   return {
     socketPath,
-    stop() { clearInterval(clock); terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearInterval(clock); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

@@ -21,6 +21,12 @@ struct ActivityPanel: View {
             VStack(alignment: .leading, spacing: 14) {
                 if core.macLeases.contains(workspace.id) { lease }
                 if !helpers.isEmpty { helperList }
+                HStack {
+                    Text("TERMINALS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                    Spacer(minLength: 0)
+                    BCIconButton(symbol: "plus", label: "New terminal in this folder", size: 24) { core.openTerminal(workspace.id) }
+                }
+                if mine.isEmpty { Text("Shells keep running if you quit Belay, and come back when you open it again.").font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
                 ForEach(mine) { TerminalCard(terminal: $0) }
                 if let b = browser { BrowserCard(view: b) { core.loadBrowser(workspace.id) } }
                 if !lines.isEmpty { feed }
@@ -34,7 +40,7 @@ struct ActivityPanel: View {
                 core.loadTerminals()
                 if core.activity[workspace.id]?.contains(where: { $0.kind == "browser" }) == true { core.loadBrowser(workspace.id) }
                 for t in core.terminals where t.workspaceId == workspace.id { core.readTerminal(t.id) }
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(nanoseconds: mine.isEmpty ? 2_000_000_000 : 800_000_000)
             }
         }
     }
@@ -99,6 +105,7 @@ struct ActivityPanel: View {
 private struct TerminalCard: View {
     let terminal: TerminalDTO
     @ObservedObject private var core = CoreLink.shared
+    @State private var line = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -115,6 +122,16 @@ private struct TerminalCard: View {
                 .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 200, alignment: .bottomLeading).clipped()
                 .padding(10)
                 .background(Color.black.opacity(0.25))
+            if terminal.exit == nil {
+                HStack(spacing: 6) {
+                    Text("$").font(BC.mono(11)).foregroundStyle(Tok.ink3)
+                    TextField("Type here and press Return", text: $line).textFieldStyle(.plain).font(BC.mono(11)).foregroundStyle(Tok.ink)
+                        .onSubmit { core.writeTerminal(terminal.id, line + "\r"); line = "" }
+                    Button { core.writeTerminal(terminal.id, "\u{03}") } label: { Text("^C").font(BC.mono(10)).foregroundStyle(Tok.ink2).padding(.horizontal, 6).frame(height: 20).background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(BC.hover)) }
+                        .buttonStyle(.plain).help("Interrupt")
+                }
+                .padding(.horizontal, 10).frame(height: 30)
+            }
         }
         .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
         .clipShape(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous))

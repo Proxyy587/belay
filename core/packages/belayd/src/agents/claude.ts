@@ -2,7 +2,7 @@
 // streaming events out, and with `--permission-prompt-tool=stdio` every tool request arrives as a `can_use_tool` control request that
 // only the user's answer settles. One process per workspace, kept between turns so the conversation continues.
 import type { AgentEvent } from "@belay/protocol";
-import type { Adapter, Proc, Sink, Spawn } from "./process";
+import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
 
 type Json = Record<string, any>;
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -42,6 +42,21 @@ export function toolTitle(name: string, input: Json, cwd = ""): string {
     default: return belayToolTitle(name, input) ?? `Used ${cap(name, 60)}`;
   }
 }
+
+/** The input of a tool call as words to open under its row: a command, an edit as a diff, or the arguments. */
+export function toolInput(name: string, input: Json): string {
+  const lines = (v: unknown, prefix: string, n = 40) => (typeof v === "string" ? v.split("\n").slice(0, n).map((l) => prefix + l).join("\n") : "");
+  switch (name) {
+    case "Bash": return cap(input.command, 3000);
+    case "Edit": return `${cap(input.file_path, 300)}\n${lines(input.old_string, "- ")}\n${lines(input.new_string, "+ ")}`;
+    case "MultiEdit": return `${cap(input.file_path, 300)}\n${(Array.isArray(input.edits) ? (input.edits as Json[]).slice(0, 6) : []).map((e) => `${lines(e.old_string, "- ", 12)}\n${lines(e.new_string, "+ ", 12)}`).join("\n···\n")}`;
+    case "Write": return `${cap(input.file_path, 300)}\n${lines(input.content, "+ ", 40)}`;
+    case "Read": case "NotebookEdit": return cap(input.file_path ?? input.notebook_path, 300);
+    default: { try { return cap(JSON.stringify(input, null, 1), 1500); } catch { return ""; } }
+  }
+}
+const resultText = (c: unknown): string =>
+  typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => (b && typeof b === "object" && (b as Json).type === "text" ? String((b as Json).text ?? "") : (b && typeof b === "object" && (b as Json).type === "image" ? "[picture]" : ""))).join("\n") : "";
 
 /** Belay's own tools read as sentences: "Started a helper: fix the tests", "Opened https://…". */
 export function belayToolTitle(name: string, input: Json): string | null {
@@ -89,7 +104,7 @@ export class ClaudeAdapter implements Adapter {
   private proc: Proc | null = null;
   private session: string | null;
   private pending = new Map<string, { resolve(v: Json): void; reject(e: Error): void }>();
-  private approvals = new Map<string, { requestId: string; input: Json }>();
+  private approvals = new Map<string, { requestId: string; input: Json; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
   private turn: { finish(e: Extract<AgentEvent, { kind: "done" }>): void } | null = null;
   private streamed = new Set<string>();
   private announced = false;
@@ -100,6 +115,9 @@ export class ClaudeAdapter implements Adapter {
   /** Set when the user stopped the turn, so whatever the CLI reports afterwards still ends it as cancelled. */
   private stopped = false;
   private n = 0;
+  /** What each tool call was given, kept until its result arrives so the row can show both. */
+  private inputs = new Map<string, string>();
+  private cmds: { name: string; description: string; hint: string | null }[] = [];
 
   constructor(private o: ClaudeOptions) {
     this.session = o.resume ?? null;
@@ -136,6 +154,12 @@ export class ClaudeAdapter implements Adapter {
     ];
     const proc = this.o.spawn([this.o.command, ...args], { cwd: this.o.cwd, env: this.o.env });
     this.proc = proc;
+    // The agent says what commands and skills it has (for the "/" menu). Asked once per process; a failure just means no menu.
+    void this.control({ subtype: "initialize" }).then((r) => {
+      const list = Array.isArray(r.commands) ? (r.commands as Json[]) : [];
+      this.cmds = list.slice(0, 600).map((c) => ({ name: cap(c.name, 120), description: cap(c.description, 400), hint: c.argumentHint ? cap(c.argumentHint, 120) : null })).filter((c) => c.name);
+      if (this.cmds.length) this.o.sink({ kind: "commands", items: this.cmds });
+    }).catch(() => undefined);
     void (async () => {
       let code = 0;
       try { for await (const line of proc.lines) this.handle(line); } catch { /* ended */ }
@@ -155,6 +179,7 @@ export class ClaudeAdapter implements Adapter {
     const sub = m.parent_tool_use_id ?? null; // work inside a sub-agent is a later phase
     switch (m.type) {
       case "system":
+        if (m.subtype === "compact_boundary") this.o.sink({ kind: "compacted" });
         if (m.subtype === "init") {
           this.session = cap(m.session_id, 200) || this.session;
           this.mode = cap(m.permissionMode, 64) || this.mode;
@@ -179,7 +204,12 @@ export class ClaudeAdapter implements Adapter {
         if (sub) break;
         const msg = m.message ?? {};
         for (const b of (Array.isArray(msg.content) ? msg.content : []) as Json[]) {
-          if (b.type === "tool_use") this.o.sink({ kind: "tool", id: cap(b.id, 200), title: toolTitle(cap(b.name, 80), b.input ?? {}, this.o.cwd), status: "running" });
+          if (b.type === "tool_use") {
+            const detail = toolInput(cap(b.name, 80), b.input ?? {});
+            this.inputs.set(cap(b.id, 200), detail);
+            if (this.inputs.size > 400) this.inputs.delete(this.inputs.keys().next().value!);
+            this.o.sink({ kind: "tool", id: cap(b.id, 200), title: toolTitle(cap(b.name, 80), b.input ?? {}, this.o.cwd), status: "running", ...(detail ? { detail } : {}) });
+          }
           // Text arrives as deltas; only a message that streamed none is shown from here, so nothing appears twice.
           else if (b.type === "text" && b.text && !this.streamed.has(String(msg.id))) this.o.sink({ kind: "text", text: cap(b.text, 100_000) });
         }
@@ -188,7 +218,14 @@ export class ClaudeAdapter implements Adapter {
       case "user": {
         if (sub) break;
         for (const b of (Array.isArray(m.message?.content) ? m.message.content : []) as Json[]) {
-          if (b.type === "tool_result") this.o.sink({ kind: "tool", id: cap(b.tool_use_id, 200), title: "", status: b.is_error ? "failed" : "done" });
+          if (b.type === "tool_result") {
+            const id = cap(b.tool_use_id, 200);
+            const out = cap(resultText(b.content), 3500).trim();
+            const input = this.inputs.get(id) ?? "";
+            this.inputs.delete(id);
+            const detail = [input, out && (input ? "\n— result —\n" + out : out)].filter(Boolean).join("\n").slice(0, 8000);
+            this.o.sink({ kind: "tool", id, title: "", status: b.is_error ? "failed" : "done", ...(detail ? { detail } : {}) });
+          }
         }
         break;
       }
@@ -214,11 +251,36 @@ export class ClaudeAdapter implements Adapter {
     }
   }
 
+  /** The agent asked you a question (its AskUserQuestion tool): each question is a card with its options, answered one after another. */
+  private question(requestId: string, input: Json) {
+    const questions = (Array.isArray(input.questions) ? (input.questions as Json[]) : []).filter((q) => q && typeof q.question === "string" && Array.isArray(q.options) && q.options.length).slice(0, 4);
+    if (!questions.length) return false;
+    this.askNext(requestId, input, { questions, i: 0, answers: {}, labels: [] });
+    return true;
+  }
+  private askNext(requestId: string, input: Json, ask: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] }) {
+    const q = ask.questions[ask.i]!;
+    const opts = (q.options as Json[]).slice(0, 7);
+    const id = `aq-${++this.n}`;
+    ask.labels = opts.map((o) => cap(o.label, 120));
+    this.approvals.set(id, { requestId, input, ask });
+    this.o.sink({
+      kind: "approval", id, title: cap(q.question, 300),
+      detail: opts.map((o) => `${cap(o.label, 120)}${o.description ? `: ${cap(o.description, 200)}` : ""}`).join("\n").slice(0, 1500) + (q.multiSelect ? "\n(Pick the main one; say more in your next message.)" : ""),
+      options: [...opts.map((o, i) => ({ id: `o${i}`, label: ask.labels[i]!, allow: true })), { id: "skip", label: "Skip the question", allow: false }],
+    });
+  }
+
   private permission(m: Json) {
     const r = m.request as Json;
     const input = (r.input && typeof r.input === "object" ? r.input : {}) as Json;
+    if (r.tool_name === "AskUserQuestion" && this.question(String(m.request_id), input)) return;
     const id = `ap-${++this.n}`;
     this.approvals.set(id, { requestId: String(m.request_id), input });
+    if (r.tool_name === "ExitPlanMode" && typeof input.plan === "string") {
+      this.o.sink({ kind: "approval", id, title: "Approve this plan?", detail: cap(input.plan, 8000), options: [{ id: "allow", label: "Approve and start", allow: true }, { id: "deny", label: "Keep planning", allow: false }] });
+      return;
+    }
     this.o.sink({
       kind: "approval", id, title: toolTitle(cap(r.tool_name, 80), input, this.o.cwd),
       detail: cap(r.description, 600) || null,
@@ -228,6 +290,21 @@ export class ClaudeAdapter implements Adapter {
 
   resolveApproval(id: string, optionId: string): boolean {
     const a = this.approvals.get(id);
+    if (a?.ask) {
+      const ask = a.ask;
+      const idx = /^o(\d)$/.exec(optionId)?.[1];
+      if (optionId !== "skip" && (idx === undefined || ask.labels[Number(idx)] === undefined)) return false;
+      this.approvals.delete(id);
+      this.o.sink({ kind: "approval.resolved", id, allowed: optionId !== "skip" });
+      if (optionId === "skip") {
+        this.write({ type: "control_response", response: { subtype: "success", request_id: a.requestId, response: { behavior: "deny", message: "The user skipped the question." } } });
+        return true;
+      }
+      ask.answers[String(ask.questions[ask.i]!.question)] = ask.labels[Number(idx)]!;
+      if (ask.i + 1 < ask.questions.length) { this.askNext(a.requestId, a.input, { ...ask, i: ask.i + 1 }); return true; }
+      this.write({ type: "control_response", response: { subtype: "success", request_id: a.requestId, response: { behavior: "allow", updatedInput: { ...a.input, answers: ask.answers } } } });
+      return true;
+    }
     if (!a || (optionId !== "allow" && optionId !== "deny")) return false;
     this.approvals.delete(id);
     const allow = optionId === "allow";
@@ -239,7 +316,26 @@ export class ClaudeAdapter implements Adapter {
     return true;
   }
 
-  async prompt(text: string, opts: { model?: string; mode?: string; effort?: string }): Promise<void> {
+  commands() { return this.cmds; }
+
+  /** How full the context window is, and what the session has cost so far. Asked of the CLI itself; nothing is estimated here. */
+  async refreshContext(): Promise<void> {
+    if (!this.proc || this.closed) return;
+    try {
+      const u = await this.control({ subtype: "get_context_usage" });
+      const cost = await this.control({ subtype: "get_session_cost" }).catch(() => ({} as Json));
+      const used = Number(u.totalTokens), max = Number(u.maxTokens);
+      if (!Number.isFinite(used) || !Number.isFinite(max) || max <= 0) return;
+      const auto = Number(u.autoCompactThreshold);
+      this.o.sink({
+        kind: "context", used: Math.round(used), max: Math.round(max), percent: Math.min(100, Math.max(0, (used / max) * 100)),
+        cost: typeof cost.text === "string" ? cap(cost.text.split("\n")[0]?.replace(/\s+/g, " ").trim(), 400) || null : null,
+        autoCompactAt: Number.isFinite(auto) && auto > 0 ? Math.round(auto) : null,
+      });
+    } catch { /* the meter is optional */ }
+  }
+
+  async prompt(text: string, opts: { model?: string; mode?: string; effort?: string; attachments?: Resolved[] }): Promise<void> {
     const end = (e: Extract<AgentEvent, { kind: "done" }>) => this.o.sink(e);
     if (this.closed) return end({ kind: "done", reason: "error", message: "This session is closed." });
     try {
@@ -257,8 +353,14 @@ export class ClaudeAdapter implements Adapter {
       if (this.announced && opts.model && opts.model !== this.model) { await this.control({ subtype: "set_model", model: opts.model }); this.model = opts.model; }
       this.stopped = false;
       const finished = new Promise<Extract<AgentEvent, { kind: "done" }>>((resolve) => { this.turn = { finish: (e) => { this.turn = null; resolve(e); } }; });
-      this.write({ type: "user", message: { role: "user", content: [{ type: "text", text }] } });
+      // Pictures go as image blocks; every attachment is also named in the text so the agent can open the file itself.
+      const att = opts.attachments ?? [];
+      const content: Json[] = att.filter((a) => a.b64 && a.mime?.startsWith("image/")).map((a) => ({ type: "image", source: { type: "base64", media_type: a.mime, data: a.b64 } }));
+      const named = att.length ? `\n\nAttached files (open them with your tools if you need them):\n${att.map((a) => `- ${a.path}`).join("\n")}` : "";
+      content.push({ type: "text", text: text + named });
+      this.write({ type: "user", message: { role: "user", content } });
       end(await finished);
+      void this.refreshContext();
     } catch (e) {
       this.turn = null;
       end({ kind: "done", reason: "error", message: e instanceof Error ? e.message : "Claude Code failed." });

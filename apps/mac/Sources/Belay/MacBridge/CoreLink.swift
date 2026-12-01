@@ -92,9 +92,23 @@ struct AgentEventDTO: Decodable, Equatable {
     let allowed: Bool?
     let reason: String?         // end | cancelled | error
     let message: String?
+    // commands (the "/" menu) and context (the meter)
+    let items: [SlashCommandDTO]?
+    let used: Int?
+    let max: Int?
+    let percent: Double?
+    let cost: String?
+    let autoCompactAt: Int?
 }
+struct SlashCommandDTO: Decodable, Equatable, Identifiable { let name: String; let description: String; let hint: String?; var id: String { name } }
+struct FileHitDTO: Decodable, Equatable, Identifiable { let path: String; let dir: Bool; var id: String { path } }
+struct SessionRowDTO: Decodable, Equatable, Identifiable { let id: String; let title: String; let at: String; let current: Bool; let engine: String }
+struct ContextDTO: Equatable { let used: Int; let max: Int; let percent: Double; let cost: String?; let autoCompactAt: Int? }
+private struct CommandsData: Decodable { let workspaceId: String; let items: [SlashCommandDTO] }
+private struct FilesData: Decodable { let workspaceId: String; let query: String; let items: [FileHitDTO] }
+private struct SessionsData: Decodable { let workspaceId: String; let sessions: [SessionRowDTO] }
 /// One saved line of a conversation, replayed after a restart.
-struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String }
+struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String; let detail: String? }
 struct TranscriptLineDTO: Decodable, Equatable { let role: String; let text: String; let steps: [TranscriptStepDTO] }
 private struct HistoryData: Decodable { let workspaceId: String; let lines: [TranscriptLineDTO] }
 
@@ -350,6 +364,11 @@ final class CoreLink: ObservableObject {
     @Published private(set) var terminals: [TerminalDTO] = []
     @Published private(set) var terminalText: [String: String] = [:]
     @Published private(set) var browserViews: [String: BrowserViewDTO] = [:]
+    /// Per thread: the "/" menu, the last "@" search, the sessions kept, and how full the context is.
+    @Published private(set) var slashCommands: [String: [SlashCommandDTO]] = [:]
+    @Published private(set) var fileHits: [String: (query: String, items: [FileHitDTO])] = [:]
+    @Published private(set) var sessions: [String: [SessionRowDTO]] = [:]
+    @Published private(set) var contexts: [String: ContextDTO] = [:]
     /// Threads that hold a Mac lease right now.
     @Published private(set) var macLeases: Set<String> = []
     /// Who made the buddy that appeared last, when a buddy made it (you are shown it, never surprised by it).
@@ -492,8 +511,15 @@ final class CoreLink: ObservableObject {
     }
     // MARK: agents (the core runs them; these only ask)
 
-    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil) {
+    func loadCommands(_ thread: String) { request("agent.commands", ["workspaceId": thread]) }
+    func searchFiles(_ thread: String, query: String) { request("agent.files", ["workspaceId": thread, "query": query]) }
+    func loadSessions(_ thread: String) { request("agent.sessions", ["workspaceId": thread]) }
+    func useSession(_ thread: String, id: String?) { request("agent.session.use", ["workspaceId": thread, "sessionId": id as Any? ?? NSNull()]) }
+    func loadContext(_ thread: String) { request("agent.context", ["workspaceId": thread]) }
+
+    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil, attachments: [[String: Any]] = []) {
         var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text]
+        if !attachments.isEmpty { d["attachments"] = attachments }
         if let model { d["model"] = model }
         if let mode { d["mode"] = mode }
         if let effort { d["effort"] = effort }
@@ -542,9 +568,15 @@ final class CoreLink: ObservableObject {
     func setToolReach(_ reach: String, on: Bool) { toolReaches[reach] = on; request("tools.config.set", ["reach": reach, "on": on]) }
     func loadTerminals() { request("terminal.list") }
     func readTerminal(_ id: String) { request("terminal.read", ["id": id, "lines": 60]) }
+    func openTerminal(_ thread: String) { request("terminal.open", ["workspaceId": thread, "name": "shell"]); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.loadTerminals() } }
+    func writeTerminal(_ id: String, _ data: String) { request("terminal.write", ["id": id, "data": data]) }
     func closeTerminal(_ id: String) { request("terminal.close", ["id": id]); terminals.removeAll { $0.id == id } }
     func loadBrowser(_ thread: String) { request("browser.view", ["workspaceId": thread]) }
-    func takeBackMac(_ thread: String) { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
+    /// End one thread's Mac lease, or every lease (nil).
+    func takeBackMac(_ thread: String?) {
+        if let thread { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
+        else { request("computer.revoke"); macLeases = [] }
+    }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
 
@@ -588,7 +620,20 @@ final class CoreLink: ObservableObject {
                 if head.type == "engines.updated", let s = signingIn, engines.first(where: { $0.id == s })?.status.auth == "signed-in" { signingIn = nil }
             }
         case "agent.event":
-            if let r = try? dec.decode(Reply<AgentEventData>.self, from: data) { onAgentEvent?(r.data.workspaceId, r.data.event) }
+            if let r = try? dec.decode(Reply<AgentEventData>.self, from: data) {
+                let e = r.data.event
+                if e.kind == "commands", let items = e.items { slashCommands[r.data.workspaceId] = items }
+                if e.kind == "context", let u = e.used, let m = e.max { contexts[r.data.workspaceId] = ContextDTO(used: u, max: m, percent: e.percent ?? 0, cost: e.cost, autoCompactAt: e.autoCompactAt) }
+                if e.kind == "compacted" { loadContext(r.data.workspaceId) }
+                if e.kind == "done" { loadSessions(r.data.workspaceId) }
+                onAgentEvent?(r.data.workspaceId, e)
+            }
+        case "agent.commands.result":
+            if let r = try? dec.decode(Reply<CommandsData>.self, from: data), !r.data.items.isEmpty { slashCommands[r.data.workspaceId] = r.data.items }
+        case "agent.files.result":
+            if let r = try? dec.decode(Reply<FilesData>.self, from: data) { fileHits[r.data.workspaceId] = (r.data.query, r.data.items) }
+        case "agent.sessions.result":
+            if let r = try? dec.decode(Reply<SessionsData>.self, from: data) { sessions[r.data.workspaceId] = r.data.sessions }
         case "tools.config.result":
             if let r = try? dec.decode(Reply<ToolsConfigData>.self, from: data) { toolReaches = r.data.reaches }
         case "tools.activity":

@@ -39,7 +39,7 @@ export interface Pty {
   kill(): void;
   exited: Promise<number>;
 }
-export type PtySpawn = (cmd: string[], o: { cwd: string; env: Record<string, string>; cols: number; rows: number }, onData: (s: string) => void) => Pty;
+export type PtySpawn = (cmd: string[], o: { cwd: string; env: Record<string, string>; cols: number; rows: number; id?: string; thread?: string; name?: string }, onData: (s: string) => void) => Pty;
 
 export const realPty: PtySpawn = (cmd, o, onData) => {
   const dec = new TextDecoder();
@@ -63,6 +63,18 @@ export class Terminals {
     return { ...e, TERM: "xterm-256color", BELAY_THREAD: thread };
   }
 
+  /** Take over shells a PTY daemon was already holding (the app was quit and opened again): same ids, names and folders, with their recent output. */
+  adopt(rows: { tid: string; thread: string; name: string; cwd: string; exit: number | null; startedAt: number; buf: string }[], attach: (tid: string, onData: (s: string) => void) => Pty) {
+    for (const r of rows) {
+      if (this.items.has(r.tid)) continue;
+      const term: Term = { id: r.tid, thread: r.thread, name: r.name, cwd: r.cwd, buf: r.buf.slice(-MAX_BUFFER), exit: r.exit, started: r.startedAt, lastData: Date.now(), pty: null as unknown as Pty };
+      term.pty = attach(r.tid, (s) => { term.buf = (term.buf + s).slice(-MAX_BUFFER); term.lastData = Date.now(); this.o.onChange?.(term); });
+      if (r.exit === null) void term.pty.exited.then((c) => { term.exit = c; this.o.onChange?.(term); });
+      this.items.set(r.tid, term);
+      const n = /^t(\d+)$/.exec(r.tid); if (n) this.n = Math.max(this.n, Number(n[1]));
+    }
+  }
+
   list(thread?: string): Term[] { return [...this.items.values()].filter((t) => !thread || t.thread === thread); }
   get(id: string): Term | undefined { return this.items.get(id); }
 
@@ -73,7 +85,7 @@ export class Terminals {
     const id = `t${++this.n}`;
     const shell = this.o.shell ?? this.o.env.SHELL ?? "/bin/zsh";
     const term: Term = { id, thread, name: (name ?? id).slice(0, 40), cwd, buf: "", exit: null, started: Date.now(), lastData: Date.now(), pty: null as unknown as Pty };
-    term.pty = (this.o.pty ?? realPty)(cmd ?? [shell, "-i"], { cwd, env: this.cleanEnv(thread), cols: 120, rows: 32 }, (s) => {
+    term.pty = (this.o.pty ?? realPty)(cmd ?? [shell, "-i"], { cwd, env: this.cleanEnv(thread), cols: 120, rows: 32, id, thread, name: term.name }, (s) => {
       term.buf = (term.buf + s).slice(-MAX_BUFFER);
       term.lastData = Date.now();
       this.o.onChange?.(term);

@@ -490,6 +490,7 @@ private struct AccountCard: View {
 /// What the agents Belay starts may reach. Each switch is a whole reach; inside one, Belay still asks before anything risky.
 struct ToolReachGroup: View {
     @ObservedObject private var core = CoreLink.shared
+    @ObservedObject private var access = MacAccess.shared
     private let items: [(key: String, title: String, detail: String)] = [
         ("helpers", "Helper agents", "An agent can start other agents in their own copies of the project and wait for them. You are asked before each helper starts."),
         ("terminal", "Terminals", "An agent can open shells and run commands in its workspace folder. Every command asks, and risky ones always do."),
@@ -503,6 +504,16 @@ struct ToolReachGroup: View {
                 SToggle(title: item.title, detail: item.detail, isOn: Binding(get: { core.toolReaches[item.key] ?? (item.key != "computer") }, set: { core.setToolReach(item.key, on: $0) }))
             }
         }
-        .onAppear { core.loadToolReaches() }
+        .onAppear { core.loadToolReaches(); access.refresh() }
+        if core.toolReaches["computer"] == true {
+            SGroup(title: "Your Mac needs two permissions", footer: "Belay only reads whether they are on. You turn them on in System Settings; Belay never presses those prompts. After turning one on, quit and reopen Belay.") {
+                SRow(title: "Accessibility", detail: access.accessibility ? "On. Clicking, typing, and Esc to take back work." : "Off. Needed to click and type, and for Esc to take the Mac back.") {
+                    if access.accessibility { Image(systemName: "checkmark.circle.fill").foregroundStyle(Tok.live) } else { chip("Open settings") { access.askAccessibility(); access.openSettings("Privacy_Accessibility") } }
+                }
+                SRow(title: "Screen Recording", detail: access.screen ? "On. The agent can see the screen." : "Off. Needed for the agent to see the screen.") {
+                    if access.screen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Tok.live) } else { chip("Open settings") { access.askScreen(); access.openSettings("Privacy_ScreenCapture") } }
+                }
+            }
+        }
     }
 }

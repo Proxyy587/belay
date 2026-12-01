@@ -3,13 +3,16 @@
 // settled only by `approve` (the user) or `stop` (which refuses them): nothing is ever allowed on a timer (ADR 0005).
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AgentEvent, AgentId, Effort, EngineId, EngineStatus } from "@belay/protocol";
+import type { AgentEvent, AgentId, Attachment, Effort, EngineId, EngineStatus, SessionRow, SlashCommand } from "@belay/protocol";
+import { chmodSync, readdirSync, statSync } from "node:fs";
+import { basename, extname, join } from "node:path";
+import { realControl, type ControlRunner } from "../engines/insight";
 import { AcpAdapter } from "./acp";
 import { ClaudeAdapter } from "./claude";
 import type { CustomAgents } from "./custom";
 import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
-import type { Adapter, Sink, Spawn } from "./process";
+import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
 import type { Reach, ToolCtx } from "../tools/host";
@@ -37,6 +40,10 @@ export interface ManagerDeps {
   maxRunning?: number;
   /** The tools lent to each agent (docs/agent-integration.md §11): the socket they call, the command that starts the MCP shim, and the activity feed. */
   tools?: { server: ToolServer; command: string[]; socketPath: string; note(thread: string, kind: Reach, title: string, detail?: string): void };
+  /** Where pasted or dropped pictures are kept (default: none, so such attachments are refused). */
+  attachDir?: string;
+  /** Asks the CLI's control protocol things without a model call (default: really spawns it). Injected by tests. */
+  control?: ControlRunner;
   /** How long a Belay card waits for you before it counts as "no" (default 10 minutes). Never "yes". */
   askTimeoutMs?: number;
 }
@@ -45,6 +52,24 @@ interface Session { engine: AgentId; account: string | null; adapter: Adapter; r
 export type Settled = "idle" | "blocked" | "timeout";
 export interface ThreadState { state: "idle" | "working" | "blocked"; /** What it is waiting for you to answer, in words. */ waiting: string | null; engine: AgentId | null }
 export interface McpSpec { name: string; command: string; args: string[]; env: Record<string, string> }
+const IMAGE_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+const MAX_IMAGE = 5_000_000;
+const MAX_FILE = 100_000_000;
+const SKIP_DIRS = new Set(["node_modules", ".git", ".build", "build", "dist", ".next", "target", "__pycache__", ".venv", "DerivedData"]);
+
+/** Fuzzy match: the letters of the query in order. Lower is better; null is no match. */
+export function fuzzyScore(path: string, query: string): number | null {
+  if (!query) return path.split("/").length * 10 + path.length / 100;
+  const p = path.toLowerCase(), q = query.toLowerCase();
+  const base = p.slice(p.lastIndexOf("/") + 1);
+  if (base.startsWith(q)) return base.length / 100;
+  if (base.includes(q)) return 1 + base.length / 100;
+  if (p.includes(q)) return 2 + p.length / 100;
+  let i = 0, gap = 0;
+  for (const ch of q) { const j = p.indexOf(ch, i); if (j < 0) return null; gap += j - i; i = j + 1; }
+  return 3 + gap / 10 + p.length / 100;
+}
+
 export type SendResult = { ok: true } | { ok: false; why: string };
 
 /** Engines that speak ACP through a subcommand, and the subcommand. Verified: opencode. The others are UNVERIFIED and not offered yet. */
@@ -63,6 +88,10 @@ export class AgentManager {
   /** Reaches you allowed for a whole chat ("Allow for this chat"). Gone when belayd restarts. */
   private grants = new Map<string, Set<string>>();
   private askN = 0;
+  private log: Record<string, (SessionRow & { account: string | null })[]> = {};
+  private lastUser = new Map<string, string>();
+  private fileCache = new Map<string, { at: number; files: string[] }>();
+  private cmdCache = new Map<string, { at: number; items: SlashCommand[] }>();
   /** Called when a chat is stopped, so a tool can let go (a computer lease, a running command). */
   onStop: (thread: string) => void = () => {};
 
@@ -70,6 +99,7 @@ export class AgentManager {
     this.spawn = d.spawn ?? realSpawn;
     this.max = d.maxRunning ?? 6;
     this.transcripts = new Transcripts(d.transcriptFile);
+    if (d.stateFile) { try { this.log = JSON.parse(readFileSync(d.stateFile.replace(/\.json$/, "") + "-log.json", "utf8")); } catch { this.log = {}; } }
     if (d.stateFile && existsSync(d.stateFile)) {
       try { this.saved = JSON.parse(readFileSync(d.stateFile, "utf8")); } catch { this.saved = {}; }
     }
@@ -81,9 +111,26 @@ export class AgentManager {
 
   running(): number { return [...this.sessions.values()].filter((s) => s.running).length; }
 
+  /** Remember that this session exists, what it was about, and when it was last used, so it can be picked later. */
+  private remember(ws: string, engine: AgentId, id: string, account: string | null) {
+    if (!this.d.stateFile) return;
+    const list = (this.log[ws] ??= []);
+    const at = new Date().toISOString();
+    const hit = list.find((x) => x.id === id);
+    if (hit) { hit.at = at; if (hit.title === "New session" && this.lastUser.get(ws)) hit.title = this.lastUser.get(ws)!; }
+    else list.unshift({ id, title: this.lastUser.get(ws) ?? "New session", at, current: false, engine, account });
+    this.log[ws] = list.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
+    try {
+      const f = this.d.stateFile.replace(/\.json$/, "") + "-log.json";
+      writeFileSync(`${f}.tmp`, JSON.stringify(this.log), { mode: 0o600 });
+      renameSync(`${f}.tmp`, f);
+    } catch { /* the list is a convenience */ }
+  }
+
   private persist(ws: string, engine: AgentId, sessionId: string | null, account: string | null = null) {
     if (!this.d.stateFile || !sessionId) return;
     this.saved[ws] = { engine, sessionId, account };
+    this.remember(ws, engine, sessionId, account);
     try {
       mkdirSync(dirname(this.d.stateFile), { recursive: true, mode: 0o700 });
       const tmp = `${this.d.stateFile}.tmp`;
@@ -92,7 +139,7 @@ export class AgentManager {
     } catch { /* a lost session id only costs the resume */ }
   }
 
-  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string }): Promise<SendResult> {
+  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[] }): Promise<SendResult> {
     const ws = req.workspaceId;
     const cwd = this.d.workspacePath(ws);
     if (!cwd || !existsSync(cwd)) return { ok: false, why: "that workspace is gone or archived" };
@@ -155,15 +202,128 @@ export class AgentManager {
       s = { engine: req.engine, account, adapter, running: false, cwd, token: tokenOf };
       this.sessions.set(ws, s);
     }
-    this.transcripts.user(ws, req.text);
+    const att = this.resolve(ws, req.attachments ?? []);
+    if (!att.ok) return { ok: false, why: att.why };
+    const shown = att.value.length ? `${req.text}\n\n${att.value.map((a) => `📎 ${a.name}`).join("\n")}` : req.text;
+    this.lastUser.set(ws, req.text.replace(/\s+/g, " ").trim().slice(0, 80));
+    this.transcripts.user(ws, shown);
     const session = s;
     if (req.mode) session.mode = req.mode;
     session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.
-    void session.adapter.prompt(req.text, { model: req.model, mode: req.mode, effort: req.effort }).finally(() => {
+    void session.adapter.prompt(req.text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {
       session.running = false;
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
     });
+    return { ok: true };
+  }
+
+  /** Check each attachment and make it ready: a path must be a real file; bytes are saved in Belay's own folder; small pictures are sent as pictures. */
+  private resolve(ws: string, atts: Attachment[]): { ok: true; value: Resolved[] } | { ok: false; why: string } {
+    const out: Resolved[] = [];
+    for (const a of atts) {
+      let path = a.path && !a.path.startsWith("/") ? join(this.d.workspacePath(ws) ?? "", a.path) : a.path;
+      const name = basename(a.name).replace(/[^\w.\- ()]/g, "_").slice(0, 120) || "file";
+      if (!path && a.data) {
+        if (!this.d.attachDir) return { ok: false, why: "pasted pictures can't be kept here" };
+        const bytes = Buffer.from(a.data, "base64");
+        if (bytes.length > 8_000_000) return { ok: false, why: `${name} is bigger than 8 MB` };
+        const dir = join(this.d.attachDir, ws);
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        path = join(dir, `${Date.now().toString(36)}-${name}`);
+        writeFileSync(path, bytes, { mode: 0o600 });
+      }
+      if (!path) return { ok: false, why: `${name} has no file` };
+      let size = 0;
+      try { const st = statSync(path); if (!st.isFile()) return { ok: false, why: `${name} is not a file` }; size = st.size; } catch { return { ok: false, why: `${name} is gone` }; }
+      if (size > MAX_FILE) return { ok: false, why: `${name} is bigger than 100 MB` };
+      const mime = IMAGE_MIME[extname(path).toLowerCase()] ?? a.mime;
+      const r: Resolved = { path, name, mime };
+      if (mime?.startsWith("image/") && size <= MAX_IMAGE) r.b64 = readFileSync(path).toString("base64");
+      out.push(r);
+    }
+    return { ok: true, value: out };
+  }
+
+  /** Files in this thread's folder that match, best first (what the "@" menu shows). Git's own list when it is a repo; else a shallow walk. */
+  async files(ws: string, query: string): Promise<{ path: string; dir: boolean }[]> {
+    const cwd = this.d.workspacePath(ws);
+    if (!cwd || !existsSync(cwd)) return [];
+    let hit = this.fileCache.get(cwd);
+    if (!hit || Date.now() - hit.at > 10_000) {
+      let files: string[] = [];
+      try {
+        const p = Bun.spawn(["git", "ls-files", "-co", "--exclude-standard"], { cwd, stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+        const text = await new Response(p.stdout).text();
+        if ((await p.exited) === 0) files = text.split("\n").filter(Boolean).slice(0, 20_000);
+      } catch { /* not git */ }
+      if (!files.length) {
+        const walk = (dir: string, rel: string, depth: number) => {
+          if (depth > 4 || files.length > 5000) return;
+          let names: import("node:fs").Dirent[] = [];
+          try { names = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+          for (const e of names) {
+            if (e.name.startsWith(".") && e.name !== ".github") continue;
+            if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(join(dir, e.name), `${rel}${e.name}/`, depth + 1); }
+            else files.push(rel + e.name);
+          }
+        };
+        walk(cwd, "", 0);
+      }
+      hit = { at: Date.now(), files };
+      this.fileCache.set(cwd, hit);
+    }
+    const dirs = new Set<string>();
+    for (const f of hit.files) { const i = f.lastIndexOf("/"); if (i > 0) { let d = f.slice(0, i); while (d && !dirs.has(d)) { dirs.add(d); const j = d.lastIndexOf("/"); d = j > 0 ? d.slice(0, j) : ""; } } }
+    const scored: { path: string; dir: boolean; s: number }[] = [];
+    for (const f of hit.files) { const s = fuzzyScore(f, query); if (s !== null) scored.push({ path: f, dir: false, s }); }
+    for (const d of dirs) { const s = fuzzyScore(d, query); if (s !== null) scored.push({ path: d + "/", dir: true, s: s + 0.5 }); }
+    return scored.sort((a, b) => a.s - b.s).slice(0, 30).map(({ path, dir }) => ({ path, dir }));
+  }
+
+  /** The "/" menu: what the agent in this thread's folder answers to. Asked of Claude Code itself (no model call); other agents list none. */
+  async commands(ws: string): Promise<SlashCommand[]> {
+    const live = this.sessions.get(ws)?.adapter.commands?.();
+    if (live?.length) return live;
+    const cwd = this.d.workspacePath(ws);
+    if (!cwd || !existsSync(cwd)) return [];
+    const hit = this.cmdCache.get(cwd);
+    if (hit && Date.now() - hit.at < 60_000) return hit.items;
+    const status = await this.d.engine("claude").catch(() => null);
+    if (!status?.installed || !status.path || status.auth === "signed-out") return [];
+    const dir = status.path.slice(0, status.path.lastIndexOf("/"));
+    const env = { ...subscriptionEnv(this.d.env), PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
+    const got = await (this.d.control ?? realControl)(
+      [status.path, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}', "--no-session-persistence"],
+      [{ id: "i", body: { subtype: "initialize" } }], { cwd, env, timeoutMs: 15_000 });
+    const raw = (got?.get("i") as { commands?: { name?: string; description?: string; argumentHint?: string }[] } | undefined)?.commands ?? [];
+    const items = raw.slice(0, 600).flatMap((c) => (c.name ? [{ name: c.name.slice(0, 120), description: (c.description ?? "").slice(0, 400), hint: c.argumentHint ? c.argumentHint.slice(0, 120) : null }] : []));
+    this.cmdCache.set(cwd, { at: Date.now(), items });
+    return items;
+  }
+
+  /** The context meter, now. */
+  async context(ws: string) { await this.sessions.get(ws)?.adapter.refreshContext?.(); }
+
+  /** This thread's sessions, newest first, with the one in use marked. */
+  sessionsOf(ws: string): SessionRow[] {
+    const cur = this.saved[ws]?.sessionId;
+    return (this.log[ws] ?? []).map(({ account: _a, ...r }) => ({ ...r, current: r.id === cur }));
+  }
+
+  /** Switch to an earlier session (its words come back), or with null start a fresh one. Refused while a turn runs. */
+  useSession(ws: string, id: string | null): SendResult {
+    const s = this.sessions.get(ws);
+    if (s?.running) return { ok: false, why: "it is still working: stop it first" };
+    const entry = id ? (this.log[ws] ?? []).find((x) => x.id === id) : null;
+    if (id && !entry) return { ok: false, why: "that session is gone" };
+    const from = this.saved[ws]?.sessionId ?? null;
+    if (s) this.drop(ws, s);
+    if (entry) this.saved[ws] = { engine: entry.engine as AgentId, sessionId: entry.id, account: entry.account };
+    else delete this.saved[ws];
+    this.transcripts.switchSession(ws, from, id);
+    this.lastUser.delete(ws);
+    if (this.d.stateFile) { try { writeFileSync(this.d.stateFile, JSON.stringify(this.saved), { mode: 0o600 }); } catch { /* resume is a convenience */ } }
     return { ok: true };
   }
 
