@@ -12,6 +12,9 @@ import { Transcripts } from "./transcript";
 import type { Adapter, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
+import type { Reach, ToolCtx } from "../tools/host";
+import type { ToolServer } from "../tools/socket";
+import { TOOLS_PROMPT } from "../tools/prompt";
 
 export interface ManagerDeps {
   /** The thread's folder: a workspace's, or a buddy's own for a chat with the buddy; null when it does not exist or is archived. */
@@ -32,9 +35,16 @@ export interface ManagerDeps {
   stateFile?: string;
   /** How many turns may run at once (workspace-plan: default 6, to protect plan rate limits). */
   maxRunning?: number;
+  /** The tools lent to each agent (docs/agent-integration.md §11): the socket they call, the command that starts the MCP shim, and the activity feed. */
+  tools?: { server: ToolServer; command: string[]; socketPath: string; note(thread: string, kind: Reach, title: string, detail?: string): void };
+  /** How long a Belay card waits for you before it counts as "no" (default 10 minutes). Never "yes". */
+  askTimeoutMs?: number;
 }
 
-interface Session { engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string }
+interface Session { engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string }
+export type Settled = "idle" | "blocked" | "timeout";
+export interface ThreadState { state: "idle" | "working" | "blocked"; /** What it is waiting for you to answer, in words. */ waiting: string | null; engine: AgentId | null }
+export interface McpSpec { name: string; command: string; args: string[]; env: Record<string, string> }
 export type SendResult = { ok: true } | { ok: false; why: string };
 
 /** Engines that speak ACP through a subcommand, and the subcommand. Verified: opencode. The others are UNVERIFIED and not offered yet. */
@@ -46,6 +56,15 @@ export class AgentManager {
   readonly transcripts: Transcripts;
   private spawn: Spawn;
   private max: number;
+  /** Cards Belay itself raised for a tool (not the agent's own permission request), by approval id. */
+  private brokered = new Map<string, { thread: string; title: string; resolve(allowed: boolean, optionId: string): void }>();
+  /** The agent's own questions waiting on you, per thread, so "blocked" can be told from "working". */
+  private asking = new Map<string, Map<string, string>>();
+  /** Reaches you allowed for a whole chat ("Allow for this chat"). Gone when belayd restarts. */
+  private grants = new Map<string, Set<string>>();
+  private askN = 0;
+  /** Called when a chat is stopped, so a tool can let go (a computer lease, a running command). */
+  onStop: (thread: string) => void = () => {};
 
   constructor(private d: ManagerDeps) {
     this.spawn = d.spawn ?? realSpawn;
@@ -101,30 +120,44 @@ export class AgentManager {
       accountEnv = e.value;
     }
     // A new login is a new session: its history is not the other account's (Claude Code keeps conversations per config folder).
-    if (s && (s.engine !== req.engine || s.account !== account)) { s.adapter.close(); this.sessions.delete(ws); s = undefined; }
+    let tokenOf: string | undefined;
+    if (s && (s.engine !== req.engine || s.account !== account)) { this.drop(ws, s); s = undefined; }
     if (!s) {
       const sink: Sink = (e) => {
+        if (e.kind === "approval") this.track(ws).set(e.id, e.title);
+        if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
         this.transcripts.event(ws, e);
         this.d.push(ws, e);
       };
+      let mcp: McpSpec | undefined;
+      if (this.d.tools) {
+        const t = this.d.tools;
+        const token = t.server.issue((): ToolCtx => ({
+          thread: ws, engine: req.engine, mode: this.sessions.get(ws)?.mode,
+          ask: (q) => this.ask(ws, q), note: (k, title, detail) => t.note(ws, k, title, detail),
+        }));
+        tokenOf = token;
+        mcp = { name: "belay", command: t.command[0]!, args: [...t.command.slice(1), "--mcp"], env: { BELAY_TOOL_TOKEN: token, BELAY_TOOLS_SOCKET: t.socketPath } };
+      }
       const resume = this.saved[ws]?.engine === req.engine && (this.saved[ws]!.account ?? null) === account ? this.saved[ws]!.sessionId : null;
       let adapter: Adapter;
       if (custom) {
-        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume });
+        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp });
       } else {
         const path = status!.path!;
         const dir = path.slice(0, path.lastIndexOf("/"));
         const env = { ...subscriptionEnv(this.d.env), ...accountEnv, PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
         adapter = req.engine === "claude"
-          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort })
-          : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume });
+          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, prompt: mcp ? TOOLS_PROMPT : undefined })
+          : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp });
       }
-      s = { engine: req.engine, account, adapter, running: false, cwd };
+      s = { engine: req.engine, account, adapter, running: false, cwd, token: tokenOf };
       this.sessions.set(ws, s);
     }
     this.transcripts.user(ws, req.text);
     const session = s;
+    if (req.mode) session.mode = req.mode;
     session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(req.text, { model: req.model, mode: req.mode, effort: req.effort }).finally(() => {
@@ -134,7 +167,22 @@ export class AgentManager {
     return { ok: true };
   }
 
+  private track(ws: string): Map<string, string> {
+    let m = this.asking.get(ws);
+    if (!m) this.asking.set(ws, (m = new Map()));
+    return m;
+  }
+
+  private drop(ws: string, s: Session) {
+    if (s.token) this.d.tools?.server.revoke(s.token);
+    s.adapter.close();
+    this.sessions.delete(ws);
+  }
+
   stop(ws: string): boolean {
+    // Every card Belay itself raised for this chat is refused first: stopping never leaves a tool hanging, and never allows one.
+    for (const [id, b] of [...this.brokered]) if (b.thread === ws) { this.brokered.delete(id); b.resolve(false, "deny"); }
+    this.onStop(ws);
     const s = this.sessions.get(ws);
     if (!s?.running) return false;
     s.adapter.cancel();
@@ -142,12 +190,75 @@ export class AgentManager {
   }
 
   approve(ws: string, approvalId: string, optionId: string): boolean {
+    const b = this.brokered.get(approvalId);
+    if (b && b.thread === ws) {
+      this.brokered.delete(approvalId);
+      b.resolve(optionId !== "deny", optionId);
+      return true;
+    }
     return this.sessions.get(ws)?.adapter.resolveApproval(approvalId, optionId) ?? false;
+  }
+
+  /** A card raised by a Belay tool. Resolves true only when you chose to allow it; stop, a timeout or "Don't allow" resolve false. */
+  ask(ws: string, q: { title: string; detail?: string; grant?: string; always?: boolean }): Promise<boolean> {
+    if (q.grant && !q.always && this.grants.get(ws)?.has(q.grant)) return Promise.resolve(true);
+    const id = `bt-${++this.askN}`;
+    const options = [
+      { id: "once", label: "Allow", allow: true },
+      ...(q.grant && !q.always ? [{ id: "chat", label: "Allow for this chat", allow: true }] : []),
+      { id: "deny", label: "Don't allow", allow: false },
+    ];
+    return new Promise<boolean>((resolve) => {
+      let done = false;
+      const finish = (allowed: boolean, optionId: string) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.asking.get(ws)?.delete(id);
+        if (allowed && optionId === "chat" && q.grant) { let g = this.grants.get(ws); if (!g) this.grants.set(ws, (g = new Set())); g.add(q.grant); }
+        this.d.push(ws, { kind: "approval.resolved", id, allowed });
+        resolve(allowed);
+      };
+      const timer = setTimeout(() => { this.brokered.delete(id); finish(false, "deny"); }, this.d.askTimeoutMs ?? 600_000);
+      timer.unref?.();
+      this.brokered.set(id, { thread: ws, title: q.title, resolve: finish });
+      this.track(ws).set(id, q.title);
+      this.d.push(ws, { kind: "approval", id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options });
+    });
+  }
+
+  /** Forget what you allowed for a whole chat. */
+  revokeGrants(ws: string) { this.grants.delete(ws); }
+
+  /** Where a thread stands: working, waiting for your answer, or idle. */
+  state(ws: string): ThreadState {
+    const s = this.sessions.get(ws);
+    const q = this.asking.get(ws);
+    const waiting = q && q.size ? [...q.values()][0]! : null;
+    return { state: waiting ? "blocked" : s?.running ? "working" : "idle", waiting, engine: s?.engine ?? null };
+  }
+
+  /** The agent's last answer in this thread (what a coordinator reads when a helper finishes). */
+  lastReply(ws: string, max = 6000): string {
+    const lines = this.transcripts.lines(ws);
+    for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.role === "agent" && lines[i]!.text.trim()) return lines[i]!.text.slice(-max);
+    return "";
+  }
+
+  /** Wait until the thread has finished its turn or is waiting for you. Never answers the question for you. */
+  async settled(ws: string, timeoutMs: number, signal?: AbortSignal): Promise<Settled> {
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+      const st = this.state(ws).state;
+      if (st !== "working") return st;
+      if (Date.now() >= end || signal?.aborted) return "timeout";
+      await new Promise((r) => setTimeout(r, 100));
+    }
   }
 
   /** Close every session (belayd is quitting). A waiting approval is refused by the adapter. */
   closeAll() {
-    for (const s of this.sessions.values()) { try { s.adapter.cancel(); } catch { /* closing */ } s.adapter.close(); }
-    this.sessions.clear();
+    for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
+    for (const [ws, s] of [...this.sessions]) { try { s.adapter.cancel(); } catch { /* closing */ } this.drop(ws, s); }
   }
 }

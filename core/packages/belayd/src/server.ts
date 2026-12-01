@@ -19,7 +19,14 @@ import type { AccountAgent, AccountRow } from "@belay/protocol";
 import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
-import { mkdirSync as mkdirp } from "node:fs";
+import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
+import { ToolHost, REACHES, type Reach } from "./tools/host";
+import { ToolServer } from "./tools/socket";
+import { helperTools } from "./tools/helpers";
+import { Terminals, terminalTools } from "./tools/terminal";
+import { Browser, browserTools } from "./tools/browser";
+import { Computer, computerTools } from "./tools/computer";
+import { gitTools } from "./tools/git";
 
 export interface ServerOptions {
   socketPath: string;
@@ -37,12 +44,22 @@ export interface ServerOptions {
   spawn?: Spawn;
   /** How many agent turns may run at once (default 6). */
   maxAgents?: number;
+  /** The command that starts the MCP shim for an agent (default: this program with --mcp). Tests inject a harmless one. */
+  mcpCommand?: string[];
+  /** Run the agent's browser without a window (tests). */
+  headlessBrowser?: boolean;
+}
+
+/** This same program, started as the MCP shim: `bun main.ts --mcp` in development, `belayd --mcp` when compiled. */
+export function defaultMcpCommand(): string[] {
+  const exe = process.execPath;
+  return /(^|\/)bun$/.test(exe) ? [exe, Bun.main] : [exe];
 }
 
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, mcpCommand, headlessBrowser }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -115,7 +132,21 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const pushAccounts = async () => push("accounts.result", { accounts: await accountRows(), found: accounts.found() });
   const accountInsightCache = new Map<string, { at: number; insight: EngineInsight }>();
   const accountWatch = new Map<string, AbortController>();
-  const agents = new AgentManager({
+  // The tools lent to agents (docs/agent-integration.md §11). Which reaches are on is remembered; the computer is off until you turn it on.
+  const toolsFile = join(state, "tools.json");
+  let saved: Partial<Record<Reach, boolean>> = {};
+  try { saved = JSON.parse(readFileSync(toolsFile, "utf8")); } catch { /* defaults */ }
+  const toolHost = new ToolHost(saved);
+  const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
+  const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); return w ? (w.archived ? null : w.path) : buddyHome(thread); };
+  const terminals = new Terminals({ env: deps.env });
+  const browser = new Browser({ profileDir: join(state, "browser"), headless: headlessBrowser });
+  const computer = new Computer({ onChange: (thread, active) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended") });
+  const toolSocket = join(state, "tools.sock");
+  const toolServer = new ToolServer(toolSocket, toolHost);
+  toolServer.start();
+  const agents: AgentManager = new AgentManager({
+    tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
     custom, accounts, transcriptFile: join(state, "chats.json"),
     workspacePath: (id) => { const w = workspaces.workspace(id); return w ? (w.archived ? null : w.path) : buddyHome(id); },
     engine: async (id) => (await row(id)).status,
@@ -123,6 +154,14 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
     stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
   });
+  agents.onStop = (thread) => computer.revoke(thread);
+  toolHost.add(
+    ...helperTools({ agents, workspaces }),
+    ...terminalTools({ terminals, cwdOf }),
+    ...browserTools({ browser }),
+    ...computerTools({ computer }),
+    ...gitTools({ workspaces }),
+  );
   const roster = () => ({ buddies: registry.buddies, states: Object.fromEntries(registry.buddies.map((b) => [b.id, "idle"])), notes: talk.notes() });
   const world = async (): Promise<M.World> => ({ engineReady: (await rows()).some((r) => r.status.auth === "signed-in"), tradingEnabled: false, now: new Date() });
   const put = (t: Task) => {
@@ -222,6 +261,26 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return push("agents.custom.result", { agents: custom.list() });
       }
       case "agents.custom.remove": custom.remove(req.id); return push("agents.custom.result", { agents: custom.list() });
+      case "tools.config.get": return send(s, env.id, "tools.config.result", { type: "tools.config.result", reaches: toolHost.enabled() });
+      case "tools.config.set": {
+        toolHost.setEnabled(req.reach, req.on);
+        try { writeFileSync(toolsFile, JSON.stringify(toolHost.enabled()), { mode: 0o600 }); } catch { /* not remembered */ }
+        if (!req.on && req.reach === "computer") computer.revoke();
+        return push("tools.config.result", { reaches: toolHost.enabled() });
+      }
+      case "terminal.list": return send(s, env.id, "terminal.list.result", { type: "terminal.list.result", terminals: terminals.list(req.workspaceId).map((t) => ({ id: t.id, workspaceId: t.thread, name: t.name, cwd: t.cwd, exit: t.exit })) });
+      case "terminal.read": {
+        const t = terminals.get(req.id);
+        return send(s, env.id, "terminal.read.result", { type: "terminal.read.result", id: req.id, text: t ? terminals.text(t, req.lines ?? 120).slice(-100_000) : "", exit: t?.exit ?? null });
+      }
+      case "terminal.close": terminals.close(req.id); return send(s, env.id, "pong", { type: "pong" });
+      case "browser.view": {
+        const info = await browser.info(req.workspaceId);
+        let png: string | null = null;
+        if (info) { try { png = await browser.screenshot(await browser.tab(req.workspaceId)); } catch { /* no picture */ } }
+        return send(s, env.id, "browser.view.result", { type: "browser.view.result", workspaceId: req.workspaceId, url: info?.url ?? null, title: info?.title ?? null, png });
+      }
+      case "computer.revoke": computer.revoke(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.stop": agents.stop(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.approve":
         if (!agents.approve(req.workspaceId, req.approvalId, req.optionId)) return push("agent.refused", { workspaceId: req.workspaceId, why: "that question is no longer waiting" });
@@ -309,6 +368,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "workspace.archive": {
         const r = await workspaces.archive(req.id, req.removeWorktree);
         if (!r.ok) return refuse(r.why);
+        terminals.closeThread(req.id); void browser.closeTab(req.id); computer.revoke(req.id);
         send(s, env.id, "workspace.archive.result", { type: "workspace.archive.result", workspace: r.value });
         return push("workspace.updated", { workspace: r.value });
       }
@@ -351,6 +411,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   chmodSync(socketPath, 0o600);
   return {
     socketPath,
-    stop() { clearInterval(clock); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearInterval(clock); terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

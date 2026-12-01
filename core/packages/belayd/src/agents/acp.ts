@@ -15,6 +15,8 @@ export interface AcpOptions {
   spawn: Spawn;
   sink: Sink;
   resume?: string | null;
+  /** Belay's own tools as an MCP server (stdio), when the user has them on. */
+  mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
 }
 
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -126,7 +128,8 @@ export class AcpAdapter implements Adapter {
       void this.read(proc);
       const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
       this.init = init;
-      const params = { cwd: this.o.cwd, mcpServers: [] };
+      const m = this.o.mcp;
+      const params = { cwd: this.o.cwd, mcpServers: m ? [{ name: m.name, command: m.command, args: m.args, env: Object.entries(m.env).map(([name, value]) => ({ name, value })) }] : [] };
       const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume);
       let res: Json | null = null;
       if (this.session && canResume) {
