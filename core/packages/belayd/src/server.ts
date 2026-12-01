@@ -148,7 +148,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   toolServer.start();
   const agents: AgentManager = new AgentManager({
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
-    custom, accounts, transcriptFile: join(state, "chats.json"),
+    custom, accounts, transcriptFile: join(state, "chats.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => { const w = workspaces.workspace(id); return w ? (w.archived ? null : w.path) : buddyHome(id); },
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => push("agent.event", { workspaceId, event }),
@@ -213,6 +213,16 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const r = await agents.send(req);
         if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
         return send(s, env.id, "pong", { type: "pong" });
+      }
+      case "agent.commands": return send(s, env.id, "agent.commands.result", { type: "agent.commands.result", workspaceId: req.workspaceId, items: await agents.commands(req.workspaceId) });
+      case "agent.files": return send(s, env.id, "agent.files.result", { type: "agent.files.result", workspaceId: req.workspaceId, query: req.query, items: await agents.files(req.workspaceId, req.query) });
+      case "agent.context": await agents.context(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
+      case "agent.sessions": return send(s, env.id, "agent.sessions.result", { type: "agent.sessions.result", workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
+      case "agent.session.use": {
+        const r = agents.useSession(req.workspaceId, req.sessionId);
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
+        push("agent.sessions.result", { workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
+        return push("agent.history.result", { workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       }
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       case "agent.limit": agents.setMax(req.max); return send(s, env.id, "pong", { type: "pong" });
@@ -400,7 +410,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       close(s) { clients.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();
-        if (s.data.buf.length > 1_000_000) return s.end();
+        if (s.data.buf.length > 16_000_000) return s.end();
         let nl: number;
         while ((nl = s.data.buf.indexOf("\n")) >= 0) {
           const line = s.data.buf.slice(0, nl);

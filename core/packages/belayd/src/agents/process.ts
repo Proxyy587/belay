@@ -36,10 +36,16 @@ export const realSpawn: Spawn = (cmd, { cwd, env }) => {
 /** What every engine adapter offers the manager. An adapter never throws from `prompt`: it ends the turn with a `done` event. */
 import type { AgentEvent } from "@belay/protocol";
 export type Sink = (e: AgentEvent) => void;
+/** An attachment ready to send: where it is, what it is, and for a picture its bytes. */
+export interface Resolved { path: string; name: string; mime?: string; b64?: string }
 export interface Adapter {
   /** The agent's own session id once it has one, so a later run can resume it. */
   sessionId(): string | null;
-  prompt(text: string, opts: { model?: string; mode?: string; effort?: string }): Promise<void>;
+  prompt(text: string, opts: { model?: string; mode?: string; effort?: string; attachments?: Resolved[] }): Promise<void>;
+  /** Ask the agent how full its context is and tell the sink (Claude Code only). */
+  refreshContext?(): Promise<void>;
+  /** The commands and skills it knows, once it has said (Claude Code only). */
+  commands?(): { name: string; description: string; hint: string | null }[];
   cancel(): void;
   /** Answer an approval card. False: no such approval is waiting. */
   resolveApproval(id: string, optionId: string): boolean;

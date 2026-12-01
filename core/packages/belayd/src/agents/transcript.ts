@@ -24,6 +24,14 @@ export class Transcripts {
 
   lines(key: string): TranscriptLine[] { return this.threads.get(key) ?? []; }
 
+  /** Move a thread from one session's words to another's (or to an empty page). The words of the session left are kept under its id. */
+  switchSession(key: string, from: string | null, to: string | null) {
+    if (from) this.threads.set(`${key}~${from}`, [...this.lines(key)]);
+    this.threads.set(key, to ? [...(this.threads.get(`${key}~${to}`) ?? [])] : []);
+    this.open.delete(key);
+    this.save();
+  }
+
   /** What you said. */
   user(key: string, text: string) {
     this.open.delete(key);

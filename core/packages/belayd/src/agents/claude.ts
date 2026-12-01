@@ -2,7 +2,7 @@
 // streaming events out, and with `--permission-prompt-tool=stdio` every tool request arrives as a `can_use_tool` control request that
 // only the user's answer settles. One process per workspace, kept between turns so the conversation continues.
 import type { AgentEvent } from "@belay/protocol";
-import type { Adapter, Proc, Sink, Spawn } from "./process";
+import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
 
 type Json = Record<string, any>;
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -100,6 +100,7 @@ export class ClaudeAdapter implements Adapter {
   /** Set when the user stopped the turn, so whatever the CLI reports afterwards still ends it as cancelled. */
   private stopped = false;
   private n = 0;
+  private cmds: { name: string; description: string; hint: string | null }[] = [];
 
   constructor(private o: ClaudeOptions) {
     this.session = o.resume ?? null;
@@ -136,6 +137,12 @@ export class ClaudeAdapter implements Adapter {
     ];
     const proc = this.o.spawn([this.o.command, ...args], { cwd: this.o.cwd, env: this.o.env });
     this.proc = proc;
+    // The agent says what commands and skills it has (for the "/" menu). Asked once per process; a failure just means no menu.
+    void this.control({ subtype: "initialize" }).then((r) => {
+      const list = Array.isArray(r.commands) ? (r.commands as Json[]) : [];
+      this.cmds = list.slice(0, 600).map((c) => ({ name: cap(c.name, 120), description: cap(c.description, 400), hint: c.argumentHint ? cap(c.argumentHint, 120) : null })).filter((c) => c.name);
+      if (this.cmds.length) this.o.sink({ kind: "commands", items: this.cmds });
+    }).catch(() => undefined);
     void (async () => {
       let code = 0;
       try { for await (const line of proc.lines) this.handle(line); } catch { /* ended */ }
@@ -155,6 +162,7 @@ export class ClaudeAdapter implements Adapter {
     const sub = m.parent_tool_use_id ?? null; // work inside a sub-agent is a later phase
     switch (m.type) {
       case "system":
+        if (m.subtype === "compact_boundary") this.o.sink({ kind: "compacted" });
         if (m.subtype === "init") {
           this.session = cap(m.session_id, 200) || this.session;
           this.mode = cap(m.permissionMode, 64) || this.mode;
@@ -239,7 +247,26 @@ export class ClaudeAdapter implements Adapter {
     return true;
   }
 
-  async prompt(text: string, opts: { model?: string; mode?: string; effort?: string }): Promise<void> {
+  commands() { return this.cmds; }
+
+  /** How full the context window is, and what the session has cost so far. Asked of the CLI itself; nothing is estimated here. */
+  async refreshContext(): Promise<void> {
+    if (!this.proc || this.closed) return;
+    try {
+      const u = await this.control({ subtype: "get_context_usage" });
+      const cost = await this.control({ subtype: "get_session_cost" }).catch(() => ({} as Json));
+      const used = Number(u.totalTokens), max = Number(u.maxTokens);
+      if (!Number.isFinite(used) || !Number.isFinite(max) || max <= 0) return;
+      const auto = Number(u.autoCompactThreshold);
+      this.o.sink({
+        kind: "context", used: Math.round(used), max: Math.round(max), percent: Math.min(100, Math.max(0, (used / max) * 100)),
+        cost: typeof cost.text === "string" ? cap(cost.text.split("\n")[0]?.replace(/\s+/g, " ").trim(), 400) || null : null,
+        autoCompactAt: Number.isFinite(auto) && auto > 0 ? Math.round(auto) : null,
+      });
+    } catch { /* the meter is optional */ }
+  }
+
+  async prompt(text: string, opts: { model?: string; mode?: string; effort?: string; attachments?: Resolved[] }): Promise<void> {
     const end = (e: Extract<AgentEvent, { kind: "done" }>) => this.o.sink(e);
     if (this.closed) return end({ kind: "done", reason: "error", message: "This session is closed." });
     try {
@@ -257,8 +284,14 @@ export class ClaudeAdapter implements Adapter {
       if (this.announced && opts.model && opts.model !== this.model) { await this.control({ subtype: "set_model", model: opts.model }); this.model = opts.model; }
       this.stopped = false;
       const finished = new Promise<Extract<AgentEvent, { kind: "done" }>>((resolve) => { this.turn = { finish: (e) => { this.turn = null; resolve(e); } }; });
-      this.write({ type: "user", message: { role: "user", content: [{ type: "text", text }] } });
+      // Pictures go as image blocks; every attachment is also named in the text so the agent can open the file itself.
+      const att = opts.attachments ?? [];
+      const content: Json[] = att.filter((a) => a.b64 && a.mime?.startsWith("image/")).map((a) => ({ type: "image", source: { type: "base64", media_type: a.mime, data: a.b64 } }));
+      const named = att.length ? `\n\nAttached files (open them with your tools if you need them):\n${att.map((a) => `- ${a.path}`).join("\n")}` : "";
+      content.push({ type: "text", text: text + named });
+      this.write({ type: "user", message: { role: "user", content } });
       end(await finished);
+      void this.refreshContext();
     } catch (e) {
       this.turn = null;
       end({ kind: "done", reason: "error", message: e instanceof Error ? e.message : "Claude Code failed." });

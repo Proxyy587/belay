@@ -9,6 +9,20 @@ export const ThreadKey = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
 export const Effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
 export type Effort = z.infer<typeof Effort>;
 
+export const SlashCommand = z.object({ name: z.string().max(120), description: z.string().max(400), hint: z.string().max(120).nullable() });
+export type SlashCommand = z.infer<typeof SlashCommand>;
+/** A file or picture sent with a message: a path on this Mac, or the bytes (a pasted picture) which Belay saves in its own folder. */
+export const Attachment = z.object({
+  name: z.string().min(1).max(200),
+  path: z.string().max(1000).optional(),
+  mime: z.string().max(100).optional(),
+  /** Base64 bytes, for a pasted or dropped picture. Up to about 8 MB. */
+  data: z.string().max(11_000_000).optional(),
+});
+export type Attachment = z.infer<typeof Attachment>;
+export const SessionRow = z.object({ id: z.string().max(200), title: z.string().max(200), at: z.string().max(40), current: z.boolean(), engine: z.string().max(60) });
+export type SessionRow = z.infer<typeof SessionRow>;
+
 /** What the agent is doing, one small event at a time, the same for every engine. */
 export const AgentEvent = z.discriminatedUnion("kind", [
   /** The session is open. `model` and `mode` are what the agent says it runs with now (null: it did not say). */
@@ -24,6 +38,12 @@ export const AgentEvent = z.discriminatedUnion("kind", [
     options: z.array(z.object({ id: z.string().max(200), label: z.string().max(120), allow: z.boolean() })).min(1).max(8),
   }),
   z.object({ kind: z.literal("approval.resolved"), id: z.string().max(64), allowed: z.boolean() }),
+  /** The commands and skills this agent answers to, for the "/" menu. */
+  z.object({ kind: z.literal("commands"), items: z.array(z.lazy(() => SlashCommand)).max(600) }),
+  /** How full the agent's context window is, after a turn (and the session's cost in words, when it says). */
+  z.object({ kind: z.literal("context"), used: z.number().int().nonnegative(), max: z.number().int().nonnegative(), percent: z.number().min(0).max(100), cost: z.string().max(400).nullable(), autoCompactAt: z.number().int().nonnegative().nullable() }),
+  /** The conversation was compacted: older turns are now a summary. */
+  z.object({ kind: z.literal("compacted") }),
   /** The turn is over. `error` carries the agent's own words. */
   z.object({ kind: z.literal("done"), reason: z.enum(["end", "cancelled", "error"]), message: z.string().max(2000).nullable() }),
 ]);
@@ -62,7 +82,17 @@ export const AgentRequest = z.discriminatedUnion("type", [
     model: z.string().max(200).optional(), mode: z.string().max(64).optional(), effort: Effort.optional(),
     /** Which login of that agent answers (accounts.list). Omitted: the agent's default account. */
     account: z.string().max(40).optional(),
+    attachments: z.array(Attachment).max(10).optional(),
   }),
+  /** The "/" menu: commands and skills the agent has in this thread's folder. */
+  z.object({ type: z.literal("agent.commands"), workspaceId: ThreadKey }),
+  /** The "@" menu: files in this thread's folder that match, best first. */
+  z.object({ type: z.literal("agent.files"), workspaceId: ThreadKey, query: z.string().max(200) }),
+  /** Ask for the context meter now (it is also sent after every turn). */
+  z.object({ type: z.literal("agent.context"), workspaceId: ThreadKey }),
+  /** Past sessions of this thread, and switching: `sessionId` null starts a fresh one. */
+  z.object({ type: z.literal("agent.sessions"), workspaceId: ThreadKey }),
+  z.object({ type: z.literal("agent.session.use"), workspaceId: ThreadKey, sessionId: z.string().max(200).nullable() }),
   z.object({ type: z.literal("agent.stop"), workspaceId: ThreadKey }),
   z.object({ type: z.literal("agent.approve"), workspaceId: ThreadKey, approvalId: z.string().max(64), optionId: z.string().max(200) }),
   /** The saved conversation of a thread, so it is there after a restart. */
@@ -91,6 +121,9 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.event"), workspaceId: z.string(), event: AgentEvent }),
   /** The request was not accepted, and why in words. */
   z.object({ type: z.literal("agent.refused"), workspaceId: z.string(), why: z.string().max(400) }),
+  z.object({ type: z.literal("agent.commands.result"), workspaceId: z.string(), items: z.array(SlashCommand) }),
+  z.object({ type: z.literal("agent.files.result"), workspaceId: z.string(), query: z.string(), items: z.array(z.object({ path: z.string().max(500), dir: z.boolean() })).max(60) }),
+  z.object({ type: z.literal("agent.sessions.result"), workspaceId: z.string(), sessions: z.array(SessionRow) }),
   z.object({ type: z.literal("agent.history.result"), workspaceId: z.string(), lines: z.array(TranscriptLine) }),
   z.object({ type: z.literal("tools.config.result"), reaches: z.record(ToolReach, z.boolean()) }),
   z.object({ type: z.literal("terminal.list.result"), terminals: z.array(TerminalRow) }),
