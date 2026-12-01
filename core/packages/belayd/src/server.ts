@@ -157,7 +157,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   });
   agents.onStop = (thread) => computer.revoke(thread);
   toolHost.add(
-    ...helperTools({ agents, workspaces }),
+    ...helperTools({ agents, workspaces, created: (workspace) => push("workspace.updated", { workspace }) }),
     ...terminalTools({ terminals, cwdOf }),
     ...browserTools({ browser }),
     ...computerTools({ computer }),

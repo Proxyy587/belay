@@ -11,7 +11,7 @@ export const MAX_DEPTH = 2;
 
 const MODES_ABOVE_ASK = new Set(["bypassPermissions", "dontAsk"]);
 
-export function helperTools(d: { agents: AgentManager; workspaces: Workspaces; engineOf?: (thread: string) => AgentId | null }): ToolDef[] {
+export function helperTools(d: { agents: AgentManager; workspaces: Workspaces; engineOf?: (thread: string) => AgentId | null; created?: (ws: import("@belay/protocol").Workspace) => void }): ToolDef[] {
   const own = (parent: string, id: string) => {
     const w = d.workspaces.workspace(id);
     if (!w || w.parent !== parent) throw new ToolError(`${id} is not one of your helpers. list_agents shows them.`);
@@ -49,6 +49,7 @@ export function helperTools(d: { agents: AgentManager; workspaces: Workspaces; e
         const made = await d.workspaces.createWorkspace(projectId, title, me?.buddy ?? "", base, false, me?.id);
         if (!made.ok) throw new ToolError(`Could not make a workspace: ${made.why}`);
         const ws = made.value;
+        d.created?.(ws);
         // A helper starts at the parent's permission mode and never above it: a mode that skips questions is not handed down.
         const mode = ctx.mode && !MODES_ABOVE_ASK.has(ctx.mode) ? ctx.mode : undefined;
         const sent = await d.agents.send({ workspaceId: ws.id, engine: ctx.engine, text: prompt, mode });

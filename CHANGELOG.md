@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **The rope is inside each tool.** A card says exactly what will happen; "Allow for this chat" is yours to give and is forgotten on restart; Stop refuses every waiting card and ends a lease; nothing is ever allowed on a timer.
 - Protocol: `tools.config.get/set`, `terminal.list/read/close`, `browser.view`, `computer.revoke`, `tools.activity`; `Workspace.parent` for lineage.
 - Spike answer (B-012): Bun hosts PTYs itself (`Bun.spawn` with `terminal`), so no separate PTY daemon is needed for agent terminals.
+- **In Base camp:** a new **Activity** tab in the workspace side panel shows the helpers an agent started (working, needs you, done; click to open), its terminals with live text, the browser tab it is driving as a picture, a **Take back** button while it holds a Mac lease, and a feed of what its tools did. Helpers carry a small arrow in the sidebar. Settings → Agents → **What agents can reach** switches each reach on or off (the Mac is off until you turn it on).
+- Verified live with real Claude Code: it ran `terminal_run` after a card, and started a helper that wrote a file, then joined it with `wait_agent`, each with its own card. Found and fixed on the way: Bun's `socket.write` can send only part of a large reply, which hid every tool from the agent (now resumed on `drain`, also on the main `belayd` socket).
 - Tests: 189 in `belayd` (was 182), including a real PTY, a real headless Chromium against a local page, and the MCP shim as a real process.
 
 ### Added (several accounts per agent, Paradev's composer)

@@ -289,6 +289,8 @@ final class BuddyStore: ObservableObject {
     }
 
     func agentEvent(_ key: String, _ e: AgentEventDTO) {
+        // A helper started by another agent works without you sending anything: any sign of life marks it as working.
+        if e.kind != "done" && e.kind != "approval.resolved" { agentRunning.insert(key) }
         switch e.kind {
         case "text":
             guard let t = e.text, !t.isEmpty else { return }

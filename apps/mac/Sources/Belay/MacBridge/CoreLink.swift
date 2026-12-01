@@ -273,6 +273,8 @@ struct WorkspaceDTO: Decodable {
     let createdAt: String
     let archived: Bool
     let local: Bool?
+    /// The workspace whose agent started this one as a helper.
+    let parent: String?
 }
 struct FileChangeDTO: Decodable {
     let path: String
@@ -290,6 +292,15 @@ struct WorkspaceStatusDTO: Decodable {
     let ahead: Int
     let behind: Int
 }
+// Tools lent to agents (core/packages/protocol/src/agents.ts): what they did, the terminals they opened, the browser tab they drive.
+struct ToolActivityDTO: Decodable { let workspaceId: String; let kind: String; let title: String; let detail: String? }
+struct TerminalDTO: Decodable, Identifiable, Equatable { let id: String; let workspaceId: String; let name: String; let cwd: String; let exit: Int? }
+struct BrowserViewDTO: Decodable, Equatable { let workspaceId: String; let url: String?; let title: String?; let png: String? }
+struct ActivityLine: Identifiable, Equatable { let id = UUID(); let kind: String; let title: String; let detail: String?; let at: Date }
+private struct ToolsConfigData: Decodable { let reaches: [String: Bool] }
+private struct TerminalListData: Decodable { let terminals: [TerminalDTO] }
+private struct TerminalReadData: Decodable { let id: String; let text: String; let exit: Int? }
+
 struct WorkspaceState { var projects: [ProjectEntry]; var workspaces: [WorkspaceEntry] }
 
 /// The link to belayd. Started only when asked (`--core-dir`), so a build without the core runs exactly as before.
@@ -333,6 +344,14 @@ final class CoreLink: ObservableObject {
     @Published private(set) var workspaceStatuses: [String: WorkspaceStatusEntry] = [:]
     @Published private(set) var workspaceDiffs: [String: [DiffFile]] = [:]
     @Published var workspaceNotice: String?
+    /// Which reaches agents may use, what their tools did per thread, their terminals (with the text last read) and browser tabs.
+    @Published private(set) var toolReaches: [String: Bool] = [:]
+    @Published private(set) var activity: [String: [ActivityLine]] = [:]
+    @Published private(set) var terminals: [TerminalDTO] = []
+    @Published private(set) var terminalText: [String: String] = [:]
+    @Published private(set) var browserViews: [String: BrowserViewDTO] = [:]
+    /// Threads that hold a Mac lease right now.
+    @Published private(set) var macLeases: Set<String> = []
     /// Who made the buddy that appeared last, when a buddy made it (you are shown it, never surprised by it).
     @Published private(set) var madeByBuddy: (buddy: String, by: String)?
 
@@ -519,6 +538,13 @@ final class CoreLink: ObservableObject {
     func renameAccount(_ id: String, to name: String) { request("accounts.rename", ["id": id, "name": name]) }
 
     func removeCustomAgent(_ id: String) { request("agents.custom.remove", ["id": id]) }
+    func loadToolReaches() { request("tools.config.get") }
+    func setToolReach(_ reach: String, on: Bool) { toolReaches[reach] = on; request("tools.config.set", ["reach": reach, "on": on]) }
+    func loadTerminals() { request("terminal.list") }
+    func readTerminal(_ id: String) { request("terminal.read", ["id": id, "lines": 60]) }
+    func closeTerminal(_ id: String) { request("terminal.close", ["id": id]); terminals.removeAll { $0.id == id } }
+    func loadBrowser(_ thread: String) { request("browser.view", ["workspaceId": thread]) }
+    func takeBackMac(_ thread: String) { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
 
@@ -563,6 +589,24 @@ final class CoreLink: ObservableObject {
             }
         case "agent.event":
             if let r = try? dec.decode(Reply<AgentEventData>.self, from: data) { onAgentEvent?(r.data.workspaceId, r.data.event) }
+        case "tools.config.result":
+            if let r = try? dec.decode(Reply<ToolsConfigData>.self, from: data) { toolReaches = r.data.reaches }
+        case "tools.activity":
+            if let r = try? dec.decode(Reply<ToolActivityDTO>.self, from: data) {
+                let a = r.data
+                if a.kind == "computer" { if a.title.contains("started") { macLeases.insert(a.workspaceId) } else if a.title.contains("ended") { macLeases.remove(a.workspaceId) } }
+                var list = activity[a.workspaceId, default: []]
+                list.append(ActivityLine(kind: a.kind, title: a.title, detail: a.detail, at: Date()))
+                activity[a.workspaceId] = Array(list.suffix(40))
+            }
+        case "terminal.list.result":
+            if let r = try? dec.decode(Reply<TerminalListData>.self, from: data) {
+                terminals = r.data.terminals
+            }
+        case "terminal.read.result":
+            if let r = try? dec.decode(Reply<TerminalReadData>.self, from: data) { terminalText[r.data.id] = r.data.text }
+        case "browser.view.result":
+            if let r = try? dec.decode(Reply<BrowserViewDTO>.self, from: data) { browserViews[r.data.workspaceId] = r.data }
         case "agent.refused":
             if let r = try? dec.decode(Reply<AgentRefusedData>.self, from: data) { onAgentRefused?(r.data.workspaceId, r.data.why) }
         case "agent.history.result":
@@ -648,7 +692,7 @@ final class CoreLink: ObservableObject {
         let plain = ISO8601DateFormatter()
         let frac = ISO8601DateFormatter(); frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let date = frac.date(from: w.createdAt) ?? plain.date(from: w.createdAt) ?? Date()
-        return WorkspaceEntry(id: w.id, projectId: w.projectId, title: w.title, branch: w.branch, base: w.base, path: w.path, buddy: w.buddy, createdAt: date, archived: w.archived, local: w.local ?? false)
+        return WorkspaceEntry(id: w.id, projectId: w.projectId, title: w.title, branch: w.branch, base: w.base, path: w.path, buddy: w.buddy, createdAt: date, archived: w.archived, local: w.local ?? false, parent: w.parent)
     }
 
     private static func entry(_ s: WorkspaceStatusDTO) -> WorkspaceStatusEntry {
