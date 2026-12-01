@@ -572,7 +572,11 @@ final class CoreLink: ObservableObject {
     func writeTerminal(_ id: String, _ data: String) { request("terminal.write", ["id": id, "data": data]) }
     func closeTerminal(_ id: String) { request("terminal.close", ["id": id]); terminals.removeAll { $0.id == id } }
     func loadBrowser(_ thread: String) { request("browser.view", ["workspaceId": thread]) }
-    func takeBackMac(_ thread: String) { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
+    /// End one thread's Mac lease, or every lease (nil).
+    func takeBackMac(_ thread: String?) {
+        if let thread { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
+        else { request("computer.revoke"); macLeases = [] }
+    }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
 

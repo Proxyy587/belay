@@ -465,6 +465,7 @@ struct Composer: View {
                 HStack(spacing: 8) {
                     if isAgentThread && !task {
                         BCIconButton(symbol: "paperclip", label: "Attach files or pictures", size: 28) { extras.choose(threadKey) }
+                        MicButton(thread: threadKey, draft: draft)
                     }
                     BCPill(symbol: task ? "checklist" : "bubble.left", title: task ? "Task" : "Ask", items: [
                         BCMenuItem(id: "ask", title: "Ask", symbol: "bubble.left", detail: "a message", checked: !task),
