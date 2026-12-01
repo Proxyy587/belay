@@ -27,6 +27,7 @@ import { Terminals, terminalTools } from "./tools/terminal";
 import { Browser, browserTools } from "./tools/browser";
 import { Computer, computerTools } from "./tools/computer";
 import { gitTools } from "./tools/git";
+import { PtyClient } from "./tools/ptyclient";
 import { drain, writeAll } from "./tools/sockwrite";
 
 export interface ServerOptions {
@@ -49,6 +50,8 @@ export interface ServerOptions {
   mcpCommand?: string[];
   /** Run the agent's browser without a window (tests). */
   headlessBrowser?: boolean;
+  /** Keep shells in a separate process so they outlive this one (default off; `main.ts` turns it on). */
+  ptyd?: boolean;
 }
 
 /** This same program, started as the MCP shim: `bun main.ts --mcp` in development, `belayd --mcp` when compiled. */
@@ -60,7 +63,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, mcpCommand, headlessBrowser }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, mcpCommand, headlessBrowser, ptyd }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -140,7 +143,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const toolHost = new ToolHost(saved);
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
   const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); return w ? (w.archived ? null : w.path) : buddyHome(thread); };
-  const terminals = new Terminals({ env: deps.env });
+  const ptyClient = ptyd ? new PtyClient({ socketPath: join(state, "ptyd.sock"), command: mcpCommand ?? defaultMcpCommand() }) : null;
+  const terminals = new Terminals({ env: deps.env, pty: ptyClient?.spawner() });
+  // Shells a previous run left in the daemon come back with their output and keep running.
+  if (ptyClient) void ptyClient.list().then((rows) => terminals.adopt(rows, (tid, on) => ptyClient.pty(tid, on))).catch(() => undefined);
   const browser = new Browser({ profileDir: join(state, "browser"), headless: headlessBrowser });
   const computer = new Computer({ onChange: (thread, active) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended") });
   const toolSocket = join(state, "tools.sock");
@@ -285,6 +291,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return send(s, env.id, "terminal.read.result", { type: "terminal.read.result", id: req.id, text: t ? terminals.text(t, req.lines ?? 120).slice(-100_000) : "", exit: t?.exit ?? null });
       }
       case "terminal.close": terminals.close(req.id); return send(s, env.id, "pong", { type: "pong" });
+      case "terminal.open": {
+        const cwd = cwdOf(req.workspaceId);
+        if (!cwd) return refuse("there is no folder for that conversation");
+        try { terminals.open(req.workspaceId, cwd, req.name ?? "shell"); } catch (e) { return refuse(e instanceof Error ? e.message : "could not open a terminal"); }
+        return send(s, env.id, "pong", { type: "pong" });
+      }
+      case "terminal.write": { const t = terminals.get(req.id); if (t && t.exit === null) t.pty.write(req.data); return send(s, env.id, "pong", { type: "pong" }); }
       case "browser.view": {
         const info = await browser.info(req.workspaceId);
         let png: string | null = null;
@@ -423,6 +436,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   chmodSync(socketPath, 0o600);
   return {
     socketPath,
-    stop() { clearInterval(clock); terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearInterval(clock); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

@@ -106,6 +106,9 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("terminal.list"), workspaceId: ThreadKey.optional() }),
   z.object({ type: z.literal("terminal.read"), id: z.string().max(12), lines: z.number().int().min(1).max(400).optional() }),
   z.object({ type: z.literal("terminal.close"), id: z.string().max(12) }),
+  /** A shell you open yourself in a thread's folder (no card: you are the one typing), and keys you send to one. */
+  z.object({ type: z.literal("terminal.open"), workspaceId: ThreadKey, name: z.string().max(40).optional() }),
+  z.object({ type: z.literal("terminal.write"), id: z.string().max(12), data: z.string().max(4000) }),
   /** The browser tab an agent opened for a thread: its address, title and a current picture (base64 PNG). */
   z.object({ type: z.literal("browser.view"), workspaceId: ThreadKey }),
   /** Take back the Mac: ends a computer lease at once. */

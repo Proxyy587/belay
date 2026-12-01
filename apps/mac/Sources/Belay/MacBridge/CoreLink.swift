@@ -568,6 +568,8 @@ final class CoreLink: ObservableObject {
     func setToolReach(_ reach: String, on: Bool) { toolReaches[reach] = on; request("tools.config.set", ["reach": reach, "on": on]) }
     func loadTerminals() { request("terminal.list") }
     func readTerminal(_ id: String) { request("terminal.read", ["id": id, "lines": 60]) }
+    func openTerminal(_ thread: String) { request("terminal.open", ["workspaceId": thread, "name": "shell"]); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.loadTerminals() } }
+    func writeTerminal(_ id: String, _ data: String) { request("terminal.write", ["id": id, "data": data]) }
     func closeTerminal(_ id: String) { request("terminal.close", ["id": id]); terminals.removeAll { $0.id == id } }
     func loadBrowser(_ thread: String) { request("browser.view", ["workspaceId": thread]) }
     func takeBackMac(_ thread: String) { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
