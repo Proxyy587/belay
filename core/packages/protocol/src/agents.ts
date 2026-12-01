@@ -50,6 +50,11 @@ export const CustomAgent = z.object({
 });
 export type CustomAgent = z.infer<typeof CustomAgent>;
 
+export const ToolReach = z.enum(["helpers", "terminal", "browser", "computer", "git"]);
+export type ToolReach = z.infer<typeof ToolReach>;
+export const TerminalRow = z.object({ id: z.string().max(12), workspaceId: z.string().max(40), name: z.string().max(40), cwd: z.string().max(500), exit: z.number().int().nullable() });
+export type TerminalRow = z.infer<typeof TerminalRow>;
+
 export const AgentRequest = z.discriminatedUnion("type", [
   /** Give the thread's agent a message. `model`, `mode` and `effort` are the agent's own ids (see engines.insight); omitted: leave as they are. */
   z.object({
@@ -64,6 +69,17 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.history"), workspaceId: ThreadKey }),
   /** How many agents may work at once (protects plan rate limits). */
   z.object({ type: z.literal("agent.limit"), max: z.number().int().min(1).max(16) }),
+  /** Which reaches agents may use (helpers, terminal, browser, computer, git). */
+  z.object({ type: z.literal("tools.config.get") }),
+  z.object({ type: z.literal("tools.config.set"), reach: ToolReach, on: z.boolean() }),
+  /** The terminals agents have open for a thread, and the latest text of one. */
+  z.object({ type: z.literal("terminal.list"), workspaceId: ThreadKey.optional() }),
+  z.object({ type: z.literal("terminal.read"), id: z.string().max(12), lines: z.number().int().min(1).max(400).optional() }),
+  z.object({ type: z.literal("terminal.close"), id: z.string().max(12) }),
+  /** The browser tab an agent opened for a thread: its address, title and a current picture (base64 PNG). */
+  z.object({ type: z.literal("browser.view"), workspaceId: ThreadKey }),
+  /** Take back the Mac: ends a computer lease at once. */
+  z.object({ type: z.literal("computer.revoke"), workspaceId: ThreadKey.optional() }),
   z.object({ type: z.literal("agents.custom.list") }),
   /** Add an agent by command. Belay runs it once to check it speaks ACP, and asks it for its models and modes. It installs nothing. */
   z.object({ type: z.literal("agents.custom.add"), name: z.string().min(1).max(60), command: z.string().min(1).max(1000) }),
@@ -76,6 +92,12 @@ export const AgentReply = z.discriminatedUnion("type", [
   /** The request was not accepted, and why in words. */
   z.object({ type: z.literal("agent.refused"), workspaceId: z.string(), why: z.string().max(400) }),
   z.object({ type: z.literal("agent.history.result"), workspaceId: z.string(), lines: z.array(TranscriptLine) }),
+  z.object({ type: z.literal("tools.config.result"), reaches: z.record(ToolReach, z.boolean()) }),
+  z.object({ type: z.literal("terminal.list.result"), terminals: z.array(TerminalRow) }),
+  z.object({ type: z.literal("terminal.read.result"), id: z.string(), text: z.string().max(100_000), exit: z.number().int().nullable() }),
+  z.object({ type: z.literal("browser.view.result"), workspaceId: z.string(), url: z.string().max(2000).nullable(), title: z.string().max(300).nullable(), png: z.string().nullable() }),
+  /** Something an agent's tool did that is worth a line in the activity feed (a terminal opened, a helper started, a commit). */
+  z.object({ type: z.literal("tools.activity"), workspaceId: z.string(), kind: ToolReach, title: z.string().max(300), detail: z.string().max(500).nullable() }),
   z.object({ type: z.literal("agents.custom.result"), agents: z.array(CustomAgent) }),
   z.object({ type: z.literal("agents.custom.refused"), why: z.string().max(600) }),
 ]);

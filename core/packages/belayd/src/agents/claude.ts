@@ -19,6 +19,10 @@ export interface ClaudeOptions {
   model?: string;
   /** Thinking effort (`--effort`): low, medium, high, xhigh or max. */
   effort?: string;
+  /** Belay's own tools, lent to this session as an MCP server. The rope is inside each tool, so they are not asked about twice. */
+  mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
+  /** Added to the agent's system prompt (what Belay's tools are for). */
+  prompt?: string;
 }
 
 /** "Read a.ts", "Ran bun test", "Edited a.ts": the verb first, so the row gets the right icon. */
@@ -35,7 +39,49 @@ export function toolTitle(name: string, input: Json, cwd = ""): string {
     case "WebFetch": return `Browsed ${one(input.url)}`.trim();
     case "WebSearch": return `Searched the web for ${one(input.query)}`.trim();
     case "Task": case "Agent": return `Started a sub-agent: ${one(input.description)}`.trim();
-    default: return `Used ${cap(name, 60)}`;
+    default: return belayToolTitle(name, input) ?? `Used ${cap(name, 60)}`;
+  }
+}
+
+/** Belay's own tools read as sentences: "Started a helper: fix the tests", "Opened https://…". */
+export function belayToolTitle(name: string, input: Json): string | null {
+  const m = /^mcp__belay__(.+)$/.exec(name);
+  if (!m) return null;
+  const one = (v: unknown, n = 100) => cap(typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "", n);
+  switch (m[1]) {
+    case "spawn_agent": return `Started a helper: ${one(input.title)}`;
+    case "wait_agent": return "Waited for a helper";
+    case "read_agent": return "Read a helper's work";
+    case "message_agent": return "Messaged a helper";
+    case "stop_agent": return "Stopped a helper";
+    case "list_agents": return "Listed helpers";
+    case "terminal_open": return "Opened a terminal";
+    case "terminal_run": return `Ran ${one(input.command)} in a terminal`;
+    case "terminal_send": return `Typed ${one(input.text)} in a terminal`;
+    case "terminal_read": return "Read a terminal";
+    case "terminal_wait": return "Waited on a terminal";
+    case "terminal_close": return "Closed a terminal";
+    case "browser_open": case "browser_navigate": return `Opened ${one(input.url)} in the browser`;
+    case "browser_read": return "Read the page";
+    case "browser_screenshot": return "Took a screenshot of the page";
+    case "browser_click": return `Clicked ${one(input.selector ?? input.text) || "the page"}`;
+    case "browser_type": return `Typed in ${one(input.selector) || "the page"}`;
+    case "browser_eval": return "Ran a script in the page";
+    case "browser_console": return "Read the page's console";
+    case "browser_close": return "Closed the browser tab";
+    case "computer_screenshot": return "Looked at the screen";
+    case "computer_click": return `Clicked at ${input.x}, ${input.y}`;
+    case "computer_type": return `Typed ${one(input.text, 60)}`;
+    case "computer_key": return `Pressed ${one(input.key, 30)}`;
+    case "computer_scroll": return "Scrolled";
+    case "computer_open_app": return `Opened ${one(input.name, 60)}`;
+    case "computer_apps": return "Listed apps";
+    case "git_status": return "Checked git status";
+    case "git_diff": return "Read the diff";
+    case "git_commit": return `Committed: ${one(input.message, 80)}`;
+    case "git_push": return "Pushed the branch";
+    case "git_pr": return `Opened a pull request: ${one(input.title, 80)}`;
+    default: return `Used ${cap(m[1], 40)}`;
   }
 }
 
@@ -82,6 +128,11 @@ export class ClaudeAdapter implements Adapter {
       ...(this.model ? ["--model", this.model] : []),
       ...(this.effort ? ["--effort", this.effort] : []),
       ...(this.session ? ["--resume", this.session] : []),
+      ...(this.o.mcp ? [
+        "--mcp-config", JSON.stringify({ mcpServers: { [this.o.mcp.name]: { command: this.o.mcp.command, args: this.o.mcp.args, env: this.o.mcp.env } } }),
+        "--allowedTools", `mcp__${this.o.mcp.name}`,
+      ] : []),
+      ...(this.o.prompt ? ["--append-system-prompt", this.o.prompt] : []),
     ];
     const proc = this.o.spawn([this.o.command, ...args], { cwd: this.o.cwd, env: this.o.env });
     this.proc = proc;

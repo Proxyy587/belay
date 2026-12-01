@@ -34,7 +34,7 @@ struct WorkspaceScreen: View {
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) })
                 if panel && room {
                     BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 332)
-                    EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) })
+                    EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) }, openWorkspace: { openWindow(.workspace($0)) })
                         .frame(width: CGFloat(min(hi, max(lo, settings.campPanelWidth))))
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }

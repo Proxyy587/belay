@@ -89,6 +89,7 @@ struct AgentsPage: View {
                 SGroup { SRow(title: "Checking…") { ProgressView().controlSize(.small) } }
             } else {
                 ChatAgentGroup()
+                ToolReachGroup()
                 if !installed.isEmpty {
                     SGroup(title: "Installed") {
                         ForEach(installed) { r in AgentRowButton(row: r, insight: accounts.insights[r.id]) { withAnimation(Tok.hover) { nav.agentId = r.id } } }
@@ -483,5 +484,25 @@ private struct AccountCard: View {
         let n = newName.trimmingCharacters(in: .whitespaces)
         if !n.isEmpty { core.renameAccount(account.id, to: n) }
         withAnimation(Tok.hover) { renaming = false }
+    }
+}
+
+/// What the agents Belay starts may reach. Each switch is a whole reach; inside one, Belay still asks before anything risky.
+struct ToolReachGroup: View {
+    @ObservedObject private var core = CoreLink.shared
+    private let items: [(key: String, title: String, detail: String)] = [
+        ("helpers", "Helper agents", "An agent can start other agents in their own copies of the project and wait for them. You are asked before each helper starts."),
+        ("terminal", "Terminals", "An agent can open shells and run commands in its workspace folder. Every command asks, and risky ones always do."),
+        ("browser", "Browser", "An agent can open pages in a browser window you can watch. New sites ask first; it never signs in for you."),
+        ("git", "Git", "An agent can read changes and commit locally. A push or a pull request always asks."),
+        ("computer", "Your Mac", "An agent can look at the screen, click and type, only after you start a 10-minute lease. Off until you turn it on. Needs Screen Recording and Accessibility permission."),
+    ]
+    var body: some View {
+        SGroup(title: "What agents can reach") {
+            ForEach(items, id: \.key) { item in
+                SToggle(title: item.title, detail: item.detail, isOn: Binding(get: { core.toolReaches[item.key] ?? (item.key != "computer") }, set: { core.setToolReach(item.key, on: $0) }))
+            }
+        }
+        .onAppear { core.loadToolReaches() }
     }
 }

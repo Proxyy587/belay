@@ -8,7 +8,6 @@ verbatim with their licence and a `SOURCE.md` (upstream, commit, file hashes, wh
 | `belay` | Repo rules, playbooks (commit, vendor, ADR, feature, crew), `verify-repo.sh` | Ours (MIT) |
 | `belay-design` | Design system and anti-slop review for every Belay surface | Ours (MIT) |
 | `swiftui-macos` | **New.** Build, run, test and verify `apps/mac` with the CLT only; the SwiftUI/AppKit/Core Audio patterns this app uses (tokens, optical alignment, Settings components, Swift 6 concurrency, lifecycles, screenshots, CPU, logs) | Ours (MIT) |
-| `dusk-feel` | **New.** The dusk bot look, in our own words: tonal borderless surfaces, neutral pill buttons, a radius ladder, one motion per kind (with SwiftUI curves), quiet lowercase copy, and its screenshot-audit method. `docs/design.md` wins where Belay differs on purpose | Ours (MIT), from a study of dusk bot (ADR 0018); no dusk bot text or code |
 | `ship-loop`, `work-habits`, `grill-me` | **New.** Idea → spec → design spec → tickets + `STATE.md` → one ticket per session; branch/commit/CHANGELOG habits; `/grill-me` interview. Symlinked from `~/Developer/skills-kit` with `install.sh` | Ours, skills-kit (Proxyy587/skills-kit) |
 | `frontend-design` | Design-quality guidance for new web UI: `apps/web`, the landing page, share cards. `dusk-feel` gives it Belay's look; `docs/design.md` wins where they differ (mono status lines, `A · B` meta) | anthropics/skills @ e4bb5d9, Apache-2.0 |
 
