@@ -104,7 +104,7 @@ export class ClaudeAdapter implements Adapter {
   private proc: Proc | null = null;
   private session: string | null;
   private pending = new Map<string, { resolve(v: Json): void; reject(e: Error): void }>();
-  private approvals = new Map<string, { requestId: string; input: Json }>();
+  private approvals = new Map<string, { requestId: string; input: Json; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
   private turn: { finish(e: Extract<AgentEvent, { kind: "done" }>): void } | null = null;
   private streamed = new Set<string>();
   private announced = false;
@@ -251,11 +251,36 @@ export class ClaudeAdapter implements Adapter {
     }
   }
 
+  /** The agent asked you a question (its AskUserQuestion tool): each question is a card with its options, answered one after another. */
+  private question(requestId: string, input: Json) {
+    const questions = (Array.isArray(input.questions) ? (input.questions as Json[]) : []).filter((q) => q && typeof q.question === "string" && Array.isArray(q.options) && q.options.length).slice(0, 4);
+    if (!questions.length) return false;
+    this.askNext(requestId, input, { questions, i: 0, answers: {}, labels: [] });
+    return true;
+  }
+  private askNext(requestId: string, input: Json, ask: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] }) {
+    const q = ask.questions[ask.i]!;
+    const opts = (q.options as Json[]).slice(0, 7);
+    const id = `aq-${++this.n}`;
+    ask.labels = opts.map((o) => cap(o.label, 120));
+    this.approvals.set(id, { requestId, input, ask });
+    this.o.sink({
+      kind: "approval", id, title: cap(q.question, 300),
+      detail: opts.map((o) => `${cap(o.label, 120)}${o.description ? `: ${cap(o.description, 200)}` : ""}`).join("\n").slice(0, 1500) + (q.multiSelect ? "\n(Pick the main one; say more in your next message.)" : ""),
+      options: [...opts.map((o, i) => ({ id: `o${i}`, label: ask.labels[i]!, allow: true })), { id: "skip", label: "Skip the question", allow: false }],
+    });
+  }
+
   private permission(m: Json) {
     const r = m.request as Json;
     const input = (r.input && typeof r.input === "object" ? r.input : {}) as Json;
+    if (r.tool_name === "AskUserQuestion" && this.question(String(m.request_id), input)) return;
     const id = `ap-${++this.n}`;
     this.approvals.set(id, { requestId: String(m.request_id), input });
+    if (r.tool_name === "ExitPlanMode" && typeof input.plan === "string") {
+      this.o.sink({ kind: "approval", id, title: "Approve this plan?", detail: cap(input.plan, 8000), options: [{ id: "allow", label: "Approve and start", allow: true }, { id: "deny", label: "Keep planning", allow: false }] });
+      return;
+    }
     this.o.sink({
       kind: "approval", id, title: toolTitle(cap(r.tool_name, 80), input, this.o.cwd),
       detail: cap(r.description, 600) || null,
@@ -265,6 +290,21 @@ export class ClaudeAdapter implements Adapter {
 
   resolveApproval(id: string, optionId: string): boolean {
     const a = this.approvals.get(id);
+    if (a?.ask) {
+      const ask = a.ask;
+      const idx = /^o(\d)$/.exec(optionId)?.[1];
+      if (optionId !== "skip" && (idx === undefined || ask.labels[Number(idx)] === undefined)) return false;
+      this.approvals.delete(id);
+      this.o.sink({ kind: "approval.resolved", id, allowed: optionId !== "skip" });
+      if (optionId === "skip") {
+        this.write({ type: "control_response", response: { subtype: "success", request_id: a.requestId, response: { behavior: "deny", message: "The user skipped the question." } } });
+        return true;
+      }
+      ask.answers[String(ask.questions[ask.i]!.question)] = ask.labels[Number(idx)]!;
+      if (ask.i + 1 < ask.questions.length) { this.askNext(a.requestId, a.input, { ...ask, i: ask.i + 1 }); return true; }
+      this.write({ type: "control_response", response: { subtype: "success", request_id: a.requestId, response: { behavior: "allow", updatedInput: { ...a.input, answers: ask.answers } } } });
+      return true;
+    }
     if (!a || (optionId !== "allow" && optionId !== "deny")) return false;
     this.approvals.delete(id);
     const allow = optionId === "allow";

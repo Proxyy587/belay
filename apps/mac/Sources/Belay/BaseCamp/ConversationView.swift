@@ -379,7 +379,11 @@ private struct AgentApprovalCard: View {
             .padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 3) {
                 Text(bcSentence(approval.title)).font(BC.text(14, .semibold)).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                if let d = approval.detail { Text(d).font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true).lineLimit(4) }
+                if let d = approval.detail {
+                    // A plan or a long command can be pages: it scrolls inside the card instead of pushing the answers away.
+                    ScrollView(.vertical) { Text(d).font(BC.text(12)).foregroundStyle(Tok.ink2).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                        .frame(maxHeight: d.count > 400 ? 260 : nil).fixedSize(horizontal: false, vertical: d.count <= 400)
+                }
             }
             .padding(.horizontal, 4)
             VStack(spacing: 4) {

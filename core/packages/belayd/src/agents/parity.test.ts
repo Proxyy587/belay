@@ -29,7 +29,7 @@ function fake(sid = "sess-1") {
     lines: (async function* () { while (true) { if (queue.length) { yield queue.shift()!; continue; } if (ended) return; await new Promise<void>((r) => (wake = r)); wake = null; } })(),
     kill() { ended = true; wake?.(); resolveExit(0); }, exited: new Promise<number>((r) => (resolveExit = r)),
   };
-  return Object.assign(proc, { sent });
+  return Object.assign(proc, { sent, out });
 }
 const st: EngineStatus = { id: "claude", name: "Claude Code", installed: true, path: "/bin/claude", version: "2", auth: "signed-in", method: "claude.ai", plan: "pro", verified: true } as EngineStatus;
 const until = async (f: () => boolean, ms = 2000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error("timed out"); await Bun.sleep(5); } };
@@ -139,5 +139,59 @@ describe("tool detail", () => {
     expect(toolInput("Edit", { file_path: "a.ts", old_string: "a\nb", new_string: "c" })).toBe("a.ts\n- a\n- b\n+ c");
     expect(toolInput("Write", { file_path: "n.ts", content: "x\ny" })).toBe("n.ts\n+ x\n+ y");
     expect(toolInput("Unknown", { q: 1 })).toContain('"q": 1');
+  });
+});
+
+import { ClaudeAdapter } from "./claude";
+describe("questions and plans", () => {
+  function adapter() {
+    const p = fake();
+    const events: AgentEvent[] = [];
+    const a = new ClaudeAdapter({ command: "claude", cwd: "/w", env: {}, spawn: () => p, sink: (e) => events.push(e) });
+    void a.prompt("go", {});
+    const cards = () => events.filter((e): e is Extract<AgentEvent, { kind: "approval" }> => e.kind === "approval");
+    const answered = () => p.sent.filter((m) => m.type === "control_response");
+    return { p, a, events, cards, answered };
+  }
+
+  test("AskUserQuestion is a card per question, answered by the user's choices", async () => {
+    const { p, a, cards, answered } = adapter();
+    await until(() => p.sent.some((m) => m.type === "user"));
+    p.out({ type: "control_request", request_id: "q1", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions: [
+      { question: "Which database?", options: [{ label: "SQLite", description: "file" }, { label: "Postgres" }] },
+      { question: "Which test runner?", options: [{ label: "bun" }, { label: "vitest" }] },
+    ] } } });
+    await until(() => cards().length === 1);
+    expect(cards()[0]!.title).toBe("Which database?");
+    expect(cards()[0]!.options.map((o) => o.label)).toEqual(["SQLite", "Postgres", "Skip the question"]);
+    expect(a.resolveApproval(cards()[0]!.id, "o1")).toBe(true);
+    await until(() => cards().length === 2);
+    expect(cards()[1]!.title).toBe("Which test runner?");
+    expect(answered()).toHaveLength(0); // nothing is sent until every question is answered
+    a.resolveApproval(cards()[1]!.id, "o0");
+    await until(() => answered().length === 1);
+    expect(answered()[0].response.response).toMatchObject({ behavior: "allow", updatedInput: { answers: { "Which database?": "Postgres", "Which test runner?": "bun" } } });
+  });
+
+  test("skipping a question denies it, and a made-up option is refused", async () => {
+    const { p, a, cards, answered } = adapter();
+    await until(() => p.sent.some((m) => m.type === "user"));
+    p.out({ type: "control_request", request_id: "q2", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions: [{ question: "Sure?", options: [{ label: "Yes" }] }] } } });
+    await until(() => cards().length === 1);
+    expect(a.resolveApproval(cards()[0]!.id, "o5")).toBe(false);
+    expect(a.resolveApproval(cards()[0]!.id, "skip")).toBe(true);
+    await until(() => answered().length === 1);
+    expect(answered()[0].response.response.behavior).toBe("deny");
+  });
+
+  test("a plan is shown whole, with approve and keep planning", async () => {
+    const { p, a, cards, answered } = adapter();
+    await until(() => p.sent.some((m) => m.type === "user"));
+    p.out({ type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "ExitPlanMode", input: { plan: "1. do a\n2. do b" } } });
+    await until(() => cards().length === 1);
+    expect(cards()[0]).toMatchObject({ title: "Approve this plan?", detail: "1. do a\n2. do b" });
+    a.resolveApproval(cards()[0]!.id, "allow");
+    await until(() => answered().length === 1);
+    expect(answered()[0].response.response.behavior).toBe("allow");
   });
 });

@@ -34,7 +34,7 @@ export const AgentEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("tool"), id: z.string().max(200), title: z.string().max(300), status: z.enum(["running", "done", "failed"]), /** What it was given and what it returned, to open under the row (a command and its output, an edit as a diff). */ detail: z.string().max(8000).optional() }),
   /** The agent waits for you. Nothing runs until you answer (ADR 0005). */
   z.object({
-    kind: z.literal("approval"), id: z.string().max(64), title: z.string().max(300), detail: z.string().max(600).nullable(),
+    kind: z.literal("approval"), id: z.string().max(64), title: z.string().max(300), detail: z.string().max(8000).nullable(),
     options: z.array(z.object({ id: z.string().max(200), label: z.string().max(120), allow: z.boolean() })).min(1).max(8),
   }),
   z.object({ kind: z.literal("approval.resolved"), id: z.string().max(64), allowed: z.boolean() }),
