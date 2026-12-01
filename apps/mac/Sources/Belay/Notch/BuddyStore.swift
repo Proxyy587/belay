@@ -26,6 +26,8 @@ struct ChatStep: Equatable, Identifiable {
     var toolId: String? = nil
     /// running | done | failed
     var status = "done"
+    /// What the tool was given and returned (a command and its output, an edit as a diff), opened by clicking the row.
+    var detail: String? = nil
 }
 
 /// A question an agent is waiting on you for, in one conversation. Nothing runs until it is answered (ADR 0005).
@@ -293,7 +295,7 @@ final class BuddyStore: ObservableObject {
         guard threads[key]?.isEmpty ?? true, !lines.isEmpty else { return }
         let who = owner(of: key)
         threads[key] = lines.map { l in
-            ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status) })
+            ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status, detail: $0.detail) })
         }
     }
 
@@ -311,12 +313,14 @@ final class BuddyStore: ObservableObject {
             if let j = threads[key]![i].steps.firstIndex(where: { $0.toolId == id }) {
                 if let t = e.title, !t.isEmpty { threads[key]![i].steps[j].label = t }
                 threads[key]![i].steps[j].status = e.status ?? "done"
+                if let d = e.detail { threads[key]![i].steps[j].detail = d }
             } else if let t = e.title, !t.isEmpty {
-                threads[key]![i].steps.append(ChatStep(label: t, toolId: id, status: e.status ?? "running"))
+                threads[key]![i].steps.append(ChatStep(label: t, toolId: id, status: e.status ?? "running", detail: e.detail))
             } else if let owner = threads[key]!.indices.reversed().first(where: { threads[key]![$0].steps.contains { $0.toolId == id } }),
                       let j = threads[key]![owner].steps.firstIndex(where: { $0.toolId == id }) {
                 // The result arrives after the next message started: it still belongs to the row that asked.
                 threads[key]![owner].steps[j].status = e.status ?? "done"
+                if let d = e.detail { threads[key]![owner].steps[j].detail = d }
             }
         case "approval":
             guard let id = e.id, let options = e.options else { return }

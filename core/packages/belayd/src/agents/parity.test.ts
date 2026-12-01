@@ -131,3 +131,13 @@ describe("sessions", () => {
     expect(m.useSession("ws-aaaaaa", "nope")).toEqual({ ok: false, why: "that session is gone" });
   });
 });
+
+import { toolInput } from "./claude";
+describe("tool detail", () => {
+  test("a command, an edit as a diff, and a write are shown as what they do", () => {
+    expect(toolInput("Bash", { command: "bun test" })).toBe("bun test");
+    expect(toolInput("Edit", { file_path: "a.ts", old_string: "a\nb", new_string: "c" })).toBe("a.ts\n- a\n- b\n+ c");
+    expect(toolInput("Write", { file_path: "n.ts", content: "x\ny" })).toBe("n.ts\n+ x\n+ y");
+    expect(toolInput("Unknown", { q: 1 })).toContain('"q": 1');
+  });
+});

@@ -108,7 +108,7 @@ private struct CommandsData: Decodable { let workspaceId: String; let items: [Sl
 private struct FilesData: Decodable { let workspaceId: String; let query: String; let items: [FileHitDTO] }
 private struct SessionsData: Decodable { let workspaceId: String; let sessions: [SessionRowDTO] }
 /// One saved line of a conversation, replayed after a restart.
-struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String }
+struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String; let detail: String? }
 struct TranscriptLineDTO: Decodable, Equatable { let role: String; let text: String; let steps: [TranscriptStepDTO] }
 private struct HistoryData: Decodable { let workspaceId: String; let lines: [TranscriptLineDTO] }
 

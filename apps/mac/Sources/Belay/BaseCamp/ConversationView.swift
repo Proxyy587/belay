@@ -211,7 +211,7 @@ struct ConversationPanel: View {
             ForEach(run.lines) { line in
                 VStack(alignment: .leading, spacing: 8) {
                     MessageText(text: line.text)
-                    ForEach(line.steps) { StepRow(label: $0.label, status: $0.status) }
+                    ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail) }
                     MessageActions(text: line.text)
                 }
             }
@@ -249,14 +249,34 @@ private struct MessageActions: View {
 private struct StepRow: View {
     let label: String
     var status = "done"
+    var detail: String? = nil
+    @State private var open = false
+    @State private var hover = false
     var body: some View {
-        HStack(spacing: 9) {
-            Image(systemName: bcStepSymbol(label)).font(.system(size: 12)).foregroundStyle(status == "failed" ? Tok.danger : Tok.ink3).frame(width: 16)
-            Text(bcSentence(label)).font(BC.text(13)).foregroundStyle(status == "failed" ? Tok.danger : Tok.ink2).lineLimit(1).truncationMode(.middle)
-            if status == "running" { Circle().fill(Tok.live).frame(width: 5, height: 5) }
+        VStack(alignment: .leading, spacing: 6) {
+            Button { if detail != nil { withAnimation(Tok.hover) { open.toggle() } } } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: bcStepSymbol(label)).font(.system(size: 12)).foregroundStyle(status == "failed" ? Tok.danger : Tok.ink3).frame(width: 16)
+                    Text(bcSentence(label)).font(BC.text(13)).foregroundStyle(status == "failed" ? Tok.danger : Tok.ink2).lineLimit(1).truncationMode(.middle)
+                    if status == "running" { Circle().fill(Tok.live).frame(width: 5, height: 5) }
+                    if detail != nil { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Tok.ink3).rotationEffect(.degrees(open ? 90 : 0)).opacity(hover || open ? 1 : 0) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { h in withAnimation(Tok.hover) { hover = h } }
+            if open, let d = detail {
+                ScrollView(.vertical) {
+                    Text(d).font(BC.mono(11)).foregroundStyle(Tok.ink2).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                }
+                .frame(maxHeight: 220)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.22)))
+                .padding(.leading, 25)
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label + (status == "running" ? ", running" : status == "failed" ? ", failed" : ""))
+        .accessibilityHint(detail != nil ? "Shows what it ran" : "")
     }
 }
 

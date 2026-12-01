@@ -31,7 +31,7 @@ export const AgentEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("text"), text: z.string().max(100_000) }),
   z.object({ kind: z.literal("thought"), text: z.string().max(100_000) }),
   /** A tool call as one line ("Ran bun test", "Read src/a.ts"). The same id again updates it. */
-  z.object({ kind: z.literal("tool"), id: z.string().max(200), title: z.string().max(300), status: z.enum(["running", "done", "failed"]) }),
+  z.object({ kind: z.literal("tool"), id: z.string().max(200), title: z.string().max(300), status: z.enum(["running", "done", "failed"]), /** What it was given and what it returned, to open under the row (a command and its output, an edit as a diff). */ detail: z.string().max(8000).optional() }),
   /** The agent waits for you. Nothing runs until you answer (ADR 0005). */
   z.object({
     kind: z.literal("approval"), id: z.string().max(64), title: z.string().max(300), detail: z.string().max(600).nullable(),
@@ -53,7 +53,7 @@ export type AgentEvent = z.infer<typeof AgentEvent>;
 export const TranscriptLine = z.object({
   role: z.enum(["you", "agent"]),
   text: z.string().max(100_000),
-  steps: z.array(z.object({ id: z.string().max(200), label: z.string().max(300), status: z.enum(["running", "done", "failed"]) })).max(200),
+  steps: z.array(z.object({ id: z.string().max(200), label: z.string().max(300), status: z.enum(["running", "done", "failed"]), detail: z.string().max(8000).optional() })).max(200),
 });
 export type TranscriptLine = z.infer<typeof TranscriptLine>;
 

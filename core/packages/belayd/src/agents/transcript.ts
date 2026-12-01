@@ -49,8 +49,8 @@ export class Transcripts {
       }
       case "tool": {
         const hit = this.find(key, e.id);
-        if (hit) { if (e.title) hit.label = e.title; hit.status = e.status; }
-        else if (e.title) { const line = this.agentLine(key); if (line.steps.length < 200) line.steps.push({ id: e.id, label: e.title, status: e.status }); }
+        if (hit) { if (e.title) hit.label = e.title; hit.status = e.status; if (e.detail) hit.detail = e.detail.slice(0, 3000); }
+        else if (e.title) { const line = this.agentLine(key); if (line.steps.length < 200) line.steps.push({ id: e.id, label: e.title, status: e.status, ...(e.detail ? { detail: e.detail.slice(0, 3000) } : {}) }); }
         break;
       }
       case "done":
