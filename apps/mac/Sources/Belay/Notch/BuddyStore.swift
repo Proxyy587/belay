@@ -229,18 +229,27 @@ final class BuddyStore: ObservableObject {
 
     /// A line into one conversation: a buddy's own chat, or one of its workspaces (the thread key is then the workspace's id).
     /// With an agent picked, the line goes to that agent in the workspace's folder and its answer streams back as events.
-    func send(thread key: String, from buddyID: String, text raw: String, pick: AgentPick? = nil) {
+    func send(thread key: String, from buddyID: String, text raw: String, pick: AgentPick? = nil, attachments: [[String: Any]] = [], shown: [String] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, buddy(buddyID) != nil else { return }
-        threads[key, default: []].append(ChatLine(from: nil, text: text))
+        threads[key, default: []].append(ChatLine(from: nil, text: shown.isEmpty ? text : text + "\n\n" + shown.map { "📎 \($0)" }.joined(separator: "\n")))
         openLine[key] = nil
         guard !isDemo else { return }
         if let pick, pick.canChat, key.hasPrefix("ws-") || buddy(key) != nil {
             agentRunning.insert(key)
-            CoreLink.shared.agentSend(workspace: key, engine: pick.engine, text: text, model: pick.model, mode: pick.mode, effort: pick.effort, account: pick.account)
+            CoreLink.shared.agentSend(workspace: key, engine: pick.engine, text: text, model: pick.model, mode: pick.mode, effort: pick.effort, account: pick.account, attachments: attachments)
         } else {
             threads[key, default: []].append(ChatLine(from: buddyID, text: "No agent is picked. Choose a model under the box (install an agent in Settings, Agents), and I'll answer."))
         }
+    }
+
+    /// Start a fresh session in this thread, or go back to an earlier one. The words on screen are replaced by the ones belayd keeps for it.
+    func useSession(_ key: String, id: String?) {
+        guard !agentRunning.contains(key) else { notice = "It is still working: stop it first."; return }
+        threads[key] = []
+        openLine[key] = nil
+        approvals[key] = nil
+        CoreLink.shared.useSession(key, id: id)
     }
 
     /// Stop the agent in this conversation. A question it was waiting on is refused, never allowed.

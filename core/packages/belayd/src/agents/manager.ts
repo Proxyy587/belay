@@ -222,7 +222,7 @@ export class AgentManager {
   private resolve(ws: string, atts: Attachment[]): { ok: true; value: Resolved[] } | { ok: false; why: string } {
     const out: Resolved[] = [];
     for (const a of atts) {
-      let path = a.path;
+      let path = a.path && !a.path.startsWith("/") ? join(this.d.workspacePath(ws) ?? "", a.path) : a.path;
       const name = basename(a.name).replace(/[^\w.\- ()]/g, "_").slice(0, 120) || "file";
       if (!path && a.data) {
         if (!this.d.attachDir) return { ok: false, why: "pasted pictures can't be kept here" };

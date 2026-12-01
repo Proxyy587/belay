@@ -405,22 +405,47 @@ struct Composer: View {
     @ObservedObject var store: BuddyStore
     let buddy: BuddyEntry
     let threadKey: String
+    @ObservedObject private var core = CoreLink.shared
+    @ObservedObject private var extras = ComposerExtras.shared
+    @EnvironmentObject private var host: BCMenuHost
     @State private var task = false
     @State private var limit = ""
+    @State private var pick = 0
+    @State private var resumeOpen = false
+    @State private var dropping = false
+    @State private var sessionsFrame: CGRect = .zero
     @FocusState private var focused: Bool
+
+    private var isAgentThread: Bool { threadKey.hasPrefix("ws-") || store.buddy(threadKey) != nil }
 
     var body: some View {
         let draft = store.draft(for: threadKey)
-        let empty = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let text = draft.wrappedValue
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let running = store.agentRunning.contains(threadKey)
+        let slash = task || !isAgentThread ? nil : SlashLogic.query(text)
+        let slashItems = slash.map { SlashLogic.items($0, agent: core.slashCommands[threadKey] ?? []) } ?? []
+        let mention = task || !isAgentThread || slash != nil ? nil : MentionLogic.query(text)
+        let hits = mention != nil ? (core.fileHits[threadKey]?.items ?? []) : []
+        let atts = extras.list(threadKey)
+        let sessions = core.sessions[threadKey] ?? []
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 8) {
-                TextField(task ? "Tell \(buddy.name) what to do" : "Reply to \(buddy.name)…", text: draft, axis: .vertical)
+                if !atts.isEmpty { AttachmentChips(items: atts) { extras.remove(threadKey, $0) } }
+                TextField(task ? "Tell \(buddy.name) what to do" : "Reply to \(buddy.name)…  /  for commands, @ for files", text: draft, axis: .vertical)
                     .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink)
                     .lineLimit(1...8).focused($focused)
                     .onSubmit { if !empty && !running { send(draft) } }
+                    .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + hits.count) }
+                    .onKeyPress(.downArrow) { menuKey(1, slashItems.count + hits.count) }
+                    .onKeyPress(.tab) { accept(draft, slashItems, hits) ? .handled : .ignored }
+                    .onKeyPress(.return) { (slash != nil || mention != nil) && accept(draft, slashItems, hits) ? .handled : .ignored }
+                    .onKeyPress(.escape) { if resumeOpen { resumeOpen = false; return .handled }; return .ignored }
                     .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
                 HStack(spacing: 8) {
+                    if isAgentThread && !task {
+                        BCIconButton(symbol: "paperclip", label: "Attach files or pictures", size: 28) { extras.choose(threadKey) }
+                    }
                     BCPill(symbol: task ? "checklist" : "bubble.left", title: task ? "Task" : "Ask", items: [
                         BCMenuItem(id: "ask", title: "Ask", symbol: "bubble.left", detail: "a message", checked: !task),
                         BCMenuItem(id: "task", title: "Task", symbol: "checklist", detail: "plans, then asks you", checked: task),
@@ -433,22 +458,113 @@ struct Composer: View {
                         .padding(.horizontal, 10).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                         .help("The most this task may spend. Leave empty if it spends nothing.")
                     }
+                    if !task && isAgentThread && !sessions.isEmpty {
+                        BCPill(symbol: "clock.arrow.circlepath", title: "Sessions", items: sessionItems(sessions)) { choice in
+                            store.useSession(threadKey, id: choice == "new" ? nil : choice)
+                        }
+                    }
                     Spacer(minLength: 0)
+                    if !task, let c = core.contexts[threadKey] { ContextMeter(info: c) { if !running { compact() } } }
                     if !task { AgentPickerBar(thread: threadKey) }
                     BCSendButton(enabled: !empty, stop: running, label: task ? "Send task" : "Send") { if running { store.stopAgent(threadKey) } else { send(draft) } }
                 }
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BC.card))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
-            if let n = store.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2).padding(.horizontal, 8) }
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
+            .overlay(alignment: .top) {
+                popup(slash: slash, slashItems: slashItems, mention: mention, hits: hits, sessions: sessions, draft: draft)
+                    .alignmentGuide(.top) { $0[.bottom] + 8 }
+            }
+            .onDrop(of: [.fileURL, .image], isTargeted: $dropping) { extras.drop(threadKey, providers: $0) }
+            .onPasteCommand(of: [.image, .fileURL]) { _ in _ = extras.paste(threadKey) }
+            if let n = store.notice ?? extras.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2).padding(.horizontal, 8) }
         }
         .frame(maxWidth: 740).frame(maxWidth: .infinity)
+        .onAppear { if isAgentThread { core.loadCommands(threadKey); core.loadSessions(threadKey); core.loadContext(threadKey) } }
+        .onChange(of: slash) { _, _ in pick = 0 }
+        .onChange(of: mention) { _, _ in pick = 0 }
+        .task(id: mention) {
+            guard let q = mention else { return }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            if !Task.isCancelled { core.searchFiles(threadKey, query: q) }
+        }
     }
 
+    // MARK: menus
+
+    @ViewBuilder private func popup(slash: String?, slashItems: [SlashItem], mention: String?, hits: [FileHitDTO], sessions: [SessionRowDTO], draft: Binding<String>) -> some View {
+        if resumeOpen {
+            ComposerPopup(count: sessions.count) {
+                if sessions.isEmpty { Text("No earlier sessions yet.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8) }
+                ForEach(sessions) { r in PopupRow(symbol: r.current ? "checkmark" : "clock.arrow.circlepath", title: r.title, detail: r.current ? "this one" : nil, selected: false) { resumeOpen = false; store.useSession(threadKey, id: r.id) } }
+            }
+        } else if slash != nil, !slashItems.isEmpty {
+            ComposerPopup(count: slashItems.count) {
+                ForEach(Array(slashItems.enumerated()), id: \.element.id) { i, it in
+                    PopupRow(symbol: it.native ? "command" : "slash.circle", title: "/" + it.name + (it.hint.map { " \($0)" } ?? ""), detail: it.detail, selected: i == pick) { choose(it, draft) }
+                }
+            }
+        } else if mention != nil, !hits.isEmpty {
+            ComposerPopup(count: hits.count) {
+                ForEach(Array(hits.prefix(8).enumerated()), id: \.element.id) { i, h in
+                    PopupRow(symbol: h.dir ? "folder" : "doc", title: (h.path as NSString).lastPathComponent.isEmpty ? h.path : (h.path as NSString).lastPathComponent, detail: (h.path as NSString).deletingLastPathComponent, selected: i == pick) { choose(h, draft) }
+                }
+            }
+        }
+    }
+
+    private func sessionItems(_ list: [SessionRowDTO]) -> [BCMenuItem] {
+        [BCMenuItem(id: "new", title: "New session", symbol: "plus", detail: "fresh context")] + [.line]
+            + list.prefix(12).map { BCMenuItem(id: $0.id, title: $0.title, symbol: "clock", detail: DiffLogic.ago(Self.date($0.at), now: Date()), checked: $0.current) }
+    }
+    private static func date(_ s: String) -> Date { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.date(from: s) ?? ISO8601DateFormatter().date(from: s) ?? Date() }
+
+    private func menuKey(_ d: Int, _ n: Int) -> KeyPress.Result {
+        guard n > 0 else { return .ignored }
+        pick = (pick + d + n) % n
+        return .handled
+    }
+
+    private func accept(_ draft: Binding<String>, _ slash: [SlashItem], _ hits: [FileHitDTO]) -> Bool {
+        if !slash.isEmpty, SlashLogic.query(draft.wrappedValue) != nil { choose(slash[min(pick, slash.count - 1)], draft); return true }
+        if !hits.isEmpty, MentionLogic.query(draft.wrappedValue) != nil { choose(hits[min(pick, min(8, hits.count) - 1)], draft); return true }
+        return false
+    }
+
+    private func choose(_ it: SlashItem, _ draft: Binding<String>) {
+        if it.native { draft.wrappedValue = ""; runNative(it.name) } else { draft.wrappedValue = "/" + it.name + " " }
+    }
+
+    private func choose(_ h: FileHitDTO, _ draft: Binding<String>) {
+        if h.dir { draft.wrappedValue = MentionLogic.replacing(draft.wrappedValue, with: "@" + h.path) }
+        else { extras.add(threadKey, relative: h.path); draft.wrappedValue = MentionLogic.replacing(draft.wrappedValue, with: "") }
+    }
+
+    private func runNative(_ name: String) {
+        switch name {
+        case "clear": store.useSession(threadKey, id: nil)
+        case "resume": core.loadSessions(threadKey); resumeOpen = true
+        case "stop": store.stopAgent(threadKey)
+        default: break
+        }
+    }
+
+    /// Ask the agent to summarise the conversation so far, so the window has room again.
+    private func compact() { store.send(thread: threadKey, from: buddy.id, text: "/compact", pick: AgentPrefs.shared.resolved(thread: threadKey)) }
+
     private func send(_ draft: Binding<String>) {
+        let t = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !task, isAgentThread, t.hasPrefix("/") {
+            let word = String(t.dropFirst().prefix { !$0.isWhitespace })
+            if SlashLogic.native.contains(where: { $0.name == word }) && t.dropFirst(word.count + 1).trimmingCharacters(in: .whitespaces).isEmpty { draft.wrappedValue = ""; runNative(word); return }
+        }
         if task { store.startTask(for: buddy.id, goal: draft.wrappedValue, limit: BuddyLogic.parseLimit(limit)); limit = ""; task = false }
-        else { store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue, pick: AgentPrefs.shared.resolved(thread: threadKey)) }
+        else {
+            let atts = extras.list(threadKey)
+            store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue, pick: AgentPrefs.shared.resolved(thread: threadKey), attachments: atts.map(\.wire), shown: atts.map(\.name))
+            extras.clear(threadKey)
+        }
         draft.wrappedValue = ""
     }
 }
