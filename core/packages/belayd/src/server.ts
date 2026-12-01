@@ -27,6 +27,7 @@ import { Terminals, terminalTools } from "./tools/terminal";
 import { Browser, browserTools } from "./tools/browser";
 import { Computer, computerTools } from "./tools/computer";
 import { gitTools } from "./tools/git";
+import { drain, writeAll } from "./tools/sockwrite";
 
 export interface ServerOptions {
   socketPath: string;
@@ -100,7 +101,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     insightRuns.set(id, run);
     return run;
   };
-  const send = (s: import("bun").Socket<Conn>, id: string, type: string, data: object) => s.write(JSON.stringify({ v: 1, id, type, data }) + "\n");
+  const send = (s: import("bun").Socket<Conn>, id: string, type: string, data: object) => writeAll(s, JSON.stringify({ v: 1, id, type, data }) + "\n");
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
   const state = stateDir ?? dirname(socketPath);
@@ -395,6 +396,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     unix: socketPath,
     socket: {
       open(s) { s.data = { buf: "" }; clients.add(s); },
+      drain(s) { drain(s); },
       close(s) { clients.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();

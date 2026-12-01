@@ -37,6 +37,7 @@ export async function runMcp(socketPath: string, token: string, input: AsyncIter
         case "ping": return out({ id: m.id, result: {} });
         case "tools/list": {
           const r = await ask({ op: "list" });
+          if (r.error) return out({ id: m.id, error: { code: -32000, message: String(r.error) } });
           return out({ id: m.id, result: { tools: r.tools ?? [] } });
         }
         case "tools/call": {

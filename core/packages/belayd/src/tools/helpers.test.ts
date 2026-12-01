@@ -91,6 +91,7 @@ describe("helper agents", () => {
     const w = await s.host.call("wait_agent", { id: kid.id, timeout_seconds: 5 }, c);
     expect(w.result.text).toContain(`${kid.id} finished`);
     expect(w.result.text).toContain("done: please fix");
+    expect(w.result.text).toContain("Files changed: 0");
     expect((await s.host.call("read_agent", { id: kid.id }, c)).result.text).toContain("done: please fix");
     expect((await s.host.call("list_agents", {}, c)).result.text).toContain("fix tests");
     const more = await s.host.call("message_agent", { id: kid.id, text: "again" }, c);

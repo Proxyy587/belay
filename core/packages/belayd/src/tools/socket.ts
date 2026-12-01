@@ -4,6 +4,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs
 import { dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import type { ToolCtx, ToolHost } from "./host";
+import { drain, writeAll } from "./sockwrite";
 
 export type Req = { id: number; token: string; op: "list" } | { id: number; token: string; op: "call"; name: string; args: unknown };
 
@@ -27,11 +28,12 @@ export class ToolServer {
       if (!lstatSync(this.path).isSocket()) throw new Error(`${this.path} exists and is not a socket`);
       unlinkSync(this.path);
     }
-    const reply = (s: import("bun").Socket<{ buf: string }>, o: object) => s.write(JSON.stringify(o) + "\n");
+    const reply = (s: import("bun").Socket<{ buf: string }>, o: object) => writeAll(s, JSON.stringify(o) + "\n");
     this.server = Bun.listen<{ buf: string }>({
       unix: this.path,
       socket: {
         open(s) { s.data = { buf: "" }; },
+        drain(s) { drain(s); },
         data: (s, chunk) => {
           s.data.buf += chunk.toString();
           if (s.data.buf.length > 4_000_000) return s.end();

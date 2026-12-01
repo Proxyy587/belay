@@ -21,7 +21,8 @@ export function helperTools(d: { agents: AgentManager; workspaces: Workspaces; e
     const st = d.agents.state(id);
     const files = await d.workspaces.status(id);
     const changed = files.ok ? files.value.files.length : 0;
-    return { id, state: st.state, waiting: st.waiting, changed };
+    const names = files.ok ? files.value.files.slice(0, 20).map((f) => `${f.status} ${f.path}`) : [];
+    return { id, state: st.state, waiting: st.waiting, changed, names };
   };
 
   return [
@@ -71,7 +72,7 @@ export function helperTools(d: { agents: AgentManager; workspaces: Workspaces; e
         const s = await summary(w.id);
         const reply = d.agents.lastReply(w.id, 5000);
         const head = s.state === "idle" ? `${w.id} finished.` : s.state === "blocked" ? `${w.id} is waiting for the user to answer: ${s.waiting}` : `${w.id} is still working.`;
-        return { text: clip(`${head}\nFiles changed: ${s.changed}\n\nLast reply:\n${reply || "(nothing yet)"}`) };
+        return { text: clip(`${head}\nFiles changed: ${s.changed}${s.names.length ? `\n${s.names.join("\n")}` : ""}\n\nLast reply:\n${reply || "(nothing yet)"}`) };
       },
     },
     {
