@@ -6,8 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Added (session bus, B-016 and B-017)
-- **Vendored four Paradev files (MIT)** for the session bus: status model, hook event mapping, marker-based hook merge, and the hook script (read for its rules). Adapted copies come in the next commits.
+### Added (session bus, B-016 and B-017; ADR 0035)
+- **Vendored four Paradev files (MIT)** for the session bus: status model, hook event mapping, marker-based hook merge, and the hook script (read for its rules).
+- **Sessions from agents you start yourself.** `belayd --hook <agent> <event>` is the `belay-hook` shim: it forwards a hook's JSON over a 0600 Unix socket (`hooks.sock`) and always exits 0, silently, when Belay is not running. It finds the socket at call time and ignores events from another harness. A session store with Paradev's status model (idle, review, working, failed, permission; review is cleared once seen) is fed by Claude Code and Codex hooks.
+- **Answer from Belay (off by default).** When on, a Claude Code permission question is held on the socket so you can allow or deny it from Belay. Timeout, a closed hook, the agent moving on or Belay stopping gives no decision; only your answer can allow, and a deny carries only your words.
+- **Hook installer with a diff.** Preview the exact change to `~/.claude/settings.json` or `~/.codex/hooks.json`, install only if the file is unchanged since you looked, and uninstall cleanly. Your own hooks are never touched; the file is left alone if it is not plain JSON.
+- Protocol: `sessions.list/seen/dismiss/answer/hold`, pushed `session.updated/removed`, `hooks.status/preview/install/uninstall`. 72 new `belayd` tests (241), including the shim as a real process against a real socket.
 
 ### Added (several accounts per agent, Paradev's composer)
 - **Accounts** (ADR 0032, `docs/agent-integration.md` §14). Run Claude Code (or Codex) under several logins, as Paradev does: an account is a folder (`~/.claude-work`) the agent's own CLI is pointed at (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Settings → Agents → Claude Code shows a card per account with its own 5-hour and weekly meters, "Default for new chats", a menu (refresh, sign in again, rename, forget), "Add an account" (opens the agent's own sign-in in Terminal and notices when it succeeds) and "Found on this Mac" (folders named like profiles; only the names are read). A chat can use any account (the model panel lists them when there are several); a different account is a new session. Belay never reads a credential: it asks each account's own CLI. Forgetting an account keeps its folder. Checked: an empty `CLAUDE_CONFIG_DIR` reports signed out while the default reports Pro.

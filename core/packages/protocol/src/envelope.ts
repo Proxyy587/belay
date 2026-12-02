@@ -6,6 +6,7 @@ import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
+import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
 export type Envelope = z.infer<typeof Envelope>;
@@ -23,6 +24,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...AccountRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
+  ...SessionRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -41,5 +43,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...AgentReply.options,
   ...AccountReply.options,
   ...WorkspaceEvent.options,
+  ...SessionEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

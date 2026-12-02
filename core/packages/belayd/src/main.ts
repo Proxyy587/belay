@@ -1,8 +1,14 @@
-// belayd entry point: `bun src/main.ts [--socket <path>]`.
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { realDeps } from "./engines/detect";
-import { startServer } from "./server";
+// belayd entry point: `bun src/main.ts [--socket <path>]`, or `belayd --hook <agent> <event>` (the belay-hook shim).
+// The shim path loads nothing but the hook module, so an agent's hook starts fast and never starts the server.
+if (process.argv[2] === "--hook") {
+  const { hookMain } = await import("./sessions/hook");
+  await hookMain(process.argv.slice(3));
+}
+
+const { homedir } = await import("node:os");
+const { join } = await import("node:path");
+const { realDeps } = await import("./engines/detect");
+const { startServer } = await import("./server");
 
 const i = process.argv.indexOf("--socket");
 const socketPath = i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : join(homedir(), "Library/Application Support/Belay/belayd.sock");
