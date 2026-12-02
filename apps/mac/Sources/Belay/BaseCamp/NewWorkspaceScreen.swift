@@ -156,10 +156,11 @@ struct NewWorkspaceScreen: View {
                     }
                     .buttonStyle(.plain)
                 }
-                TextField("Check each result with a command (optional), e.g. bun test", text: $verify)
+                TextField("Optional: runs this command on your Mac after each contender finishes, e.g. bun test", text: $verify)
                     .textFieldStyle(.plain).font(BC.mono(11)).foregroundStyle(Tok.ink)
                     .padding(.horizontal, 10).frame(height: 26).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
-                    .accessibilityLabel("Verify command")
+                    .accessibilityLabel("Command to run on your Mac after each contender finishes")
+                    .help("Runs this command on your Mac, in each contender's own folder, after it finishes. It does not ask first; it is only ever run from this form.")
             }
         }
         .padding(.top, 2)

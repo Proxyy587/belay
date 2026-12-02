@@ -641,5 +641,23 @@ do {
     check(RaceLogic.pickTitle(taking: 0) == "Pick winner" && RaceLogic.pickTitle(taking: 1) == "Pick winner and take 1 file" && RaceLogic.pickTitle(taking: 3) == "Pick winner and take 3 files", "races: pick button wording")
 }
 
+// Git flow wording and safety (B-023): the PR chip, comment lookup, and which addresses the shell may open.
+MainActor.assumeIsolated {
+    func pr(_ state: String, draft: Bool = false, review: String = "none", checks: String = "none", failing: Int = 0) -> PrEntry {
+        PrEntry(number: 12, url: "https://github.com/a/b/pull/12", title: "T", state: state, draft: draft, review: review, mergeable: "yes",
+                checks: (0..<failing).map { PrCheckEntry(name: "c\($0)", state: "fail") }, checksState: checks)
+    }
+    check(GitFlowLogic.chip(pr("open", review: "approved", checks: "pass")) == "#12 open · checks passing · approved", "pr chip: open, passing, approved")
+    check(GitFlowLogic.chip(pr("open", draft: true, checks: "pending")) == "#12 draft · checks running", "pr chip: a draft with running checks")
+    check(GitFlowLogic.chip(pr("open", review: "changes-requested", checks: "fail", failing: 2)) == "#12 open · 2 failing · changes requested", "pr chip: failing checks are counted")
+    check(GitFlowLogic.chip(pr("merged")) == "#12 merged", "pr chip: merged says only that")
+    let cs = [ReviewCommentEntry(id: "c1", path: "a.txt", line: 3, side: "new", text: "x", lineText: "", resolved: false, sentAt: nil),
+              ReviewCommentEntry(id: "c2", path: "a.txt", line: 3, side: "old", text: "y", lineText: "", resolved: true, sentAt: nil)]
+    check(GitFlowLogic.comments(cs, path: "a.txt", line: 3, side: "new").map(\.id) == ["c1"], "comments: found by file, line and side")
+    check(GitFlowLogic.openCount(cs) == 1, "comments: resolved ones are not open")
+    check(GitFlowLogic.safeURL("https://github.com/a/b/compare/main...x?expand=1") != nil, "open: a GitHub https address is fine")
+    check(GitFlowLogic.safeURL("http://github.com/a") == nil && GitFlowLogic.safeURL("https://evil.com/github.com") == nil && GitFlowLogic.safeURL("file:///etc/passwd") == nil && GitFlowLogic.safeURL("https://github.com.evil.com/") == nil, "open: nothing else is ever opened")
+}
+
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")
 exit(failures == 0 ? 0 : 1)

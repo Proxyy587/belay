@@ -214,6 +214,11 @@ private struct RaceCompareData: Decodable { let compare: RaceCompareDTO }
 private struct RaceDiffData: Decodable { let id: String; let workspaceId: String; let path: String; let diff: String }
 private struct RacePickData: Decodable { let race: RaceDTO; let kept: [RaceKept] }
 struct RaceKept: Decodable, Equatable { let workspaceId: String; let why: String }
+private struct StageData: Decodable { let id: String; let status: WorkspaceStatusDTO }
+private struct PendingData: Decodable { let action: PendingActionEntry }
+private struct ActionDoneData: Decodable { let actionId: String; let workspaceId: String; let kind: String; let ok: Bool; let message: String; let url: String? }
+private struct PrStatusData: Decodable { let id: String; let gh: GhStateEntry; let pr: PrEntry?; let compareUrl: String?; let note: String? }
+private struct ReviewData: Decodable { let id: String; let comments: [ReviewCommentEntry] }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
 private struct InsightData: Decodable { let insight: EngineInsightDTO }
@@ -304,6 +309,8 @@ struct FileChangeDTO: Decodable {
     let status: String
     let additions: Int
     let deletions: Int
+    let staged: Bool?
+    let unstaged: Bool?
 }
 struct WorkspaceStatusDTO: Decodable {
     let workspaceId: String
@@ -385,6 +392,11 @@ final class CoreLink: ObservableObject {
     @Published private(set) var raceKept: [RaceKept] = []
     /// The race just made, so the new-workspace screen can open it.
     @Published private(set) var raceCreated: String?
+    /// Outward steps waiting for your answer, the last result per workspace, each watched workspace's pull request, and review comments.
+    @Published private(set) var pendingActions: [PendingActionEntry] = []
+    @Published private(set) var actionResults: [String: ActionResultEntry] = [:]
+    @Published private(set) var prStates: [String: PrStateEntry] = [:]
+    @Published private(set) var reviews: [String: [ReviewCommentEntry]] = [:]
     /// Which reaches agents may use, what their tools did per thread, their terminals (with the text last read) and browser tabs.
     @Published private(set) var toolReaches: [String: Bool] = [:]
     @Published private(set) var activity: [String: [ActivityLine]] = [:]
@@ -644,7 +656,44 @@ final class CoreLink: ObservableObject {
 
     func workspaceStatus(_ id: String) { request("workspace.status", ["id": id]) }
     func workspaceDiff(_ id: String) { request("workspace.diff", ["id": id]) }
-    func commitWorkspace(_ id: String, message: String) { request("workspace.commit", ["id": id, "message": message]) }
+    func commitWorkspace(_ id: String, message: String, onlyStaged: Bool = false) { request("workspace.commit", ["id": id, "message": message, "onlyStaged": onlyStaged]) }
+
+    // MARK: git flow (the core describes each outward step as a card; only `answerAction` runs one)
+
+    func stageFiles(_ id: String, paths: [String], staged: Bool) { request("workspace.stage", ["id": id, "paths": paths, "staged": staged]) }
+    func proposeAction(_ id: String, action: String, title: String? = nil, body: String? = nil, draft: Bool? = nil, method: String? = nil) {
+        var d: [String: Any] = ["id": id, "action": action]
+        if let title { d["title"] = title }
+        if let body { d["body"] = body }
+        if let draft { d["draft"] = draft }
+        if let method { d["method"] = method }
+        request("workspace.action.propose", d)
+    }
+    func answerAction(_ actionId: String, allow: Bool) {
+        pendingActions.removeAll { $0.id == actionId }
+        request("workspace.action.answer", ["actionId": actionId, "allow": allow])
+    }
+    /// Asks the core to poll this workspace's pull request: `open: true` when the pane appears, `false` when it goes.
+    func watchPR(_ id: String, open: Bool) { request("workspace.pr.watch", ["id": id, "open": open]) }
+    func listReview(_ id: String) { request("workspace.review.list", ["id": id]) }
+    func addReviewComment(_ id: String, path: String, line: Int, side: String, text: String, lineText: String) {
+        request("workspace.review.add", ["id": id, "path": path, "line": line, "side": side, "text": text, "lineText": lineText])
+    }
+    func updateReviewComment(_ id: String, commentId: String, text: String? = nil, resolved: Bool? = nil) {
+        var d: [String: Any] = ["id": id, "commentId": commentId]
+        if let text { d["text"] = text }
+        if let resolved { d["resolved"] = resolved }
+        request("workspace.review.update", d)
+    }
+    func deleteReviewComment(_ id: String, commentId: String) { request("workspace.review.delete", ["id": id, "commentId": commentId]) }
+    func sendReview(_ id: String, pick: AgentPick) {
+        var d: [String: Any] = ["id": id, "engine": pick.engine]
+        if let m = pick.model { d["model"] = m }
+        if let m = pick.mode { d["mode"] = m }
+        if let e = pick.effort { d["effort"] = e }
+        if let a = pick.account { d["account"] = a }
+        request("workspace.review.send", d)
+    }
     func archiveWorkspace(_ id: String) { request("workspace.archive", ["id": id, "removeWorktree": true]) }
 
     func removeBuddy(_ id: String) { request("crew.buddy.remove", ["by": "you", "id": id]) }
@@ -789,6 +838,25 @@ final class CoreLink: ObservableObject {
                 workspaceStatuses[r.data.id] = Self.entry(r.data.status)
                 workspaceDiffs[r.data.id] = []
             }
+        case "workspace.stage.result":
+            if let r = try? dec.decode(Reply<StageData>.self, from: data) { workspaceStatuses[r.data.id] = Self.entry(r.data.status) }
+        case "workspace.action.pending":
+            if let r = try? dec.decode(Reply<PendingData>.self, from: data) {
+                pendingActions.removeAll { ($0.workspaceId == r.data.action.workspaceId && $0.kind == r.data.action.kind) || $0.id == r.data.action.id }
+                pendingActions.append(r.data.action)
+            }
+        case "workspace.action.done":
+            if let r = try? dec.decode(Reply<ActionDoneData>.self, from: data) {
+                pendingActions.removeAll { $0.id == r.data.actionId }
+                actionResults[r.data.workspaceId] = ActionResultEntry(actionId: r.data.actionId, workspaceId: r.data.workspaceId, kind: r.data.kind, ok: r.data.ok, message: r.data.message)
+                // The compare page opens only after you said yes, and only if it is a GitHub address.
+                if r.data.ok, r.data.kind == "pr.compare", let s = r.data.url, let url = GitFlowLogic.safeURL(s) { NSWorkspace.shared.open(url) }
+                request("workspace.status", ["id": r.data.workspaceId])
+            }
+        case "workspace.pr.status.result":
+            if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
+        case "workspace.review.result":
+            if let r = try? dec.decode(Reply<ReviewData>.self, from: data) { reviews[r.data.id] = r.data.comments }
         case "workspace.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { workspaceNotice = r.data.why }
         case "race.list.result":
@@ -822,7 +890,7 @@ final class CoreLink: ObservableObject {
     }
 
     private static func entry(_ s: WorkspaceStatusDTO) -> WorkspaceStatusEntry {
-        WorkspaceStatusEntry(branch: s.branch, head: s.head, files: s.files.map { FileChangeEntry(path: $0.path, status: $0.status, additions: $0.additions, deletions: $0.deletions) },
+        WorkspaceStatusEntry(branch: s.branch, head: s.head, files: s.files.map { FileChangeEntry(path: $0.path, status: $0.status, additions: $0.additions, deletions: $0.deletions, staged: $0.staged ?? false, unstaged: $0.unstaged ?? true) },
                              additions: s.additions, deletions: s.deletions, ahead: s.ahead, behind: s.behind)
     }
 

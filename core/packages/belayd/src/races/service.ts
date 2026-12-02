@@ -36,6 +36,8 @@ export interface RaceDeps {
 export interface CreateRace {
   projectId: string; title: string; prompt: string; base?: string; contenders: ContenderSpec[];
   verify?: string; verifyTimeoutSec?: number;
+  /** True only for a race made from the user's own race form over the shell socket. A verify command runs outside the approval rope, so anything else (an agent's tool, a routine) is refused one. */
+  fromUser?: boolean;
 }
 
 const NO_VERIFY = { state: "none", code: null, tail: "", ms: null } as const;
@@ -129,6 +131,7 @@ export class Races {
     const prompt = req.prompt.trim();
     if (!prompt) return no("write the prompt they all get");
     const verify = req.verify?.trim() || null;
+    if (verify && !req.fromUser) return no("a verify command can only come from your own race form");
     if (verify && /[\0\r\n]/.test(verify)) return no("the verify command must be one line");
     const base = await this.d.workspaces.resolveBase(req.projectId, req.base);
     if (!base.ok) return base;

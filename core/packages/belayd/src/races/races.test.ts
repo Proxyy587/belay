@@ -91,7 +91,7 @@ describe("race lifecycle", () => {
     const projectId = await h.init();
     const races = h.make();
     const base = (await h.g(["rev-parse", "HEAD"])).stdout.trim();
-    const r = await races.create({ projectId, title: "Fix the thing", prompt: "fix the thing", contenders: three, verify: "grep -q hello a.txt" });
+    const r = await races.create({ projectId, title: "Fix the thing", prompt: "fix the thing", contenders: three, verify: "grep -q hello a.txt", fromUser: true });
     expect(r.ok).toBe(true);
     const race = (r as any).value as Race;
     expect(race.baseSha).toBe(base);
@@ -226,13 +226,13 @@ describe("verify command", () => {
     const h = harness("verify", { scripts: () => ({ writes: { "v.txt": "v\n" } }) });
     const projectId = await h.init();
     const races = h.make();
-    const id = ((await races.create({ projectId, title: "V", prompt: "go", contenders: [{ engine: "claude" }, { engine: "claude" }], verify: "pwd && test -f v.txt" })) as any).value.id;
+    const id = ((await races.create({ projectId, title: "V", prompt: "go", contenders: [{ engine: "claude" }, { engine: "claude" }], verify: "pwd && test -f v.txt", fromUser: true })) as any).value.id;
     await until(() => races.get(id)!.status === "finished");
     for (const c of races.get(id)!.contenders) {
       expect(c.verify.state).toBe("passed");
       expect(c.verify.tail.trim().startsWith(h.workspaces.workspace(c.workspaceId)!.path)).toBe(true);
     }
-    const t = await races.create({ projectId, title: "T", prompt: "go", contenders: [{ engine: "claude" }, { engine: "claude" }], verify: "sleep 30", verifyTimeoutSec: 1 });
+    const t = await races.create({ projectId, title: "T", prompt: "go", contenders: [{ engine: "claude" }, { engine: "claude" }], verify: "sleep 30", verifyTimeoutSec: 1, fromUser: true });
     const tid = (t as any).value.id;
     await until(() => races.get(tid)!.status === "finished", 8000);
     expect(races.get(tid)!.contenders.map((c) => c.verify.state)).toEqual(["timeout", "timeout"]);
@@ -244,7 +244,12 @@ describe("verify command", () => {
     const h = harness("verify2");
     const projectId = await h.init();
     const races = h.make();
-    expect((await races.create({ projectId, title: "V", prompt: "go", contenders: three, verify: "a\nb" })).ok).toBe(false);
+    expect((await races.create({ projectId, title: "V", prompt: "go", contenders: three, verify: "a\nb", fromUser: true })).ok).toBe(false);
+    // not from the user's own form (an agent or routine): a verify command is refused, and nothing was created
+    const before = races.list().length;
+    const r = await races.create({ projectId, title: "V", prompt: "go", contenders: three, verify: "touch /tmp/never" });
+    expect(r.ok).toBe(false);
+    expect(races.list().length).toBe(before);
   });
 });
 
@@ -342,7 +347,7 @@ describe("persistence", () => {
     const h = harness("persist", { scripts: (cwd) => cwd.endsWith("-1") ? { writes: { "p.txt": "p\n" } } : { hold: true } });
     const projectId = await h.init();
     const races = h.make();
-    const id = ((await races.create({ projectId, title: "Persist", prompt: "go", contenders: [{ engine: "claude", model: "m-a" }, { engine: "claude", model: "m-b" }], verify: "true" })) as any).value.id as string;
+    const id = ((await races.create({ projectId, title: "Persist", prompt: "go", contenders: [{ engine: "claude", model: "m-a" }, { engine: "claude", model: "m-b" }], verify: "true", fromUser: true })) as any).value.id as string;
     await until(() => races.get(id)!.contenders[0]!.verify.state === "passed" && races.get(id)!.contenders[1]!.state === "working");
     const before = races.get(id)!;
     expect(statModeOk(join(h.state, "races.json"))).toBe(true);

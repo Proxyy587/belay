@@ -11,6 +11,9 @@ import { ENGINES } from "./engines/catalog";
 import { connectPlan, shQuote, watchSignIn, type WatchOptions } from "./engines/connect";
 import { Workspaces } from "./workspaces/service";
 import { Races } from "./races/service";
+import { GitFlow, makeGhRun } from "./workspaces/gitflow";
+import { ReviewStore } from "./workspaces/review";
+import { gitRun } from "./workspaces/git";
 import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
 import { AgentManager } from "./agents/manager";
@@ -27,7 +30,7 @@ import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
 import { Browser, browserTools } from "./tools/browser";
 import { Computer, computerTools } from "./tools/computer";
-import { gitTools } from "./tools/git";
+import { agentGateTools, gitTools } from "./tools/git";
 import { PtyClient } from "./tools/ptyclient";
 import { drain, writeAll } from "./tools/sockwrite";
 
@@ -47,6 +50,12 @@ export interface ServerOptions {
   spawn?: Spawn;
   /** How many agent turns may run at once (default 6). */
   maxAgents?: number;
+  /** How often an open pull request pane is polled (default 30 s). Only watched workspaces are polled. */
+  prPollMs?: number;
+  /** Where `gh` is searched (default: PATH plus the usual Homebrew folders). Injected by tests. */
+  ghDirs?: string[];
+  /** How long a card waits for an answer (default 10 min). */
+  cardTtlMs?: number;
   /** The command that starts the MCP shim for an agent (default: this program with --mcp). Tests inject a harmless one. */
   mcpCommand?: string[];
   /** Run the agent's browser without a window (tests). */
@@ -64,7 +73,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, mcpCommand, headlessBrowser, ptyd }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, cardTtlMs, mcpCommand, headlessBrowser, ptyd }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -112,6 +121,28 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
   const state = stateDir ?? dirname(socketPath);
+  const reviews = new ReviewStore(join(state, "reviews.json"));
+  const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: makeGhRun(deps.env, deps.home, ghDirs), onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
+  /** What an agent's git tools may do: make a card. They get no way to answer it. */
+  const agentGit = agentGateTools(flow);
+  // A pull request is polled only while a pane for it is open (workspace.pr.watch), and only changed answers are pushed.
+  const prWatch = new Map<string, Set<import("bun").Socket<Conn>>>();
+  const prLast = new Map<string, string>();
+  let prTimer: ReturnType<typeof setInterval> | null = null;
+  const prPush = async (id: string, force: boolean) => {
+    const r = await flow.prStatus(id);
+    if (!r.ok) return;
+    const body = { id, gh: r.value.gh, pr: r.value.pr, compareUrl: r.value.compareUrl, note: r.value.note };
+    const key = JSON.stringify(body);
+    if (!force && prLast.get(id) === key) return;
+    prLast.set(id, key);
+    for (const c of prWatch.get(id) ?? []) send(c, "", "workspace.pr.status.result", { type: "workspace.pr.status.result", ...body });
+  };
+  const prTick = () => { for (const id of prWatch.keys()) void prPush(id, false).catch(() => {}); };
+  const prUnwatch = (s: import("bun").Socket<Conn>, id?: string) => {
+    for (const [wid, set] of prWatch) if (!id || wid === id) { set.delete(s); if (set.size === 0) { prWatch.delete(wid); prLast.delete(wid); } }
+    if (prWatch.size === 0 && prTimer) { clearInterval(prTimer); prTimer = null; }
+  };
   const custom = new CustomAgents({ file: join(state, "custom-agents.json"), probeDir: join(state, "probe", "custom"), env: deps.env, home: deps.home, spawn });
   /** A chat with a buddy itself runs in the buddy's own folder (never inside one of your projects), so what it makes there stays there. */
   const buddyHome = (id: string): string | null => {
@@ -175,7 +206,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     ...terminalTools({ terminals, cwdOf }),
     ...browserTools({ browser }),
     ...computerTools({ computer }),
-    ...gitTools({ workspaces }),
+    ...gitTools({ workspaces, flow }),
   );
   const roster = () => ({ buddies: registry.buddies, states: Object.fromEntries(registry.buddies.map((b) => [b.id, "idle"])), notes: talk.notes() });
   const world = async (): Promise<M.World> => ({ engineReady: (await rows()).some((r) => r.status.auth === "signed-in"), tradingEnabled: false, now: new Date() });
@@ -410,10 +441,58 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return r.ok ? send(s, env.id, "workspace.diff.result", { type: "workspace.diff.result", ...r.value }) : refuse(r.why);
       }
       case "workspace.commit": {
-        const r = await workspaces.commit(req.id, req.message);
+        const r = await workspaces.commit(req.id, req.message, req.onlyStaged);
         if (!r.ok) return refuse(r.why);
         send(s, env.id, "workspace.commit.result", { type: "workspace.commit.result", ...r.value });
         return push("workspace.updated", { workspace: workspaces.workspace(req.id)! });
+      }
+      case "workspace.stage": {
+        const r = await workspaces.stage(req.id, req.paths, req.staged);
+        return r.ok ? send(s, env.id, "workspace.stage.result", { type: "workspace.stage.result", id: req.id, status: r.value }) : refuse(r.why);
+      }
+      case "workspace.action.propose": {
+        // Makes a card and pushes it; nothing runs until workspace.action.answer.
+        const r = await flow.propose(req.id, req, "you");
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
+      }
+      case "workspace.action.answer": {
+        const r = await flow.answer(req.actionId, req.allow);
+        if (!r.ok) return refuse(r.why);
+        push("workspace.action.done", { ...r.value });
+        const ws = workspaces.workspace(r.value.workspaceId);
+        if (ws) push("workspace.updated", { workspace: ws });
+        if (prWatch.has(r.value.workspaceId)) void prPush(r.value.workspaceId, true).catch(() => {});
+        return;
+      }
+      case "workspace.pr.status": {
+        const r = await flow.prStatus(req.id);
+        return r.ok ? send(s, env.id, "workspace.pr.status.result", { type: "workspace.pr.status.result", ...r.value }) : refuse(r.why);
+      }
+      case "workspace.pr.watch": {
+        if (!req.open) { prUnwatch(s, req.id); return send(s, env.id, "pong", { type: "pong" }); }
+        if (!workspaces.live(req.id).ok) return refuse("no such workspace");
+        (prWatch.get(req.id) ?? prWatch.set(req.id, new Set()).get(req.id)!).add(s);
+        if (!prTimer) { prTimer = setInterval(prTick, prPollMs); prTimer.unref(); }
+        await prPush(req.id, true);
+        return;
+      }
+      case "workspace.review.list": return send(s, env.id, "workspace.review.result", { type: "workspace.review.result", id: req.id, comments: reviews.list(req.id) });
+      case "workspace.review.add": case "workspace.review.update": case "workspace.review.delete": {
+        if (!workspaces.workspace(req.id)) return refuse("no such workspace");
+        const r = req.type === "workspace.review.add" ? reviews.add(req.id, req)
+          : req.type === "workspace.review.update" ? reviews.update(req.id, req.commentId, req)
+          : reviews.remove(req.id, req.commentId) ? { ok: true as const } : { ok: false as const, why: "that comment is gone" };
+        if (!r.ok) return refuse(r.why);
+        return push("workspace.review.result", { id: req.id, comments: reviews.list(req.id) });
+      }
+      case "workspace.review.send": {
+        const p = reviews.prompt(req.id);
+        if (!p) return refuse("there are no open comments to send");
+        const r = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: p.text, model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
+        if (!r.ok) return refuse(r.why);
+        reviews.markSent(req.id, p.ids);
+        send(s, env.id, "workspace.review.sent", { type: "workspace.review.sent", id: req.id, count: p.ids.length });
+        return push("workspace.review.result", { id: req.id, comments: reviews.list(req.id) });
       }
       case "workspace.archive": {
         const r = await workspaces.archive(req.id, req.removeWorktree);
@@ -423,7 +502,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return push("workspace.updated", { workspace: r.value });
       }
       case "race.create": {
-        const r = await races.create({ projectId: req.projectId, title: req.title, prompt: req.prompt, base: req.base, contenders: req.contenders, verify: req.verify, verifyTimeoutSec: req.verifyTimeoutSec });
+        const r = await races.create({ projectId: req.projectId, title: req.title, prompt: req.prompt, base: req.base, contenders: req.contenders, verify: req.verify, verifyTimeoutSec: req.verifyTimeoutSec, fromUser: true });
         if (!r.ok) return refuseRace(r.why);
         for (const c of r.value.contenders) { const w = workspaces.workspace(c.workspaceId); if (w) push("workspace.updated", { workspace: w }); }
         return send(s, env.id, "race.create.result", { type: "race.create.result", race: r.value });
@@ -475,7 +554,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socket: {
       open(s) { s.data = { buf: "" }; clients.add(s); },
       drain(s) { drain(s); },
-      close(s) { clients.delete(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
+      close(s) { clients.delete(s); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();
         if (s.data.buf.length > 16_000_000) return s.end();
@@ -491,6 +570,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   chmodSync(socketPath, 0o600);
   return {
     socketPath,
-    stop() { clearInterval(clock); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    /** For tests and the agent runtime: its git tools only ever make cards. */
+    agentGit,
+    stop() { clearInterval(clock); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

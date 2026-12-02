@@ -6,6 +6,7 @@ import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
+import { GitFlowEvent, GitFlowRequest } from "./gitflow";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
@@ -25,6 +26,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
   ...RaceRequest.options,
+  ...GitFlowRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -44,5 +46,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...AccountReply.options,
   ...WorkspaceEvent.options,
   ...RaceEvent.options,
+  ...GitFlowEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
