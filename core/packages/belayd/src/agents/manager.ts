@@ -16,6 +16,7 @@ import { AlwaysRules } from "./rules";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
+import type { McpServerSpec } from "../connectors/connectors";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
 import { TOOLS_PROMPT } from "../tools/prompt";
@@ -43,6 +44,10 @@ export interface ManagerDeps {
   maxRunning?: number;
   /** The tools lent to each agent (docs/agent-integration.md §11): the socket they call, the command that starts the MCP shim, and the activity feed. */
   tools?: { server: ToolServer; command: string[]; socketPath: string; note(thread: string, kind: Reach, title: string, detail?: string): void };
+  /** The connectors switched on for the buddy a thread belongs to (Settings, Connectors). They go to the agent beside Belay's own tools. */
+  connectors?(thread: string): McpServerSpec[];
+  /** Standing context for a thread (the buddy's notes). Put before the message when it is new or has changed. */
+  context?(thread: string): string | null;
   /** Where pasted or dropped pictures are kept (default: none, so such attachments are refused). */
   attachDir?: string;
   /** Where "always allow" rules are kept (0600). Absent: nothing is remembered. */
@@ -53,7 +58,10 @@ export interface ManagerDeps {
   askTimeoutMs?: number;
 }
 
-interface Session { engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string }
+/** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
+const NO_ASK_MODES = new Set(["bypassPermissions", "dontAsk", "full", "yolo"]);
+
+interface Session { engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
 export type Settled = "idle" | "blocked" | "timeout";
 export interface ThreadState { state: "idle" | "working" | "blocked"; /** What it is waiting for you to answer, in words. */ waiting: string | null; engine: AgentId | null }
 export interface McpSpec { name: string; command: string; args: string[]; env: Record<string, string> }
@@ -173,9 +181,16 @@ export class AgentManager {
       if (this.d.accounts.agentOf(account) !== req.engine) return { ok: false, why: "that account belongs to another agent" };
       accountEnv = e.value;
     }
+    // Connectors reach outside Belay: in a mode that never asks they are refused, not silently allowed (ADR 0005).
+    const connectors = this.d.connectors?.(ws) ?? [];
+    if (connectors.length && req.mode && NO_ASK_MODES.has(req.mode)) {
+      return { ok: false, why: "connectors are switched on for this buddy, and Full access would never ask before using them: pick another mode or switch them off" };
+    }
+    const mcpKey = JSON.stringify(connectors.map((x) => [x.name, x.transport, x.command, x.url, Object.keys(x.env).sort()]));
     // A new login is a new session: its history is not the other account's (Claude Code keeps conversations per config folder).
+    // Changed connectors need a fresh start too: MCP servers are fixed when the agent starts (the session id still resumes the chat).
     let tokenOf: string | undefined;
-    if (s && (s.engine !== req.engine || s.account !== account)) { this.drop(ws, s); s = undefined; }
+    if (s && (s.engine !== req.engine || s.account !== account || s.mcpKey !== mcpKey)) { this.drop(ws, s); s = undefined; }
     if (!s) {
       const sink: Sink = (e) => {
         if (e.kind === "approval") this.track(ws).set(e.id, e.title);
@@ -197,18 +212,18 @@ export class AgentManager {
       const resume = this.saved[ws]?.engine === req.engine && (this.saved[ws]!.account ?? null) === account ? this.saved[ws]!.sessionId : null;
       let adapter: Adapter;
       if (custom) {
-        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp });
+        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors });
       } else {
         const path = status!.path!;
         const dir = path.slice(0, path.lastIndexOf("/"));
         // BELAY_MANAGED_SESSION: the hook shim ignores this session (it already reports through the engine, so no second row).
         const env = { ...subscriptionEnv(this.d.env), ...accountEnv, BELAY_MANAGED_SESSION: "1", PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
         adapter = req.engine === "claude"
-          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, prompt: mcp ? TOOLS_PROMPT : undefined,
+          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: mcp ? TOOLS_PROMPT : undefined,
             always: this.rules ? { covered: (t, i) => this.rules!.covered(ws, cwd, t, i), offer: (t, i) => this.rules!.offer(cwd, t, i), add: (t, i) => { this.rules!.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules!.list(ws).map(({ id, label }) => ({ id, label })) }); } } : undefined })
-          : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp });
+          : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors });
       }
-      s = { engine: req.engine, account, adapter, running: false, cwd, token: tokenOf };
+      s = { engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
       this.sessions.set(ws, s);
     }
     const att = this.resolve(ws, req.attachments ?? []);
@@ -220,9 +235,13 @@ export class AgentManager {
     if (this.running() >= this.max) return { ok: false, why: `${this.max} agents are already working: wait for one to finish` };
     const session = s;
     if (req.mode) session.mode = req.mode;
+    // The buddy's notes go in front of the message when this session has not seen them (or they changed). The words you see are yours.
+    const ctx = this.d.context?.(ws) ?? null;
+    const text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
+    session.ctx = ctx;
     session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.
-    void session.adapter.prompt(req.text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {
+    void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {
       session.running = false;
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
       try { this.d.onTurnEnd?.(ws); } catch { /* a listener must not break the manager */ }

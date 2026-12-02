@@ -6,7 +6,7 @@ import SwiftUI
 // their existing settings, and Base camp gets its own.
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, basecamp, notch, widgets, appearance, agents, privacy, keyboard, about
+    case general, basecamp, notch, widgets, appearance, agents, connectors, privacy, keyboard, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -16,6 +16,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .widgets: "Notch widgets"
         case .appearance: "Notch appearance"
         case .agents: "Agents"
+        case .connectors: "Connectors"
         case .privacy: "Privacy"
         case .keyboard: "Keyboard"
         case .about: "About"
@@ -29,6 +30,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .widgets: "square.grid.2x2"
         case .appearance: "paintbrush"
         case .agents: "terminal"
+        case .connectors: "puzzlepiece.extension"
         case .privacy: "hand.raised"
         case .keyboard: "command"
         case .about: "info.circle"
@@ -287,7 +289,7 @@ struct SettingsNav: View {
     private static let groups: [(title: String, sections: [(SettingsSection, String)])] = [
         ("Personal", [(.general, "startup login dock menu bar language"), (.basecamp, "sidebar width comfortable text size diff chat")]),
         ("Notch", [(.notch, "smart notch hover open close delay screen"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius")]),
-        ("Agents and workflow", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel")]),
+        ("Agents and workflow", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.connectors, "mcp server tool connector files web database")]),
         ("System", [(.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
     ]
 
@@ -374,6 +376,7 @@ struct SettingsScreen: View {
                 case .widgets: WidgetsPage()
                 case .appearance: AppearancePage()
                 case .agents: AgentsPage(nav: nav, accounts: accounts)
+                case .connectors: ConnectorsPage()
                 case .privacy: PrivacyPage()
                 case .keyboard: KeyboardPage()
                 case .about: AboutPage()

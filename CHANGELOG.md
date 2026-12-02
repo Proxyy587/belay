@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (rooms, buddy notes, connectors)
+- **Rooms** (B-044, ADR 0036, `docs/rooms-notes-connectors.md`): several buddies in one thread. Messages route to the addressed buddy's own agent session (`@name`, `@all`, else the lead); typed handoffs between buddies are shown in the room with a hop limit, no self-handoff, a rate limit and the run limit; approval cards appear in the room; mute or remove a member. Rooms in the rail and sidebar.
+- **Notes** (B-045): each buddy keeps small notes you can add, edit, pin and delete in a Notes tab. They go into its prompt within a token budget as your own data, never as permission. A buddy can only suggest a note (`remember`); you keep, edit or dismiss the card.
+- **Connectors** (B-046): Settings, Connectors. Add MCP servers by command or URL, env stored in a private file and never shown, per-buddy switches, a probe that lists tools, templates only (UNVERIFIED). Passed to Claude (`--mcp-config`) and ACP agents with Belay's own MCP server; every connector tool asks first and is marked untrusted. "Saved logins" is a design note only.
 ### Added (session bus, B-016 and B-017; ADR 0035)
 - **Vendored four Paradev files (MIT)** for the session bus: status model, hook event mapping, marker-based hook merge, and the hook script (read for its rules).
 - **Sessions from agents you start yourself.** `belayd --hook <agent> <event>` is the `belay-hook` shim: it forwards a hook's JSON over a 0600 Unix socket (`agent-hooks.sock`) and always exits 0, silently, when Belay is not running. It finds the socket at call time and ignores events from another harness. A session store with Paradev's status model (idle, review, working, failed, permission; review is cleared once seen) is fed by Claude Code and Codex hooks.

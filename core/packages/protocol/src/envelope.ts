@@ -5,6 +5,9 @@ import { ConnectStep, EngineId, EngineInsight, EngineStatus } from "./engines";
 import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
 import { AutomationReply, AutomationRequest } from "./automations";
+import { RoomReply, RoomRequest } from "./rooms";
+import { NotesReply, NotesRequest } from "./notes";
+import { ConnectorReply, ConnectorRequest } from "./connectors";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
 import { GitFlowEvent, GitFlowRequest } from "./gitflow";
@@ -26,6 +29,9 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...AgentRequest.options,
   ...AccountRequest.options,
   ...AutomationRequest.options,
+  ...RoomRequest.options,
+  ...NotesRequest.options,
+  ...ConnectorRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
   ...RaceRequest.options,
@@ -49,6 +55,9 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...AgentReply.options,
   ...AccountReply.options,
   ...AutomationReply.options,
+  ...RoomReply.options,
+  ...NotesReply.options,
+  ...ConnectorReply.options,
   ...WorkspaceEvent.options,
   ...RaceEvent.options,
   ...GitFlowEvent.options,

@@ -3,6 +3,7 @@
 // Strict ACP: no per-vendor workarounds. What an agent lacks, it simply does not offer.
 import type { AgentEvent, AgentId } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
+import { acpMcpServers, type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
 type ConfigOption = { id: string; category?: string; currentValue?: string; options?: { value: string; name?: string }[] };
@@ -17,6 +18,8 @@ export interface AcpOptions {
   resume?: string | null;
   /** Belay's own tools as an MCP server (stdio), when the user has them on. */
   mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
+  /** Connectors the user switched on for this buddy, passed beside Belay's own server. */
+  connectors?: McpServerSpec[];
 }
 
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -128,8 +131,7 @@ export class AcpAdapter implements Adapter {
       void this.read(proc);
       const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
       this.init = init;
-      const m = this.o.mcp;
-      const params = { cwd: this.o.cwd, mcpServers: m ? [{ name: m.name, command: m.command, args: m.args, env: Object.entries(m.env).map(([name, value]) => ({ name, value })) }] : [] };
+      const params = { cwd: this.o.cwd, mcpServers: acpMcpServers(this.o.mcp ?? null, this.o.connectors ?? []) };
       const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume);
       let res: Json | null = null;
       if (this.session && canResume) {

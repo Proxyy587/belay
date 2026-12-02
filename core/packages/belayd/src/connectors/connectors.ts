@@ -1,0 +1,209 @@
+// Connectors: MCP servers the user adds (a command to run, or a URL), switched on per buddy. Belay stores the name and command in
+// connectors.json and the environment (API keys and the like) in a separate 0600 file; env values are never returned, logged or put in
+// an error. Nothing is installed or started by Belay on its own: a server starts when the user probes it or when an enabled buddy's
+// agent session starts, and every tool call it offers is treated as outward and untrusted (see claude.ts and the manager).
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import type { Connector, ConnectorTemplate, ProbeResult } from "@belay/protocol";
+import { splitCommand } from "../agents/custom";
+import { realSpawn, type Proc, type Spawn } from "../agents/process";
+import { searchDirs } from "../engines/detect";
+
+export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
+export const MAX_CONNECTORS = 32;
+
+interface Stored { id: string; name: string; transport: "stdio" | "http"; command: string[]; url: string | null; buddies: string[] }
+/** What an agent session is given for one connector. `env` holds secrets: it goes only into the agent's own start-up config. */
+export interface McpServerSpec { name: string; transport: "stdio" | "http"; command: string[]; url: string | null; env: Record<string, string> }
+
+export const slugOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+
+/** Well-known open-source MCP servers, as TEMPLATES ONLY: the user reads the command line, confirms it, and nothing is installed by Belay.
+ * `verified` is false because none was run by us (UNVERIFIED): package names and arguments are from memory of each project's README. */
+export const CATALOG: ConnectorTemplate[] = [
+  { id: "filesystem", name: "Files", command: "npx -y @modelcontextprotocol/server-filesystem /path/to/folder", note: "Reads and writes inside the folders you list. UNVERIFIED: not run by Belay.", verified: false },
+  { id: "fetch", name: "Fetch", command: "uvx mcp-server-fetch", note: "Fetches web pages for the agent. Its output is untrusted. UNVERIFIED: not run by Belay.", verified: false },
+  { id: "memory", name: "Knowledge graph memory", command: "npx -y @modelcontextprotocol/server-memory", note: "A small memory store the agent can query. UNVERIFIED: not run by Belay.", verified: false },
+  { id: "git", name: "Git", command: "uvx mcp-server-git --repository /path/to/repo", note: "Reads a repository's history and status. UNVERIFIED: not run by Belay.", verified: false },
+  { id: "sqlite", name: "SQLite", command: "uvx mcp-server-sqlite --db-path /path/to/file.db", note: "Queries a local SQLite file. UNVERIFIED: not run by Belay.", verified: false },
+];
+
+export interface ConnectorDeps {
+  file: string;
+  /** Holds the environment values, mode 0600. */
+  envFile: string;
+  env: Record<string, string | undefined>;
+  home: string;
+  spawn?: Spawn;
+  probeDir: string;
+}
+
+export class Connectors {
+  private list: Stored[] = [];
+  private secrets: Record<string, Record<string, string>> = {};
+
+  constructor(private d: ConnectorDeps) {
+    this.list = readJson<Stored[]>(d.file, []).filter((c) => c && typeof c.id === "string" && Array.isArray(c.command)).slice(0, MAX_CONNECTORS);
+    this.secrets = readJson<Record<string, Record<string, string>>>(d.envFile, {});
+  }
+
+  private save() {
+    mkdirSync(dirname(this.d.file), { recursive: true, mode: 0o700 });
+    atomic(this.d.file, JSON.stringify(this.list, null, 1), 0o600);
+    atomic(this.d.envFile, JSON.stringify(this.secrets), 0o600);
+  }
+
+  /** The connectors as the shell may see them: the names of the environment variables, never their values. */
+  view(): Connector[] {
+    return this.list.map((c) => ({ id: c.id, name: c.name, transport: c.transport, command: c.command, url: c.url, envKeys: Object.keys(this.secrets[c.id] ?? {}), buddies: c.buddies }));
+  }
+
+  get(id: string) { return this.list.find((c) => c.id === id); }
+
+  add(name: string, command: string | undefined, url: string | undefined, env: Record<string, string> = {}): Result<Connector> {
+    const nm = name.trim();
+    const slug = slugOf(nm);
+    if (!slug) return { ok: false, why: "Give the connector a name." };
+    if (this.list.length >= MAX_CONNECTORS) return { ok: false, why: `That is the most connectors (${MAX_CONNECTORS}).` };
+    const id = `c-${slug}`;
+    if (this.get(id) || slug === "belay") return { ok: false, why: `There is already a connector called ${slug}.` };
+    let parts: string[] = [], link: string | null = null;
+    if (url?.trim()) {
+      try {
+        const u = new URL(url.trim());
+        if (u.protocol !== "https:" && !(u.protocol === "http:" && ["localhost", "127.0.0.1"].includes(u.hostname))) return { ok: false, why: "A URL must be https (http only for this Mac)." };
+        link = u.toString();
+      } catch { return { ok: false, why: "That is not a URL." }; }
+    } else {
+      const p = splitCommand(command ?? "");
+      if (!p.ok) return p;
+      parts = p.value;
+    }
+    this.list.push({ id, name: nm.slice(0, 40), transport: link ? "http" : "stdio", command: parts, url: link, buddies: [] });
+    if (Object.keys(env).length) this.secrets[id] = { ...env };
+    this.save();
+    return { ok: true, value: this.view().find((c) => c.id === id)! };
+  }
+
+  setEnv(id: string, env: Record<string, string>): boolean {
+    if (!this.get(id)) return false;
+    if (Object.keys(env).length) this.secrets[id] = { ...env }; else delete this.secrets[id];
+    this.save();
+    return true;
+  }
+
+  remove(id: string) {
+    this.list = this.list.filter((c) => c.id !== id);
+    delete this.secrets[id];
+    this.save();
+  }
+
+  enable(id: string, buddy: string, on: boolean): boolean {
+    const c = this.get(id);
+    if (!c) return false;
+    c.buddies = on ? [...new Set([...c.buddies, buddy])] : c.buddies.filter((b) => b !== buddy);
+    this.save();
+    return true;
+  }
+
+  forgetBuddy(buddy: string) {
+    for (const c of this.list) c.buddies = c.buddies.filter((b) => b !== buddy);
+    this.save();
+  }
+
+  /** The servers one buddy's agent session is given besides Belay's own. */
+  forBuddy(buddy: string): McpServerSpec[] {
+    return this.list.filter((c) => c.buddies.includes(buddy)).map((c) => ({ name: slugOf(c.name), transport: c.transport, command: c.command, url: c.url, env: { ...(this.secrets[c.id] ?? {}) } }));
+  }
+
+  /** Start the server, ask it who it is and which tools it has, and stop it. Never throws and never puts a secret in the answer. */
+  async probe(id: string, timeoutMs = 10_000): Promise<ProbeResult> {
+    const c = this.get(id);
+    const fail = (error: string): ProbeResult => ({ id: id as ProbeResult["id"], ok: false, serverName: null, tools: [], error });
+    if (!c) return fail("That connector is gone.");
+    if (c.transport === "http") return fail("Checking a remote URL is not built yet (UNVERIFIED). It can still be switched on for a buddy.");
+    mkdirSync(this.d.probeDir, { recursive: true, mode: 0o700 });
+    const env = { PATH: searchDirs(this.d.env, this.d.home).join(":"), HOME: this.d.home, ...(this.secrets[id] ?? {}) };
+    const r = await probeStdio(c.command, env, this.d.probeDir, this.d.spawn ?? realSpawn, timeoutMs);
+    return r.ok ? { id: c.id as ProbeResult["id"], ok: true, serverName: r.serverName, tools: r.tools, error: null } : fail(r.error);
+  }
+}
+
+/** Talk MCP to a stdio server: initialize, the initialized notification, tools/list. */
+export async function probeStdio(command: string[], env: Record<string, string | undefined>, cwd: string, spawn: Spawn, timeoutMs: number):
+  Promise<{ ok: true; serverName: string | null; tools: { name: string; description: string }[] } | { ok: false; error: string }> {
+  let proc: Proc;
+  try { proc = spawn(command, { cwd, env }); } catch { return { ok: false, error: "The command could not be started. Check that the program exists." }; }
+  const waiting = new Map<number, (m: any) => void>();
+  let ended = false;
+  void (async () => {
+    try {
+      for await (const line of proc.lines) {
+        let m: any;
+        try { m = JSON.parse(line); } catch { continue; }
+        if (m && typeof m.id === "number") waiting.get(m.id)?.(m);
+      }
+    } catch { /* ended */ }
+    ended = true;
+    for (const w of waiting.values()) w({ error: { message: "The server stopped before it answered." } });
+  })();
+  const ask = (id: number, method: string, params: object) => new Promise<any>((resolve) => {
+    waiting.set(id, resolve);
+    proc.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("timeout")), timeoutMs); });
+  try {
+    const run = (async () => {
+      const init = await ask(1, "initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "belay", version: "1" } });
+      if (init.error) return { ok: false as const, error: String(init.error.message ?? "It did not accept initialize.").slice(0, 200) };
+      proc.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+      const list = await ask(2, "tools/list", {});
+      if (list.error) return { ok: false as const, error: String(list.error.message ?? "It did not list its tools.").slice(0, 200) };
+      const tools = (Array.isArray(list.result?.tools) ? list.result.tools : []).slice(0, 300)
+        .map((t: any) => ({ name: String(t?.name ?? "").slice(0, 200), description: String(t?.description ?? "").replace(/\s+/g, " ").slice(0, 600) }))
+        .filter((t: { name: string }) => t.name);
+      const sn = init.result?.serverInfo?.name;
+      return { ok: true as const, serverName: typeof sn === "string" ? sn.slice(0, 120) : null, tools };
+    })();
+    return await Promise.race([run, timeout]);
+  } catch {
+    return { ok: false, error: ended ? "The server stopped before it answered." : `It did not answer within ${Math.round(timeoutMs / 1000)} seconds.` };
+  } finally {
+    if (timer) clearTimeout(timer);
+    proc.kill();
+  }
+}
+
+/** The `--mcp-config` JSON Claude Code takes, for Belay's own server and the connectors. */
+export interface OwnMcp { name: string; command: string; args: string[]; env: Record<string, string> }
+
+export function claudeMcpConfig(own: OwnMcp | null, servers: McpServerSpec[]): string {
+  const mcpServers: Record<string, object> = {};
+  if (own) mcpServers[own.name] = { command: own.command, args: own.args, env: own.env };
+  for (const s of servers) {
+    mcpServers[s.name] = s.transport === "http"
+      ? { type: "http", url: s.url, ...(Object.keys(s.env).length ? { headers: s.env } : {}) }
+      : { command: s.command[0], args: s.command.slice(1), env: s.env };
+  }
+  return JSON.stringify({ mcpServers });
+}
+
+/** The `mcpServers` array of ACP's session/new. */
+export function acpMcpServers(own: OwnMcp | null, servers: McpServerSpec[]): object[] {
+  const pairs = (e: Record<string, string>) => Object.entries(e).map(([name, value]) => ({ name, value }));
+  const out: object[] = [];
+  if (own) out.push({ name: own.name, command: own.command, args: own.args, env: pairs(own.env) });
+  for (const s of servers) out.push(s.transport === "http" ? { type: "http", name: s.name, url: s.url, headers: pairs(s.env) } : { name: s.name, command: s.command[0], args: s.command.slice(1), env: pairs(s.env) });
+  return out;
+}
+
+function readJson<T>(file: string, fallback: T): T {
+  try { return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : fallback; } catch { return fallback; }
+}
+function atomic(file: string, text: string, mode: number) {
+  const tmp = `${file}.tmp`;
+  writeFileSync(tmp, text, { mode });
+  renameSync(tmp, file);
+  chmodSync(file, mode);
+}

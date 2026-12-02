@@ -3,6 +3,7 @@
 // only the user's answer settles. One process per workspace, kept between turns so the conversation continues.
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
+import { claudeMcpConfig, type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -21,6 +22,8 @@ export interface ClaudeOptions {
   effort?: string;
   /** Belay's own tools, lent to this session as an MCP server. The rope is inside each tool, so they are not asked about twice. */
   mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
+  /** MCP servers the user added (connectors) and switched on for this buddy, passed beside Belay's own. Every tool of theirs asks first. */
+  connectors?: McpServerSpec[];
   /** Added to the agent's system prompt (what Belay's tools are for). */
   prompt?: string;
   /** The user's "Always allow" rules for this workspace (B-042). Absent: every tool use asks. */
@@ -46,7 +49,14 @@ export function toolTitle(name: string, input: Json, cwd = ""): string {
     case "WebFetch": return `Browsed ${one(input.url)}`.trim();
     case "WebSearch": return `Searched the web for ${one(input.query)}`.trim();
     case "Task": case "Agent": return `Started a sub-agent: ${one(input.description)}`.trim();
-    default: return belayToolTitle(name, input) ?? `Used ${cap(name, 60)}`;
+    default: {
+      const own = belayToolTitle(name, input);
+      if (own) return own;
+      // A connector's answer is untrusted data from outside Belay: the row says so.
+      const m = mcpParts(name);
+      if (m) return `Connector ${cap(m.server, 40)}: ${cap(m.tool, 60)} (untrusted)`;
+      return `Used ${cap(name, 60)}`;
+    }
   }
 }
 
@@ -102,16 +112,26 @@ export function belayToolTitle(name: string, input: Json): string | null {
     case "git_diff": return "Read the diff";
     case "git_commit": return `Committed: ${one(input.message, 80)}`;
     case "git_push": return "Pushed the branch";
+    case "remember": return "Suggested a note";
+    case "handoff": return `Handed work to ${one(input.to, 24)}`;
     case "git_pr": return `Opened a pull request: ${one(input.title, 80)}`;
     default: return `Used ${cap(m[1], 40)}`;
   }
+}
+
+/** `mcp__<server>__<tool>`: which server a tool comes from. Belay's own server is `belay`; everything else is a connector. */
+export function mcpParts(name: string): { server: string; tool: string } | null {
+  const m = /^mcp__([^_].*?)__(.+)$/.exec(name);
+  return m ? { server: m[1]!, tool: m[2]! } : null;
 }
 
 export class ClaudeAdapter implements Adapter {
   private proc: Proc | null = null;
   private session: string | null;
   private pending = new Map<string, { resolve(v: Json): void; reject(e: Error): void }>();
-  private approvals = new Map<string, { requestId: string; input: Json; tool?: string; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
+  private approvals = new Map<string, { requestId: string; input: Json; tool?: string; connector?: string; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
+  /** Connectors the user allowed for the rest of this chat. Memory only: a new chat asks again. */
+  private trusted = new Set<string>();
   private turn: { finish(e: Extract<AgentEvent, { kind: "done" }>): void } | null = null;
   private streamed = new Set<string>();
   private announced = false;
@@ -153,10 +173,9 @@ export class ClaudeAdapter implements Adapter {
       ...(this.model ? ["--model", this.model] : []),
       ...(this.effort ? ["--effort", this.effort] : []),
       ...(this.session ? ["--resume", this.session] : []),
-      ...(this.o.mcp ? [
-        "--mcp-config", JSON.stringify({ mcpServers: { [this.o.mcp.name]: { command: this.o.mcp.command, args: this.o.mcp.args, env: this.o.mcp.env } } }),
-        "--allowedTools", `mcp__${this.o.mcp.name}`,
-      ] : []),
+      ...(this.o.mcp || this.o.connectors?.length ? ["--mcp-config", claudeMcpConfig(this.o.mcp ?? null, this.o.connectors ?? [])] : []),
+      // Belay's own tools carry the rope themselves; connectors are not listed here, so each of their tools asks.
+      ...(this.o.mcp ? ["--allowedTools", `mcp__${this.o.mcp.name}`] : []),
       ...(this.o.prompt ? ["--append-system-prompt", this.o.prompt] : []),
     ];
     const proc = this.o.spawn([this.o.command, ...args], { cwd: this.o.cwd, env: this.o.env });
@@ -282,23 +301,31 @@ export class ClaudeAdapter implements Adapter {
     const r = m.request as Json;
     const input = (r.input && typeof r.input === "object" ? r.input : {}) as Json;
     if (r.tool_name === "AskUserQuestion" && this.question(String(m.request_id), input)) return;
+    const mcp = mcpParts(cap(r.tool_name, 80));
+    const connector = mcp && mcp.server !== "belay" ? mcp.server : undefined;
+    // A connector the user already allowed for this chat is answered by that earlier user choice, nothing else (ADR 0005). Always-rules never cover a connector.
+    if (connector && this.trusted.has(connector)) {
+      this.write({ type: "control_response", response: { subtype: "success", request_id: String(m.request_id), response: { behavior: "allow", updatedInput: input } } });
+      return;
+    }
     // A use the user already said "always" to is allowed without a card; the tool row still shows it.
-    if (typeof r.tool_name === "string" && this.o.always?.covered(r.tool_name, input)) {
+    if (!connector && typeof r.tool_name === "string" && this.o.always?.covered(r.tool_name, input)) {
       this.write({ type: "control_response", response: { subtype: "success", request_id: String(m.request_id), response: { behavior: "allow", updatedInput: input } } });
       return;
     }
     const id = `ap-${++this.n}`;
-    this.approvals.set(id, { requestId: String(m.request_id), input, tool: typeof r.tool_name === "string" ? r.tool_name : undefined });
+    this.approvals.set(id, { requestId: String(m.request_id), input, tool: typeof r.tool_name === "string" ? r.tool_name : undefined, connector });
     if (r.tool_name === "ExitPlanMode" && typeof input.plan === "string") {
       this.o.sink({ kind: "approval", id, title: "Approve this plan?", detail: cap(input.plan, 8000), options: [{ id: "allow", label: "Approve and start", allow: true }, { id: "deny", label: "Keep planning", allow: false }] });
       return;
     }
-    const offer = typeof r.tool_name === "string" ? this.o.always?.offer(r.tool_name, input) : null;
+    const offer = !connector && typeof r.tool_name === "string" ? this.o.always?.offer(r.tool_name, input) : null;
     this.o.sink({
       kind: "approval", id, title: toolTitle(cap(r.tool_name, 80), input, this.o.cwd),
-      detail: cap(r.description, 600) || null,
+      detail: connector ? `Outward: this reaches a connector you added, and what comes back is untrusted. ${JSON.stringify(input).slice(0, 400)}`.slice(0, 600) : cap(r.description, 600) || null,
       options: [
         { id: "allow", label: "Allow", allow: true },
+        ...(connector ? [{ id: "allow-chat", label: "Allow for this chat", allow: true }] : []),
         ...(offer ? [{ id: "always", label: `Always allow: ${offer.toLowerCase()}`, allow: true }] : []),
         { id: "deny", label: "Don't allow", allow: false },
       ],
@@ -322,12 +349,13 @@ export class ClaudeAdapter implements Adapter {
       this.write({ type: "control_response", response: { subtype: "success", request_id: a.requestId, response: { behavior: "allow", updatedInput: { ...a.input, answers: ask.answers } } } });
       return true;
     }
-    if (!a || (optionId !== "allow" && optionId !== "deny" && optionId !== "always")) return false;
+    if (!a || (optionId !== "allow" && optionId !== "deny" && optionId !== "always" && !(optionId === "allow-chat" && a.connector))) return false;
     // "always" is only honoured for a use that was offered it, so a made-up option id cannot create a rule.
     if (optionId === "always" && !(a.tool && this.o.always?.offer(a.tool, a.input))) return false;
     this.approvals.delete(id);
     const allow = optionId !== "deny";
     if (optionId === "always") this.o.always!.add(a.tool!, a.input);
+    if (optionId === "allow-chat" && a.connector) this.trusted.add(a.connector);
     this.write({
       type: "control_response",
       response: { subtype: "success", request_id: a.requestId, response: allow ? { behavior: "allow", updatedInput: a.input } : { behavior: "deny", message: "The user did not allow this." } },

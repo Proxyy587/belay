@@ -124,6 +124,7 @@ struct ConversationPanel: View {
     private var helperKeys: [String] { WorkspaceStore.shared.workspaces.filter { $0.parent == threadKey && !$0.archived }.map(\.id) }
 
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var extras = CampExtras.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -178,6 +179,7 @@ struct ConversationPanel: View {
                 }
                 if !children.isEmpty { LineageRow(children: children) }
                 if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
+                ForEach(extras.proposals(for: buddy.id)) { NoteProposalCard(proposal: $0) }
                 if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a, more: store.queued[threadKey] ?? 0).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 // A helper this agent started may be waiting on you: its question is answered here, so it is never hidden in another window.
                 ForEach(helperKeys, id: \.self) { k in
