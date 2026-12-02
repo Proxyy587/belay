@@ -92,9 +92,26 @@ struct AgentEventDTO: Decodable, Equatable {
     let allowed: Bool?
     let reason: String?         // end | cancelled | error
     let message: String?
+    // commands (the "/" menu) and context (the meter)
+    let items: [SlashCommandDTO]?
+    let used: Int?
+    let max: Int?
+    let percent: Double?
+    let cost: String?
+    let autoCompactAt: Int?
+    // rules (what "Always allow" remembered)
+    let rules: [AlwaysRuleDTO]?
 }
+struct AlwaysRuleDTO: Decodable, Equatable, Identifiable { let id: String; let label: String }
+struct SlashCommandDTO: Decodable, Equatable, Identifiable { let name: String; let description: String; let hint: String?; var id: String { name } }
+struct FileHitDTO: Decodable, Equatable, Identifiable { let path: String; let dir: Bool; var id: String { path } }
+struct SessionRowDTO: Decodable, Equatable, Identifiable { let id: String; let title: String; let at: String; let current: Bool; let engine: String }
+struct ContextDTO: Equatable { let used: Int; let max: Int; let percent: Double; let cost: String?; let autoCompactAt: Int? }
+private struct CommandsData: Decodable { let workspaceId: String; let items: [SlashCommandDTO] }
+private struct FilesData: Decodable { let workspaceId: String; let query: String; let items: [FileHitDTO] }
+private struct SessionsData: Decodable { let workspaceId: String; let sessions: [SessionRowDTO] }
 /// One saved line of a conversation, replayed after a restart.
-struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String }
+struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String; let detail: String? }
 struct TranscriptLineDTO: Decodable, Equatable { let role: String; let text: String; let steps: [TranscriptStepDTO] }
 private struct HistoryData: Decodable { let workspaceId: String; let lines: [TranscriptLineDTO] }
 
@@ -278,6 +295,8 @@ struct WorkspaceDTO: Decodable {
     let createdAt: String
     let archived: Bool
     let local: Bool?
+    /// The workspace whose agent started this one as a helper.
+    let parent: String?
 }
 struct FileChangeDTO: Decodable {
     let path: String
@@ -297,6 +316,24 @@ struct WorkspaceStatusDTO: Decodable {
     let ahead: Int
     let behind: Int
 }
+// Tools lent to agents (core/packages/protocol/src/agents.ts): what they did, the terminals they opened, the browser tab they drive.
+struct ToolActivityDTO: Decodable { let workspaceId: String; let kind: String; let title: String; let detail: String? }
+struct TerminalDTO: Decodable, Identifiable, Equatable { let id: String; let workspaceId: String; let name: String; let cwd: String; let exit: Int? }
+struct BrowserViewDTO: Decodable, Equatable { let workspaceId: String; let url: String?; let title: String?; let png: String? }
+struct ActivityLine: Identifiable, Equatable { let id = UUID(); let kind: String; let title: String; let detail: String?; let at: Date }
+private struct ToolsConfigData: Decodable { let reaches: [String: Bool] }
+private struct TerminalListData: Decodable { let terminals: [TerminalDTO] }
+private struct TerminalReadData: Decodable { let id: String; let text: String; let exit: Int? }
+private struct TerminalReplayData: Decodable { let id: String; let data: String; let exit: Int? }
+private struct TerminalDataData: Decodable { let id: String; let data: String }
+
+/// A view that draws one terminal's bytes (TerminalView). CoreLink holds it weakly, so a closed view needs no cleanup.
+@MainActor protocol TerminalSink: AnyObject {
+    func terminalReplay(_ data: String, exit: Int?)
+    func terminalData(_ data: String)
+}
+private final class WeakSink { weak var sink: TerminalSink?; init(_ s: TerminalSink) { sink = s } }
+
 struct WorkspaceState { var projects: [ProjectEntry]; var workspaces: [WorkspaceEntry] }
 
 /// The link to belayd. Started only when asked (`--core-dir`), so a build without the core runs exactly as before.
@@ -345,6 +382,22 @@ final class CoreLink: ObservableObject {
     @Published private(set) var actionResults: [String: ActionResultEntry] = [:]
     @Published private(set) var prStates: [String: PrStateEntry] = [:]
     @Published private(set) var reviews: [String: [ReviewCommentEntry]] = [:]
+    /// Which reaches agents may use, what their tools did per thread, their terminals (with the text last read) and browser tabs.
+    @Published private(set) var toolReaches: [String: Bool] = [:]
+    @Published private(set) var activity: [String: [ActivityLine]] = [:]
+    @Published private(set) var terminals: [TerminalDTO] = []
+    @Published private(set) var terminalText: [String: String] = [:]
+    private var terminalSinks: [String: WeakSink] = [:]
+    @Published private(set) var browserViews: [String: BrowserViewDTO] = [:]
+    /// Per thread: the "/" menu, the last "@" search, the sessions kept, and how full the context is.
+    @Published private(set) var slashCommands: [String: [SlashCommandDTO]] = [:]
+    @Published private(set) var fileHits: [String: (query: String, items: [FileHitDTO])] = [:]
+    @Published private(set) var sessions: [String: [SessionRowDTO]] = [:]
+    /// What the user said "always allow" to, per thread.
+    @Published private(set) var alwaysRules: [String: [AlwaysRuleDTO]] = [:]
+    @Published private(set) var contexts: [String: ContextDTO] = [:]
+    /// Threads that hold a Mac lease right now.
+    @Published private(set) var macLeases: Set<String> = []
     /// Who made the buddy that appeared last, when a buddy made it (you are shown it, never surprised by it).
     @Published private(set) var madeByBuddy: (buddy: String, by: String)?
 
@@ -414,6 +467,8 @@ final class CoreLink: ObservableObject {
             request("agents.custom.list")
             request("accounts.list")
             setAgentLimit(AppSettings.shared.agentLimit)
+            // A core that came back (restart) forgets who was watching: ask again for every terminal still on screen.
+            for (id, w) in terminalSinks { if w.sink == nil { terminalSinks[id] = nil } else { request("terminal.attach", ["id": id]) } }
         } else if attempt < 20 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.connect(attempt: attempt + 1) }
         } else {
@@ -485,8 +540,17 @@ final class CoreLink: ObservableObject {
     }
     // MARK: agents (the core runs them; these only ask)
 
-    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil) {
+    func loadCommands(_ thread: String) { request("agent.commands", ["workspaceId": thread]) }
+    func searchFiles(_ thread: String, query: String) { request("agent.files", ["workspaceId": thread, "query": query]) }
+    func loadSessions(_ thread: String) { request("agent.sessions", ["workspaceId": thread]) }
+    func useSession(_ thread: String, id: String?) { request("agent.session.use", ["workspaceId": thread, "sessionId": id as Any? ?? NSNull()]) }
+    func loadRules(_ thread: String) { request("agent.rules", ["workspaceId": thread]) }
+    func removeRule(_ thread: String, id: String) { request("agent.rule.remove", ["workspaceId": thread, "ruleId": id]) }
+    func loadContext(_ thread: String) { request("agent.context", ["workspaceId": thread]) }
+
+    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil, attachments: [[String: Any]] = []) {
         var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text]
+        if !attachments.isEmpty { d["attachments"] = attachments }
         if let model { d["model"] = model }
         if let mode { d["mode"] = mode }
         if let effort { d["effort"] = effort }
@@ -531,6 +595,23 @@ final class CoreLink: ObservableObject {
     func renameAccount(_ id: String, to name: String) { request("accounts.rename", ["id": id, "name": name]) }
 
     func removeCustomAgent(_ id: String) { request("agents.custom.remove", ["id": id]) }
+    func loadToolReaches() { request("tools.config.get") }
+    func setToolReach(_ reach: String, on: Bool) { toolReaches[reach] = on; request("tools.config.set", ["reach": reach, "on": on]) }
+    func loadTerminals() { request("terminal.list") }
+    func readTerminal(_ id: String) { request("terminal.read", ["id": id, "lines": 60]) }
+    func openTerminal(_ thread: String) { request("terminal.open", ["workspaceId": thread, "name": "shell"]); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.loadTerminals() } }
+    /// Watch one terminal: the core answers with `terminal.replay` (what the shell has shown so far), then pushes `terminal.data`.
+    func attachTerminal(_ id: String, sink: TerminalSink) { terminalSinks[id] = WeakSink(sink); request("terminal.attach", ["id": id]) }
+    func detachTerminal(_ id: String) { terminalSinks[id] = nil; request("terminal.detach", ["id": id]) }
+    func resizeTerminal(_ id: String, cols: Int, rows: Int) { request("terminal.resize", ["id": id, "cols": cols, "rows": rows]) }
+    func writeTerminal(_ id: String, _ data: String) { request("terminal.write", ["id": id, "data": data]) }
+    func closeTerminal(_ id: String) { request("terminal.close", ["id": id]); terminals.removeAll { $0.id == id } }
+    func loadBrowser(_ thread: String) { request("browser.view", ["workspaceId": thread]) }
+    /// End one thread's Mac lease, or every lease (nil).
+    func takeBackMac(_ thread: String?) {
+        if let thread { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
+        else { request("computer.revoke"); macLeases = [] }
+    }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
 
@@ -611,7 +692,43 @@ final class CoreLink: ObservableObject {
                 if head.type == "engines.updated", let s = signingIn, engines.first(where: { $0.id == s })?.status.auth == "signed-in" { signingIn = nil }
             }
         case "agent.event":
-            if let r = try? dec.decode(Reply<AgentEventData>.self, from: data) { onAgentEvent?(r.data.workspaceId, r.data.event) }
+            if let r = try? dec.decode(Reply<AgentEventData>.self, from: data) {
+                let e = r.data.event
+                if e.kind == "commands", let items = e.items { slashCommands[r.data.workspaceId] = items }
+                if e.kind == "context", let u = e.used, let m = e.max { contexts[r.data.workspaceId] = ContextDTO(used: u, max: m, percent: e.percent ?? 0, cost: e.cost, autoCompactAt: e.autoCompactAt) }
+                if e.kind == "rules" { alwaysRules[r.data.workspaceId] = e.rules ?? [] }
+                if e.kind == "compacted" { loadContext(r.data.workspaceId) }
+                if e.kind == "done" { loadSessions(r.data.workspaceId) }
+                onAgentEvent?(r.data.workspaceId, e)
+            }
+        case "agent.commands.result":
+            if let r = try? dec.decode(Reply<CommandsData>.self, from: data), !r.data.items.isEmpty { slashCommands[r.data.workspaceId] = r.data.items }
+        case "agent.files.result":
+            if let r = try? dec.decode(Reply<FilesData>.self, from: data) { fileHits[r.data.workspaceId] = (r.data.query, r.data.items) }
+        case "agent.sessions.result":
+            if let r = try? dec.decode(Reply<SessionsData>.self, from: data) { sessions[r.data.workspaceId] = r.data.sessions }
+        case "tools.config.result":
+            if let r = try? dec.decode(Reply<ToolsConfigData>.self, from: data) { toolReaches = r.data.reaches }
+        case "tools.activity":
+            if let r = try? dec.decode(Reply<ToolActivityDTO>.self, from: data) {
+                let a = r.data
+                if a.kind == "computer" { if a.title.contains("started") { macLeases.insert(a.workspaceId) } else if a.title.contains("ended") { macLeases.remove(a.workspaceId) } }
+                var list = activity[a.workspaceId, default: []]
+                list.append(ActivityLine(kind: a.kind, title: a.title, detail: a.detail, at: Date()))
+                activity[a.workspaceId] = Array(list.suffix(40))
+            }
+        case "terminal.list.result":
+            if let r = try? dec.decode(Reply<TerminalListData>.self, from: data) {
+                terminals = r.data.terminals
+            }
+        case "terminal.read.result":
+            if let r = try? dec.decode(Reply<TerminalReadData>.self, from: data) { terminalText[r.data.id] = r.data.text }
+        case "terminal.replay":
+            if let r = try? dec.decode(Reply<TerminalReplayData>.self, from: data) { terminalSinks[r.data.id]?.sink?.terminalReplay(r.data.data, exit: r.data.exit) }
+        case "terminal.data":
+            if let r = try? dec.decode(Reply<TerminalDataData>.self, from: data) { terminalSinks[r.data.id]?.sink?.terminalData(r.data.data) }
+        case "browser.view.result":
+            if let r = try? dec.decode(Reply<BrowserViewDTO>.self, from: data) { browserViews[r.data.workspaceId] = r.data }
         case "agent.refused":
             if let r = try? dec.decode(Reply<AgentRefusedData>.self, from: data) { onAgentRefused?(r.data.workspaceId, r.data.why) }
         case "agent.history.result":
@@ -716,7 +833,7 @@ final class CoreLink: ObservableObject {
         let plain = ISO8601DateFormatter()
         let frac = ISO8601DateFormatter(); frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let date = frac.date(from: w.createdAt) ?? plain.date(from: w.createdAt) ?? Date()
-        return WorkspaceEntry(id: w.id, projectId: w.projectId, title: w.title, branch: w.branch, base: w.base, path: w.path, buddy: w.buddy, createdAt: date, archived: w.archived, local: w.local ?? false)
+        return WorkspaceEntry(id: w.id, projectId: w.projectId, title: w.title, branch: w.branch, base: w.base, path: w.path, buddy: w.buddy, createdAt: date, archived: w.archived, local: w.local ?? false, parent: w.parent)
     }
 
     private static func entry(_ s: WorkspaceStatusDTO) -> WorkspaceStatusEntry {

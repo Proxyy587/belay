@@ -25,6 +25,8 @@ export const Workspace = z.object({
   archived: z.boolean(),
   /** True: the agent works in the project folder itself, on its current branch, with no worktree. Never deleted by Belay. */
   local: z.boolean().default(false),
+  /** The workspace whose agent started this one as a helper (docs/agent-integration.md §11). Absent: you started it. */
+  parent: z.string().regex(/^ws-[a-z0-9]{6}$/).optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 

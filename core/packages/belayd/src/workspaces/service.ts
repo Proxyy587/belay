@@ -68,6 +68,11 @@ export class Workspaces {
 
   list() { return { projects: [...this.projects], workspaces: [...this.workspaces] }; }
   workspace(id: string) { return this.workspaces.find((w) => w.id === id); }
+  project(id: string) { return this.projects.find((p) => p.id === id); }
+  /** Helpers started by this workspace's agent, oldest first. */
+  childrenOf(id: string) { return this.workspaces.filter((w) => w.parent === id && !w.archived); }
+  /** How many helpers deep this workspace is (0: you started it). */
+  depth(id: string): number { let n = 0; for (let w = this.workspace(id); w?.parent && n < 10; w = this.workspace(w.parent)) n++; return n; }
 
   private git(argv: string[], cwd: string) { return this.run(argv, cwd); }
 
@@ -130,7 +135,7 @@ export class Workspaces {
     try { return this.inside(realpathSync(this.root), realpathSync(p)); } catch { return false; }
   }
 
-  createWorkspace(projectId: string, title: string, buddy: string, base?: string, local = false): Promise<Result<Workspace>> {
+  createWorkspace(projectId: string, title: string, buddy: string, base?: string, local = false, parent?: string): Promise<Result<Workspace>> {
     return this.serial(async () => {
       const project = this.projects.find((p) => p.id === projectId);
       if (!project) return no("no such project");
@@ -146,7 +151,7 @@ export class Workspaces {
         while (this.workspaces.some((w) => w.id === lid)) lid = `ws-${randomAlnum(6)}`;
         let lreal = repo;
         try { lreal = realpathSync(repo); } catch { /* keep */ }
-        const lws: Workspace = { id: lid, projectId, title: title.trim().slice(0, 200), branch: here, base: here, path: lreal, buddy, createdAt: new Date().toISOString(), archived: false, local: true };
+        const lws: Workspace = { id: lid, projectId, title: title.trim().slice(0, 200), branch: here, base: here, path: lreal, buddy, createdAt: new Date().toISOString(), archived: false, local: true, ...(parent ? { parent } : {}) };
         this.workspaces.push(lws);
         this.save();
         return ok(lws);
@@ -185,7 +190,7 @@ export class Workspaces {
       while (this.workspaces.some((w) => w.id === id)) id = `ws-${randomAlnum(6)}`;
       let real = path;
       try { real = realpathSync(path); } catch { /* keep */ }
-      const ws: Workspace = { id, projectId, title: title.trim().slice(0, 200), branch, base: from, path: real, buddy, createdAt: new Date().toISOString(), archived: false, local: false };
+      const ws: Workspace = { id, projectId, title: title.trim().slice(0, 200), branch, base: from, path: real, buddy, createdAt: new Date().toISOString(), archived: false, local: false, ...(parent ? { parent } : {}) };
       this.workspaces.push(ws);
       project.branches = await this.branches(repo);
       this.save();

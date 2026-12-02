@@ -26,6 +26,8 @@ struct WorkspaceEntry: Identifiable, Equatable {
     var archived: Bool
     /// True: the agent works in the project folder itself, on its current branch (no worktree).
     var local = false
+    /// The workspace whose agent started this one as a helper (nil: you started it).
+    var parent: String? = nil
 }
 
 struct FileChangeEntry: Identifiable, Equatable {

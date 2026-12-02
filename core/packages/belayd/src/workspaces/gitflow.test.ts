@@ -8,7 +8,7 @@ import { gitRun } from "./git";
 import { GitFlow, compareUrl, githubRepo, makeGhRun, parsePr } from "./gitflow";
 import { ReviewStore } from "./review";
 import { Workspaces } from "./service";
-import { gitTools } from "../tools/git";
+import { agentGateTools } from "../tools/git";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belay-flow-")));
 const repo = join(tmp, "repo");
@@ -179,7 +179,7 @@ test("an expired card is gone", async () => {
 });
 
 test("the agent's git_push and git_pr tools only make cards and cannot answer them", async () => {
-  const tools = gitTools(flow);
+  const tools = agentGateTools(flow);
   const sent = (await git(["rev-parse", `refs/heads/${w.branch}`], bare)).trim();
   cards = [];
   const r = await tools.git_push(w.id);

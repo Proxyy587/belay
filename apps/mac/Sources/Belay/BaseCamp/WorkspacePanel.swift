@@ -3,7 +3,7 @@ import SwiftUI
 // The side of a workspace (Paradev's right sidebar, T3's environment card): where it lives, how to open it, its branch,
 // a commit box, its changes with real diffs, and the lineage of buddies this one made. Git runs in belayd; this reads and asks.
 
-enum EnvTab: Hashable { case overview, changes }
+enum EnvTab: Hashable { case overview, changes, activity }
 
 struct EnvironmentPanel: View {
     @ObservedObject var store: BuddyStore
@@ -12,6 +12,7 @@ struct EnvironmentPanel: View {
     let buddy: BuddyEntry
     @Binding var tab: EnvTab
     var openBuddy: (String) -> Void
+    var openWorkspace: (String) -> Void = { _ in }
     @State private var committing = false
 
     private var status: WorkspaceStatusEntry? { work.status(workspace.id) }
@@ -21,13 +22,14 @@ struct EnvironmentPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes")], selection: $tab)
+                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity")], selection: $tab)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12).frame(height: 44)
             switch tab {
             case .overview: overview
             case .changes: ChangesPanel(work: work, workspace: workspace)
+            case .activity: ActivityPanel(store: store, work: work, workspace: workspace, openWorkspace: openWorkspace)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
