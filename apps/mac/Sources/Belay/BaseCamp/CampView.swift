@@ -84,6 +84,7 @@ struct CampView: View {
         .ignoresSafeArea(.container, edges: .top)
         .background(BC.frame.ignoresSafeArea())
         .bcMenus(menus)
+        .overlay(alignment: .top) { LeaseBanner() }
         .background {
             // Keys: ⌘K finds, ⌘N starts a workspace, ⌘\ shows or hides the list, ⌘⇧W closes the tab.
             Group {
