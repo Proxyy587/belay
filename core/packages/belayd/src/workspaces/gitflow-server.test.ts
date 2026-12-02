@@ -1,0 +1,185 @@
+// The socket side of the git flow: cards are pushed, only workspace.action.answer runs them, PR polling runs only while watched.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Deps } from "../engines/detect";
+import { gitRun } from "./git";
+import { startServer } from "../server";
+
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belay-flowsrv-")));
+const repo = join(tmp, "repo");
+const bare = join(tmp, "origin.git");
+const fake = join(tmp, "fakebin");
+const sock = join(tmp, "run", "b.sock");
+const log = join(fake, "calls.log");
+const calls = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+const git = async (args: string[], cwd = repo) => { const r = await gitRun(args, cwd); if (r.code) throw new Error(args.join(" ") + r.stderr); return r.stdout; };
+const deps: Deps = { env: { PATH: "/usr/bin:/bin" }, home: tmp, isExecutable: () => false, exec: async () => ({ code: 1, stdout: "", stderr: "" }) };
+
+const FAKE_GH = `#!/bin/bash
+D="$(dirname "$0")"
+echo "$*" >> "$D/calls.log"
+case "$1 $2" in
+  "--version "*) exit 0;;
+  "auth status") exit 0;;
+  "pr view") if [ -e "$D/nopr" ]; then echo "no pull requests found" >&2; exit 1; fi; echo '{"number":5,"url":"https://github.com/acme/widgets/pull/5","title":"T","state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","mergeable":"MERGEABLE","statusCheckRollup":[{"name":"ci","status":"COMPLETED","conclusion":"'$(cat "$D/ci" 2>/dev/null || echo SUCCESS)'"}]}'; exit 0;;
+esac
+exit 2
+`;
+
+let server: ReturnType<typeof startServer>;
+let wsId = "";
+let branch = "";
+let nextId = 1;
+
+class Client {
+  msgs: any[] = [];
+  private buf = "";
+  private sock!: import("bun").Socket<unknown>;
+  static async open(): Promise<Client> {
+    const c = new Client();
+    await new Promise<void>((res) => {
+      void Bun.connect({ unix: sock, socket: { open(s) { c.sock = s; res(); }, data(_s, d) { c.buf += d.toString(); let nl; while ((nl = c.buf.indexOf("\n")) >= 0) { c.msgs.push(JSON.parse(c.buf.slice(0, nl))); c.buf = c.buf.slice(nl + 1); } } } });
+    });
+    return c;
+  }
+  send(type: string, data: object = {}) { const id = String(nextId++); this.sock.write(JSON.stringify({ v: 1, id, type, data }) + "\n"); return id; }
+  async until(f: (m: any) => boolean, ms = 4000): Promise<any> {
+    const end = Date.now() + ms;
+    for (;;) { const m = this.msgs.find(f); if (m) return m; if (Date.now() > end) throw new Error("timeout"); await Bun.sleep(10); }
+  }
+  close() { this.sock.end(); }
+}
+
+beforeAll(async () => {
+  mkdirSync(repo, { recursive: true }); mkdirSync(fake, { recursive: true });
+  await gitRun(["init", "--bare", "-b", "main", bare], tmp);
+  await git(["init", "-b", "main"]);
+  await git(["config", "user.name", "T"]); await git(["config", "user.email", "t@e.com"]);
+  writeFileSync(join(repo, "a.txt"), "x\n");
+  await git(["add", "-A"]); await git(["commit", "-m", "init"]);
+  await git(["remote", "add", "origin", "https://github.com/acme/widgets.git"]);
+  await git(["config", "remote.origin.pushurl", bare]);
+  writeFileSync(join(fake, "gh"), FAKE_GH); chmodSync(join(fake, "gh"), 0o755);
+  server = startServer({ socketPath: sock, deps, stateDir: join(tmp, "state"), worktreeRoot: join(tmp, "wt"), ghDirs: [fake], prPollMs: 40, cardTtlMs: 60_000 });
+  const c = await Client.open();
+  c.send("workspace.project.add", { path: repo });
+  await c.until((m) => m.type === "workspace.project.add.result");
+  c.send("workspace.create", { projectId: "repo", title: "Gate me", buddy: "" });
+  const made = await c.until((m) => m.type === "workspace.create.result");
+  wsId = made.data.workspace.id; branch = made.data.workspace.branch;
+  writeFileSync(join(made.data.workspace.path, "f.txt"), "f\n");
+  c.send("workspace.commit", { id: wsId, message: "add f" });
+  await c.until((m) => m.type === "workspace.commit.result");
+  c.close();
+});
+afterAll(() => { server.stop(); rmSync(tmp, { recursive: true, force: true }); });
+
+const remoteHas = async () => (await gitRun(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], bare)).code === 0;
+
+test("propose pushes a card and runs nothing; deny runs nothing; allow pushes", async () => {
+  const c = await Client.open();
+  c.send("workspace.action.propose", { id: wsId, action: "push" });
+  const card = (await c.until((m) => m.type === "workspace.action.pending")).data.action;
+  expect(card).toMatchObject({ kind: "push", origin: "you", workspaceId: wsId });
+  await Bun.sleep(150);
+  expect(await remoteHas()).toBe(false);
+
+  c.send("workspace.action.answer", { actionId: card.id, allow: false });
+  const no = await c.until((m) => m.type === "workspace.action.done");
+  expect(no.data.ok).toBe(false);
+  expect(await remoteHas()).toBe(false);
+
+  c.msgs.length = 0;
+  c.send("workspace.action.propose", { id: wsId, action: "push" });
+  const card2 = (await c.until((m) => m.type === "workspace.action.pending")).data.action;
+  c.send("workspace.action.answer", { actionId: card2.id, allow: true });
+  const yes = await c.until((m) => m.type === "workspace.action.done");
+  expect(yes.data).toMatchObject({ ok: true, kind: "push" });
+  expect(await remoteHas()).toBe(true);
+  c.close();
+});
+
+test("an answer needs a real card id; a guess or a replay does nothing; the agent tool path cannot answer", async () => {
+  const c = await Client.open();
+  c.send("workspace.action.answer", { actionId: "act-0000000000000000", allow: true });
+  expect((await c.until((m) => m.type === "workspace.refused")).data.why).toContain("no longer waiting");
+  // the agent's tool makes a card (origin agent) and is told to wait
+  writeFileSync(join(fake, "nopr"), "");
+  const reply = await server.agentGit.git_pr(wsId, { title: "From the agent" });
+  expect(reply.status).toBe("needs-user");
+  const card = (await c.until((m) => m.type === "workspace.action.pending" && m.data.action.origin === "agent")).data.action;
+  expect(card.kind).toBe("pr.create");
+  expect(calls().some((l) => l.startsWith("pr create"))).toBe(false);
+  c.send("workspace.action.answer", { actionId: card.id, allow: false });
+  await c.until((m) => m.type === "workspace.action.done" && m.data.actionId === card.id);
+  expect(calls().some((l) => l.startsWith("pr create"))).toBe(false);
+  rmSync(join(fake, "nopr"));
+  c.close();
+});
+
+test("status over the socket reports a clean tree after the commit", async () => {
+  const c = await Client.open();
+  c.send("workspace.status", { id: wsId });
+  const path = (await c.until((m) => m.type === "workspace.status.result")).data.status;
+  expect(path.files).toEqual([]);
+  c.close();
+});
+
+test("PR status is polled only while a pane watches, and only changes are pushed", async () => {
+  const c = await Client.open();
+  const n0 = calls().filter((l) => l.startsWith("pr view")).length;
+  await Bun.sleep(200);
+  expect(calls().filter((l) => l.startsWith("pr view")).length).toBe(n0); // nobody watching: no polling at all
+
+  c.send("workspace.pr.watch", { id: wsId, open: true });
+  const first = await c.until((m) => m.type === "workspace.pr.status.result");
+  expect(first.data.pr).toMatchObject({ number: 5, review: "approved", checksState: "pass" });
+  await Bun.sleep(250); // several poll ticks, nothing changed: no further pushes
+  expect(c.msgs.filter((m) => m.type === "workspace.pr.status.result").length).toBe(1);
+  expect(calls().filter((l) => l.startsWith("pr view")).length).toBeGreaterThan(n0 + 1);
+
+  writeFileSync(join(fake, "ci"), "FAILURE");
+  await c.until((m) => m.type === "workspace.pr.status.result" && m.data.pr.checksState === "fail");
+
+  c.send("workspace.pr.watch", { id: wsId, open: false });
+  await c.until((m) => m.type === "pong" && m.id !== "x");
+  await Bun.sleep(120);
+  const n1 = calls().filter((l) => l.startsWith("pr view")).length;
+  await Bun.sleep(250);
+  expect(calls().filter((l) => l.startsWith("pr view")).length).toBe(n1); // pane closed: polling stopped
+  c.close();
+});
+
+test("closing the connection stops its watch", async () => {
+  const c = await Client.open();
+  c.send("workspace.pr.watch", { id: wsId, open: true });
+  await c.until((m) => m.type === "workspace.pr.status.result");
+  c.close();
+  await Bun.sleep(150);
+  const n = calls().filter((l) => l.startsWith("pr view")).length;
+  await Bun.sleep(250);
+  expect(calls().filter((l) => l.startsWith("pr view")).length).toBe(n);
+});
+
+test("review comments over the socket: add, resolve, list, send refuses with none open", async () => {
+  const c = await Client.open();
+  c.send("workspace.review.add", { id: wsId, path: "f.txt", line: 1, text: "use a better name", lineText: "f" });
+  const added = await c.until((m) => m.type === "workspace.review.result" && m.data.comments.length === 1);
+  const cid = added.data.comments[0].id;
+  c.msgs.length = 0;
+  c.send("workspace.review.update", { id: wsId, commentId: cid, resolved: true });
+  await c.until((m) => m.type === "workspace.review.result" && m.data.comments[0].resolved);
+  c.send("workspace.review.send", { id: wsId, engine: "claude" });
+  expect((await c.until((m) => m.type === "workspace.refused")).data.why).toContain("no open comments");
+  c.send("workspace.review.update", { id: wsId, commentId: cid, resolved: false });
+  await c.until((m) => m.type === "workspace.review.result" && !m.data.comments[0].resolved);
+  // Claude is not installed in this fake environment: the send is refused by the normal agent path, and the comment stays unsent.
+  c.msgs.length = 0;
+  c.send("workspace.review.send", { id: wsId, engine: "claude" });
+  expect((await c.until((m) => m.type === "workspace.refused")).data.why).toContain("not installed");
+  c.send("workspace.review.list", { id: wsId });
+  expect((await c.until((m) => m.type === "workspace.review.result")).data.comments[0].sentAt).toBeNull();
+  c.close();
+});

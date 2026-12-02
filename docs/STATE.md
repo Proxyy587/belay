@@ -1,5 +1,5 @@
 # STATE: Belay
-Updated: 2026-12-01 (evening). Branch `feat/agents-phase1` (agent layer phases A1 and A2, on top of `docs/agent-integration`).
+Updated: 2026-12-02 (B-023 on `feat/pr-review`). Earlier: 2026-12-01 (evening). Branch `feat/agents-phase1` (agent layer phases A1 and A2, on top of `docs/agent-integration`).
 
 ## How to use this file (ship-loop)
 - One ticket per fresh session. Pick the first `todo` ticket whose "Blocked by" tickets are `done`; set it to `doing`; work on its own branch (`<type>/<topic>`); one commit per task; update `CHANGELOG.md`; set it to `done` with the commit or branch.
@@ -77,7 +77,7 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 | B-020 | `belay-ptyd` and the embedded terminal pane | P3 | L | B-012, B-013 | Quit Belay, reopen: the shell is still running with its output | todo |
 | B-021 | Working-at-once setting, usage and limit meters | P4 | M | B-019 | Extra work queues; the meter shows session and weekly use | todo |
 | B-022 | Race agents on one prompt with a diff compare view | P4 | L | B-019 | One prompt, three worktrees, side-by-side diffs, pick one | todo |
-| B-023 | Push, PR create and merge through the rope; `gh` optional | P5 | L | B-018 | A buddy's change becomes a merged PR with one approval card for the push | todo |
+| B-023 | Push, PR create and merge through the rope; `gh` optional | P5 | L | B-018 | A buddy's change becomes a merged PR with one approval card for the push | **done in code** (2026-12-02, `feat/pr-review`): stage/commit/push/PR/merge as cards, review comments, Send to agent; tested against a local bare origin and a fake `gh`. Real GitHub and `gh` output shapes UNVERIFIED; the agent's `git_push`/`git_pr` tools exist (`tools/git.ts`) but no tool host calls them yet |
 | B-024 | Spike: pairing crypto and the relay (X25519 or Noise-style, Cloudflare Worker splice, cost) | P10 | M | – | `docs/spikes/pairing-relay.md` with a threat model | todo |
 | B-025 | Spike: in-app browser (WKWebView vs Chromium) and dev-port detection cost | P6 | M | – | `docs/spikes/browser.md` with CPU numbers | todo |
 | B-026 | Spike: computer lease and Accessibility driver (`cua-driver` licence, Esc takeback) | P7 | M | B-018 | `docs/spikes/computer-lease.md`; one lease, Esc revokes in under 100 ms | todo |

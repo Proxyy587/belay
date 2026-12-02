@@ -33,6 +33,10 @@ export const FileChange = z.object({
   status: z.enum(["added", "modified", "deleted", "renamed", "untracked"]),
   additions: z.number().int().nonnegative(),
   deletions: z.number().int().nonnegative(),
+  /** Some of this file's changes are in the index (they will be committed). */
+  staged: z.boolean().default(false),
+  /** Some of this file's changes are not in the index (working tree only, or untracked). */
+  unstaged: z.boolean().default(true),
 });
 export type FileChange = z.infer<typeof FileChange>;
 
@@ -57,7 +61,7 @@ export const WorkspaceRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.status"), id: z.string().max(16) }),
   z.object({ type: z.literal("workspace.diff"), id: z.string().max(16), path: z.string().max(4096).optional() }),
   /** Commits locally. Belay never pushes from here: pushing is outward and needs the rope. */
-  z.object({ type: z.literal("workspace.commit"), id: z.string().max(16), message: z.string().max(10000) }),
+  z.object({ type: z.literal("workspace.commit"), id: z.string().max(16), message: z.string().max(10000), /** true: commit only what is staged (refused if nothing is). false: stage everything first. */ onlyStaged: z.boolean().default(false) }),
   z.object({ type: z.literal("workspace.archive"), id: z.string().max(16), removeWorktree: z.boolean().default(false) }),
 ]);
 
