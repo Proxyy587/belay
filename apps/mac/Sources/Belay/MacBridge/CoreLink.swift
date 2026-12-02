@@ -99,7 +99,10 @@ struct AgentEventDTO: Decodable, Equatable {
     let percent: Double?
     let cost: String?
     let autoCompactAt: Int?
+    // rules (what "Always allow" remembered)
+    let rules: [AlwaysRuleDTO]?
 }
+struct AlwaysRuleDTO: Decodable, Equatable, Identifiable { let id: String; let label: String }
 struct SlashCommandDTO: Decodable, Equatable, Identifiable { let name: String; let description: String; let hint: String?; var id: String { name } }
 struct FileHitDTO: Decodable, Equatable, Identifiable { let path: String; let dir: Bool; var id: String { path } }
 struct SessionRowDTO: Decodable, Equatable, Identifiable { let id: String; let title: String; let at: String; let current: Bool; let engine: String }
@@ -368,6 +371,8 @@ final class CoreLink: ObservableObject {
     @Published private(set) var slashCommands: [String: [SlashCommandDTO]] = [:]
     @Published private(set) var fileHits: [String: (query: String, items: [FileHitDTO])] = [:]
     @Published private(set) var sessions: [String: [SessionRowDTO]] = [:]
+    /// What the user said "always allow" to, per thread.
+    @Published private(set) var alwaysRules: [String: [AlwaysRuleDTO]] = [:]
     @Published private(set) var contexts: [String: ContextDTO] = [:]
     /// Threads that hold a Mac lease right now.
     @Published private(set) var macLeases: Set<String> = []
@@ -515,6 +520,8 @@ final class CoreLink: ObservableObject {
     func searchFiles(_ thread: String, query: String) { request("agent.files", ["workspaceId": thread, "query": query]) }
     func loadSessions(_ thread: String) { request("agent.sessions", ["workspaceId": thread]) }
     func useSession(_ thread: String, id: String?) { request("agent.session.use", ["workspaceId": thread, "sessionId": id as Any? ?? NSNull()]) }
+    func loadRules(_ thread: String) { request("agent.rules", ["workspaceId": thread]) }
+    func removeRule(_ thread: String, id: String) { request("agent.rule.remove", ["workspaceId": thread, "ruleId": id]) }
     func loadContext(_ thread: String) { request("agent.context", ["workspaceId": thread]) }
 
     func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil, attachments: [[String: Any]] = []) {
@@ -624,6 +631,7 @@ final class CoreLink: ObservableObject {
                 let e = r.data.event
                 if e.kind == "commands", let items = e.items { slashCommands[r.data.workspaceId] = items }
                 if e.kind == "context", let u = e.used, let m = e.max { contexts[r.data.workspaceId] = ContextDTO(used: u, max: m, percent: e.percent ?? 0, cost: e.cost, autoCompactAt: e.autoCompactAt) }
+                if e.kind == "rules" { alwaysRules[r.data.workspaceId] = e.rules ?? [] }
                 if e.kind == "compacted" { loadContext(r.data.workspaceId) }
                 if e.kind == "done" { loadSessions(r.data.workspaceId) }
                 onAgentEvent?(r.data.workspaceId, e)

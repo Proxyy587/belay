@@ -121,6 +121,7 @@ struct ConversationPanel: View {
         store.tasks.filter { $0.buddy == buddy.id && $0.state.needsYou }.min { $0.state.urgency < $1.state.urgency }
     }
     private var children: [BuddyEntry] { store.buddies.filter { $0.madeBy == buddy.id }.map { store.shown($0) } }
+    private var helperKeys: [String] { WorkspaceStore.shared.workspaces.filter { $0.parent == threadKey && !$0.archived }.map(\.id) }
 
     @ObservedObject private var settings = AppSettings.shared
 
@@ -177,7 +178,11 @@ struct ConversationPanel: View {
                 }
                 if !children.isEmpty { LineageRow(children: children) }
                 if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
-                if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
+                if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a, more: store.queued[threadKey] ?? 0).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
+                // A helper this agent started may be waiting on you: its question is answered here, so it is never hidden in another window.
+                ForEach(helperKeys, id: \.self) { k in
+                    if let a = store.approvals[k] { AgentApprovalCard(store: store, threadKey: k, approval: a, more: store.queued[k] ?? 0, from: WorkspaceStore.shared.workspace(k)?.title).transition(.opacity) }
+                }
                 if buddy.state == .working { ThinkingRow(label: "Working" + (buddy.detail.map { " · \($0)" } ?? "")) }
             }
             .animation(Tok.reveal, value: lines.count)
@@ -369,12 +374,16 @@ private struct AgentApprovalCard: View {
     @ObservedObject var store: BuddyStore
     let threadKey: String
     let approval: AgentApproval
+    var more = 0
+    /// The helper that is asking, when it is not this conversation's own agent.
+    var from: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "hand.raised").font(.system(size: 11)).foregroundStyle(Tok.warning)
-                Text("Needs your approval").font(BC.text(12, .medium)).foregroundStyle(Tok.warning)
+                Text(from.map { "Helper \"\($0)\" needs your approval" } ?? "Needs your approval").font(BC.text(12, .medium)).foregroundStyle(Tok.warning)
+                if more > 0 { Text("· \(more) more waiting").font(BC.text(12)).foregroundStyle(Tok.ink3) }
             }
             .padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 3) {

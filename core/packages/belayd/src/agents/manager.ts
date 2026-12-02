@@ -12,6 +12,7 @@ import { ClaudeAdapter } from "./claude";
 import type { CustomAgents } from "./custom";
 import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
+import { AlwaysRules } from "./rules";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
@@ -42,6 +43,8 @@ export interface ManagerDeps {
   tools?: { server: ToolServer; command: string[]; socketPath: string; note(thread: string, kind: Reach, title: string, detail?: string): void };
   /** Where pasted or dropped pictures are kept (default: none, so such attachments are refused). */
   attachDir?: string;
+  /** Where "always allow" rules are kept (0600). Absent: nothing is remembered. */
+  rulesFile?: string;
   /** Asks the CLI's control protocol things without a model call (default: really spawns it). Injected by tests. */
   control?: ControlRunner;
   /** How long a Belay card waits for you before it counts as "no" (default 10 minutes). Never "yes". */
@@ -79,6 +82,7 @@ export class AgentManager {
   private sessions = new Map<string, Session>();
   private saved: Record<string, { engine: AgentId; sessionId: string; account?: string | null }> = {};
   readonly transcripts: Transcripts;
+  private rules?: AlwaysRules;
   private spawn: Spawn;
   private max: number;
   /** Cards Belay itself raised for a tool (not the agent's own permission request), by approval id. */
@@ -99,6 +103,7 @@ export class AgentManager {
     this.spawn = d.spawn ?? realSpawn;
     this.max = d.maxRunning ?? 6;
     this.transcripts = new Transcripts(d.transcriptFile);
+    if (d.rulesFile) this.rules = new AlwaysRules(d.rulesFile);
     if (d.stateFile) { try { this.log = JSON.parse(readFileSync(d.stateFile.replace(/\.json$/, "") + "-log.json", "utf8")); } catch { this.log = {}; } }
     if (d.stateFile && existsSync(d.stateFile)) {
       try { this.saved = JSON.parse(readFileSync(d.stateFile, "utf8")); } catch { this.saved = {}; }
@@ -196,7 +201,8 @@ export class AgentManager {
         const dir = path.slice(0, path.lastIndexOf("/"));
         const env = { ...subscriptionEnv(this.d.env), ...accountEnv, PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
         adapter = req.engine === "claude"
-          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, prompt: mcp ? TOOLS_PROMPT : undefined })
+          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, prompt: mcp ? TOOLS_PROMPT : undefined,
+            always: this.rules ? { covered: (t, i) => this.rules!.covered(ws, cwd, t, i), offer: (t, i) => this.rules!.offer(cwd, t, i), add: (t, i) => { this.rules!.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules!.list(ws).map(({ id, label }) => ({ id, label })) }); } } : undefined })
           : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp });
       }
       s = { engine: req.engine, account, adapter, running: false, cwd, token: tokenOf };
@@ -338,6 +344,10 @@ export class AgentManager {
     s.adapter.close();
     this.sessions.delete(ws);
   }
+
+  /** What the user said "always" to in this workspace, and taking one back. */
+  rulesOf(ws: string) { return (this.rules?.list(ws) ?? []).map(({ id, label }) => ({ id, label })); }
+  removeRule(ws: string, id: string): boolean { return this.rules?.remove(ws, id) ?? false; }
 
   stop(ws: string): boolean {
     // Every card Belay itself raised for this chat is refused first: stopping never leaves a tool hanging, and never allows one.

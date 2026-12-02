@@ -13,6 +13,7 @@ struct ActivityPanel: View {
 
     private var helpers: [WorkspaceEntry] { work.workspaces.filter { $0.parent == workspace.id && !$0.archived } }
     private var mine: [TerminalDTO] { core.terminals.filter { $0.workspaceId == workspace.id } }
+    private var rules: [AlwaysRuleDTO] { core.alwaysRules[workspace.id] ?? [] }
     private var lines: [ActivityLine] { (core.activity[workspace.id] ?? []).reversed() }
     private var browser: BrowserViewDTO? { core.browserViews[workspace.id].flatMap { $0.url == nil ? nil : $0 } }
 
@@ -21,6 +22,7 @@ struct ActivityPanel: View {
             VStack(alignment: .leading, spacing: 14) {
                 if core.macLeases.contains(workspace.id) { lease }
                 if !helpers.isEmpty { helperList }
+                if !rules.isEmpty { rulesList }
                 HStack {
                     Text("TERMINALS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
                     Spacer(minLength: 0)
@@ -30,7 +32,7 @@ struct ActivityPanel: View {
                 ForEach(mine) { TerminalCard(terminal: $0) }
                 if let b = browser { BrowserCard(view: b) { core.loadBrowser(workspace.id) } }
                 if !lines.isEmpty { feed }
-                if helpers.isEmpty && mine.isEmpty && browser == nil && lines.isEmpty { empty }
+                if helpers.isEmpty && rules.isEmpty && mine.isEmpty && browser == nil && lines.isEmpty { empty }
             }
             .padding(.horizontal, 12).padding(.bottom, 16)
         }
@@ -38,9 +40,26 @@ struct ActivityPanel: View {
             // Look again every couple of seconds while this tab is open (cancelled when it closes or the workspace changes).
             while !Task.isCancelled {
                 core.loadTerminals()
+                if core.alwaysRules[workspace.id] == nil { core.loadRules(workspace.id) }
                 if core.activity[workspace.id]?.contains(where: { $0.kind == "browser" }) == true { core.loadBrowser(workspace.id) }
                 for t in core.terminals where t.workspaceId == workspace.id { core.readTerminal(t.id) }
                 try? await Task.sleep(nanoseconds: mine.isEmpty ? 2_000_000_000 : 800_000_000)
+            }
+        }
+    }
+
+    /// What you told the agent it may always do here. Each can be taken back; anything else still asks.
+    private var rulesList: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("ALWAYS ALLOWED HERE").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+            ForEach(rules) { r in
+                HStack(spacing: 8) {
+                    Text(r.label).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
+                    Spacer(minLength: 4)
+                    BCIconButton(symbol: "xmark", label: "Ask again for: \(r.label)", size: 22) { core.removeRule(workspace.id, id: r.id) }
+                }
+                .padding(.horizontal, 10).frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(BC.card))
             }
         }
     }

@@ -42,6 +42,8 @@ export const AgentEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("commands"), items: z.array(z.lazy(() => SlashCommand)).max(600) }),
   /** How full the agent's context window is, after a turn (and the session's cost in words, when it says). */
   z.object({ kind: z.literal("context"), used: z.number().int().nonnegative(), max: z.number().int().nonnegative(), percent: z.number().min(0).max(100), cost: z.string().max(400).nullable(), autoCompactAt: z.number().int().nonnegative().nullable() }),
+  /** What the user said "always allow" to in this workspace (sent when it changes or is asked for). */
+  z.object({ kind: z.literal("rules"), rules: z.array(z.object({ id: z.string().max(20), label: z.string().max(200) })).max(200) }),
   /** The conversation was compacted: older turns are now a summary. */
   z.object({ kind: z.literal("compacted") }),
   /** The turn is over. `error` carries the agent's own words. */
@@ -93,6 +95,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
   /** Past sessions of this thread, and switching: `sessionId` null starts a fresh one. */
   z.object({ type: z.literal("agent.sessions"), workspaceId: ThreadKey }),
   z.object({ type: z.literal("agent.session.use"), workspaceId: ThreadKey, sessionId: z.string().max(200).nullable() }),
+  z.object({ type: z.literal("agent.rules"), workspaceId: ThreadKey }),
+  z.object({ type: z.literal("agent.rule.remove"), workspaceId: ThreadKey, ruleId: z.string().max(20) }),
   z.object({ type: z.literal("agent.stop"), workspaceId: ThreadKey }),
   z.object({ type: z.literal("agent.approve"), workspaceId: ThreadKey, approvalId: z.string().max(64), optionId: z.string().max(200) }),
   /** The saved conversation of a thread, so it is there after a restart. */

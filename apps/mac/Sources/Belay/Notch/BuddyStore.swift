@@ -96,7 +96,15 @@ final class BuddyStore: ObservableObject {
     @Published var notice: String?
     /// Conversations whose agent is working now, and the question each is waiting on (keyed by the workspace's id).
     @Published private(set) var agentRunning: Set<String> = []
+    /// The question showing for each thread (the oldest still waiting). An agent can ask several at once, so the rest wait in `queue` and none is lost.
     @Published private(set) var approvals: [String: AgentApproval] = [:]
+    @Published private(set) var queued: [String: Int] = [:]
+    private var queue: [String: [AgentApproval]] = [:]
+    private func syncApprovals(_ key: String) {
+        let q = queue[key] ?? []
+        approvals[key] = q.first
+        queued[key] = max(0, q.count - 1)
+    }
     /// The assistant message being written in each conversation, so streamed text lands in one bubble.
     private var openLine: [String: UUID] = [:]
     /// Threads whose saved conversation was already asked for.
@@ -250,7 +258,8 @@ final class BuddyStore: ObservableObject {
         guard !agentRunning.contains(key) else { notice = "It is still working: stop it first."; return }
         threads[key] = []
         openLine[key] = nil
-        approvals[key] = nil
+        queue[key] = nil
+        syncApprovals(key)
         CoreLink.shared.useSession(key, id: id)
     }
 
@@ -324,12 +333,15 @@ final class BuddyStore: ObservableObject {
             }
         case "approval":
             guard let id = e.id, let options = e.options else { return }
-            approvals[key] = AgentApproval(id: id, title: e.title ?? "The agent asks to continue", detail: e.detail, options: options)
+            if !(queue[key] ?? []).contains(where: { $0.id == id }) { queue[key, default: []].append(AgentApproval(id: id, title: e.title ?? "The agent asks to continue", detail: e.detail, options: options)) }
+            syncApprovals(key)
         case "approval.resolved":
-            approvals[key] = nil
+            queue[key]?.removeAll { $0.id == e.id }
+            syncApprovals(key)
         case "done":
             agentRunning.remove(key)
-            approvals[key] = nil
+            queue[key] = nil
+            syncApprovals(key)
             openLine[key] = nil
             if e.reason == "error" {
                 threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I couldn't finish. " + (e.message ?? "The agent stopped.")))

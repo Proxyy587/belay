@@ -194,4 +194,17 @@ describe("questions and plans", () => {
     await until(() => answered().length === 1);
     expect(answered()[0].response.response.behavior).toBe("allow");
   });
+
+  test("several questions at once are all kept, each answered on its own", async () => {
+    const { p, a, cards, answered } = adapter();
+    await until(() => p.sent.some((m) => m.type === "user"));
+    for (const [i, cmd] of ["ls", "pwd", "date"].entries()) p.out({ type: "control_request", request_id: `m${i}`, request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: cmd } } });
+    await until(() => cards().length === 3);
+    expect(a.resolveApproval(cards()[1]!.id, "allow")).toBe(true);
+    await until(() => answered().length === 1);
+    expect(answered()[0].response.request_id).toBe("m1");
+    expect(a.resolveApproval(cards()[0]!.id, "deny")).toBe(true);
+    expect(a.resolveApproval(cards()[2]!.id, "allow")).toBe(true);
+    await until(() => answered().length === 3);
+  });
 });

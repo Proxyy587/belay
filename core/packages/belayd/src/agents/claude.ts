@@ -23,6 +23,13 @@ export interface ClaudeOptions {
   mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
   /** Added to the agent's system prompt (what Belay's tools are for). */
   prompt?: string;
+  /** The user's "Always allow" rules for this workspace (B-042). Absent: every tool use asks. */
+  always?: {
+    covered(tool: string, input: Record<string, unknown>): boolean;
+    /** Words for the card's extra option, or null when this use must always be asked. */
+    offer(tool: string, input: Record<string, unknown>): string | null;
+    add(tool: string, input: Record<string, unknown>): void;
+  };
 }
 
 /** "Read a.ts", "Ran bun test", "Edited a.ts": the verb first, so the row gets the right icon. */
@@ -104,7 +111,7 @@ export class ClaudeAdapter implements Adapter {
   private proc: Proc | null = null;
   private session: string | null;
   private pending = new Map<string, { resolve(v: Json): void; reject(e: Error): void }>();
-  private approvals = new Map<string, { requestId: string; input: Json; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
+  private approvals = new Map<string, { requestId: string; input: Json; tool?: string; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
   private turn: { finish(e: Extract<AgentEvent, { kind: "done" }>): void } | null = null;
   private streamed = new Set<string>();
   private announced = false;
@@ -275,16 +282,26 @@ export class ClaudeAdapter implements Adapter {
     const r = m.request as Json;
     const input = (r.input && typeof r.input === "object" ? r.input : {}) as Json;
     if (r.tool_name === "AskUserQuestion" && this.question(String(m.request_id), input)) return;
+    // A use the user already said "always" to is allowed without a card; the tool row still shows it.
+    if (typeof r.tool_name === "string" && this.o.always?.covered(r.tool_name, input)) {
+      this.write({ type: "control_response", response: { subtype: "success", request_id: String(m.request_id), response: { behavior: "allow", updatedInput: input } } });
+      return;
+    }
     const id = `ap-${++this.n}`;
-    this.approvals.set(id, { requestId: String(m.request_id), input });
+    this.approvals.set(id, { requestId: String(m.request_id), input, tool: typeof r.tool_name === "string" ? r.tool_name : undefined });
     if (r.tool_name === "ExitPlanMode" && typeof input.plan === "string") {
       this.o.sink({ kind: "approval", id, title: "Approve this plan?", detail: cap(input.plan, 8000), options: [{ id: "allow", label: "Approve and start", allow: true }, { id: "deny", label: "Keep planning", allow: false }] });
       return;
     }
+    const offer = typeof r.tool_name === "string" ? this.o.always?.offer(r.tool_name, input) : null;
     this.o.sink({
       kind: "approval", id, title: toolTitle(cap(r.tool_name, 80), input, this.o.cwd),
       detail: cap(r.description, 600) || null,
-      options: [{ id: "allow", label: "Allow", allow: true }, { id: "deny", label: "Don't allow", allow: false }],
+      options: [
+        { id: "allow", label: "Allow", allow: true },
+        ...(offer ? [{ id: "always", label: `Always allow: ${offer.toLowerCase()}`, allow: true }] : []),
+        { id: "deny", label: "Don't allow", allow: false },
+      ],
     });
   }
 
@@ -305,9 +322,12 @@ export class ClaudeAdapter implements Adapter {
       this.write({ type: "control_response", response: { subtype: "success", request_id: a.requestId, response: { behavior: "allow", updatedInput: { ...a.input, answers: ask.answers } } } });
       return true;
     }
-    if (!a || (optionId !== "allow" && optionId !== "deny")) return false;
+    if (!a || (optionId !== "allow" && optionId !== "deny" && optionId !== "always")) return false;
+    // "always" is only honoured for a use that was offered it, so a made-up option id cannot create a rule.
+    if (optionId === "always" && !(a.tool && this.o.always?.offer(a.tool, a.input))) return false;
     this.approvals.delete(id);
-    const allow = optionId === "allow";
+    const allow = optionId !== "deny";
+    if (optionId === "always") this.o.always!.add(a.tool!, a.input);
     this.write({
       type: "control_response",
       response: { subtype: "success", request_id: a.requestId, response: allow ? { behavior: "allow", updatedInput: a.input } : { behavior: "deny", message: "The user did not allow this." } },
