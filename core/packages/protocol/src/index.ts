@@ -5,3 +5,4 @@ export * from "./tasks";
 export * from "./workspaces";
 export * from "./agents";
 export * from "./accounts";
+export * from "./automations";

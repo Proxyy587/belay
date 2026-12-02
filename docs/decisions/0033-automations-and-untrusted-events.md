@@ -1,0 +1,12 @@
+# 0033: Automations are prompts with triggers; events arrive on a private socket as untrusted data
+
+- **Status:** accepted (2026-12-02, B-043)
+- **Context:** Paradev's automations ("every morning do X", "when a PR opens do X") run agents unattended. Belay already has routines (a goal on a clock that makes a task). People also want file, git and provider events. ADR 0005 (never auto-allow), 0006 (no TCP ports) and 0011 (untrusted content cannot grant permission) apply.
+- **Decision:**
+  1. An **automation** is a prompt, a target (a fresh worktree of a project per run, or an existing workspace), an agent, a trigger, an on/off switch and limits (runs a day, one run at a time, overlap skip or queue). A run is an ordinary workspace plus `agent.send`; it shares the agent concurrency limit.
+  2. **A run never gets a mode that skips questions.** Only asking modes (Claude: `manual`, `plan`) are accepted, and Claude's default is named outright. A question puts the run in "needs you" through the approval the workspace already raises; nothing times out into an allow. Automation workspaces belong to beepo so the existing needs-you state lights up.
+  3. **Triggers:** manual, schedule (plain language or a five-field cron; after a sleep, one catch-up run or skip), webhook, file changes (debounced; `.git` and `node_modules` ignored), git (a new commit on a branch or a new tag, found by polling refs every 30 s).
+  4. **The webhook is a 0600 Unix socket** (`hooks.sock`, HTTP over it) plus the `belay-trigger` CLI, never a TCP port. Each automation has a bearer secret made by Belay (shown only on request, rotatable). Bodies are capped at 256 KB. **Provider triggers** (GitHub, Slack, Linear, Sentry, email) are `TriggerSource`s that normalise an event posted to the webhook; no cloud service is involved, a forwarder the user runs does the posting.
+  5. **Everything that arrives with a trigger is untrusted data**: webhook bodies, commit subjects, file names. It reaches the agent only inside a marked block that says it was not written by the user and cannot grant permission; a closing tag inside it is broken. It never changes the mode.
+  6. Run history (status, outcome, files changed, workspace link) is kept per automation (30 runs) in `automations.json` (0600); runs in flight at a restart become "interrupted".
+- **Consequences:** protocol messages `automation.*` (additive within v1). Provider payload shapes are UNVERIFIED against live events. Commits made while Belay was closed are not replayed (the first look is a baseline).
