@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (a real terminal view, B-013 part 2; no third-party package)
+- **The Activity tab's terminal is a real terminal now.** Colours (16, 256, truecolor), cursor movement, scrolling regions, the alternate screen (vim, less, htop and an agent's own TUI draw and restore properly), wide characters, 2000 lines of scrollback (scroll wheel, Shift-PgUp/PgDn), selection with copy, paste (bracketed when the program asks), arrow, Home/End, PgUp/PgDn, function and Ctrl keys, Option as Meta, application cursor keys, and basic mouse reporting (Shift bypasses it to select). The size follows the card and the shell is told (`terminal.resize`). An ended shell prints its exit code on its own screen.
+- Built from scratch in `apps/mac/Sources/Belay/BaseCamp/Terminal/`: a pure emulator model (`TerminalEmulator.swift`), key, paste and mouse encoding (`TerminalInput.swift`), and the AppKit view (`TerminalView.swift`: CoreText runs, only changed rows redrawn, no timers, no cursor blink). The Activity tab no longer polls terminal text.
+- Test: `apps/mac/scripts/terminal-selftest.sh` (pure logic, no Xcode): SGR, cursor, erase, scroll region, alt screen, wide characters, sequences cut at every byte, a recorded vim-like redraw, keys, paste, mouse.
+- Not yet checked on screen: looks, typing feel, idle CPU (see `docs/STATE.md`).
+
 ### Added (engine for a real terminal view, B-013 part 1)
 - **Raw terminal stream.** `terminal.attach` sends what a shell has shown so far (escape codes kept, so an emulator can redraw it), then every byte as it arrives, until `terminal.detach` or the connection closes; `terminal.resize` tells the shell the view's size, so full-screen programs (vim, htop, an agent's own TUI) can lay themselves out. Works for shells owned by the PTY daemon too. The Mac view that draws it is not built yet (it needs a terminal-emulator package).
 - 1 more `belayd` test (211).

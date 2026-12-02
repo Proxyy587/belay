@@ -42,8 +42,8 @@ struct ActivityPanel: View {
                 core.loadTerminals()
                 if core.alwaysRules[workspace.id] == nil { core.loadRules(workspace.id) }
                 if core.activity[workspace.id]?.contains(where: { $0.kind == "browser" }) == true { core.loadBrowser(workspace.id) }
-                for t in core.terminals where t.workspaceId == workspace.id { core.readTerminal(t.id) }
-                try? await Task.sleep(nanoseconds: mine.isEmpty ? 2_000_000_000 : 800_000_000)
+                // The terminal views get their bytes pushed; this look only keeps the list and "ended" marks fresh.
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
     }
@@ -124,7 +124,6 @@ struct ActivityPanel: View {
 private struct TerminalCard: View {
     let terminal: TerminalDTO
     @ObservedObject private var core = CoreLink.shared
-    @State private var line = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -136,21 +135,9 @@ private struct TerminalCard: View {
                 BCIconButton(symbol: "xmark", label: "Close terminal", size: 22) { core.closeTerminal(terminal.id) }
             }
             .padding(.horizontal, 10).frame(height: 32)
-            Text(core.terminalText[terminal.id].map { $0.isEmpty ? " " : $0 } ?? " ")
-                .font(BC.mono(11)).foregroundStyle(Tok.ink2).textSelection(.enabled)
-                .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 200, alignment: .bottomLeading).clipped()
-                .padding(10)
-                .background(Color.black.opacity(0.25))
-            if terminal.exit == nil {
-                HStack(spacing: 6) {
-                    Text("$").font(BC.mono(11)).foregroundStyle(Tok.ink3)
-                    TextField("Type here and press Return", text: $line).textFieldStyle(.plain).font(BC.mono(11)).foregroundStyle(Tok.ink)
-                        .onSubmit { core.writeTerminal(terminal.id, line + "\r"); line = "" }
-                    Button { core.writeTerminal(terminal.id, "\u{03}") } label: { Text("^C").font(BC.mono(10)).foregroundStyle(Tok.ink2).padding(.horizontal, 6).frame(height: 20).background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(BC.hover)) }
-                        .buttonStyle(.plain).help("Interrupt")
-                }
-                .padding(.horizontal, 10).frame(height: 30)
-            }
+            // A real terminal: click it and type. Full-screen programs, colours, selection and paste all work.
+            TerminalSurface(id: terminal.id, exit: terminal.exit)
+                .frame(maxWidth: .infinity).frame(height: 300)
         }
         .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
         .clipShape(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous))
