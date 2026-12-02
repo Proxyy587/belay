@@ -14,7 +14,7 @@ export type HookAgentName = (typeof HOOK_AGENTS)[number];
 
 /** Where Belay's hook socket lives by default. */
 export function defaultHookSocket(home = homedir()): string {
-  return join(home, "Library/Application Support/Belay/hooks.sock");
+  return join(home, "Library/Application Support/Belay/agent-hooks.sock");
 }
 
 /** Sockets to try, in order, worked out now: an env override first (it can be stale after a restart), then the default. */

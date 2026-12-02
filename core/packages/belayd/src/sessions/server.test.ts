@@ -10,7 +10,7 @@ import { startServer } from "../server";
 const dir = mkdtempSync(join(tmpdir(), "belayd-sessions-"));
 const home = join(dir, "home");
 const sock = join(dir, "run", "b.sock");
-const hookSock = join(dir, "run", "hooks.sock");
+const hookSock = join(dir, "run", "agent-hooks.sock");
 const deps: Deps = { env: { PATH: "/bin" }, home, isExecutable: () => false, exec: async () => ({ code: 1, stdout: "", stderr: "" }) };
 let server: ReturnType<typeof startServer>;
 beforeAll(() => {

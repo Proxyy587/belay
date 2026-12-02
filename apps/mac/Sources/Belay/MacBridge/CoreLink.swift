@@ -199,6 +199,9 @@ private struct RoutinesData: Decodable {
     let nextRun: [String: String?]
     let when: [String: String]
 }
+private struct AutomationStateData: Decodable { let automations: [AutomationDTO]; let socket: String }
+private struct AutomationRunData: Decodable { let run: AutoRunDTO }
+private struct AutomationRunsData: Decodable { let id: String; let runs: [AutoRunDTO] }
 private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
@@ -377,6 +380,14 @@ final class CoreLink: ObservableObject {
     /// Why the core last said no (a full crew, a limit, a rule), shown once and cleared by the view that showed it.
     @Published private(set) var routines: [RoutineDTO] = []
     @Published var refusal: String?
+    /// Automations (B-043): the list as the core last said it, each one's run history once asked for, the webhook socket, and the last refusal.
+    @Published private(set) var automations: [AutomationDTO] = []
+    @Published private(set) var automationRuns: [String: [AutoRunDTO]] = [:]
+    @Published private(set) var automationSocket = ""
+    @Published var automationNotice: String?
+    /// The webhook address and secret, only while one is being shown (the core never puts it in the list).
+    @Published var automationSecret: AutomationSecretDTO?
+    @Published private(set) var automationParse: AutoParseDTO?
     /// Projects and workspaces as the core last reported them, with each workspace's status and diff as last read.
     @Published private(set) var workspaceState: WorkspaceState?
     @Published private(set) var workspaceStatuses: [String: WorkspaceStatusEntry] = [:]
@@ -471,6 +482,7 @@ final class CoreLink: ObservableObject {
             request("workspace.list")
             request("agents.custom.list")
             request("accounts.list")
+            request("automation.list")
             setAgentLimit(AppSettings.shared.agentLimit)
             LiveSessions.shared.connected()
             // A core that came back (restart) forgets who was watching: ask again for every terminal still on screen.
@@ -545,6 +557,20 @@ final class CoreLink: ObservableObject {
     func hooksStatus() { request("hooks.status") }
     func hooksPreview(agent: String, action: String) { request("hooks.preview", ["agent": agent, "action": action]) }
     func hooksApply(agent: String, action: String, digest: String) { request(action == "install" ? "hooks.install" : "hooks.uninstall", ["agent": agent, "expect": digest]) }
+
+    // MARK: automations (the core decides; these only ask)
+
+    func automationCreate(_ spec: [String: Any]) { automationNotice = nil; request("automation.create", ["spec": spec]) }
+    func automationUpdate(_ id: String, _ spec: [String: Any]) { automationNotice = nil; request("automation.update", ["id": id, "spec": spec]) }
+    func automationRemove(_ id: String) { request("automation.remove", ["id": id]) }
+    func automationEnable(_ id: String, _ on: Bool) { automationNotice = nil; request("automation.enable", ["id": id, "enabled": on]) }
+    func automationRun(_ id: String) { automationNotice = nil; request("automation.run", ["id": id]) }
+    func automationStop(_ runId: String) { request("automation.stop", ["runId": runId]) }
+    func automationLoadRuns(_ id: String) { request("automation.runs", ["id": id]) }
+    func automationShowSecret(_ id: String) { request("automation.secret", ["id": id]) }
+    func automationRotate(_ id: String) { request("automation.rotate", ["id": id]) }
+    func automationParse(_ text: String) { request("automation.parse", ["text": text]) }
+    func automationClearParse() { automationParse = nil }
 
     // MARK: workspaces (git runs in the core; these only ask)
 
@@ -795,6 +821,22 @@ final class CoreLink: ObservableObject {
                     return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next)
                 }
             }
+        case "automation.state":
+            if let r = try? dec.decode(Reply<AutomationStateData>.self, from: data) { automations = r.data.automations; automationSocket = r.data.socket }
+        case "automation.run.updated":
+            if let r = try? dec.decode(Reply<AutomationRunData>.self, from: data) {
+                var list = automationRuns[r.data.run.automationId] ?? []
+                if let i = list.firstIndex(where: { $0.id == r.data.run.id }) { list[i] = r.data.run } else { list.insert(r.data.run, at: 0) }
+                automationRuns[r.data.run.automationId] = list
+            }
+        case "automation.runs.result":
+            if let r = try? dec.decode(Reply<AutomationRunsData>.self, from: data) { automationRuns[r.data.id] = r.data.runs }
+        case "automation.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { automationNotice = r.data.why }
+        case "automation.secret.result":
+            if let r = try? dec.decode(Reply<AutomationSecretDTO>.self, from: data) { automationSecret = r.data }
+        case "automation.parse.result":
+            if let r = try? dec.decode(Reply<AutoParseDTO>.self, from: data) { automationParse = r.data }
         case "crew.created":
             if let r = try? dec.decode(Reply<CreatedData>.self, from: data), r.data.by != "you" { madeByBuddy = (r.data.buddy.name, r.data.by) }
         case "crew.refused":

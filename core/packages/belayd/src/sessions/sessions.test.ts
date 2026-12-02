@@ -322,7 +322,7 @@ describe("diff", () => {
 
 describe("the belay-hook shim as a real process", () => {
   const dir = tmp();
-  const sock = join(dir, "hooks.sock");
+  const sock = join(dir, "agent-hooks.sock");
   const store = new SessionStore();
   let gw: HookGateway;
   beforeAll(() => { gw = new HookGateway({ socketPath: sock, store, hold: { enabled: false, seconds: 60 } }); });
@@ -371,12 +371,12 @@ describe("the belay-hook shim as a real process", () => {
   test("a stale BELAY_HOOK_SOCKET falls back to the default path, worked out at call time", async () => {
     const home = tmp();
     mkdirSync(join(home, "Library/Application Support/Belay"), { recursive: true });
-    const gw2 = new HookGateway({ socketPath: join(home, "Library/Application Support/Belay/hooks.sock"), store: new SessionStore(), hold: { enabled: false, seconds: 5 } });
+    const gw2 = new HookGateway({ socketPath: join(home, "Library/Application Support/Belay/agent-hooks.sock"), store: new SessionStore(), hold: { enabled: false, seconds: 5 } });
     try {
-      expect(socketCandidates({ BELAY_HOOK_SOCKET: "/gone.sock" }, home)).toEqual(["/gone.sock", join(home, "Library/Application Support/Belay/hooks.sock")]);
+      expect(socketCandidates({ BELAY_HOOK_SOCKET: "/gone.sock" }, home)).toEqual(["/gone.sock", join(home, "Library/Application Support/Belay/agent-hooks.sock")]);
       const out = await runHook({ agent: "claude", event: "Stop", stdin: JSON.stringify({ session_id: "fallback" }), env: { BELAY_HOOK_SOCKET: "/gone.sock" }, home });
       expect(out).toBe("");
-      expect(gw2.socketPath).toContain("hooks.sock");
+      expect(gw2.socketPath).toContain("agent-hooks.sock");
     } finally { gw2.stop(); }
   });
 
@@ -418,7 +418,7 @@ describe("the belay-hook shim as a real process", () => {
 
 describe("holding a Claude permission question (answer from Belay)", () => {
   const dir = tmp();
-  const sock = join(dir, "hooks.sock");
+  const sock = join(dir, "agent-hooks.sock");
   const store = new SessionStore();
   const gw = new HookGateway({ socketPath: sock, store, hold: { enabled: true, seconds: 30 } });
   afterAll(() => gw.stop());
