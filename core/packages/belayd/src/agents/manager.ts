@@ -25,6 +25,8 @@ export interface ManagerDeps {
   /** Where each conversation's words are kept, so they survive a restart. */
   transcriptFile?: string;
   push(workspaceId: string, event: AgentEvent): void;
+  /** A turn ended and its slot is free again (a race starts its next queued contender here). */
+  onTurnEnd?(workspaceId: string): void;
   env: Record<string, string | undefined>;
   home: string;
   spawn?: Spawn;
@@ -124,12 +126,15 @@ export class AgentManager {
       this.sessions.set(ws, s);
     }
     this.transcripts.user(ws, req.text);
+    // The engine check above awaited: the room may have been taken meanwhile, so the limit is checked again where it counts.
+    if (this.running() >= this.max) return { ok: false, why: `${this.max} agents are already working: wait for one to finish` };
     const session = s;
     session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(req.text, { model: req.model, mode: req.mode, effort: req.effort }).finally(() => {
       session.running = false;
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
+      try { this.d.onTurnEnd?.(ws); } catch { /* a listener must not break the manager */ }
     });
     return { ok: true };
   }
@@ -139,6 +144,15 @@ export class AgentManager {
     if (!s?.running) return false;
     s.adapter.cancel();
     return true;
+  }
+
+  /** End a thread's session for good (its folder is about to go): cancels a running turn and closes the process. Resume ids are kept. */
+  release(ws: string) {
+    const s = this.sessions.get(ws);
+    if (!s) return;
+    try { if (s.running) s.adapter.cancel(); } catch { /* closing */ }
+    s.adapter.close();
+    this.sessions.delete(ws);
   }
 
   approve(ws: string, approvalId: string, optionId: string): boolean {

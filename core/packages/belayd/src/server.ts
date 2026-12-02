@@ -10,6 +10,7 @@ import * as M from "./tasks/machine";
 import { ENGINES } from "./engines/catalog";
 import { connectPlan, shQuote, watchSignIn, type WatchOptions } from "./engines/connect";
 import { Workspaces } from "./workspaces/service";
+import { Races } from "./races/service";
 import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
 import { AgentManager } from "./agents/manager";
@@ -115,14 +116,18 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const pushAccounts = async () => push("accounts.result", { accounts: await accountRows(), found: accounts.found() });
   const accountInsightCache = new Map<string, { at: number; insight: EngineInsight }>();
   const accountWatch = new Map<string, AbortController>();
+  // eslint-disable-next-line prefer-const
+  let races: Races;
   const agents = new AgentManager({
     custom, accounts, transcriptFile: join(state, "chats.json"),
     workspacePath: (id) => { const w = workspaces.workspace(id); return w ? (w.archived ? null : w.path) : buddyHome(id); },
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => push("agent.event", { workspaceId, event }),
+    push: (workspaceId, event) => { push("agent.event", { workspaceId, event }); races?.observe(workspaceId, event); },
+    onTurnEnd: () => races?.turnEnded(),
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
     stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
   });
+  races = new Races({ workspaces, agents, file: join(state, "races.json"), env: deps.env, push: (race) => push("race.updated", { race }) });
   const roster = () => ({ buddies: registry.buddies, states: Object.fromEntries(registry.buddies.map((b) => [b.id, "idle"])), notes: talk.notes() });
   const world = async (): Promise<M.World> => ({ engineReady: (await rows()).some((r) => r.status.auth === "signed-in"), tradingEnabled: false, now: new Date() });
   const put = (t: Task) => {
@@ -165,6 +170,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     const parsed = ShellRequest.safeParse({ type: env.type, ...(env.data as object | undefined) });
     if (!parsed.success) return send(s, env.id, "error", { type: "error", message: `unknown request ${env.type}` });
     const req = parsed.data;
+    const refuseRace = (why: string) => send(s, env.id, "race.refused", { type: "race.refused", why });
     const refuse = (why: string) => send(s, env.id, "workspace.refused", { type: "workspace.refused", why });
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
@@ -311,6 +317,35 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!r.ok) return refuse(r.why);
         send(s, env.id, "workspace.archive.result", { type: "workspace.archive.result", workspace: r.value });
         return push("workspace.updated", { workspace: r.value });
+      }
+      case "race.create": {
+        const r = await races.create({ projectId: req.projectId, title: req.title, prompt: req.prompt, base: req.base, contenders: req.contenders, verify: req.verify, verifyTimeoutSec: req.verifyTimeoutSec });
+        if (!r.ok) return refuseRace(r.why);
+        for (const c of r.value.contenders) { const w = workspaces.workspace(c.workspaceId); if (w) push("workspace.updated", { workspace: w }); }
+        return send(s, env.id, "race.create.result", { type: "race.create.result", race: r.value });
+      }
+      case "race.list": return send(s, env.id, "race.list.result", { type: "race.list.result", races: races.list() });
+      case "race.status": {
+        const r = races.get(req.id);
+        return r ? send(s, env.id, "race.status.result", { type: "race.status.result", race: r }) : refuseRace("no such race");
+      }
+      case "race.compare": {
+        const r = await races.compare(req.id);
+        return r.ok ? send(s, env.id, "race.compare.result", { type: "race.compare.result", compare: r.value }) : refuseRace(r.why);
+      }
+      case "race.diff": {
+        const r = await races.diff(req.id, req.workspaceId, req.path);
+        return r.ok ? send(s, env.id, "race.diff.result", { type: "race.diff.result", ...r.value }) : refuseRace(r.why);
+      }
+      case "race.pick": {
+        const r = await races.pick(req.id, req.winner, req.files);
+        if (!r.ok) return refuseRace(r.why);
+        for (const c of r.value.race.contenders) { const w = workspaces.workspace(c.workspaceId); if (w) push("workspace.updated", { workspace: w }); }
+        return send(s, env.id, "race.pick.result", { type: "race.pick.result", race: r.value.race, kept: r.value.kept });
+      }
+      case "race.stop": {
+        const r = races.stop(req.id);
+        return r.ok ? send(s, env.id, "race.status.result", { type: "race.status.result", race: r.value }) : refuseRace(r.why);
       }
       case "engines.cancel": watching.get(req.id)?.abort(); return send(s, env.id, "pong", { type: "pong" });
       case "engines.signin": {

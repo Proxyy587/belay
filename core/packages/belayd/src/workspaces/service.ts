@@ -125,7 +125,7 @@ export class Workspaces {
   }
 
   /** realpath-checked: is `p` strictly inside the managed root? */
-  private insideRoot(p: string): boolean {
+  insideRoot(p: string): boolean {
     try { return this.inside(realpathSync(this.root), realpathSync(p)); } catch { return false; }
   }
 
@@ -316,6 +316,130 @@ export class Workspaces {
       ws.archived = true; // the branch is kept
       this.save();
       return ok(ws);
+    });
+  }
+
+  // ---- race support: everything below works only on Belay's own worktrees (never a Local workspace, never outside the managed root)
+
+  /** A live worktree workspace whose folder is inside the managed root: the only kind a race touches. */
+  managed(id: string): Result<Workspace> {
+    const w = this.live(id);
+    if (!w.ok) return w;
+    if (w.value.local) return no("that is your own project folder, not a Belay worktree");
+    if (!this.insideRoot(w.value.path)) return no("that folder is outside Belay's workspace folder");
+    return w;
+  }
+
+  /** The commit a base branch points at now, so every contender of a race starts from the very same one. */
+  async resolveBase(projectId: string, base?: string): Promise<Result<{ base: string; sha: string }>> {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project) return no("no such project");
+    const from = base?.trim() || project.defaultBranch;
+    if (!validRef(from)) return no("that base branch name is not allowed");
+    const r = await this.git(["rev-parse", "--verify", "--quiet", `${from}^{commit}`], project.path);
+    const sha = r.stdout.trim();
+    if (r.code !== 0 || !/^[0-9a-f]{40,64}$/.test(sha)) return no(`base branch ${from} does not exist (or the repo has no commits yet)`);
+    return ok({ base: from, sha });
+  }
+
+  /** What a worktree changed against a base commit: committed and uncommitted work together, plus new files. */
+  async changesSince(id: string, baseSha: string): Promise<Result<{ files: FileChange[]; additions: number; deletions: number }>> {
+    const w = this.managed(id);
+    if (!w.ok) return w;
+    if (!/^[0-9a-f]{7,64}$/.test(baseSha)) return no("that is not a commit");
+    const cwd = w.value.path;
+    const [ns, nm, un] = await Promise.all([
+      this.git(["diff", "--numstat", "-z", "--no-renames", baseSha, "--"], cwd),
+      this.git(["diff", "--name-status", "-z", "--no-renames", baseSha, "--"], cwd),
+      this.git(["ls-files", "--others", "--exclude-standard", "-z"], cwd),
+    ]);
+    if (nm.code !== 0) return no(firstLine(nm.stderr));
+    const nums = ns.code === 0 ? parseNumstat(ns.stdout) : new Map();
+    const files: FileChange[] = [];
+    const parts = nm.stdout.split("\0");
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      const letter = parts[i]!, path = parts[i + 1]!;
+      if (!letter || !path) continue;
+      const n = nums.get(path);
+      files.push({ path, status: letter === "A" ? "added" : letter === "D" ? "deleted" : "modified", additions: n?.additions ?? 0, deletions: n?.deletions ?? 0 });
+    }
+    for (const p of un.code === 0 ? un.stdout.split("\0").filter(Boolean).slice(0, 500) : []) {
+      if (validRelPath(p)) files.push({ path: p, status: "untracked", additions: this.untrackedLines(cwd, p), deletions: 0 });
+    }
+    return ok({ files, additions: files.reduce((s, f) => s + f.additions, 0), deletions: files.reduce((s, f) => s + f.deletions, 0) });
+  }
+
+  /** One worktree's diff against a base commit (committed and uncommitted together), capped like `diff`. */
+  async diffSince(id: string, baseSha: string, path?: string): Promise<Result<{ id: string; path: string; diff: string; truncated: boolean }>> {
+    const w = this.managed(id);
+    if (!w.ok) return w;
+    if (!/^[0-9a-f]{7,64}$/.test(baseSha)) return no("that is not a commit");
+    if (path !== undefined && path !== "" && !validRelPath(path)) return no("that file path is not allowed");
+    const cwd = w.value.path, target = path || "";
+    const un = await this.git(["ls-files", "--others", "--exclude-standard", "-z"], cwd);
+    const untracked = (un.code === 0 ? un.stdout.split("\0").filter(Boolean) : []).filter((p) => validRelPath(p) && (!target || p === target)).slice(0, 500);
+    const tracked = target && untracked.includes(target) ? undefined : await this.git(["diff", "--no-color", "--no-ext-diff", "--no-renames", baseSha, "--", ...(target ? [target] : [])], cwd);
+    let out = tracked?.code === 0 ? tracked.stdout : "";
+    for (const u of untracked) {
+      if (out.length > MAX_DIFF) break;
+      if (!this.untrackedOk(cwd, u)) { out += `diff --git a/${u} b/${u}\nnew file (skipped: too large or not a regular file)\n`; continue; }
+      const r = await this.git(["diff", "--no-color", "--no-ext-diff", "--no-index", "--", "/dev/null", u], cwd);
+      if (r.code === 0 || r.code === 1) out += r.stdout;
+    }
+    const truncated = out.length > MAX_DIFF;
+    return ok({ id, path: target, diff: truncated ? out.slice(0, MAX_DIFF) : out, truncated });
+  }
+
+  /** A fingerprint of one file as it is now: "" when it does not exist, "?" when it is not a plain file inside the worktree. */
+  async fingerprint(id: string, path: string): Promise<string> {
+    const w = this.managed(id);
+    if (!w.ok || !validRelPath(path)) return "?";
+    const full = join(w.value.path, path);
+    if (!existsSync(full)) return "";
+    if (!this.untrackedOk(w.value.path, path)) return "?";
+    const r = await this.git(["hash-object", "--", path], w.value.path);
+    return r.code === 0 ? r.stdout.trim() : "?";
+  }
+
+  /** Save everything in a worktree as one commit on its own branch, so nothing is lost when its folder goes. Never pushes, skips hooks and signing. */
+  snapshot(id: string, message: string): Promise<Result<{ committed: boolean }>> {
+    return this.serial(async () => {
+      const w = this.managed(id);
+      if (!w.ok) return w;
+      const cwd = w.value.path;
+      const st = await this.git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd);
+      if (st.code !== 0) return no(firstLine(st.stderr));
+      if (!st.stdout.trim()) return ok({ committed: false });
+      const add = await this.git(["add", "-A"], cwd);
+      if (add.code !== 0) return no(firstLine(add.stderr));
+      const name = (await this.git(["config", "user.name"], cwd)).stdout.trim() || "Belay";
+      const email = (await this.git(["config", "user.email"], cwd)).stdout.trim() || "belay@localhost";
+      const c = await this.git(["-c", `user.name=${name}`, "-c", `user.email=${email}`, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-m", message], cwd);
+      if (c.code !== 0) return no(firstLine(c.stderr || c.stdout));
+      return ok({ committed: true });
+    });
+  }
+
+  /** Copy files as they are on another worktree's branch into this worktree (a plain checkout, no force). A file the branch deleted is removed. */
+  takeFiles(id: string, fromBranch: string, paths: string[]): Promise<Result<{ taken: number }>> {
+    return this.serial(async () => {
+      const w = this.managed(id);
+      if (!w.ok) return w;
+      if (!validBranch(fromBranch)) return no("that branch name is not allowed");
+      const cwd = w.value.path;
+      const plan: { path: string; remove: boolean }[] = [];
+      for (const p of paths) {
+        if (!validRelPath(p)) return no(`the file path ${p.slice(0, 80)} is not allowed`);
+        const there = await this.git(["cat-file", "-e", `refs/heads/${fromBranch}:${p}`], cwd);
+        if (there.code === 0) { plan.push({ path: p, remove: false }); continue; }
+        const here = await this.git(["cat-file", "-e", `HEAD:${p}`], cwd);
+        if (here.code === 0) plan.push({ path: p, remove: true });
+      }
+      for (const s of plan) {
+        const r = s.remove ? await this.git(["rm", "-q", "--", s.path], cwd) : await this.git(["checkout", `refs/heads/${fromBranch}`, "--", s.path], cwd);
+        if (r.code !== 0) return no(firstLine(r.stderr));
+      }
+      return ok({ taken: plan.length });
     });
   }
 }
