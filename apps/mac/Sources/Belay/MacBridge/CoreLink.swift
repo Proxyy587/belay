@@ -211,6 +211,11 @@ private struct WorkspaceOneData: Decodable { let workspace: WorkspaceDTO }
 private struct WorkspaceStatusData: Decodable { let status: WorkspaceStatusDTO }
 private struct WorkspaceDiffData: Decodable { let id: String; let diff: String }
 private struct WorkspaceCommitData: Decodable { let id: String; let sha: String; let status: WorkspaceStatusDTO }
+private struct LiveSessionsData: Decodable { let sessions: [SessionDTO]; let attention: Int }
+private struct SessionOneData: Decodable { let session: SessionDTO; let attention: Int }
+private struct SessionGoneData: Decodable { let id: String; let attention: Int }
+private struct HooksStatusData: Decodable { let agents: [HookStateDTO]; let shim: String }
+private struct HooksChangedData: Decodable { let agents: [HookStateDTO] }
 private struct StageData: Decodable { let id: String; let status: WorkspaceStatusDTO }
 private struct PendingData: Decodable { let action: PendingActionEntry }
 private struct ActionDoneData: Decodable { let actionId: String; let workspaceId: String; let kind: String; let ok: Bool; let message: String; let url: String? }
@@ -479,6 +484,7 @@ final class CoreLink: ObservableObject {
             request("accounts.list")
             request("automation.list")
             setAgentLimit(AppSettings.shared.agentLimit)
+            LiveSessions.shared.connected()
             // A core that came back (restart) forgets who was watching: ask again for every terminal still on screen.
             for (id, w) in terminalSinks { if w.sink == nil { terminalSinks[id] = nil } else { request("terminal.attach", ["id": id]) } }
         } else if attempt < 20 {
@@ -541,6 +547,17 @@ final class CoreLink: ObservableObject {
     func pauseRoutine(_ id: String, paused: Bool) { request("crew.routine.pause", ["id": id, "paused": paused]) }
     func removeRoutine(_ id: String) { request("crew.routine.remove", ["id": id]) }
     func runRoutineNow(_ id: String) { request("crew.routine.runNow", ["id": id]) }
+    // MARK: sessions and hooks (belayd reads the agents' hooks; these only ask)
+
+    func sessionsList() { request("sessions.list") }
+    func sessionSeen(_ id: String) { request("sessions.seen", ["id": id]) }
+    func sessionDismiss(_ id: String) { request("sessions.dismiss", ["id": id]) }
+    func sessionAnswer(requestId: String, allow: Bool) { request("sessions.answer", ["requestId": requestId, "decision": allow ? "allow" : "deny"]) }
+    func sessionsHold(enabled: Bool) { request("sessions.hold", ["enabled": enabled]) }
+    func hooksStatus() { request("hooks.status") }
+    func hooksPreview(agent: String, action: String) { request("hooks.preview", ["agent": agent, "action": action]) }
+    func hooksApply(agent: String, action: String, digest: String) { request(action == "install" ? "hooks.install" : "hooks.uninstall", ["agent": agent, "expect": digest]) }
+
     // MARK: automations (the core decides; these only ask)
 
     func automationCreate(_ spec: [String: Any]) { automationNotice = nil; request("automation.create", ["spec": spec]) }
@@ -862,6 +879,20 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<ReviewData>.self, from: data) { reviews[r.data.id] = r.data.comments }
         case "workspace.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { workspaceNotice = r.data.why }
+        case "sessions.result":
+            if let r = try? dec.decode(Reply<LiveSessionsData>.self, from: data) { LiveSessions.shared.reset(r.data.sessions, attention: r.data.attention) }
+        case "session.updated":
+            if let r = try? dec.decode(Reply<SessionOneData>.self, from: data) { LiveSessions.shared.update(r.data.session, attention: r.data.attention) }
+        case "session.removed":
+            if let r = try? dec.decode(Reply<SessionGoneData>.self, from: data) { LiveSessions.shared.remove(r.data.id, attention: r.data.attention) }
+        case "hooks.status.result":
+            if let r = try? dec.decode(Reply<HooksStatusData>.self, from: data) { LiveSessions.shared.hooksState(r.data.agents, shim: r.data.shim) }
+        case "hooks.changed":
+            if let r = try? dec.decode(Reply<HooksChangedData>.self, from: data) { LiveSessions.shared.hooksState(r.data.agents) }
+        case "hooks.preview.result":
+            if let r = try? dec.decode(Reply<HookPreviewDTO>.self, from: data) { LiveSessions.shared.previewed(r.data) }
+        case "hooks.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { LiveSessions.shared.refused(r.data.why) }
         case "task.updated":
             if let r = try? dec.decode(Reply<TaskData>.self, from: data) {
                 if let i = tasks.firstIndex(where: { $0.id == r.data.task.id }) { tasks[i] = r.data.task } else { tasks.append(r.data.task) }

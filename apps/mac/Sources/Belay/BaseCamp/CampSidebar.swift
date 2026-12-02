@@ -79,6 +79,7 @@ struct CampSidebar: View {
     private func state(_ w: WorkspaceEntry) -> BuddyRunState { store.buddy(w.buddy).map { store.shown($0).state } ?? .idle }
 
     @ViewBuilder private var workspaces: some View {
+        OutsideSessions()
         let live = work.workspaces.filter { !$0.archived && matches($0) }
         let needs = live.filter { state($0) == .waiting || state($0) == .error }
         let working = live.filter { state($0) == .working }

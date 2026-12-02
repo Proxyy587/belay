@@ -8,6 +8,7 @@ import { AutomationReply, AutomationRequest } from "./automations";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { GitFlowEvent, GitFlowRequest } from "./gitflow";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
+import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
 export type Envelope = z.infer<typeof Envelope>;
@@ -27,6 +28,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
   ...GitFlowRequest.options,
+  ...SessionRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -47,5 +49,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...AutomationReply.options,
   ...WorkspaceEvent.options,
   ...GitFlowEvent.options,
+  ...SessionEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

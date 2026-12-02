@@ -45,7 +45,7 @@ enum PageNames {
 enum WidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case clock, nowPlaying, timer, stopwatch, screenshot, notes, weather, calendar
     case system, keepAwake, moon, roll
-    case buddies, routines, tasks
+    case buddies, routines, tasks, sessions
     var id: String { rawValue }
     var name: String {
         switch self {
@@ -64,6 +64,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .buddies: "Buddies"
         case .routines: "Routines"
         case .tasks: "Tasks"
+        case .sessions: "On your Mac"
         }
     }
     var symbol: String {
@@ -83,6 +84,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .buddies: "person.2"
         case .routines: "clock.arrow.circlepath"
         case .tasks: "checklist"
+        case .sessions: "terminal"
         }
     }
     /// The page a widget starts on (and returns to on Reset).
@@ -90,7 +92,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .clock, .nowPlaying, .timer, .stopwatch, .screenshot, .system, .keepAwake, .moon, .roll: .now
         case .weather, .calendar, .notes: .day
-        case .buddies, .routines, .tasks: .agents
+        case .buddies, .routines, .tasks, .sessions: .agents
         }
     }
     /// Side options start off (owner, 2026-11-25: the timer is a convenience, not the product; the stopwatch follows it).
@@ -100,7 +102,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
     /// The span a widget gets when it is first placed (and on Reset). Exhaustive on purpose: a new kind must choose.
     var defaultSpan: WidgetSpan {
         switch self {
-        case .nowPlaying, .notes, .calendar, .system, .buddies, .routines, .tasks: .wide
+        case .nowPlaying, .notes, .calendar, .system, .buddies, .routines, .tasks, .sessions: .wide
         case .clock, .timer, .stopwatch, .screenshot, .weather, .keepAwake, .moon, .roll: .small
         }
     }
