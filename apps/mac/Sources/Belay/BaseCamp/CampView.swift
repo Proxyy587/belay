@@ -10,6 +10,7 @@ import SwiftUI
 enum CampTarget: Hashable {
     case workspace(String)
     case buddy(String)
+    case race(String)
     /// The new-workspace prompt and the Settings page are places, not things to keep open: they never get a tab.
     case new
     case settings
@@ -96,6 +97,7 @@ struct CampView: View {
         .onChange(of: nav.current) { _, t in settingsVisible(t == .settings) }
         .onChange(of: store.buddies.map(\.id)) { _, _ in prune() }
         .onChange(of: work.workspaces.map(\.id)) { _, _ in prune() }
+
         .onAppear {
             #if DEBUG
             // `--demo-menu`: open a sample menu so the component can be looked at without clicking.
@@ -117,6 +119,7 @@ struct CampView: View {
             else if nav.current == .new, !a.contains("--new-workspace"), !a.contains("--settings"), let first = work.workspaces.first(where: { !$0.archived }) { nav.open(.workspace(first.id)) }
             #endif
         }
+        .modifier(OpenCreatedRace(nav: nav))
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Belay")
@@ -129,8 +132,22 @@ extension CampView {
             switch t {
             case .workspace(let id): work.workspace(id) != nil
             case .buddy(let id): store.buddy(id) != nil
+            case .race(let id): CoreLink.shared.race(id) != nil
             case .new, .settings: true
             }
+        }
+    }
+}
+
+/// A race the core just made opens as a tab.
+private struct OpenCreatedRace: ViewModifier {
+    @ObservedObject private var core = CoreLink.shared
+    let nav: CampNav
+    func body(content: Content) -> some View {
+        content.onChange(of: core.raceCreated) { _, id in
+            guard let id else { return }
+            core.consumeRaceCreated()
+            withAnimation(Tok.open) { nav.open(.race(id)) }
         }
     }
 }
@@ -145,11 +162,16 @@ struct TargetScreen: View {
     let standalone: Bool
     var openWindow: (CampTarget) -> Void
 
+    private func openChat(_ ws: String) {
+        if standalone { openWindow(.workspace(ws)) } else { withAnimation(Tok.open) { nav.open(.workspace(ws)) } }
+    }
+
     var body: some View {
         switch target {
         case .settings: SettingsScreen(nav: nav, accounts: accounts ?? AIAccounts())
         case .workspace(let id): WorkspaceScreen(store: store, work: work, id: id, standalone: standalone, openWindow: openWindow)
         case .buddy(let id): BuddyScreen(store: store, id: id, standalone: standalone, openWindow: openWindow)
+        case .race(let id): RaceScreen(id: id, openChat: openChat)
         case .new: NewWorkspaceScreen(store: store, work: work, nav: nav)
         }
     }
@@ -237,6 +259,9 @@ struct CampTitleBar: View {
         case .buddy(let id):
             let b = store.buddy(id).map { store.shown($0) }
             return (b?.name ?? id, b?.sprite ?? .beepo, b?.state.bcDot)
+        case .race(let id):
+            let r = CoreLink.shared.race(id)
+            return (r?.title ?? "Race", .beepo, r?.status == "running" ? Tok.live : nil)
         case .new, .settings: return ("New workspace", .beepo, nil)
         }
     }

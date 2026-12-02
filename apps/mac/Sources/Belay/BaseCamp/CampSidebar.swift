@@ -18,6 +18,7 @@ struct CampSidebar: View {
     @Binding var query: String
     var searching: FocusState<Bool>.Binding
     @State private var settledOpen = false
+    @ObservedObject private var core = CoreLink.shared
 
     private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
@@ -89,6 +90,30 @@ struct CampSidebar: View {
                 Text(work.projects.isEmpty ? "Add a project from the new workspace screen, then give a buddy a task." : "Press the pencil to give a buddy a task in its own worktree.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }.padding(.horizontal, 10).padding(.top, 6)
+        }
+        let shownRaces = core.races.filter { q.isEmpty || $0.title.lowercased().contains(q) }
+        if !shownRaces.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text("RACES").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8).padding(.bottom, 3)
+                ForEach(shownRaces.prefix(8)) { r in
+                    Button { withAnimation(Tok.hover) { nav.open(.race(r.id)) } } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "flag.2.crossed").font(.system(size: 11)).foregroundStyle(Tok.ink3).frame(width: 20)
+                            Text(r.title).font(BC.text(13)).foregroundStyle(nav.current == .race(r.id) ? Tok.ink : Tok.ink.opacity(0.82)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(r.status == "picked" ? "picked" : RaceLogic.summary(r)).font(BC.text(11)).foregroundStyle(r.status == "running" ? Tok.live : Tok.ink3).lineLimit(1)
+                        }
+                        .padding(.horizontal, 8).frame(height: BC.rowHeight)
+                        .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(nav.current == .race(r.id) ? BC.selected : .clear))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Race \(r.title)")
+                }
+            }
         }
         // Sessions: what is alive right now, newest first. Projects: the same work, kept by where it lives.
         let sessions = (needs + working).sorted { $0.createdAt > $1.createdAt }

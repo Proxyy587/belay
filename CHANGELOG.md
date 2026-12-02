@@ -6,7 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Added (B-022: race agents on one prompt, engine side)
+### Added (B-022: race agents on one prompt)
+- **Race in Base camp.** New workspace, pill "One agent / Race": pick 2 to 5 contenders (agent and model each), one prompt box, optional check command. The race page has live columns (state, clock, files, +/-, check result, Open chat, Pick winner, Stop all) and a Compare tab with every touched file, overlap flags and side-by-side diffs against the base; tick files to take them into the winner. Races list in the sidebar. 12 new self-test checks.
+
+### Added (B-022: engine side)
 - **Races in `belayd`** (`race.create/list/status/compare/diff/pick/stop`, protocol v1 additive, `core/packages/protocol/src/races.ts`). One prompt, 2 to 5 contenders; each is its own worktree on the same base commit with its own branch `belay/<title>-<n>` and its own agent session (any installed agent, model and account; the same agent twice is valid). Contenders start together under the existing agent limit: extras queue, are started one at a time as slots free (also when other chats hold the slots), and never exceed `agent.limit` (the manager now re-checks the limit after its engine check).
 - **Per-contender state** from the agent's own events: queued, working, needs you (its approval shows in its own chat as today; nothing is ever answered for you), done, failed (with the agent's words), stopped; elapsed time, files changed, +/- lines against the base commit (committed and uncommitted work together). Cost and context are in the schema but null: no agent event carries them yet (UNVERIFIED).
 - **Verify command** (optional, typed by you on the race form): run with `sh -c` in each contender's own worktree after it finishes, with a time limit (default 120 s, up to 900), API-key-like variables removed, output tail kept.

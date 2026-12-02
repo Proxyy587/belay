@@ -191,6 +191,12 @@ private struct WorkspaceOneData: Decodable { let workspace: WorkspaceDTO }
 private struct WorkspaceStatusData: Decodable { let status: WorkspaceStatusDTO }
 private struct WorkspaceDiffData: Decodable { let id: String; let diff: String }
 private struct WorkspaceCommitData: Decodable { let id: String; let sha: String; let status: WorkspaceStatusDTO }
+private struct RaceOneData: Decodable { let race: RaceDTO }
+private struct RaceListData: Decodable { let races: [RaceDTO] }
+private struct RaceCompareData: Decodable { let compare: RaceCompareDTO }
+private struct RaceDiffData: Decodable { let id: String; let workspaceId: String; let path: String; let diff: String }
+private struct RacePickData: Decodable { let race: RaceDTO; let kept: [RaceKept] }
+struct RaceKept: Decodable, Equatable { let workspaceId: String; let why: String }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
 private struct InsightData: Decodable { let insight: EngineInsightDTO }
@@ -333,6 +339,15 @@ final class CoreLink: ObservableObject {
     @Published private(set) var workspaceStatuses: [String: WorkspaceStatusEntry] = [:]
     @Published private(set) var workspaceDiffs: [String: [DiffFile]] = [:]
     @Published var workspaceNotice: String?
+    @Published private(set) var races: [RaceDTO] = []
+    @Published private(set) var raceCompares: [String: RaceCompareDTO] = [:]
+    /// One contender's diff of one file against the shared base, keyed "raceId|workspaceId|path".
+    @Published private(set) var raceDiffs: [String: [DiffFile]] = [:]
+    @Published var raceNotice: String?
+    /// Contenders that could not be removed safely after a pick, in the core's words.
+    @Published private(set) var raceKept: [RaceKept] = []
+    /// The race just made, so the new-workspace screen can open it.
+    @Published private(set) var raceCreated: String?
     /// Who made the buddy that appeared last, when a buddy made it (you are shown it, never surprised by it).
     @Published private(set) var madeByBuddy: (buddy: String, by: String)?
 
@@ -400,6 +415,7 @@ final class CoreLink: ObservableObject {
             request("crew.list")
             request("workspace.list")
             request("agents.custom.list")
+            request("race.list")
             request("accounts.list")
             setAgentLimit(AppSettings.shared.agentLimit)
         } else if attempt < 20 {
@@ -471,6 +487,29 @@ final class CoreLink: ObservableObject {
         if let base { d["base"] = base }
         request("workspace.create", d)
     }
+    // MARK: races (the core decides; these only ask)
+
+    func createRace(project: String, title: String, prompt: String, base: String?, contenders: [[String: Any]], verify: String?, verifyTimeoutSec: Int = 120) {
+        raceNotice = nil
+        var d: [String: Any] = ["projectId": project, "title": title, "prompt": prompt, "contenders": contenders, "verifyTimeoutSec": verifyTimeoutSec]
+        if let base { d["base"] = base }
+        if let verify, !verify.trimmingCharacters(in: .whitespaces).isEmpty { d["verify"] = verify }
+        request("race.create", d)
+    }
+    func loadRaceCompare(_ id: String) { request("race.compare", ["id": id]) }
+    func loadRaceDiff(_ id: String, workspace: String, path: String) { request("race.diff", ["id": id, "workspaceId": workspace, "path": path]) }
+    func pickRace(_ id: String, winner: String, files: [(from: String, path: String)]) {
+        raceNotice = nil; raceKept = []
+        request("race.pick", ["id": id, "winner": winner, "files": files.map { ["from": $0.from, "path": $0.path] }])
+    }
+    func stopRace(_ id: String) { request("race.stop", ["id": id]) }
+    func race(_ id: String) -> RaceDTO? { races.first { $0.id == id } }
+    func consumeRaceCreated() { raceCreated = nil }
+
+    private func upsert(race r: RaceDTO) {
+        if let i = races.firstIndex(where: { $0.id == r.id }) { if races[i] != r { races[i] = r } } else { races.insert(r, at: 0) }
+    }
+
     // MARK: agents (the core runs them; these only ask)
 
     func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil) {
@@ -635,6 +674,20 @@ final class CoreLink: ObservableObject {
             }
         case "workspace.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { workspaceNotice = r.data.why }
+        case "race.list.result":
+            if let r = try? dec.decode(Reply<RaceListData>.self, from: data) { races = r.data.races.reversed() }
+        case "race.create.result":
+            if let r = try? dec.decode(Reply<RaceOneData>.self, from: data) { upsert(race: r.data.race); raceCreated = r.data.race.id; request("workspace.list") }
+        case "race.updated", "race.status.result":
+            if let r = try? dec.decode(Reply<RaceOneData>.self, from: data) { upsert(race: r.data.race) }
+        case "race.pick.result":
+            if let r = try? dec.decode(Reply<RacePickData>.self, from: data) { upsert(race: r.data.race); raceKept = r.data.kept; request("workspace.list") }
+        case "race.compare.result":
+            if let r = try? dec.decode(Reply<RaceCompareData>.self, from: data) { raceCompares[r.data.compare.raceId] = r.data.compare }
+        case "race.diff.result":
+            if let r = try? dec.decode(Reply<RaceDiffData>.self, from: data) { raceDiffs["\(r.data.id)|\(r.data.workspaceId)|\(r.data.path)"] = DiffLogic.parse(r.data.diff) }
+        case "race.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { raceNotice = r.data.why }
         case "task.updated":
             if let r = try? dec.decode(Reply<TaskData>.self, from: data) {
                 if let i = tasks.firstIndex(where: { $0.id == r.data.task.id }) { tasks[i] = r.data.task } else { tasks.append(r.data.task) }

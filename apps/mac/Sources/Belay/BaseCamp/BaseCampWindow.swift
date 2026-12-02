@@ -35,7 +35,7 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         switch target {
         case .workspace(let id): key = "ws-\(id)"; title = WorkspaceStore.shared.workspace(id)?.title ?? "Workspace"
         case .buddy(let id): key = "b-\(id)"; title = BuddyStore.shared.buddy(id)?.name ?? id
-        case .new, .settings: show(); nav.open(target); return
+        case .new, .settings, .race: show(); nav.open(target); return
         }
         if windows[key] == nil {
             windows[key] = makeWindow(title: title, size: NSSize(width: 1100, height: 720), minimum: NSSize(width: 640, height: 460),
