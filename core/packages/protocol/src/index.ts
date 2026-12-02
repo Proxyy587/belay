@@ -7,6 +7,7 @@ export * from "./gitflow";
 export * from "./agents";
 export * from "./accounts";
 export * from "./sessions";
+export * from "./races";
 export * from "./automations";
 export * from "./rooms";
 export * from "./notes";
