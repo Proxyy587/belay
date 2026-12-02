@@ -1,4 +1,4 @@
-// Workspaces: a git worktree + branch for one task. Swift renders it; this decides. Never pushes, never reads credentials.
+// Workspaces: a git worktree + branch for one task. Swift renders it; this decides. Never pushes (gitflow.ts does, behind a card), never reads credentials.
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
 import { homedir } from "node:os";
@@ -43,6 +43,7 @@ export class Workspaces {
   }
 
   /** Run one operation at a time so two creates can't pick the same branch. */
+  exclusive<T>(f: () => Promise<T>): Promise<T> { return this.serial(f); }
   private serial<T>(f: () => Promise<T>): Promise<T> {
     const p = this.chain.then(f, f);
     this.chain = p.catch(() => {});
@@ -67,6 +68,11 @@ export class Workspaces {
 
   list() { return { projects: [...this.projects], workspaces: [...this.workspaces] }; }
   workspace(id: string) { return this.workspaces.find((w) => w.id === id); }
+  project(id: string) { return this.projects.find((p) => p.id === id); }
+  /** Helpers started by this workspace's agent, oldest first. */
+  childrenOf(id: string) { return this.workspaces.filter((w) => w.parent === id && !w.archived); }
+  /** How many helpers deep this workspace is (0: you started it). */
+  depth(id: string): number { let n = 0; for (let w = this.workspace(id); w?.parent && n < 10; w = this.workspace(w.parent)) n++; return n; }
 
   private git(argv: string[], cwd: string) { return this.run(argv, cwd); }
 
@@ -129,7 +135,7 @@ export class Workspaces {
     try { return this.inside(realpathSync(this.root), realpathSync(p)); } catch { return false; }
   }
 
-  createWorkspace(projectId: string, title: string, buddy: string, base?: string, local = false): Promise<Result<Workspace>> {
+  createWorkspace(projectId: string, title: string, buddy: string, base?: string, local = false, parent?: string): Promise<Result<Workspace>> {
     return this.serial(async () => {
       const project = this.projects.find((p) => p.id === projectId);
       if (!project) return no("no such project");
@@ -145,7 +151,7 @@ export class Workspaces {
         while (this.workspaces.some((w) => w.id === lid)) lid = `ws-${randomAlnum(6)}`;
         let lreal = repo;
         try { lreal = realpathSync(repo); } catch { /* keep */ }
-        const lws: Workspace = { id: lid, projectId, title: title.trim().slice(0, 200), branch: here, base: here, path: lreal, buddy, createdAt: new Date().toISOString(), archived: false, local: true };
+        const lws: Workspace = { id: lid, projectId, title: title.trim().slice(0, 200), branch: here, base: here, path: lreal, buddy, createdAt: new Date().toISOString(), archived: false, local: true, ...(parent ? { parent } : {}) };
         this.workspaces.push(lws);
         this.save();
         return ok(lws);
@@ -184,7 +190,7 @@ export class Workspaces {
       while (this.workspaces.some((w) => w.id === id)) id = `ws-${randomAlnum(6)}`;
       let real = path;
       try { real = realpathSync(path); } catch { /* keep */ }
-      const ws: Workspace = { id, projectId, title: title.trim().slice(0, 200), branch, base: from, path: real, buddy, createdAt: new Date().toISOString(), archived: false, local: false };
+      const ws: Workspace = { id, projectId, title: title.trim().slice(0, 200), branch, base: from, path: real, buddy, createdAt: new Date().toISOString(), archived: false, local: false, ...(parent ? { parent } : {}) };
       this.workspaces.push(ws);
       project.branches = await this.branches(repo);
       this.save();
@@ -194,7 +200,8 @@ export class Workspaces {
 
   private emptyDir(p: string): boolean { try { return readdirSync(p).length === 0; } catch { return false; } }
 
-  private live(id: string): Result<Workspace> {
+  /** The workspace if it can be worked on (exists, not archived, folder present). */
+  live(id: string): Result<Workspace> {
     if (!validWorkspaceId(id)) return no("no such workspace");
     const ws = this.workspace(id);
     if (!ws) return no("no such workspace");
@@ -220,9 +227,10 @@ export class Workspaces {
     ]);
     const nums = ns.code === 0 ? parseNumstat(ns.stdout) : new Map();
     const files: FileChange[] = st.code === 0 ? parsePorcelain(st.stdout).map((e) => {
-      if (e.status === "untracked") return { path: e.path, status: e.status, additions: this.untrackedLines(cwd, e.path), deletions: 0 };
+      const flags = { staged: e.staged, unstaged: e.unstaged };
+      if (e.status === "untracked") return { path: e.path, status: e.status, additions: this.untrackedLines(cwd, e.path), deletions: 0, ...flags };
       const n = nums.get(e.path);
-      return { path: e.path, status: e.status, additions: n?.additions ?? 0, deletions: n?.deletions ?? 0 };
+      return { path: e.path, status: e.status, additions: n?.additions ?? 0, deletions: n?.deletions ?? 0, ...flags };
     }) : [];
     let ahead = 0, behind = 0;
     if (ab.code === 0) { const [b, a] = ab.stdout.trim().split(/\s+/).map(Number); behind = b || 0; ahead = a || 0; }
@@ -276,7 +284,23 @@ export class Workspaces {
     } catch { return false; }
   }
 
-  commit(id: string, message: string): Promise<Result<{ id: string; sha: string; status: WorkspaceStatus }>> {
+  /** Stage or unstage files: the index only, never the working tree. Paths are checked, passed after `--`. */
+  stage(id: string, paths: string[], staged: boolean): Promise<Result<WorkspaceStatus>> {
+    return this.serial(async () => {
+      const w = this.live(id);
+      if (!w.ok) return w;
+      if (paths.length === 0 || paths.some((p) => !validRelPath(p))) return no("that file path is not allowed");
+      const cwd = w.value.path;
+      // A repo with no commit yet has no HEAD to restore from: `rm --cached` unstages there.
+      const hasHead = (await this.git(["rev-parse", "--verify", "--quiet", "HEAD"], cwd)).code === 0;
+      const argv = staged ? ["add", "--", ...paths] : hasHead ? ["restore", "--staged", "--", ...paths] : ["rm", "--cached", "-r", "--quiet", "--", ...paths];
+      const r = await this.git(argv, cwd);
+      if (r.code !== 0) return no(firstLine(r.stderr));
+      return ok(await this.statusOf(w.value));
+    });
+  }
+
+  commit(id: string, message: string, onlyStaged = false): Promise<Result<{ id: string; sha: string; status: WorkspaceStatus }>> {
     return this.serial(async () => {
       const w = this.live(id);
       if (!w.ok) return w;
@@ -287,8 +311,15 @@ export class Workspaces {
       const email = await this.git(["config", "user.email"], cwd);
       if (!name.stdout.trim() || !email.stdout.trim()) return no("git has no name or email set; run git config --global user.name and user.email, then try again");
       if ((await this.statusOf(w.value)).files.length === 0) return no("there is nothing to commit");
-      const add = await this.git(["add", "-A"], cwd);
-      if (add.code !== 0) return no(firstLine(add.stderr));
+      if (onlyStaged) {
+        const staged = await this.git(["diff", "--cached", "--quiet"], cwd);
+        const unborn = (await this.git(["rev-parse", "--verify", "--quiet", "HEAD"], cwd)).code !== 0;
+        const anyStaged = unborn ? (await this.statusOf(w.value)).files.some((f) => f.staged) : staged.code === 1;
+        if (!anyStaged) return no("nothing is staged: tick the files to commit");
+      } else {
+        const add = await this.git(["add", "-A"], cwd);
+        if (add.code !== 0) return no(firstLine(add.stderr));
+      }
       // Never pushes: pushing speaks for you and needs the rope.
       const c = await this.git(["commit", "-m", msg], cwd);
       if (c.code !== 0) return no(firstLine(c.stderr || c.stdout));

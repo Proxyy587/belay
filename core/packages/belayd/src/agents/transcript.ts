@@ -24,6 +24,14 @@ export class Transcripts {
 
   lines(key: string): TranscriptLine[] { return this.threads.get(key) ?? []; }
 
+  /** Move a thread from one session's words to another's (or to an empty page). The words of the session left are kept under its id. */
+  switchSession(key: string, from: string | null, to: string | null) {
+    if (from) this.threads.set(`${key}~${from}`, [...this.lines(key)]);
+    this.threads.set(key, to ? [...(this.threads.get(`${key}~${to}`) ?? [])] : []);
+    this.open.delete(key);
+    this.save();
+  }
+
   /** What you said. */
   user(key: string, text: string) {
     this.open.delete(key);
@@ -41,8 +49,8 @@ export class Transcripts {
       }
       case "tool": {
         const hit = this.find(key, e.id);
-        if (hit) { if (e.title) hit.label = e.title; hit.status = e.status; }
-        else if (e.title) { const line = this.agentLine(key); if (line.steps.length < 200) line.steps.push({ id: e.id, label: e.title, status: e.status }); }
+        if (hit) { if (e.title) hit.label = e.title; hit.status = e.status; if (e.detail) hit.detail = e.detail.slice(0, 3000); }
+        else if (e.title) { const line = this.agentLine(key); if (line.steps.length < 200) line.steps.push({ id: e.id, label: e.title, status: e.status, ...(e.detail ? { detail: e.detail.slice(0, 3000) } : {}) }); }
         break;
       }
       case "done":

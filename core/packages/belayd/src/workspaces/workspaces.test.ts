@@ -29,7 +29,7 @@ afterAll(() => { /* temp dirs are left to the OS */ });
 
 test("parsers handle renames and numstat", () => {
   expect(parsePorcelain("R  new.txt\0old.txt\0?? u.txt\0 M m.txt\0")).toEqual([
-    { path: "new.txt", status: "renamed" }, { path: "u.txt", status: "untracked" }, { path: "m.txt", status: "modified" },
+    { path: "new.txt", status: "renamed", staged: true, unstaged: false }, { path: "u.txt", status: "untracked", staged: false, unstaged: true }, { path: "m.txt", status: "modified", staged: false, unstaged: true },
   ]);
   expect(parseNumstat("1\t2\ta.txt\0-\t-\tbin\0").get("a.txt")).toEqual({ additions: 1, deletions: 2 });
 });
@@ -81,8 +81,8 @@ test("status after editing and adding an untracked file; diff covers both", asyn
   const st = (s as any).value;
   expect(st.branch).toBe(first.branch);
   expect(st.head).toMatch(/^[0-9a-f]{7}$/);
-  expect(st.files.find((f: any) => f.path === "a.txt")).toEqual({ path: "a.txt", status: "modified", additions: 1, deletions: 0 });
-  expect(st.files.find((f: any) => f.path === "new.txt")).toEqual({ path: "new.txt", status: "untracked", additions: 2, deletions: 0 });
+  expect(st.files.find((f: any) => f.path === "a.txt")).toEqual({ path: "a.txt", status: "modified", additions: 1, deletions: 0, staged: false, unstaged: true });
+  expect(st.files.find((f: any) => f.path === "new.txt")).toEqual({ path: "new.txt", status: "untracked", additions: 2, deletions: 0, staged: false, unstaged: true });
   expect(st.files.find((f: any) => f.path === "big.bin").additions).toBe(0);
   expect(st.additions).toBe(3);
   expect(st.ahead).toBe(0); expect(st.behind).toBe(0);

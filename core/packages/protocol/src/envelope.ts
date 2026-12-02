@@ -5,6 +5,7 @@ import { ConnectStep, EngineId, EngineInsight, EngineStatus } from "./engines";
 import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
+import { GitFlowEvent, GitFlowRequest } from "./gitflow";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 import { SessionEvent, SessionRequest } from "./sessions";
 
@@ -24,6 +25,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...AccountRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
+  ...GitFlowRequest.options,
   ...SessionRequest.options,
 ]);
 
@@ -43,6 +45,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...AgentReply.options,
   ...AccountReply.options,
   ...WorkspaceEvent.options,
+  ...GitFlowEvent.options,
   ...SessionEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
