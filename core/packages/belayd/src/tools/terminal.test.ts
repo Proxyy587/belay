@@ -61,3 +61,24 @@ describe("terminal tools (real PTY)", () => {
     expect(terminals.get(id)).toBeUndefined();
   });
 });
+
+describe("a terminal view watching a shell", () => {
+  test("gets what was shown, then every byte raw, until it stops; resize reaches the shell", async () => {
+    const terminals = new Terminals({ env: { PATH: process.env.PATH, HOME: process.env.HOME, SHELL: "/bin/zsh" } });
+    const t = terminals.open("ws-aaaaaa", "/tmp", "view", ["/bin/sh", "-c", "printf '\\033[31mred\\033[0m'; sleep 0.3; stty size; sleep 0.2; echo later; sleep 1"]);
+    await terminals.wait(t, { match: /red/, idleMs: 100, timeoutMs: 3000 });
+    const got: string[] = [];
+    const tap = terminals.tap(t.id, (s) => got.push(s))!;
+    expect(tap.replay).toContain("\u001b[31mred"); // raw, escape codes kept for the emulator
+    terminals.resize(t.id, 90, 30);
+    await terminals.wait(t, { match: /later/, idleMs: 100, timeoutMs: 3000 });
+    expect(got.join("")).toContain("later");
+    tap.stop();
+    const n = got.length;
+    t.pty.write("x");
+    await Bun.sleep(100);
+    expect(got.length).toBe(n);
+    expect(terminals.tap("nope", () => {})).toBeNull();
+    terminals.closeAll();
+  });
+});

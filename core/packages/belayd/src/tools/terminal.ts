@@ -36,6 +36,8 @@ export function danger(command: string): string | null {
 
 export interface Pty {
   write(s: string): void;
+  /** Tell the shell its window changed size (a full-screen program needs this). */
+  resize?(cols: number, rows: number): void;
   kill(): void;
   exited: Promise<number>;
 }
@@ -44,10 +46,10 @@ export type PtySpawn = (cmd: string[], o: { cwd: string; env: Record<string, str
 export const realPty: PtySpawn = (cmd, o, onData) => {
   const dec = new TextDecoder();
   const p = Bun.spawn(cmd, { cwd: o.cwd, env: o.env, terminal: { cols: o.cols, rows: o.rows, data(_t: unknown, d: Uint8Array) { onData(dec.decode(d, { stream: true })); } } } as any);
-  return { write: (s) => { try { (p as any).terminal?.write(s); } catch { /* gone */ } }, kill: () => { try { p.kill(); } catch { /* gone */ } try { (p as any).terminal?.close?.(); } catch { /* closed */ } }, exited: p.exited };
+  return { write: (s) => { try { (p as any).terminal?.write(s); } catch { /* gone */ } }, resize: (c, r) => { try { (p as any).terminal?.resize?.(c, r); } catch { /* not supported */ } }, kill: () => { try { p.kill(); } catch { /* gone */ } try { (p as any).terminal?.close?.(); } catch { /* closed */ } }, exited: p.exited };
 };
 
-export interface Term { id: string; thread: string; name: string; cwd: string; buf: string; exit: number | null; started: number; lastData: number; pty: Pty }
+export interface Term { id: string; thread: string; name: string; cwd: string; buf: string; exit: number | null; started: number; lastData: number; pty: Pty; /** Screens watching this shell: each gets the raw bytes as they come. */ taps?: Set<(s: string) => void> }
 
 export class Terminals {
   private items = new Map<string, Term>();
@@ -68,7 +70,7 @@ export class Terminals {
     for (const r of rows) {
       if (this.items.has(r.tid)) continue;
       const term: Term = { id: r.tid, thread: r.thread, name: r.name, cwd: r.cwd, buf: r.buf.slice(-MAX_BUFFER), exit: r.exit, started: r.startedAt, lastData: Date.now(), pty: null as unknown as Pty };
-      term.pty = attach(r.tid, (s) => { term.buf = (term.buf + s).slice(-MAX_BUFFER); term.lastData = Date.now(); this.o.onChange?.(term); });
+      term.pty = attach(r.tid, (s) => { term.buf = (term.buf + s).slice(-MAX_BUFFER); term.lastData = Date.now(); this.o.onChange?.(term); for (const f of term.taps ?? []) f(s); });
       if (r.exit === null) void term.pty.exited.then((c) => { term.exit = c; this.o.onChange?.(term); });
       this.items.set(r.tid, term);
       const n = /^t(\d+)$/.exec(r.tid); if (n) this.n = Math.max(this.n, Number(n[1]));
@@ -89,11 +91,21 @@ export class Terminals {
       term.buf = (term.buf + s).slice(-MAX_BUFFER);
       term.lastData = Date.now();
       this.o.onChange?.(term);
+      for (const f of term.taps ?? []) f(s);
     });
     void term.pty.exited.then((c) => { term.exit = c; this.o.onChange?.(term); });
     this.items.set(id, term);
     return term;
   }
+
+  /** Watch a shell's raw output (for a real terminal view). Returns what it has said so far and a way to stop watching. */
+  tap(id: string, f: (s: string) => void): { replay: string; stop(): void } | null {
+    const t = this.items.get(id);
+    if (!t) return null;
+    (t.taps ??= new Set()).add(f);
+    return { replay: t.buf, stop: () => { t.taps?.delete(f); } };
+  }
+  resize(id: string, cols: number, rows: number) { this.items.get(id)?.pty.resize?.(cols, rows); }
 
   text(t: Term, lines = 80): string { return plain(t.buf).split("\n").slice(-lines).join("\n").trimEnd(); }
 

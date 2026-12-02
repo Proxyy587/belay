@@ -105,6 +105,9 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     return run;
   };
   const send = (s: import("bun").Socket<Conn>, id: string, type: string, data: object) => writeAll(s, JSON.stringify({ v: 1, id, type, data }) + "\n");
+  const push1 = (s: import("bun").Socket<Conn>, type: string, data: object) => send(s, "", type, data);
+  /** Terminals each connection is watching, so a closed connection stops them. */
+  const termViews = new WeakMap<import("bun").Socket<Conn>, Map<string, () => void>>();
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
   const state = stateDir ?? dirname(socketPath);
@@ -301,6 +304,19 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         try { terminals.open(req.workspaceId, cwd, req.name ?? "shell"); } catch (e) { return refuse(e instanceof Error ? e.message : "could not open a terminal"); }
         return send(s, env.id, "pong", { type: "pong" });
       }
+      case "terminal.attach": {
+        const t = terminals.get(req.id);
+        if (!t) return refuse("that terminal is gone");
+        const mine = termViews.get(s) ?? new Map<string, () => void>();
+        termViews.set(s, mine);
+        mine.get(req.id)?.();
+        const tap = terminals.tap(req.id, (data) => push1(s, "terminal.data", { type: "terminal.data", id: req.id, data }));
+        if (!tap) return refuse("that terminal is gone");
+        mine.set(req.id, tap.stop);
+        return send(s, env.id, "terminal.replay", { type: "terminal.replay", id: req.id, data: tap.replay.slice(-250_000), exit: t.exit });
+      }
+      case "terminal.detach": termViews.get(s)?.get(req.id)?.(); termViews.get(s)?.delete(req.id); return send(s, env.id, "pong", { type: "pong" });
+      case "terminal.resize": terminals.resize(req.id, req.cols, req.rows); return send(s, env.id, "pong", { type: "pong" });
       case "terminal.write": { const t = terminals.get(req.id); if (t && t.exit === null) t.pty.write(req.data); return send(s, env.id, "pong", { type: "pong" }); }
       case "browser.view": {
         const info = await browser.info(req.workspaceId);
@@ -424,7 +440,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socket: {
       open(s) { s.data = { buf: "" }; clients.add(s); },
       drain(s) { drain(s); },
-      close(s) { clients.delete(s); },
+      close(s) { clients.delete(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();
         if (s.data.buf.length > 16_000_000) return s.end();

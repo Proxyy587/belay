@@ -72,7 +72,7 @@ export class PtyClient {
     let resolve!: (n: number) => void;
     const exited = new Promise<number>((r) => (resolve = r));
     this.exits.set(tid, (c) => { resolve(c); this.data.delete(tid); this.exits.delete(tid); });
-    return { write: (s) => this.post({ op: "write", tid, data: s }), kill: () => { this.post({ op: "kill", tid }); this.data.delete(tid); this.exits.delete(tid); resolve(-1); }, exited, exitedWith: () => undefined };
+    return { write: (s) => this.post({ op: "write", tid, data: s }), resize: (cols, rows) => this.post({ op: "resize", tid, cols, rows }), kill: () => { this.post({ op: "kill", tid }); this.data.delete(tid); this.exits.delete(tid); resolve(-1); }, exited, exitedWith: () => undefined };
   }
 
   /** Use as `Terminals`' spawner: opens the shell in the daemon. */

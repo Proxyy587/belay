@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (engine for a real terminal view, B-013 part 1)
+- **Raw terminal stream.** `terminal.attach` sends what a shell has shown so far (escape codes kept, so an emulator can redraw it), then every byte as it arrives, until `terminal.detach` or the connection closes; `terminal.resize` tells the shell the view's size, so full-screen programs (vim, htop, an agent's own TUI) can lay themselves out. Works for shells owned by the PTY daemon too. The Mac view that draws it is not built yet (it needs a terminal-emulator package).
+- 1 more `belayd` test (211).
+
 ### Added (always allow, B-042)
 - **"Always allow" on approval cards.** A tool card gets a third answer, "Always allow: running git status" or "editing files in this workspace", and the next matching use goes through without a card. It is narrow on purpose: file edits inside the workspace folder, and plain commands (no pipes, redirects, substitutions, chaining or paths outside the folder) from a short list of read-only and build commands (`ls`, `grep`, `git status/diff/log/add/commit`, `bun/npm test/build`, `swift build/test`, ...). Pushes, deletes, other programs, the web, other tools and plans are always asked, and a made-up "always" answer is refused.
 - **Take it back.** Activity tab → "Always allowed here" lists each rule with an × to ask again. Rules are per workspace, kept in Belay's own 0600 file, never in an agent's settings.
