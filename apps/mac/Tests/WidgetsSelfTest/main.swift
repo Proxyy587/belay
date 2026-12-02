@@ -528,7 +528,7 @@ do {
     check(BuddyLogic.until(now.addingTimeInterval(12 * 60 + 5), now: now) == "in 12 min" && BuddyLogic.until(now.addingTimeInterval(3 * 3600 + 5), now: now) == "in 3 h" && BuddyLogic.until(now.addingTimeInterval(3 * 86_400 + 5), now: now) == "in 3 d", "buddies: routine countdown units")
     check(WidgetKind.buddies.home == .agents && WidgetKind.routines.home == .agents && PageKind.allCases.filter { !$0.isExtra }.last == .agents, "buddies: widgets live on the Agents page, the last built-in page")
     let pages = Pages.migrated(from: WidgetSetting.defaults)
-    check(Pages.visible(pages) { $0 != .buddies && $0 != .routines && $0 != .tasks }.allSatisfy { $0 != .agents }, "buddies: the Agents page is hidden when none of its widgets has anything to show")
+    check(Pages.visible(pages) { $0 != .buddies && $0 != .routines && $0 != .tasks && $0 != .sessions }.allSatisfy { $0 != .agents }, "buddies: the Agents page is hidden when none of its widgets has anything to show")
     check(Pages.visible(pages) { _ in true }.contains(.agents), "buddies: the Agents page shows once a buddy is present (beepo always is)")
     check(WidgetKind.tasks.home == .agents && WidgetKind.tasks.defaultSpan == .wide, "tasks: the Tasks widget lives on Agents, wide")
     check(TaskRunState.planOK.needsYou && TaskRunState.needsYou.needsYou && !TaskRunState.running.needsYou, "tasks: the plan and a step wait on you; running doesn't")
@@ -607,6 +607,29 @@ do {
     check(rail.x == 52 && inside(rail), "tips: beside a rail button, 8 pt to its right")
     let far = TipGeometry.origin(anchor: CGRect(x: 950, y: 300, width: 36, height: 36), size: tip, beside: true, in: win)
     check(inside(far) && far.x + tip.width <= 950, "tips: no room on the right, so it goes to the left of the control")
+}
+
+// Sessions from agents outside Belay (B-017): decode what belayd sends, order by urgency, count the badge, read the diff.
+do {
+    let json = """
+    [{"id":"claude:a","agent":"claude","cwd":"/Users/me/app","project":"app","status":"review","activity":"All done.","startedAt":"2026-12-02T10:00:00.000Z","updatedAt":"2026-12-02T10:05:00.000Z","subagents":0,"terminal":{"name":"iTerm2","bundleId":"com.googlecode.iterm2"},"pending":null},
+     {"id":"codex:b","agent":"codex","cwd":"/w","project":"w","status":"permission","activity":"wants shell: ls","startedAt":"2026-12-02T10:00:00.000Z","updatedAt":"2026-12-02T10:01:00.000Z","subagents":2,"terminal":null,"pending":{"requestId":"r1","tool":"shell","summary":"ls","holdable":false,"holdUntil":null}},
+     {"id":"claude:c","agent":"claude","cwd":"","project":"","status":"working","activity":null,"startedAt":"2026-12-02T10:00:00Z","updatedAt":"2026-12-02T10:06:00Z","subagents":0,"terminal":null,"pending":null},
+     {"id":"claude:d","agent":"claude","cwd":"/d","project":"d","status":"idle","activity":null,"startedAt":"2026-12-02T10:00:00Z","updatedAt":"2026-12-02T10:07:00Z","subagents":0,"terminal":null,"pending":null}]
+    """
+    let list = (try? JSONDecoder().decode([SessionDTO].self, from: Data(json.utf8))) ?? []
+    check(list.count == 4, "sessions: the core's JSON decodes")
+    check(SessionsLogic.ordered(list).map(\.id) == ["codex:b", "claude:c", "claude:a", "claude:d"], "sessions: asking first, then working, finished, idle")
+    check(SessionsLogic.attention(list) == 2, "sessions: the Dock badge counts asking and finished, not working or idle")
+    check(SessionsLogic.title(list[2]) == "Claude Code" && SessionsLogic.title(list[0]) == "app", "sessions: title is the folder, else the agent")
+    check(SessionsLogic.detail(list[1]) == "wants shell: ls · Codex · 2 sub-agents", "sessions: detail names what it asks, the agent and its sub-agents")
+    let now = SessionsLogic.date("2026-12-02T10:05:00.000Z")!.addingTimeInterval(125)
+    check(SessionsLogic.ago(list[0].updatedAt, now: now) == "2 min" && SessionsLogic.ago(list[2].updatedAt, now: now) != "", "sessions: time since it moved")
+    let hs = HookStateDTO(agent: "claude", path: "/p", fileExists: true, installed: true, needsRepair: false, foreignEntries: 2, blocked: nil)
+    check(SessionsLogic.hookSummary(hs).contains("2 own hooks untouched"), "hooks: summary says your own hooks are untouched")
+    check(SessionsLogic.hookSummary(HookStateDTO(agent: "codex", path: "/p", fileExists: true, installed: false, needsRepair: false, foreignEntries: 0, blocked: "it is not plain JSON")).hasPrefix("Belay won't edit"), "hooks: a blocked file is named, not edited")
+    let kinds = SessionsLogic.diffLines("--- a\n+++ a\n@@ -1,1 +1,2 @@\n x\n+y\n-z\n").map { String($0.kind) }.joined()
+    check(kinds == "hh@ +-", "diff: header, hunk, context, added, removed lines are told apart")
 }
 
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")

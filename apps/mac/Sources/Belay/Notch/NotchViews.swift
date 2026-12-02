@@ -15,6 +15,7 @@ struct ExpandedView: View {
     @ObservedObject var weather = WeatherService.shared
     @ObservedObject var calendar = CalendarService.shared
     @ObservedObject var buddies = BuddyStore.shared
+    @ObservedObject var liveSessions = LiveSessions.shared
     @ObservedObject var settings = AppSettings.shared
     var shown: Bool
     /// No notch (external display): the band is the panel's first line instead of sitting beside the camera.
@@ -98,7 +99,11 @@ struct ExpandedView: View {
         if settings.expanded && page == .agents {
             // Agents has a layout of its own when expanded: crew and conversation beside tasks and schedule.
             PageScroller(limit: model.maxContentHeight - chrome) {
-                AgentsWorkspace(store: buddies).padding(.horizontal, Tok.s2)
+                VStack(spacing: Tok.s2) {
+                    if !liveSessions.sessions.isEmpty { SessionsCard(columns: 3).fixedSize(horizontal: false, vertical: true) }
+                    AgentsWorkspace(store: buddies)
+                }
+                .padding(.horizontal, Tok.s2)
             }
         } else {
         PageScroller(limit: model.maxContentHeight - chrome) {
@@ -131,6 +136,8 @@ struct ExpandedView: View {
         case .buddies: return buddies.hasBuddies
         case .routines: return !buddies.routines.isEmpty
         case .tasks: return !buddies.tasks.isEmpty
+        // Real sessions only: agents reporting through their hooks (ADR 0035). None running, no card.
+        case .sessions: return !liveSessions.sessions.isEmpty
         case .nowPlaying: return music.title != nil || music.availablePlayer != nil
         case .calendar:
             // A free day isn't news: with access and nothing in the next 24 h, the widget is gone.
@@ -169,6 +176,7 @@ struct ExpandedView: View {
         case .buddies: BuddiesCard(store: buddies, columns: p.columns)
         case .routines: RoutinesCard(store: buddies, columns: p.columns)
         case .tasks: TasksCard(store: buddies, columns: p.columns)
+        case .sessions: SessionsCard(columns: p.columns)
         case .screenshot: if let c = shots.lastCopied { ScreenshotCard(copied: c, shots: shots, size: p.size, ticking: shown) }
         }
     }

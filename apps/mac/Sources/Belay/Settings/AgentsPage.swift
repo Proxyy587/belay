@@ -89,6 +89,7 @@ struct AgentsPage: View {
                 SGroup { SRow(title: "Checking…") { ProgressView().controlSize(.small) } }
             } else {
                 ChatAgentGroup()
+                HooksGroup()
                 if !installed.isEmpty {
                     SGroup(title: "Installed") {
                         ForEach(installed) { r in AgentRowButton(row: r, insight: accounts.insights[r.id]) { withAnimation(Tok.hover) { nav.agentId = r.id } } }
