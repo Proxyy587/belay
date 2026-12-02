@@ -224,8 +224,8 @@ describe("Claude adapter", () => {
     await a.prompt("hi", {});
     expect(events[0]).toEqual({ kind: "started", engine: "claude", model: "claude-haiku-5-5", mode: "manual", sessionId: "cs-1" });
     expect(events.filter((e) => e.kind === "text").map((e: any) => e.text).join("")).toBe("Hello");
-    expect(events).toContainEqual({ kind: "tool", id: "tu1", title: "Ran bun test", status: "running" });
-    expect(events).toContainEqual({ kind: "tool", id: "tu1", title: "", status: "done" });
+    expect(events).toContainEqual({ kind: "tool", id: "tu1", title: "Ran bun test", status: "running", detail: "bun test" });
+    expect(events).toContainEqual({ kind: "tool", id: "tu1", title: "", status: "done", detail: "bun test" });
     expect(events.at(-1)).toEqual({ kind: "done", reason: "end", message: null });
     expect(a.sessionId()).toBe("cs-1");
     a.close();

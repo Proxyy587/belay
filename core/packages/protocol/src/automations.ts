@@ -1,6 +1,6 @@
 // Protocol v1, automations subset (B-043): "every morning do X", "when a push lands do X". Additive within v1.
 // An automation is a prompt for the user's own agent plus a trigger. It never runs anything itself: a run is a workspace and an
-// agent turn that asks like any other (ADR 0005), and whatever arrives with the trigger is untrusted data (ADR 0011, ADR 0033).
+// agent turn that asks like any other (ADR 0005), and whatever arrives with the trigger is untrusted data (ADR 0011, ADR 0034).
 import { z } from "zod";
 import { AgentId, ThreadKey } from "./agents";
 import { Schedule } from "./crew";

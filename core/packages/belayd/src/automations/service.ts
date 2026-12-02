@@ -2,7 +2,7 @@
 // trigger fires, whether a run may start (daily limit, one at a time, overlap policy), what the agent is told, and what the run
 // history keeps. A run is an ordinary workspace plus an agent turn through `agent.send`: it asks like any other (ADR 0005), a run
 // never gets a mode that skips questions, and whatever arrives with a trigger is passed to the agent as marked, untrusted data
-// (ADR 0011, ADR 0033). A run blocked on a question shows as needs-you through the same approval the workspace already raises.
+// (ADR 0011, ADR 0034). A run blocked on a question shows as needs-you through the same approval the workspace already raises.
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import { Automation, AutomationRun, AutomationSpec, type AgentEvent, type AutomationRow, type RunSource } from "@belay/protocol";

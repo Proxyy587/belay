@@ -1,4 +1,4 @@
-# 0033: Automations are prompts with triggers; events arrive on a private socket as untrusted data
+# 0034: Automations are prompts with triggers; events arrive on a private socket as untrusted data
 
 - **Status:** accepted (2026-12-02, B-043)
 - **Context:** Paradev's automations ("every morning do X", "when a PR opens do X") run agents unattended. Belay already has routines (a goal on a clock that makes a task). People also want file, git and provider events. ADR 0005 (never auto-allow), 0006 (no TCP ports) and 0011 (untrusted content cannot grant permission) apply.

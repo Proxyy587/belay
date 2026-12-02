@@ -1,4 +1,4 @@
-// The webhook: an HTTP listener on a 0600 Unix socket (no TCP port, ADR 0006/0033). Anything that can reach the socket can already
+// The webhook: an HTTP listener on a 0600 Unix socket (no TCP port, ADR 0006/0034). Anything that can reach the socket can already
 // read the user's files, so the per-automation bearer secret is the second lock: it keeps one local program from firing another's
 // automation. Bodies are capped, the payload is never trusted, and a run started here asks like any other.
 import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
