@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (automations, B-043)
+- **Automations** (ADR 0034), after Paradev's: a prompt for your own agent plus a trigger. Base camp rail item "Automations": list, create/edit sheet (prompt, where it works, agent and model, trigger, limits), on/off switch, Run now, run history with the agent's last message, files changed and "Open workspace", and the webhook address with secret reveal and copy. Schedules take plain language ("weekdays at 8:30", "every 2 hours", "mon, wed, fri at 5pm") or a cron line, with a catch-up choice for a Mac that slept.
+- **Triggers:** schedule, webhook, file changes (debounced, `.git` and `node_modules` ignored), git (new commit on a branch or new tag, polled every 30 s), and Run now. Provider events (GitHub, Slack, Linear, Sentry, email) are matched by event type and filters from the same webhook; nothing goes through a cloud service.
+- **Safe by construction:** a run never gets a mode that skips questions; a question shows as needs-you; the webhook is a 0600 Unix socket (`hooks.sock`) with a per-automation bearer secret and a 256 KB cap; everything a trigger carries reaches the agent as a marked, untrusted block that cannot grant permission. One run at a time per automation, a daily cap, overlap skip or queue.
+- Engine: `automation.*` protocol messages, `belay-trigger` CLI (`core/packages/belayd/src/trigger-cli.ts`), 76 more `belayd` tests.
 ### Added (B-023: stage, commit, push, pull request, merge and review)
 - **Changes tab, after Paradev's.** A checkbox per file stages or unstages it (the index only, your files are never touched); the commit box commits just the ticked files and refuses when none are ticked. Under it a **Push / Create PR / Merge** row and a **pull request chip** ("#12 open, checks passing, approved") that opens to the list of checks.
 - **Every outward step is a card.** Push, create a pull request, merge and close each show a card with the exact command and what it does, and run only when you press its button. The agent's `git_push` and `git_pr` tools make the same card (marked "the agent asked") and can never answer it. The core refuses the answer if the branch moved after the card was shown, if the card expired (10 minutes) or was answered once already (ADR 0005, 0011).
