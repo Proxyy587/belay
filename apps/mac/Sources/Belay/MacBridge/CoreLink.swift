@@ -317,6 +317,15 @@ struct ActivityLine: Identifiable, Equatable { let id = UUID(); let kind: String
 private struct ToolsConfigData: Decodable { let reaches: [String: Bool] }
 private struct TerminalListData: Decodable { let terminals: [TerminalDTO] }
 private struct TerminalReadData: Decodable { let id: String; let text: String; let exit: Int? }
+private struct TerminalReplayData: Decodable { let id: String; let data: String; let exit: Int? }
+private struct TerminalDataData: Decodable { let id: String; let data: String }
+
+/// A view that draws one terminal's bytes (TerminalView). CoreLink holds it weakly, so a closed view needs no cleanup.
+@MainActor protocol TerminalSink: AnyObject {
+    func terminalReplay(_ data: String, exit: Int?)
+    func terminalData(_ data: String)
+}
+private final class WeakSink { weak var sink: TerminalSink?; init(_ s: TerminalSink) { sink = s } }
 
 struct WorkspaceState { var projects: [ProjectEntry]; var workspaces: [WorkspaceEntry] }
 
@@ -366,6 +375,7 @@ final class CoreLink: ObservableObject {
     @Published private(set) var activity: [String: [ActivityLine]] = [:]
     @Published private(set) var terminals: [TerminalDTO] = []
     @Published private(set) var terminalText: [String: String] = [:]
+    private var terminalSinks: [String: WeakSink] = [:]
     @Published private(set) var browserViews: [String: BrowserViewDTO] = [:]
     /// Per thread: the "/" menu, the last "@" search, the sessions kept, and how full the context is.
     @Published private(set) var slashCommands: [String: [SlashCommandDTO]] = [:]
@@ -445,6 +455,8 @@ final class CoreLink: ObservableObject {
             request("agents.custom.list")
             request("accounts.list")
             setAgentLimit(AppSettings.shared.agentLimit)
+            // A core that came back (restart) forgets who was watching: ask again for every terminal still on screen.
+            for (id, w) in terminalSinks { if w.sink == nil { terminalSinks[id] = nil } else { request("terminal.attach", ["id": id]) } }
         } else if attempt < 20 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.connect(attempt: attempt + 1) }
         } else {
@@ -576,6 +588,10 @@ final class CoreLink: ObservableObject {
     func loadTerminals() { request("terminal.list") }
     func readTerminal(_ id: String) { request("terminal.read", ["id": id, "lines": 60]) }
     func openTerminal(_ thread: String) { request("terminal.open", ["workspaceId": thread, "name": "shell"]); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.loadTerminals() } }
+    /// Watch one terminal: the core answers with `terminal.replay` (what the shell has shown so far), then pushes `terminal.data`.
+    func attachTerminal(_ id: String, sink: TerminalSink) { terminalSinks[id] = WeakSink(sink); request("terminal.attach", ["id": id]) }
+    func detachTerminal(_ id: String) { terminalSinks[id] = nil; request("terminal.detach", ["id": id]) }
+    func resizeTerminal(_ id: String, cols: Int, rows: Int) { request("terminal.resize", ["id": id, "cols": cols, "rows": rows]) }
     func writeTerminal(_ id: String, _ data: String) { request("terminal.write", ["id": id, "data": data]) }
     func closeTerminal(_ id: String) { request("terminal.close", ["id": id]); terminals.removeAll { $0.id == id } }
     func loadBrowser(_ thread: String) { request("browser.view", ["workspaceId": thread]) }
@@ -658,6 +674,10 @@ final class CoreLink: ObservableObject {
             }
         case "terminal.read.result":
             if let r = try? dec.decode(Reply<TerminalReadData>.self, from: data) { terminalText[r.data.id] = r.data.text }
+        case "terminal.replay":
+            if let r = try? dec.decode(Reply<TerminalReplayData>.self, from: data) { terminalSinks[r.data.id]?.sink?.terminalReplay(r.data.data, exit: r.data.exit) }
+        case "terminal.data":
+            if let r = try? dec.decode(Reply<TerminalDataData>.self, from: data) { terminalSinks[r.data.id]?.sink?.terminalData(r.data.data) }
         case "browser.view.result":
             if let r = try? dec.decode(Reply<BrowserViewDTO>.self, from: data) { browserViews[r.data.workspaceId] = r.data }
         case "agent.refused":
