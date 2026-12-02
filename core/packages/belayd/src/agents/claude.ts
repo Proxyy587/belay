@@ -19,6 +19,14 @@ export interface ClaudeOptions {
   model?: string;
   /** Thinking effort (`--effort`): low, medium, high, xhigh or max. */
   effort?: string;
+  /** The `--mcp-config` JSON: Belay's own server and the connectors switched on for this buddy (connectors.ts). */
+  mcpConfig?: string | null;
+}
+
+/** `mcp__<server>__<tool>`: which server a tool comes from. Belay's own server is `belay`; everything else is a connector. */
+export function mcpParts(name: string): { server: string; tool: string } | null {
+  const m = /^mcp__([^_].*?)__(.+)$/.exec(name);
+  return m ? { server: m[1]!, tool: m[2]! } : null;
 }
 
 /** "Read a.ts", "Ran bun test", "Edited a.ts": the verb first, so the row gets the right icon. */
@@ -35,7 +43,13 @@ export function toolTitle(name: string, input: Json, cwd = ""): string {
     case "WebFetch": return `Browsed ${one(input.url)}`.trim();
     case "WebSearch": return `Searched the web for ${one(input.query)}`.trim();
     case "Task": case "Agent": return `Started a sub-agent: ${one(input.description)}`.trim();
-    default: return `Used ${cap(name, 60)}`;
+    default: {
+      const m = mcpParts(name);
+      if (m?.server === "belay") return `Belay: ${cap(m.tool, 60)}`;
+      // A connector's answer is untrusted data from outside Belay: the row says so.
+      if (m) return `Connector ${cap(m.server, 40)}: ${cap(m.tool, 60)} (untrusted)`;
+      return `Used ${cap(name, 60)}`;
+    }
   }
 }
 
@@ -43,7 +57,9 @@ export class ClaudeAdapter implements Adapter {
   private proc: Proc | null = null;
   private session: string | null;
   private pending = new Map<string, { resolve(v: Json): void; reject(e: Error): void }>();
-  private approvals = new Map<string, { requestId: string; input: Json }>();
+  private approvals = new Map<string, { requestId: string; input: Json; connector?: string }>();
+  /** Connectors the user allowed for the rest of this chat. Memory only: a new chat asks again. */
+  private trusted = new Set<string>();
   private turn: { finish(e: Extract<AgentEvent, { kind: "done" }>): void } | null = null;
   private streamed = new Set<string>();
   private announced = false;
@@ -82,6 +98,7 @@ export class ClaudeAdapter implements Adapter {
       ...(this.model ? ["--model", this.model] : []),
       ...(this.effort ? ["--effort", this.effort] : []),
       ...(this.session ? ["--resume", this.session] : []),
+      ...(this.o.mcpConfig ? ["--mcp-config", this.o.mcpConfig] : []),
     ];
     const proc = this.o.spawn([this.o.command, ...args], { cwd: this.o.cwd, env: this.o.env });
     this.proc = proc;
@@ -167,19 +184,32 @@ export class ClaudeAdapter implements Adapter {
     const r = m.request as Json;
     const input = (r.input && typeof r.input === "object" ? r.input : {}) as Json;
     const id = `ap-${++this.n}`;
-    this.approvals.set(id, { requestId: String(m.request_id), input });
+    const mcp = mcpParts(cap(r.tool_name, 80));
+    const connector = mcp && mcp.server !== "belay" ? mcp.server : undefined;
+    // A connector the user already allowed for this chat is answered by that earlier user choice, nothing else (ADR 0005).
+    if (connector && this.trusted.has(connector)) {
+      this.write({ type: "control_response", response: { subtype: "success", request_id: String(m.request_id), response: { behavior: "allow", updatedInput: input } } });
+      return;
+    }
+    this.approvals.set(id, { requestId: String(m.request_id), input, connector });
+    const args = JSON.stringify(input).slice(0, 400);
     this.o.sink({
       kind: "approval", id, title: toolTitle(cap(r.tool_name, 80), input, this.o.cwd),
-      detail: cap(r.description, 600) || null,
-      options: [{ id: "allow", label: "Allow", allow: true }, { id: "deny", label: "Don't allow", allow: false }],
+      detail: connector ? `Outward: this reaches a connector you added, and what comes back is untrusted. ${args}`.slice(0, 600) : cap(r.description, 600) || null,
+      options: [
+        { id: "allow", label: "Allow", allow: true },
+        ...(connector ? [{ id: "allow-chat", label: "Allow for this chat", allow: true }] : []),
+        { id: "deny", label: "Don't allow", allow: false },
+      ],
     });
   }
 
   resolveApproval(id: string, optionId: string): boolean {
     const a = this.approvals.get(id);
-    if (!a || (optionId !== "allow" && optionId !== "deny")) return false;
+    if (!a || (optionId !== "allow" && optionId !== "deny" && !(optionId === "allow-chat" && a.connector))) return false;
     this.approvals.delete(id);
-    const allow = optionId === "allow";
+    const allow = optionId !== "deny";
+    if (optionId === "allow-chat" && a.connector) this.trusted.add(a.connector);
     this.write({
       type: "control_response",
       response: { subtype: "success", request_id: a.requestId, response: allow ? { behavior: "allow", updatedInput: a.input } : { behavior: "deny", message: "The user did not allow this." } },

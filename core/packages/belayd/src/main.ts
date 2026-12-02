@@ -3,6 +3,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { realDeps } from "./engines/detect";
 import { startServer } from "./server";
+import { runMcpServer } from "./tools/mcp";
+
+// `--mcp`: act as Belay's own MCP server for one agent session (it talks to the running belayd over its socket).
+if (process.argv.includes("--mcp")) { await runMcpServer(process.env); process.exit(0); }
 
 const i = process.argv.indexOf("--socket");
 const socketPath = i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : join(homedir(), "Library/Application Support/Belay/belayd.sock");

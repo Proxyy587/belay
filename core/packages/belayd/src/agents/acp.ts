@@ -15,6 +15,8 @@ export interface AcpOptions {
   spawn: Spawn;
   sink: Sink;
   resume?: string | null;
+  /** The `mcpServers` of `session/new`: Belay's own server and the connectors switched on for this buddy. */
+  mcpServers?: object[];
 }
 
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -126,7 +128,7 @@ export class AcpAdapter implements Adapter {
       void this.read(proc);
       const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
       this.init = init;
-      const params = { cwd: this.o.cwd, mcpServers: [] };
+      const params = { cwd: this.o.cwd, mcpServers: this.o.mcpServers ?? [] };
       const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume);
       let res: Json | null = null;
       if (this.session && canResume) {

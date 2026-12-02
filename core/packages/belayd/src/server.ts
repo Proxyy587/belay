@@ -20,6 +20,10 @@ import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
 import { mkdirSync as mkdirp } from "node:fs";
+import { Rooms } from "./rooms/rooms";
+import { DEFAULT_BUDGET_TOKENS, Notes } from "./notes/notes";
+import { CATALOG, Connectors } from "./connectors/connectors";
+import { ownServerCommand } from "./tools/mcp";
 
 export interface ServerOptions {
   socketPath: string;
@@ -37,12 +41,14 @@ export interface ServerOptions {
   spawn?: Spawn;
   /** How many agent turns may run at once (default 6). */
   maxAgents?: number;
+  /** The command that starts Belay's own MCP server for an agent session (default: this program with `--mcp`). Tests inject one. */
+  mcpCommand?: () => string[];
 }
 
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, mcpCommand }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -96,6 +102,17 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     return dir;
   };
   const accounts = new Accounts({ file: join(state, "accounts.json"), home: deps.home });
+  const notes = new Notes(join(state, "notes.json"));
+  const connectors = new Connectors({ file: join(state, "connectors.json"), envFile: join(state, "connectors-env.json"), env: deps.env, home: deps.home, probeDir: join(state, "probe", "connectors") });
+  const ownMcp = mcpCommand ?? ownServerCommand;
+  /** The buddy a conversation belongs to: the buddy's own chat, a room member's thread, or a workspace's buddy. */
+  const buddyOfThread = (thread: string): string | null => {
+    if (registry.get(thread)) return thread;
+    const r = rooms.threadInfo(thread);
+    if (r) return r.buddy;
+    const b = workspaces.workspace(thread)?.buddy;
+    return b && registry.get(b) ? b : null;
+  };
   /** What the agent's own CLI says with this account's folder set: the CLI owns the login, Belay only asks (ADR 0032). */
   const accountStatus = async (id: string) => {
     const agent = accounts.agentOf(id)!;
@@ -117,11 +134,28 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const accountWatch = new Map<string, AbortController>();
   const agents = new AgentManager({
     custom, accounts, transcriptFile: join(state, "chats.json"),
-    workspacePath: (id) => { const w = workspaces.workspace(id); return w ? (w.archived ? null : w.path) : buddyHome(id); },
+    workspacePath: (id) => { const w = workspaces.workspace(id); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(id); return buddyHome(r ? r.buddy : id); },
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => push("agent.event", { workspaceId, event }),
+    // A room member's thread belongs to its room: its events go to the room, not to a chat window.
+    push: (workspaceId, event) => (rooms.threadInfo(workspaceId) ? rooms.onEvent(workspaceId, event) : push("agent.event", { workspaceId, event })),
+    context: (thread) => { const b = buddyOfThread(thread); return b ? notes.prompt(b) : null; },
+    mcp: (thread) => {
+      const b = buddyOfThread(thread);
+      if (!b) return null;
+      const inRoom = rooms.threadInfo(thread) !== null;
+      const own = { command: ownMcp(), env: { BELAY_SOCKET: socketPath, BELAY_THREAD: thread, BELAY_ROOM: inRoom ? "1" : "0" } };
+      return { own, servers: connectors.forBuddy(b) };
+    },
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
     stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
+  });
+  const rooms: Rooms = new Rooms({
+    file: join(state, "rooms.json"),
+    buddyName: (id) => registry.get(id)?.name ?? null,
+    send: async (thread, text, run) => agents.send({ workspaceId: thread, text, engine: run.engine, model: run.model, mode: run.mode, effort: run.effort, account: run.account }),
+    stop: (thread) => { agents.stop(thread); },
+    approve: (thread, approvalId, optionId) => agents.approve(thread, approvalId, optionId),
+    push: (type, data) => push(type, data),
   });
   const roster = () => ({ buddies: registry.buddies, states: Object.fromEntries(registry.buddies.map((b) => [b.id, "idle"])), notes: talk.notes() });
   const world = async (): Promise<M.World> => ({ engineReady: (await rows()).some((r) => r.status.auth === "signed-in"), tradingEnabled: false, now: new Date() });
@@ -166,6 +200,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     if (!parsed.success) return send(s, env.id, "error", { type: "error", message: `unknown request ${env.type}` });
     const req = parsed.data;
     const refuse = (why: string) => send(s, env.id, "workspace.refused", { type: "workspace.refused", why });
+    const roomNo = (sock: typeof s, id: string, why: string) => send(sock, id, "room.refused", { type: "room.refused", why });
+    const noteNo = (why: string) => push("notes.refused", { why });
+    const notesNow = (buddy: string, to?: typeof s, id?: string) => {
+      const data = { type: "notes.result", buddy, notes: notes.list(buddy), proposals: notes.proposals(buddy), budgetTokens: DEFAULT_BUDGET_TOKENS };
+      return to ? send(to, id ?? "", "notes.result", data) : push("notes.result", data);
+    };
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
       case "engines.insight": return send(s, env.id, "engines.insight.result", { type: "engines.insight.result", insight: await insight(req.id, req.refresh === true) });
@@ -248,7 +288,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "crew.buddy.remove": {
         const r = registry.remove(req.by, req.id);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
-        for (const id of r.value) { talk.forget(id); routines.removeFor(id); for (const t of tasks.values()) if (t.buddy === id) put(M.stop(t)); push("crew.removed", { id, by: req.by }); }
+        for (const id of r.value) { rooms.forgetBuddy(id); notes.forget(id); connectors.forgetBuddy(id); talk.forget(id); routines.removeFor(id); for (const t of tasks.values()) if (t.buddy === id) put(M.stop(t)); push("crew.removed", { id, by: req.by }); }
         push("crew.routines", routineState());
         return push("crew.roster", roster());
       }
@@ -276,6 +316,56 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
           : (t.status === "needs-plan-ok" ? M.stop(t) : M.denyStep(t));
         put(next);
         return;
+      }
+      // ---- rooms ----
+      case "room.list": return send(s, env.id, "room.list.result", { type: "room.list.result", rooms: rooms.all() });
+      case "room.history": return send(s, env.id, "room.history.result", { type: "room.history.result", roomId: req.roomId, messages: rooms.history(req.roomId) });
+      case "room.create": { const r = rooms.create(req.name, req.members); return r.ok ? undefined : roomNo(s, env.id, r.why); }
+      case "room.rename": { const r = rooms.rename(req.roomId, req.name); return r.ok ? undefined : roomNo(s, env.id, r.why); }
+      case "room.remove": if (!rooms.remove(req.roomId)) roomNo(s, env.id, "that room is gone"); return;
+      case "room.member.add": { const r = rooms.addMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
+      case "room.member.remove": { const r = rooms.removeMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
+      case "room.member.mute": { const r = rooms.mute(req.roomId, req.buddy, req.muted); return r.ok ? undefined : roomNo(s, env.id, r.why); }
+      case "room.send": { const r = await rooms.userSays(req.roomId, req.text, req.run); return r.ok ? undefined : roomNo(s, env.id, r.why); }
+      case "room.stop": rooms.stopAll(req.roomId); return;
+      case "room.approve": if (!rooms.approve(req.roomId, req.buddy, req.approvalId, req.optionId)) roomNo(s, env.id, "that question is no longer waiting"); return;
+      // ---- notes ----
+      case "notes.list": return notesNow(req.buddy, s, env.id);
+      case "notes.add": { const r = notes.add(req.buddy, req.kind, req.text, req.pinned); return r.ok ? notesNow(req.buddy) : noteNo(r.why); }
+      case "notes.edit": { const r = notes.edit(req.buddy, req.id, { kind: req.kind, text: req.text }); return r.ok ? notesNow(req.buddy) : noteNo(r.why); }
+      case "notes.delete": notes.remove(req.buddy, req.id); return notesNow(req.buddy);
+      case "notes.pin": notes.pin(req.buddy, req.id, req.pinned); return notesNow(req.buddy);
+      case "notes.proposal.accept": {
+        const p = notes.proposals().find((x) => x.id === req.id);
+        const r = notes.accept(req.id, { kind: req.kind, text: req.text });
+        return r.ok && p ? notesNow(p.buddy) : noteNo(r.ok ? "that suggestion is gone" : r.why);
+      }
+      case "notes.proposal.dismiss": { const p = notes.dismiss(req.id); return p ? notesNow(p.buddy) : undefined; }
+      // ---- connectors ----
+      case "connectors.list": return send(s, env.id, "connectors.result", { type: "connectors.result", connectors: connectors.view() });
+      case "connectors.catalog": return send(s, env.id, "connectors.catalog.result", { type: "connectors.catalog.result", templates: CATALOG });
+      case "connectors.add": {
+        const r = connectors.add(req.name, req.command, req.url, req.env);
+        return r.ok ? push("connectors.result", { connectors: connectors.view() }) : send(s, env.id, "connectors.refused", { type: "connectors.refused", why: r.why });
+      }
+      case "connectors.env": if (!connectors.setEnv(req.id, req.env)) return send(s, env.id, "connectors.refused", { type: "connectors.refused", why: "That connector is gone." }); return push("connectors.result", { connectors: connectors.view() });
+      case "connectors.remove": connectors.remove(req.id); return push("connectors.result", { connectors: connectors.view() });
+      case "connectors.enable": if (!connectors.enable(req.id, req.buddy, req.enabled)) return send(s, env.id, "connectors.refused", { type: "connectors.refused", why: "That connector is gone." }); return push("connectors.result", { connectors: connectors.view() });
+      case "connectors.probe": return send(s, env.id, "connectors.probe.result", { type: "connectors.probe.result", probe: await connectors.probe(req.id) });
+      // ---- Belay's own MCP tools (called by an agent through the `belay` MCP server) ----
+      case "tool.call": {
+        const text = (v: unknown) => (typeof v === "string" ? v : "");
+        const reply = (ok: boolean, t: string) => send(s, env.id, "tool.result", { type: "tool.result", ok, text: t });
+        if (req.name === "remember") {
+          const b = buddyOfThread(req.thread);
+          if (!b) return reply(false, "No buddy is attached to this chat, so there is nowhere to keep a note.");
+          const p = notes.propose(b, text(req.args.kind), text(req.args.text));
+          if (!p.ok) return reply(false, p.why);
+          push("notes.proposal", { proposal: p.value });
+          return reply(true, "Suggested to the user. They will keep it, edit it or dismiss it: do not assume it is saved.");
+        }
+        const r = await rooms.handoff(req.thread, text(req.args.to), text(req.args.task));
+        return reply(r.ok, r.text);
       }
       case "workspace.list": return send(s, env.id, "workspace.list.result", { type: "workspace.list.result", ...workspaces.list() });
       case "workspace.project.add": {

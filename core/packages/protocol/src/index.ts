@@ -5,3 +5,7 @@ export * from "./tasks";
 export * from "./workspaces";
 export * from "./agents";
 export * from "./accounts";
+export * from "./rooms";
+export * from "./notes";
+export * from "./connectors";
+export * from "./tools";

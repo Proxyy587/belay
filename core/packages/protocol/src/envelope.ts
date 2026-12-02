@@ -4,6 +4,10 @@ import { BuddyState, Buddy, BuddyId, CrewRequest, CrewEvent } from "./crew";
 import { ConnectStep, EngineId, EngineInsight, EngineStatus } from "./engines";
 import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
+import { RoomReply, RoomRequest } from "./rooms";
+import { NotesReply, NotesRequest } from "./notes";
+import { ConnectorReply, ConnectorRequest } from "./connectors";
+import { ToolReply, ToolRequest } from "./tools";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 
@@ -21,6 +25,10 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...CrewRequest.options,
   ...AgentRequest.options,
   ...AccountRequest.options,
+  ...RoomRequest.options,
+  ...NotesRequest.options,
+  ...ConnectorRequest.options,
+  ...ToolRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
 ]);
@@ -40,6 +48,10 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...TaskEvent.options,
   ...AgentReply.options,
   ...AccountReply.options,
+  ...RoomReply.options,
+  ...NotesReply.options,
+  ...ConnectorReply.options,
+  ...ToolReply.options,
   ...WorkspaceEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

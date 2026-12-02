@@ -12,6 +12,7 @@ import { Transcripts } from "./transcript";
 import type { Adapter, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
+import { acpMcpServers, claudeMcpConfig, type McpServerSpec } from "../connectors/connectors";
 
 export interface ManagerDeps {
   /** The thread's folder: a workspace's, or a buddy's own for a chat with the buddy; null when it does not exist or is archived. */
@@ -32,9 +33,16 @@ export interface ManagerDeps {
   stateFile?: string;
   /** How many turns may run at once (workspace-plan: default 6, to protect plan rate limits). */
   maxRunning?: number;
+  /** The MCP servers a thread's agent is given: Belay's own and the connectors switched on for its buddy. Null: none. */
+  mcp?(thread: string): { own: { command: string[]; env: Record<string, string> } | null; servers: McpServerSpec[] } | null;
+  /** Standing context for a thread (the buddy's notes). Put before the message when it is new or has changed. */
+  context?(thread: string): string | null;
 }
 
-interface Session { engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string }
+/** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
+const NO_ASK_MODES = new Set(["bypassPermissions", "full", "yolo"]);
+
+interface Session { engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mcpKey: string; ctx: string | null }
 export type SendResult = { ok: true } | { ok: false; why: string };
 
 /** Engines that speak ACP through a subcommand, and the subcommand. Verified: opencode. The others are UNVERIFIED and not offered yet. */
@@ -100,8 +108,16 @@ export class AgentManager {
       if (this.d.accounts.agentOf(account) !== req.engine) return { ok: false, why: "that account belongs to another agent" };
       accountEnv = e.value;
     }
+    // Which MCP servers this thread's agent gets. A connector reaches outside Belay, so in a mode that never asks it is refused, not
+    // silently allowed (ADR 0005).
+    const mcp = this.d.mcp?.(ws) ?? null;
+    if (mcp?.servers.length && req.mode && NO_ASK_MODES.has(req.mode)) {
+      return { ok: false, why: "connectors are switched on for this buddy, and Full access would never ask before using them: pick another mode or switch them off" };
+    }
+    const mcpKey = mcp ? JSON.stringify([mcp.own?.command, mcp.servers.map((x) => [x.name, x.transport, x.command, x.url, Object.keys(x.env).sort()])]) : "";
     // A new login is a new session: its history is not the other account's (Claude Code keeps conversations per config folder).
-    if (s && (s.engine !== req.engine || s.account !== account)) { s.adapter.close(); this.sessions.delete(ws); s = undefined; }
+    // Changed connectors need a fresh start too: MCP servers are fixed when the agent starts (the session id still resumes the chat).
+    if (s && (s.engine !== req.engine || s.account !== account || s.mcpKey !== mcpKey)) { s.adapter.close(); this.sessions.delete(ws); s = undefined; }
     if (!s) {
       const sink: Sink = (e) => {
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
@@ -111,23 +127,28 @@ export class AgentManager {
       const resume = this.saved[ws]?.engine === req.engine && (this.saved[ws]!.account ?? null) === account ? this.saved[ws]!.sessionId : null;
       let adapter: Adapter;
       if (custom) {
-        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume });
+        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcpServers: mcp ? acpMcpServers(mcp.own, mcp.servers) : undefined });
       } else {
         const path = status!.path!;
         const dir = path.slice(0, path.lastIndexOf("/"));
         const env = { ...subscriptionEnv(this.d.env), ...accountEnv, PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
         adapter = req.engine === "claude"
-          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort })
-          : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume });
+          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcpConfig: mcp ? claudeMcpConfig(mcp.own, mcp.servers) : null })
+          : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcpServers: mcp ? acpMcpServers(mcp.own, mcp.servers) : undefined });
       }
-      s = { engine: req.engine, account, adapter, running: false, cwd };
+      s = { engine: req.engine, account, adapter, running: false, cwd, mcpKey, ctx: null };
       this.sessions.set(ws, s);
     }
     this.transcripts.user(ws, req.text);
     const session = s;
+    // The buddy's notes go in front of the message when this session has not seen them (or they changed). The words you see are yours.
+    const ctx = this.d.context?.(ws) ?? null;
+    let text = req.text;
+    if (ctx && ctx !== session.ctx) text = `${ctx}\n\n---\n${req.text}`;
+    session.ctx = ctx;
     session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.
-    void session.adapter.prompt(req.text, { model: req.model, mode: req.mode, effort: req.effort }).finally(() => {
+    void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort }).finally(() => {
       session.running = false;
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
     });
