@@ -37,6 +37,9 @@ struct FileChangeEntry: Identifiable, Equatable {
     let status: String
     let additions: Int
     let deletions: Int
+    /// Some of it is in the index (will be committed) / some of it is not.
+    var staged = false
+    var unstaged = true
 
     var letter: String {
         switch status {
@@ -120,7 +123,7 @@ final class WorkspaceStore: ObservableObject {
         return nil
     }
 
-    func commit(_ id: String, message: String) {
+    func commit(_ id: String, message: String, onlyStaged: Bool = false) {
         notice = nil
         if isDemo {
             guard var s = statuses[id], !s.files.isEmpty else { return }
@@ -128,7 +131,7 @@ final class WorkspaceStore: ObservableObject {
             statuses[id] = s; diffs[id] = []
             return
         }
-        CoreLink.shared.commitWorkspace(id, message: message)
+        CoreLink.shared.commitWorkspace(id, message: message, onlyStaged: onlyStaged)
     }
 
     func archive(_ id: String) {

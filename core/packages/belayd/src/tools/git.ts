@@ -1,11 +1,13 @@
 // Git for the agent, through the same rope as everything else: reading and a local commit are free, a push or a pull request is a card
 // every time (nothing leaves the Mac without you, ADR 0005). Never force-pushes, never touches another branch.
+// The push and PR tools only make a pending card (origin "agent") through the same gate as the Push and Create PR buttons: they
+// never run anything and have no way to answer the card. The answer arrives only on the shell's socket as `workspace.action.answer` (ADR 0011).
 import type { Workspaces } from "../workspaces/service";
-import { gitRun, type Run } from "../workspaces/git";
+import type { GitFlow } from "../workspaces/gitflow";
 import { ToolError, clip, need, str, type ToolDef } from "./host";
 
-export function gitTools(d: { workspaces: Workspaces; run?: Run; gh?: Run }): ToolDef[] {
-  const run = d.run ?? gitRun;
+export function gitTools(d: { workspaces: Workspaces; flow: GitFlow }): ToolDef[] {
+  const gate = agentGateTools(d.flow);
   const ws = (thread: string) => {
     const w = d.workspaces.workspace(thread);
     if (!w || w.archived) throw new ToolError("This chat is not inside a project workspace, so there is no git to use.");
@@ -42,37 +44,38 @@ export function gitTools(d: { workspaces: Workspaces; run?: Run; gh?: Run }): To
       },
     },
     {
-      name: "git_push", reach: "git", description: "Push this workspace's branch to origin. The user is asked every time. Never forces.", props: {},
+      name: "git_push", reach: "git", description: "Ask to push this workspace's branch to origin. This only shows the user a card; nothing is pushed until they press the button. Never forces.", props: {},
       async run(_a, ctx) {
         const w = ws(ctx.thread);
-        if (!(await ctx.ask({ title: `Push ${w.branch} to origin`, detail: "This sends your commits off this Mac.", grant: "git-push", always: true }))) throw new ToolError("The user did not allow the push.");
-        const proj = d.workspaces.project(w.projectId);
-        const r = await run(["push", "-u", "origin", w.branch], w.path);
-        if (r.code !== 0) throw new ToolError(`git push failed: ${(r.stderr || r.stdout).trim().split("\n").slice(-3).join(" ").slice(0, 300)}`);
-        ctx.note("git", "Pushed", w.branch);
-        return { text: `Pushed ${w.branch}${proj ? ` of ${proj.name}` : ""}.` };
+        const r = await gate.git_push(w.id);
+        if (r.status === "refused") throw new ToolError(r.message);
+        ctx.note("git", "Push waiting for you", w.branch);
+        return { text: `${r.message}. Nothing has been pushed yet.` };
       },
     },
     {
-      name: "git_pr", reach: "git", description: "Open a pull request for this branch with the `gh` CLI (must be installed and signed in). The user is asked every time. Push first.",
+      name: "git_pr", reach: "git", description: "Ask to open a pull request for this branch. This only shows the user a card; nothing is created until they press the button. Push first.",
       props: { title: { type: "string", description: "PR title." }, body: { type: "string", description: "PR description." } }, required: ["title"],
       async run(a, ctx) {
         const w = ws(ctx.thread);
-        const title = need(a, "title", 200);
-        if (!(await ctx.ask({ title: `Open a pull request: ${title}`, detail: `${w.branch} into ${w.base}`, grant: "git-pr", always: true }))) throw new ToolError("The user did not allow the pull request.");
-        const r = await (d.gh ?? ghRun)(["pr", "create", "--title", title, "--body", str(a, "body", 8000) ?? "", "--base", w.base, "--head", w.branch], w.path);
-        if (r.code !== 0) throw new ToolError(`gh could not open the pull request: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
-        ctx.note("git", "Pull request opened", r.stdout.trim());
-        return { text: `Opened ${r.stdout.trim()}` };
+        const r = await gate.git_pr(w.id, { title: need(a, "title", 200), body: str(a, "body", 8000) });
+        if (r.status === "refused") throw new ToolError(r.message);
+        ctx.note("git", "Pull request waiting for you", w.branch);
+        return { text: `${r.message}. Nothing has been created yet.` };
       },
     },
   ];
 }
 
-const ghRun: Run = async (argv, cwd) => {
-  try {
-    const p = Bun.spawn(["gh", ...argv], { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-    const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-    return { code, stdout, stderr };
-  } catch (e) { return { code: 127, stdout: "", stderr: String(e) }; }
-};
+export interface GitToolReply { status: "needs-user" | "refused"; actionId?: string; message: string }
+
+/** The gate itself: propose a card and report; there is no function here that answers one. */
+export function agentGateTools(flow: GitFlow) {
+  const reply = (r: Awaited<ReturnType<GitFlow["propose"]>>): GitToolReply =>
+    r.ok ? { status: "needs-user", actionId: r.value.id, message: `Waiting for the user to answer: ${r.value.title}` } : { status: "refused", message: r.why };
+  return {
+    git_push: (workspaceId: string): Promise<GitToolReply> => flow.propose(workspaceId, { action: "push" }, "agent").then(reply),
+    git_pr: (workspaceId: string, a: { title: string; body?: string; base?: string; draft?: boolean }): Promise<GitToolReply> =>
+      flow.propose(workspaceId, { action: "pr.create", title: a.title, body: a.body, base: a.base, draft: a.draft }, "agent").then(reply),
+  };
+}
