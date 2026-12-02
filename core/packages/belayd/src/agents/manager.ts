@@ -214,7 +214,8 @@ export class AgentManager {
       } else {
         const path = status!.path!;
         const dir = path.slice(0, path.lastIndexOf("/"));
-        const env = { ...subscriptionEnv(this.d.env), ...accountEnv, PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
+        // BELAY_MANAGED_SESSION: the hook shim ignores this session (it already reports through the engine, so no second row).
+        const env = { ...subscriptionEnv(this.d.env), ...accountEnv, BELAY_MANAGED_SESSION: "1", PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
         adapter = req.engine === "claude"
           ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: mcp ? TOOLS_PROMPT : undefined,
             always: this.rules ? { covered: (t, i) => this.rules!.covered(ws, cwd, t, i), offer: (t, i) => this.rules!.offer(cwd, t, i), add: (t, i) => { this.rules!.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules!.list(ws).map(({ id, label }) => ({ id, label })) }); } } : undefined })

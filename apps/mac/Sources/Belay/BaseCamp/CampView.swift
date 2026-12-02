@@ -14,6 +14,8 @@ enum CampTarget: Hashable {
     /// The new-workspace prompt and the Settings page are places, not things to keep open: they never get a tab.
     case new
     case settings
+    /// The Automations page: a place, not a thing to keep open.
+    case automations
 }
 
 @MainActor
@@ -24,16 +26,18 @@ final class CampNav: ObservableObject {
     @Published var settingsSection = SettingsSection.general
     /// Which agent Settings → Agents is showing in detail (nil: the list).
     @Published var agentId: String?
+    /// Which automation the Automations page shows.
+    @Published var automationId: String?
 
     func open(_ t: CampTarget) {
-        if t != .new, t != .settings, !tabs.contains(t) { tabs.append(t) }
+        if t != .new, t != .settings, t != .automations, !tabs.contains(t) { tabs.append(t) }
         current = t
     }
 
     /// A buddy or workspace that has gone leaves no dead tab behind.
     func prune(keeping exists: (CampTarget) -> Bool) {
         tabs.removeAll { !exists($0) }
-        if current != .new, current != .settings, !exists(current) { current = tabs.last ?? .new }
+        if current != .new, current != .settings, current != .automations, !exists(current) { current = tabs.last ?? .new }
     }
 
     func close(_ t: CampTarget) {
@@ -43,7 +47,7 @@ final class CampNav: ObservableObject {
     }
 }
 
-enum CampSection: String, CaseIterable { case workspaces, buddies, rooms, tasks, routines }
+enum CampSection: String, CaseIterable { case workspaces, buddies, rooms, tasks, routines, automations }
 
 struct CampView: View {
     @ObservedObject var store = BuddyStore.shared
@@ -132,7 +136,7 @@ extension CampView {
             case .workspace(let id): work.workspace(id) != nil
             case .buddy(let id): store.buddy(id) != nil
             case .room(let id): CampExtras.shared.rooms.contains { $0.id == id }
-            case .new, .settings: true
+            case .new, .settings, .automations: true
             }
         }
     }
@@ -155,6 +159,7 @@ struct TargetScreen: View {
         case .buddy(let id): BuddyScreen(store: store, id: id, standalone: standalone, openWindow: openWindow)
         case .room(let id): RoomScreen(store: store, id: id)
         case .new: NewWorkspaceScreen(store: store, work: work, nav: nav)
+        case .automations: AutomationsScreen(nav: nav, work: work)
         }
     }
 }
@@ -244,7 +249,7 @@ struct CampTitleBar: View {
         case .room(let id):
             let r = CampExtras.shared.rooms.first { $0.id == id }
             return (r?.name ?? "Room", r.flatMap { $0.members.first }.map { store.sprite(of: $0.buddy) } ?? .beepo, nil)
-        case .new, .settings: return ("New workspace", .beepo, nil)
+        case .new, .settings, .automations: return ("New workspace", .beepo, nil)
         }
     }
 }
@@ -263,6 +268,7 @@ struct CampRail: View {
             item(.rooms, "bubble.left.and.bubble.right", "Rooms", badge: false)
             item(.tasks, "checklist", "Tasks", badge: store.needsYouCount > 0)
             item(.routines, "clock.arrow.circlepath", "Routines", badge: false)
+            item(.automations, "bolt.horizontal", "Automations", badge: false)
             Spacer(minLength: 0)
             BCIconButton(symbol: "gearshape", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
         }
@@ -271,8 +277,8 @@ struct CampRail: View {
     }
 
     private func item(_ s: CampSection, _ symbol: String, _ label: String, badge: Bool) -> some View {
-        let on = section == s && nav.current != .settings
-        return Button { withAnimation(Tok.hover) { section = s; if nav.current == .settings { nav.current = nav.tabs.last ?? .new } } } label: {
+        let on = section == s && nav.current != .settings && (s == .automations) == (nav.current == .automations)
+        return Button { withAnimation(Tok.hover) { section = s; if s == .automations { nav.open(.automations) } else if nav.current == .settings || nav.current == .automations { nav.current = nav.tabs.last ?? .new } } } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? BC.selected : .clear))

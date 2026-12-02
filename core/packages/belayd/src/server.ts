@@ -18,6 +18,9 @@ import { insightFor, realControl, type ControlRunner } from "./engines/insight";
 import { AgentManager } from "./agents/manager";
 import { CustomAgents } from "./agents/custom";
 import { Accounts, defaultId } from "./accounts/accounts";
+import { Automations } from "./automations/service";
+import { startWebhook } from "./automations/webhook";
+import { parseWhen, nextTimed, describeTimed } from "./automations/when";
 import type { AccountAgent, AccountRow } from "@belay/protocol";
 import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
@@ -36,6 +39,9 @@ import { Computer, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { PtyClient } from "./tools/ptyclient";
 import { drain, writeAll } from "./tools/sockwrite";
+import { HookGateway } from "./sessions/gateway";
+import { SessionStore } from "./sessions/store";
+import { apply as applyHooks, preview as previewHooks, stateOf, targets as hookTargets } from "./sessions/installer";
 
 export interface ServerOptions {
   socketPath: string;
@@ -53,6 +59,18 @@ export interface ServerOptions {
   spawn?: Spawn;
   /** How many agent turns may run at once (default 6). */
   maxAgents?: number;
+  /** The automations webhook socket (default: hooks.sock beside the state). */
+  hooksPath?: string;
+  /** Milliseconds between clock ticks (default 15000); tests make it small. */
+  tickMs?: number;
+  /** The session bus (B-016): the hook socket the agents' hooks talk to. Default: `agent-hooks.sock` beside the socket (not the automations webhook `hooks.sock`). */
+  hooksSocketPath?: string;
+  /** Whose settings the hook installer edits (default: deps.home). Tests pass a temp folder, never the real home. */
+  hooksHome?: string;
+  /** The program and arguments that mean "belayd --hook" in the commands the installer writes. */
+  shim?: string[];
+  /** Answer-from-Belay hold, off by default. */
+  hold?: { enabled: boolean; seconds: number };
   /** How often an open pull request pane is polled (default 30 s). Only watched workspaces are polled. */
   prPollMs?: number;
   /** Where `gh` is searched (default: PATH plus the usual Homebrew folders). Injected by tests. */
@@ -67,6 +85,12 @@ export interface ServerOptions {
   ptyd?: boolean;
 }
 
+/** How the installed hook starts belayd: the compiled binary itself, or `bun <main.ts>` in development. UNVERIFIED for a compiled binary. */
+export function defaultShim(): string[] {
+  const compiled = typeof Bun !== "undefined" && Bun.main.startsWith("/$bunfs");
+  return compiled ? [process.execPath] : [process.execPath, Bun.main];
+}
+
 /** This same program, started as the MCP shim: `bun main.ts --mcp` in development, `belayd --mcp` when compiled. */
 export function defaultMcpCommand(): string[] {
   const exe = process.execPath;
@@ -76,7 +100,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, cardTtlMs, mcpCommand, headlessBrowser, ptyd }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, hooksSocketPath, hooksHome, shim, hold }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -124,6 +148,17 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
   const state = stateDir ?? dirname(socketPath);
+  // Session bus: live sessions from the agents' hooks, wherever the agent was started.
+  const sessionStore = new SessionStore({
+    onChange: (session) => push("session.updated", { session, attention: sessionStore.attention() }),
+    onRemove: (id) => push("session.removed", { id, attention: sessionStore.attention() }),
+  });
+  const gateway = new HookGateway({ socketPath: hooksSocketPath ?? join(dirname(socketPath), "agent-hooks.sock"), store: sessionStore, hold });
+  const sweeper = setInterval(() => sessionStore.sweep(), 60_000);
+  sweeper.unref();
+  const hookTargetsNow = () => hookTargets(hooksHome ?? deps.home, shim ?? defaultShim());
+  const hookStates = () => (["claude", "codex"] as const).map((a) => stateOf(hookTargetsNow()[a]));
+  const sessionsResult = () => ({ type: "sessions.result", sessions: sessionStore.list(), hold: { ...gateway.hold }, attention: sessionStore.attention() });
   const reviews = new ReviewStore(join(state, "reviews.json"));
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: makeGhRun(deps.env, deps.home, ghDirs), onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
   /** What an agent's git tools may do: make a card. They get no way to answer it. */
@@ -205,8 +240,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     custom, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
-    // A room member's thread belongs to its room: its events go to the room, not to a chat window.
-    push: (workspaceId, event) => (rooms.threadInfo(workspaceId) ? rooms.onEvent(workspaceId, event) : push("agent.event", { workspaceId, event })),
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); return b ? notes.prompt(b) : null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
@@ -229,6 +263,26 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     ...computerTools({ computer }),
     ...gitTools({ workspaces, flow }),
   );
+  const hooks = hooksPath ?? join(state, "hooks.sock");
+  const automations: Automations = new Automations({
+    file: join(state, "automations.json"), socketPath: hooks,
+    exec: {
+      // An automation's workspace belongs to beepo, so a question it raises lights the same needs-you the rest of Belay uses.
+      createWorkspace: async (projectId, title) => {
+        const r = await workspaces.createWorkspace(projectId, title, "beepo");
+        if (r.ok) push("workspace.updated", { workspace: r.value });
+        return r.ok ? { ok: true, value: r.value.id } : r;
+      },
+      projectAlive: (id) => workspaces.list().projects.some((p) => p.id === id),
+      workspaceAlive: (id) => { const w = workspaces.workspace(id); return !!w && !w.archived; },
+      send: (a) => agents.send({ workspaceId: a.workspaceId, engine: a.engine, text: a.text, model: a.model, mode: a.mode }),
+      stop: (id) => agents.stop(id),
+      changed: async (id) => { const r = await workspaces.status(id); return r.ok ? r.value.files.map((f) => f.path) : []; },
+      emit: (type, data) => push(type, data),
+    },
+  });
+  automations.syncWatchers();
+  const webhook = startWebhook(automations, hooks);
   const roster = () => ({ buddies: registry.buddies, states: Object.fromEntries(registry.buddies.map((b) => [b.id, "idle"])), notes: talk.notes() });
   const world = async (): Promise<M.World> => ({ engineReady: (await rows()).some((r) => r.status.auth === "signed-in"), tradingEnabled: false, now: new Date() });
   const put = (t: Task) => {
@@ -248,9 +302,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   // Every task ends: a clock enforces the time limit and fires due routines while the core runs.
   const clock = setInterval(() => {
     for (const t of tasks.values()) { const n = M.tick(t, new Date()); if (n !== t) put(n); }
+    void automations.tick().catch(() => {});
     const due = routines.due();
     if (due.length) { due.forEach((r) => fire(r).catch(() => {})); push("crew.routines", routineState()); }
-  }, 15_000);
+  }, tickMs);
   clock.unref();
 
   /** After the user runs the sign-in command in Terminal: re-ask that account's CLI until it says signed in, then tell the shell. */
@@ -280,6 +335,28 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     };
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
+      case "sessions.list": return send(s, env.id, "sessions.result", sessionsResult());
+      case "sessions.seen": sessionStore.seen(req.id); return;
+      case "sessions.dismiss": sessionStore.dismiss(req.id); return;
+      case "sessions.hold":
+        gateway.hold.enabled = req.enabled;
+        if (req.seconds) gateway.hold.seconds = req.seconds;
+        return push("sessions.result", sessionsResult());
+      case "sessions.answer":
+        // Only this request, from you, can allow. A deny carries only your own words.
+        if (!gateway.answer(req.requestId, req.decision, req.message)) return push("hooks.refused", { why: "That question is no longer waiting. The agent asks in its own terminal." });
+        return;
+      case "hooks.status": return send(s, env.id, "hooks.status.result", { type: "hooks.status.result", agents: hookStates(), shim: (shim ?? defaultShim()).join(" "), socket: gateway.socketPath });
+      case "hooks.preview": {
+        const r = previewHooks(hookTargetsNow()[req.agent], req.action);
+        if (!r.ok) return send(s, env.id, "hooks.refused", { type: "hooks.refused", why: r.why });
+        return send(s, env.id, "hooks.preview.result", { type: "hooks.preview.result", agent: req.agent, action: req.action, path: r.path, changed: r.changed, diff: r.diff, digest: r.digest });
+      }
+      case "hooks.install": case "hooks.uninstall": {
+        const r = applyHooks(hookTargetsNow()[req.agent], req.type === "hooks.install" ? "install" : "uninstall", req.expect);
+        if (!r.ok) return send(s, env.id, "hooks.refused", { type: "hooks.refused", why: r.why });
+        return push("hooks.changed", { agents: hookStates() });
+      }
       case "engines.insight": return send(s, env.id, "engines.insight.result", { type: "engines.insight.result", insight: await insight(req.id, req.refresh === true) });
       case "agent.send": {
         const r = await agents.send(req);
@@ -392,6 +469,30 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "agent.approve":
         if (!agents.approve(req.workspaceId, req.approvalId, req.optionId)) return push("agent.refused", { workspaceId: req.workspaceId, why: "that question is no longer waiting" });
         return send(s, env.id, "pong", { type: "pong" });
+      case "automation.list": return send(s, env.id, "automation.state", { type: "automation.state", ...automations.state() });
+      case "automation.create": case "automation.update": {
+        const r = req.type === "automation.create" ? automations.create(req.spec) : automations.update(req.id, req.spec);
+        return r.ok ? undefined : send(s, env.id, "automation.refused", { type: "automation.refused", why: r.why });
+      }
+      case "automation.remove": automations.remove(req.id); return;
+      case "automation.enable": { const r = automations.setEnabled(req.id, req.enabled); return r.ok ? undefined : send(s, env.id, "automation.refused", { type: "automation.refused", why: r.why }); }
+      case "automation.run": {
+        const r = await automations.trigger(req.id, "manual", "run now");
+        return r.ok ? undefined : send(s, env.id, "automation.refused", { type: "automation.refused", why: r.why });
+      }
+      case "automation.stop": automations.stopRun(req.runId); return;
+      case "automation.runs": return send(s, env.id, "automation.runs.result", { type: "automation.runs.result", id: req.id, runs: automations.runsOf(req.id) });
+      case "automation.secret": {
+        const i = automations.secretInfo(req.id);
+        return i ? send(s, env.id, "automation.secret.result", { type: "automation.secret.result", ...i }) : send(s, env.id, "automation.refused", { type: "automation.refused", why: "that automation is gone" });
+      }
+      case "automation.rotate": { const r = automations.rotate(req.id); if (!r.ok) return send(s, env.id, "automation.refused", { type: "automation.refused", why: r.why }); return send(s, env.id, "automation.secret.result", { type: "automation.secret.result", ...automations.secretInfo(req.id)! }); }
+      case "automation.parse": {
+        const p = parseWhen(req.text);
+        if (!p.ok) return send(s, env.id, "automation.parse.result", { type: "automation.parse.result", text: req.text, ok: false, why: p.why });
+        const t = { schedule: p.schedule, cron: p.cron };
+        return send(s, env.id, "automation.parse.result", { type: "automation.parse.result", text: req.text, ok: true, ...t, words: describeTimed(t), next: nextTimed(t, new Date(), null)?.toISOString() ?? null });
+      }
       case "engines.list": return send(s, env.id, "engines.list.result", { type: "engines.list.result", engines: await rows() });
       case "crew.list":
         send(s, env.id, "crew.roster", { type: "crew.roster", ...roster() });
@@ -604,6 +705,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socketPath,
     /** For tests and the agent runtime: its git tools only ever make cards. */
     agentGit,
-    stop() { clearInterval(clock); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

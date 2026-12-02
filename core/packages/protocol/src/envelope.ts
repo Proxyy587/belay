@@ -4,12 +4,14 @@ import { BuddyState, Buddy, BuddyId, CrewRequest, CrewEvent } from "./crew";
 import { ConnectStep, EngineId, EngineInsight, EngineStatus } from "./engines";
 import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
+import { AutomationReply, AutomationRequest } from "./automations";
 import { RoomReply, RoomRequest } from "./rooms";
 import { NotesReply, NotesRequest } from "./notes";
 import { ConnectorReply, ConnectorRequest } from "./connectors";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { GitFlowEvent, GitFlowRequest } from "./gitflow";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
+import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
 export type Envelope = z.infer<typeof Envelope>;
@@ -25,12 +27,14 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...CrewRequest.options,
   ...AgentRequest.options,
   ...AccountRequest.options,
+  ...AutomationRequest.options,
   ...RoomRequest.options,
   ...NotesRequest.options,
   ...ConnectorRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
   ...GitFlowRequest.options,
+  ...SessionRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -48,10 +52,12 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...TaskEvent.options,
   ...AgentReply.options,
   ...AccountReply.options,
+  ...AutomationReply.options,
   ...RoomReply.options,
   ...NotesReply.options,
   ...ConnectorReply.options,
   ...WorkspaceEvent.options,
   ...GitFlowEvent.options,
+  ...SessionEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

@@ -89,6 +89,7 @@ struct AgentsPage: View {
                 SGroup { SRow(title: "Checking…") { ProgressView().controlSize(.small) } }
             } else {
                 ChatAgentGroup()
+                HooksGroup()
                 ToolReachGroup()
                 if !installed.isEmpty {
                     SGroup(title: "Installed") {
