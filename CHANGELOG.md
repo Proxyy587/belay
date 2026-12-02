@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (always allow, B-042)
+- **"Always allow" on approval cards.** A tool card gets a third answer, "Always allow: running git status" or "editing files in this workspace", and the next matching use goes through without a card. It is narrow on purpose: file edits inside the workspace folder, and plain commands (no pipes, redirects, substitutions, chaining or paths outside the folder) from a short list of read-only and build commands (`ls`, `grep`, `git status/diff/log/add/commit`, `bun/npm test/build`, `swift build/test`, ...). Pushes, deletes, other programs, the web, other tools and plans are always asked, and a made-up "always" answer is refused.
+- **Take it back.** Activity tab → "Always allowed here" lists each rule with an × to ask again. Rules are per workspace, kept in Belay's own 0600 file, never in an agent's settings.
+- Fixed: several questions at once were showing only the last; they queue now, and a helper's question shows in its parent's chat.
+- Engine: `agent.rules`, `agent.rule.remove`, `rules` event; 9 more `belayd` tests (210).
+
 ### Added (a replacement for the terminal: commands, files, pictures, context, sessions, voice, shells that stay)
 - **Slash menu.** Type `/` in the box: the commands and skills Claude Code has in that folder (asked of the CLI itself, no model call), plus Belay's own `/clear` (fresh session), `/resume` (pick an earlier one) and `/stop`. Anything else, such as `/compact` or `/context`, goes to the agent as typed (verified: it answers locally).
 - **`@` files.** Type `@` for a fuzzy list of the folder's files and folders (git's own list); a pick becomes an attachment.

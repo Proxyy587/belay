@@ -154,7 +154,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   toolServer.start();
   const agents: AgentManager = new AgentManager({
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
-    custom, accounts, transcriptFile: join(state, "chats.json"), attachDir: join(state, "attachments"), control,
+    custom, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => { const w = workspaces.workspace(id); return w ? (w.archived ? null : w.path) : buddyHome(id); },
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => push("agent.event", { workspaceId, event }),
@@ -231,6 +231,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return push("agent.history.result", { workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       }
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
+      case "agent.rules": return send(s, env.id, "agent.event", { type: "agent.event", workspaceId: req.workspaceId, event: { kind: "rules", rules: agents.rulesOf(req.workspaceId) } });
+      case "agent.rule.remove":
+        agents.removeRule(req.workspaceId, req.ruleId);
+        return push("agent.event", { workspaceId: req.workspaceId, event: { kind: "rules", rules: agents.rulesOf(req.workspaceId) } });
       case "agent.limit": agents.setMax(req.max); return send(s, env.id, "pong", { type: "pong" });
       case "accounts.list": return send(s, env.id, "accounts.result", { type: "accounts.result", accounts: await accountRows(), found: accounts.found() });
       case "accounts.add": {
