@@ -4,7 +4,6 @@ import type { AgentEvent, EngineStatus } from "@belay/protocol";
 import { ClaudeAdapter, mcpParts, toolTitle } from "./claude";
 import { AgentManager } from "./manager";
 import type { Proc, Spawn } from "./process";
-import { claudeMcpConfig } from "../connectors/connectors";
 
 function fakeClaude(onUser: (out: (o: object) => void, sent: any[]) => void): Proc & { sent: any[] } {
   const queue: string[] = []; let wake: (() => void) | null = null; let ended = false; let resolveExit!: (n: number) => void;
@@ -34,7 +33,7 @@ describe("connector tools are outward and untrusted", () => {
     expect(mcpParts("mcp__my-files__read_file")).toEqual({ server: "my-files", tool: "read_file" });
     expect(mcpParts("Bash")).toBeNull();
     expect(toolTitle("mcp__my-files__read_file", {})).toBe("Connector my-files: read_file (untrusted)");
-    expect(toolTitle("mcp__belay__remember", {})).toBe("Belay: remember");
+    expect(toolTitle("mcp__belay__remember", {})).toBe("Suggested a note");
   });
 
   test("the first use asks, with a card that says outward and untrusted; nothing is allowed on its own", async () => {
@@ -100,19 +99,20 @@ describe("connector tools are outward and untrusted", () => {
   test("Claude is started with --mcp-config holding Belay's server and the connectors", async () => {
     const calls: string[][] = [];
     const p = fakeClaude((out) => { out({ type: "system", subtype: "init", session_id: "s", permissionMode: "manual", model: "m" }); out({ type: "result", subtype: "success", is_error: false, result: "ok" }); });
-    const cfg = claudeMcpConfig({ command: ["/b/belayd", "--mcp"], env: { BELAY_THREAD: "t" } }, [{ name: "files", transport: "stdio", command: ["srv"], url: null, env: {} }]);
-    const a = new ClaudeAdapter({ command: "/bin/claude", cwd: "/w", env, spawn: (cmd) => (calls.push(cmd), p), sink: () => {}, mcpConfig: cfg });
+    const a = new ClaudeAdapter({ command: "/bin/claude", cwd: "/w", env, spawn: (cmd) => (calls.push(cmd), p), sink: () => {},
+      mcp: { name: "belay", command: "/b/belayd", args: ["--mcp"], env: { BELAY_TOOL_TOKEN: "t" } }, connectors: [{ name: "files", transport: "stdio", command: ["srv"], url: null, env: {} }] });
     await a.prompt("hi", {});
     const i = calls[0]!.indexOf("--mcp-config");
     expect(i).toBeGreaterThan(0);
     expect(Object.keys(JSON.parse(calls[0]![i + 1]!).mcpServers)).toEqual(["belay", "files"]);
+    expect(calls[0]![calls[0]!.indexOf("--allowedTools") + 1]).toBe("mcp__belay"); // Belay's own tools only: connectors are not pre-allowed
     a.close();
   });
 });
 
 describe("the manager", () => {
   const status: EngineStatus = { id: "claude", name: "Claude Code", installed: true, path: "/bin/claude", version: "1", auth: "signed-in", plan: null, method: null } as any;
-  function mgr(servers: any[], notes: string | null = null) {
+  function mgr(servers: () => any[], notes: string | null = null) {
     const spawned: string[][] = [];
     const sent: any[] = [];
     const spawn: Spawn = (cmd) => {
@@ -125,24 +125,24 @@ describe("the manager", () => {
     let ctx = notes;
     const m = new AgentManager({
       workspacePath: () => "/tmp", engine: async () => status, push: () => {}, env: { PATH: "/bin" }, home: "/h", spawn,
-      mcp: () => ({ own: { command: ["/b/belayd", "--mcp"], env: { BELAY_THREAD: "beepo" } }, servers }),
+      connectors: () => servers(),
       context: () => ctx,
     });
     return { m, spawned, sent, setCtx: (c: string | null) => { ctx = c; } };
   }
-  const srv = [{ name: "files", transport: "stdio", command: ["srv"], url: null, env: {} }];
+  const srv = () => [{ name: "files", transport: "stdio", command: ["srv"], url: null, env: {} }];
 
   test("a mode that never asks is refused when a connector is on, and allowed when there is none", async () => {
     const a = mgr(srv);
     const r = await a.m.send({ workspaceId: "beepo", engine: "claude", text: "hi", mode: "bypassPermissions" });
     expect(r).toMatchObject({ ok: false });
     expect((r as any).why).toContain("Full access");
-    const b = mgr([]);
+    const b = mgr(() => []);
     expect((await b.m.send({ workspaceId: "beepo", engine: "claude", text: "hi", mode: "bypassPermissions" })).ok).toBe(true);
   });
 
   test("notes go in front of a session's first message, again only when they change, and the transcript shows only your words", async () => {
-    const a = mgr([], "NOTES-A");
+    const a = mgr(() => [], "NOTES-A");
     await a.m.send({ workspaceId: "beepo", engine: "claude", text: "first", mode: "manual" });
     await until(() => !a.m.running());
     await a.m.send({ workspaceId: "beepo", engine: "claude", text: "second", mode: "manual" });
@@ -157,13 +157,18 @@ describe("the manager", () => {
     expect(a.m.transcripts.lines("beepo").filter((l) => l.role === "you").map((l) => l.text)).toEqual(["first", "second", "third"]);
   });
 
-  test("changing the connectors restarts the agent with the new config; the same ones do not", async () => {
-    const a = mgr(srv);
+  test("the same connectors keep the agent; changed connectors restart it with the new config", async () => {
+    let list = srv();
+    const a = mgr(() => list);
     await a.m.send({ workspaceId: "beepo", engine: "claude", text: "one", mode: "manual" });
     await until(() => !a.m.running());
     await a.m.send({ workspaceId: "beepo", engine: "claude", text: "two", mode: "manual" });
     await until(() => !a.m.running());
     expect(a.spawned).toHaveLength(1);
     expect(a.spawned[0]!).toContain("--mcp-config");
+    list = [];
+    await a.m.send({ workspaceId: "beepo", engine: "claude", text: "three", mode: "manual" });
+    await until(() => !a.m.running());
+    expect(a.spawned).toHaveLength(2);
   });
 });

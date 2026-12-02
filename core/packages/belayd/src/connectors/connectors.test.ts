@@ -109,7 +109,7 @@ describe("what the agent session is given", () => {
     { name: "files", transport: "stdio" as const, command: ["npx", "-y", "srv", "/tmp"], url: null, env: { K: "v" } },
     { name: "web", transport: "http" as const, command: [], url: "https://x.example/mcp", env: {} },
   ];
-  const own = { command: ["/bin/belayd", "--mcp"], env: { BELAY_SOCKET: "/s", BELAY_THREAD: "beepo" } };
+  const own = { name: "belay", command: "/bin/belayd", args: ["--mcp"], env: { BELAY_TOOL_TOKEN: "t" } };
 
   test("Claude gets one --mcp-config JSON with Belay's server first and the connectors alongside", () => {
     const cfg = JSON.parse(claudeMcpConfig(own, servers));

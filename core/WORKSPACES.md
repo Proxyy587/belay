@@ -14,6 +14,21 @@ Replies go to the asker as `{v:1,id,type,data:{type,...}}`; `workspace.updated` 
 | `workspace.commit` | `id, message` | `workspace.commit.result {id, sha, status}` + push `workspace.updated`. Local only, never pushes. |
 | `workspace.archive` | `id, removeWorktree` | `workspace.archive.result {workspace}` + push `workspace.updated` |
 
+### Git flow (B-023, `workspaces/gitflow.ts`, `review.ts`; schemas `protocol/src/gitflow.ts`)
+
+| Request | Fields | Reply |
+|---|---|---|
+| `workspace.stage` | `id, paths[], staged` | `workspace.stage.result {id, status}` (index only; paths checked, after `--`) |
+| `workspace.commit` | `id, message, onlyStaged?` | as before; `onlyStaged` commits what is staged and refuses if nothing is |
+| `workspace.action.propose` | `id, action: push\|pr.create\|pr.merge\|pr.close, title?, body?, base?, draft?, method?` | pushes `workspace.action.pending {action}` to every client. **Nothing runs.** |
+| `workspace.action.answer` | `actionId, allow` | pushes `workspace.action.done {actionId, workspaceId, kind, ok, message, url?}`; `allow:true` runs exactly the argv the card showed, once |
+| `workspace.pr.status` | `id` | `workspace.pr.status.result {id, gh:{installed,authed}, pr?, compareUrl?, note?}` |
+| `workspace.pr.watch` | `id, open` | polls every 30 s while open, pushing only changes; stops on `open:false` or when the connection closes |
+| `workspace.review.list/add/update/delete` | `id, ...` | pushes `workspace.review.result {id, comments}` |
+| `workspace.review.send` | `id, engine, model?, mode?, effort?, account?` | one `agent.send` from the open comments; `workspace.review.sent {id, count}` |
+
+The gate: a card is made by `propose` (from the shell, or from the agent's `git_push`/`git_pr` in `tools/git.ts`, origin `agent`) and run only by `answer`, which only the socket can reach. A card dies after 10 minutes, after one answer, when a newer card of the same kind replaces it, or (push, create) when HEAD moved since it was shown. Pushes are `git push --set-upstream <remote> <branch>`, never forced; `gh` is searched like the engines (PATH plus Homebrew) and run with `GH_PROMPT_DISABLED=1`; Belay never reads `gh`'s credentials.
+
 Rules: git runs as an argv array (no shell), `--` before paths, `GIT_TERMINAL_PROMPT=0`, 20 s timeout. Worktrees live in `~/.belay/worktrees/<projectId>/belay-<slug>`;
 removal only happens (via `git worktree remove`, no force) when the realpath is inside that root. State: `workspaces.json` (0600) in the socket's folder (`~/Library/Application Support/Belay`).
 Branch `belay/<slug(title)>`, with a 4-char suffix if taken. Archiving keeps the branch.

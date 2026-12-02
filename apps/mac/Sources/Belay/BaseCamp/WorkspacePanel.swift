@@ -3,7 +3,7 @@ import SwiftUI
 // The side of a workspace (Paradev's right sidebar, T3's environment card): where it lives, how to open it, its branch,
 // a commit box, its changes with real diffs, and the lineage of buddies this one made. Git runs in belayd; this reads and asks.
 
-enum EnvTab: Hashable { case overview, changes }
+enum EnvTab: Hashable { case overview, changes, activity }
 
 struct EnvironmentPanel: View {
     @ObservedObject var store: BuddyStore
@@ -12,6 +12,7 @@ struct EnvironmentPanel: View {
     let buddy: BuddyEntry
     @Binding var tab: EnvTab
     var openBuddy: (String) -> Void
+    var openWorkspace: (String) -> Void = { _ in }
     @State private var committing = false
 
     private var status: WorkspaceStatusEntry? { work.status(workspace.id) }
@@ -21,13 +22,14 @@ struct EnvironmentPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes")], selection: $tab)
+                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity")], selection: $tab)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12).frame(height: 44)
             switch tab {
             case .overview: overview
             case .changes: ChangesPanel(work: work, workspace: workspace)
+            case .activity: ActivityPanel(store: store, work: work, workspace: workspace, openWorkspace: openWorkspace)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -145,17 +147,19 @@ struct EnvironmentPanel: View {
 
 // MARK: - Commit
 
-/// A message and a Commit button. Local only: Belay never pushes from here (pushing is outward and goes through the rope).
+/// A message and a Commit button. Local only: committing never pushes (pushing is outward and needs your answer on a card).
+/// `onlyStaged`: commits just the ticked files; otherwise everything.
 struct CommitBox: View {
     @ObservedObject var work: WorkspaceStore
     let workspace: WorkspaceEntry
     let files: Int
+    var onlyStaged = false
     @State private var message = ""
 
     var body: some View {
         let empty = message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || files == 0
         VStack(alignment: .leading, spacing: 8) {
-            TextField(files == 0 ? "Nothing to commit" : "Commit message", text: $message, axis: .vertical)
+            TextField(files == 0 ? (onlyStaged ? "Tick the files to commit" : "Nothing to commit") : "Commit message", text: $message, axis: .vertical)
                 .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(2...5)
                 .padding(10).frame(minHeight: 56, alignment: .topLeading)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
@@ -163,7 +167,7 @@ struct CommitBox: View {
             HStack {
                 if let n = work.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
                 Spacer(minLength: 0)
-                Button { work.commit(workspace.id, message: message); message = "" } label: {
+                Button { work.commit(workspace.id, message: message, onlyStaged: onlyStaged); message = "" } label: {
                     Text("Commit\(files > 0 ? " \(files) \(files == 1 ? "file" : "files")" : "")").font(BC.text(12, .medium)).foregroundStyle(BC.frame)
                         .padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)).contentShape(Capsule())
                 }
@@ -180,26 +184,41 @@ struct ChangesPanel: View {
     private static let expandFirst = CommandLine.arguments.contains("--changes")
     #endif
     @ObservedObject var work: WorkspaceStore
+    @ObservedObject private var core = CoreLink.shared
     let workspace: WorkspaceEntry
     @State private var open: Set<String> = []
 
     private var status: WorkspaceStatusEntry? { work.status(workspace.id) }
+    private var comments: [ReviewCommentEntry] { core.reviews[workspace.id] ?? [] }
 
     var body: some View {
         content
-            #if DEBUG
-            .onAppear { if Self.expandFirst, let f = status?.files.first { open.insert(f.path) } }
-            #endif
+            .onAppear {
+                #if DEBUG
+                if Self.expandFirst, let f = status?.files.first { open.insert(f.path) }
+                #endif
+                // The pull request is polled only while this pane is on screen.
+                if !work.isDemo { core.watchPR(workspace.id, open: true); core.listReview(workspace.id) }
+            }
+            .onDisappear { if !work.isDemo { core.watchPR(workspace.id, open: false) } }
     }
 
     private var content: some View {
         VStack(spacing: 0) {
             if let s = status, !s.files.isEmpty {
+                let staged = s.files.filter(\.staged)
                 HStack(spacing: 8) {
                     Text("+\(s.additions)").foregroundStyle(BC.add)
                     Text("−\(s.deletions)").foregroundStyle(BC.remove)
                     Text("\(s.files.count) \(s.files.count == 1 ? "file" : "files")").foregroundStyle(Tok.ink3)
                     Spacer(minLength: 0)
+                    Button {
+                        let all = staged.count == s.files.count
+                        core.stageFiles(workspace.id, paths: (all ? s.files : s.files.filter { !$0.staged || $0.unstaged }).map(\.path), staged: !all)
+                    } label: {
+                        Text(staged.count == s.files.count ? "Unstage all" : "Stage all").foregroundStyle(Tok.ink2)
+                    }
+                    .buttonStyle(.plain)
                 }
                 .font(BC.text(12, .medium)).padding(.horizontal, 14).padding(.bottom, 8)
                 ScrollView(.vertical, showsIndicators: false) {
@@ -207,15 +226,28 @@ struct ChangesPanel: View {
                         ForEach(s.files) { f in file(f) }
                     }
                     .padding(.horizontal, 8).padding(.bottom, 8)
+                    ReviewList(core: core, workspace: workspace).padding(.horizontal, 8).padding(.bottom, 8)
                 }
-                CommitBox(work: work, workspace: workspace, files: s.files.count).padding(12)
+                VStack(spacing: 12) {
+                    CommitBox(work: work, workspace: workspace, files: staged.count, onlyStaged: true)
+                    GitActionsRow(core: core, workspace: workspace, ahead: s.ahead)
+                }
+                .padding(12)
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("No changes").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                    Text("Work in this branch's worktree and what changed appears here, with the diff.").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                    Text(workspace.path).font(BC.mono(11)).foregroundStyle(Tok.ink3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("No changes").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+                            Text("Work in this branch's worktree and what changed appears here, with the diff.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                            Text(workspace.path).font(BC.mono(11)).foregroundStyle(Tok.ink3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                        ReviewList(core: core, workspace: workspace)
+                        // Committed work still needs pushing, a pull request and a merge.
+                        if !work.isDemo { GitActionsRow(core: core, workspace: workspace, ahead: status?.ahead ?? 0) }
+                    }
+                    .padding(.horizontal, 16).padding(.top, 4)
                 }
-                .padding(.horizontal, 16).padding(.top, 4).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
     }
@@ -224,24 +256,42 @@ struct ChangesPanel: View {
         let isOpen = open.contains(f.path)
         let dir = (f.path as NSString).deletingLastPathComponent
         let name = (f.path as NSString).lastPathComponent
+        let partial = f.staged && f.unstaged
         return VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(Tok.hover) { if isOpen { open.remove(f.path) } else { open.insert(f.path); work.loadDiff(workspace.id) } }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3).rotationEffect(.degrees(isOpen ? 90 : 0)).frame(width: 12)
-                    Image(systemName: "doc").font(.system(size: 11)).foregroundStyle(Tok.ink3)
-                    (Text(dir.isEmpty ? "" : dir + "/").foregroundStyle(Tok.ink3) + Text(name).foregroundStyle(Tok.ink).fontWeight(.medium))
-                        .font(BC.text(12)).lineLimit(1).truncationMode(.head)
-                    Spacer(minLength: 4)
-                    Text(f.letter).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
-                    if f.additions > 0 { Text("+\(f.additions)").font(BC.text(11, .medium)).foregroundStyle(BC.add) }
-                    if f.deletions > 0 { Text("−\(f.deletions)").font(BC.text(11, .medium)).foregroundStyle(BC.remove) }
+            HStack(spacing: 0) {
+                Button { core.stageFiles(workspace.id, paths: [f.path], staged: !f.staged || partial) } label: {
+                    Image(systemName: partial ? "minus.square.fill" : f.staged ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 13)).foregroundStyle(f.staged ? Tok.ink : Tok.ink3)
+                        .frame(width: 26, height: 28).contentShape(Rectangle())
                 }
-                .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
+                .buttonStyle(.plain).help(f.staged && !partial ? "Unstage" : "Stage")
+                .accessibilityLabel("\(name), \(partial ? "partly staged" : f.staged ? "staged" : "not staged")")
+                Button {
+                    withAnimation(Tok.hover) { if isOpen { open.remove(f.path) } else { open.insert(f.path); work.loadDiff(workspace.id) } }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3).rotationEffect(.degrees(isOpen ? 90 : 0)).frame(width: 12)
+                        (Text(dir.isEmpty ? "" : dir + "/").foregroundStyle(Tok.ink3) + Text(name).foregroundStyle(Tok.ink).fontWeight(.medium))
+                            .font(BC.text(12)).lineLimit(1).truncationMode(.head)
+                        Spacer(minLength: 4)
+                        let n = GitFlowLogic.openCount(comments.filter { $0.path == f.path })
+                        if n > 0 { Text("\(n)").font(BC.text(11, .medium)).foregroundStyle(Tok.ink3).accessibilityLabel("\(n) open comments") }
+                        Text(f.letter).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
+                        if f.additions > 0 { Text("+\(f.additions)").font(BC.text(11, .medium)).foregroundStyle(BC.add) }
+                        if f.deletions > 0 { Text("−\(f.deletions)").font(BC.text(11, .medium)).foregroundStyle(BC.remove) }
+                    }
+                    .padding(.trailing, 8).frame(height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            if isOpen { DiffFileView(file: work.diffs[workspace.id]?.first { $0.path == f.path }).padding(.bottom, 6) }
+            if isOpen {
+                DiffFileView(file: work.diffs[workspace.id]?.first { $0.path == f.path }, review: work.isDemo ? nil : DiffReview(
+                    comments: comments.filter { $0.path == f.path },
+                    add: { line, side, text, lineText in core.addReviewComment(workspace.id, path: f.path, line: line, side: side, text: text, lineText: lineText) },
+                    resolve: { c in core.updateReviewComment(workspace.id, commentId: c.id, resolved: !c.resolved) },
+                    delete: { c in core.deleteReviewComment(workspace.id, commentId: c.id) }
+                )).padding(.bottom, 6)
+            }
         }
     }
 }
@@ -249,12 +299,15 @@ struct ChangesPanel: View {
 /// One file's diff, as numbered rows: additions and deletions tinted, a bar beside the added lines (Paradev's Changes pane).
 struct DiffFileView: View {
     let file: DiffFile?
+    var review: DiffReview? = nil
     private let limit = 300
+    @State private var composing: Int?
+    @State private var hovered: Int?
 
     var body: some View {
         if let file, !file.lines.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(file.lines.prefix(limit)) { l in line(l) }
+                ForEach(file.lines.prefix(limit)) { l in row(l, file) }
                 if file.lines.count > limit {
                     Text("\(file.lines.count - limit) more lines").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(8)
                 }
@@ -268,17 +321,53 @@ struct DiffFileView: View {
         }
     }
 
-    private func line(_ l: DiffLine) -> some View {
+    /// The line a comment attaches to: the new number, or the old one for a deleted line. Hunk headers and notes take none.
+    private func anchor(_ l: DiffLine) -> (line: Int, side: String)? {
+        switch l.kind {
+        case .delete: return l.old.map { ($0, "old") }
+        case .add, .context: return l.new.map { ($0, "new") }
+        default: return nil
+        }
+    }
+
+    @ViewBuilder private func row(_ l: DiffLine, _ file: DiffFile) -> some View {
+        let a = review == nil ? nil : anchor(l)
+        VStack(alignment: .leading, spacing: 0) {
+            line(l, commentable: a != nil)
+            if let a, let review {
+                ForEach(GitFlowLogic.comments(review.comments, path: file.path, line: a.line, side: a.side)) { c in InlineComment(comment: c, review: review) }
+                if composing == l.id {
+                    CommentComposer { text in
+                        composing = nil
+                        if let text { review.add(a.line, a.side, text, l.text) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func line(_ l: DiffLine, commentable: Bool) -> some View {
         HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(l.kind == .add ? BC.add : l.kind == .delete ? BC.remove : .clear).frame(width: 2)
-            Text(l.old.map(String.init) ?? "").frame(width: 28, alignment: .trailing).foregroundStyle(Tok.ink3)
-            Text(l.new.map(String.init) ?? "").frame(width: 28, alignment: .trailing).foregroundStyle(Tok.ink3)
+            // The gutter: click a line's numbers to comment on it.
+            Button { composing = composing == l.id ? nil : l.id } label: {
+                HStack(spacing: 0) {
+                    Text(l.old.map(String.init) ?? "").frame(width: 28, alignment: .trailing).foregroundStyle(Tok.ink3)
+                    Text(commentable && hovered == l.id ? "+" : (l.new.map(String.init) ?? "")).frame(width: 28, alignment: .trailing).foregroundStyle(commentable && hovered == l.id ? Tok.ink : Tok.ink3)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(!commentable)
+            .help(commentable ? "Comment on this line" : "")
+            .accessibilityLabel(commentable ? "Comment on line \(l.new ?? l.old ?? 0)" : "")
+            .accessibilityHidden(!commentable)
             Text(l.kind == .add ? "+" : l.kind == .delete ? "−" : " ").frame(width: 14).foregroundStyle(l.kind == .add ? BC.add : l.kind == .delete ? BC.remove : Tok.ink3)
             Text(l.text.isEmpty ? " " : l.text).foregroundStyle(l.kind == .hunk || l.kind == .note ? Tok.ink3 : Tok.ink).frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(BC.mono(11)).lineLimit(2).truncationMode(.tail)
         .padding(.vertical, 1)
         .background(l.kind == .add ? BC.add.opacity(0.12) : l.kind == .delete ? BC.remove.opacity(0.12) : l.kind == .hunk ? BC.hover : .clear)
+        .onHover { inside in if commentable { hovered = inside ? l.id : (hovered == l.id ? nil : hovered) } }
     }
 }
 

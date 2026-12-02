@@ -13,4 +13,4 @@
   - **Saved logins** is a design note only. No credential storage is built (ADR 0004).
 - **Consequences:**
   - Reviewers should reject any diff in these areas that resembles dusk bot's code or text.
-  - Belay now ships its own stdio MCP server (the `belayd --mcp` mode) and hands it to every buddy session.
+  - `remember` and `handoff` are two more tools on the Belay MCP server of ADR 0033 (reach "helpers"); connectors ride beside it.

@@ -234,6 +234,10 @@ private struct WorkspaceRow: View {
                 BuddyView(id: b?.sprite ?? .beepo, mood: b?.state == .paused ? .sleep : .idle, size: 18, eyeColor: b?.state == .working ? Tok.live : nil)
                     .frame(width: 20, height: 20)
                 Text(workspace.title).font(BC.text(13)).foregroundStyle(selected ? Tok.ink : Tok.ink.opacity(0.82)).lineLimit(1).truncationMode(.tail)
+                if workspace.parent != nil {
+                    // Started by another agent as a helper.
+                    Image(systemName: "arrow.turn.down.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Tok.ink3).help("A helper another agent started")
+                }
                 Spacer(minLength: 4)
                 if let dot = b?.state.bcDot, b?.state == .waiting || b?.state == .error {
                     Circle().fill(dot).frame(width: 7, height: 7)

@@ -176,9 +176,11 @@ export async function probeStdio(command: string[], env: Record<string, string |
 }
 
 /** The `--mcp-config` JSON Claude Code takes, for Belay's own server and the connectors. */
-export function claudeMcpConfig(own: { command: string[]; env: Record<string, string> } | null, servers: McpServerSpec[]): string {
+export interface OwnMcp { name: string; command: string; args: string[]; env: Record<string, string> }
+
+export function claudeMcpConfig(own: OwnMcp | null, servers: McpServerSpec[]): string {
   const mcpServers: Record<string, object> = {};
-  if (own) mcpServers.belay = { command: own.command[0], args: own.command.slice(1), env: own.env };
+  if (own) mcpServers[own.name] = { command: own.command, args: own.args, env: own.env };
   for (const s of servers) {
     mcpServers[s.name] = s.transport === "http"
       ? { type: "http", url: s.url, ...(Object.keys(s.env).length ? { headers: s.env } : {}) }
@@ -188,10 +190,10 @@ export function claudeMcpConfig(own: { command: string[]; env: Record<string, st
 }
 
 /** The `mcpServers` array of ACP's session/new. */
-export function acpMcpServers(own: { command: string[]; env: Record<string, string> } | null, servers: McpServerSpec[]): object[] {
+export function acpMcpServers(own: OwnMcp | null, servers: McpServerSpec[]): object[] {
   const pairs = (e: Record<string, string>) => Object.entries(e).map(([name, value]) => ({ name, value }));
   const out: object[] = [];
-  if (own) out.push({ name: "belay", command: own.command[0], args: own.command.slice(1), env: pairs(own.env) });
+  if (own) out.push({ name: own.name, command: own.command, args: own.args, env: pairs(own.env) });
   for (const s of servers) out.push(s.transport === "http" ? { type: "http", name: s.name, url: s.url, headers: pairs(s.env) } : { name: s.name, command: s.command[0], args: s.command.slice(1), env: pairs(s.env) });
   return out;
 }

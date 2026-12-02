@@ -1,7 +1,7 @@
 // Pure parsers for git's machine-readable output.
 import type { FileChange } from "@belay/protocol";
 
-export interface PorcelainEntry { path: string; status: FileChange["status"] }
+export interface PorcelainEntry { path: string; status: FileChange["status"]; staged: boolean; unstaged: boolean }
 
 /** `git status --porcelain=v1 -z`: "XY path\0", and for renames/copies "XY new\0old\0". */
 export function parsePorcelain(out: string): PorcelainEntry[] {
@@ -18,7 +18,7 @@ export function parsePorcelain(out: string): PorcelainEntry[] {
     else if (x === "A" || y === "A") status = "added";
     else if (x === "D" || y === "D") status = "deleted";
     else status = "modified";
-    res.push({ path, status });
+    res.push({ path, status, staged: x !== " " && x !== "?", unstaged: y !== " " });
   }
   return res;
 }

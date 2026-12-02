@@ -6,7 +6,6 @@ import { join } from "node:path";
 import type { Deps } from "../engines/detect";
 import { startServer } from "../server";
 import type { Proc, Spawn } from "../agents/process";
-import { handleMcp } from "./mcp";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belayd-features-")));
 const sock = join(tmp, "run", "b.sock");
@@ -40,7 +39,7 @@ const spawned: { cmd: string[]; cwd: string; proc: ReturnType<typeof fakeClaude>
 let server: ReturnType<typeof startServer>;
 beforeAll(() => {
   const spawn: Spawn = (cmd, opts) => { const proc = fakeClaude(); spawned.push({ cmd, cwd: opts.cwd, proc }); return proc; };
-  server = startServer({ socketPath: sock, deps, spawn, stateDir: join(tmp, "state"), worktreeRoot: join(tmp, "wt"), mcpCommand: () => ["/b/belayd", "--mcp"], maxAgents: 6 });
+  server = startServer({ socketPath: sock, deps, spawn, stateDir: join(tmp, "state"), worktreeRoot: join(tmp, "wt"), maxAgents: 6 });
 });
 afterAll(() => server.stop());
 
@@ -50,6 +49,17 @@ async function connect() {
   let n = 0;
   return { got, ask: (type: string, data: object = {}) => s.write(JSON.stringify({ v: 1, id: String(++n), type, data }) + "\n"), close: () => s.end(),
     until: async (f: (m: any) => boolean, ms = 3000) => { const t = Date.now(); while (!got.some(f)) { if (Date.now() - t > ms) throw new Error("timeout: " + JSON.stringify(got.map((g) => g.type))); await new Promise((r) => setTimeout(r, 5)); } return got.find(f); } };
+}
+/** What the agent's MCP shim does: call a tool on Belay's own tool socket with the session's token (both are in the --mcp-config the agent was started with). */
+async function callTool(cmd: string[], name: string, args: object): Promise<{ isError: boolean; text: string }> {
+  const env = JSON.parse(cmd[cmd.indexOf("--mcp-config") + 1]!).mcpServers.belay.env;
+  return new Promise((resolve) => {
+    let buf = "";
+    void Bun.connect({ unix: env.BELAY_TOOLS_SOCKET, socket: {
+      open(s) { s.write(JSON.stringify({ id: 1, token: env.BELAY_TOOL_TOKEN, op: "call", name, args }) + "\n"); },
+      data(s, c) { buf += c.toString(); if (buf.includes("\n")) { const m = JSON.parse(buf.split("\n")[0]!); s.end(); resolve({ isError: m.isError === true, text: String(m.text ?? "") }); } },
+    } });
+  });
 }
 const run = { engine: "claude", mode: "manual" };
 const userTexts = (p: { proc: { sent: any[] } }) => p.proc.sent.filter((m) => m.type === "user").map((m) => m.message.content[0].text as string);
@@ -71,22 +81,19 @@ test("a room routes a message to the addressed buddy's own session and logs its 
   expect(spawned.some((s) => s.cwd === join(tmp, "state", "buddies", "beepo"))).toBe(false); // beepo was not addressed
   expect(userTexts(sproutProc)[0]).toContain("The user says: @sprout write the tests");
   // Belay's own server is handed to the room member, told it is in a room.
-  expect(mcpOf(sproutProc.cmd).belay.env).toMatchObject({ BELAY_THREAD: `${room.id}-sprout`, BELAY_ROOM: "1", BELAY_SOCKET: sock });
+  expect(mcpOf(sproutProc.cmd).belay.env).toHaveProperty("BELAY_TOOL_TOKEN"); // its own token: the tools it calls can only act for its own thread
   // no room event leaked into a chat window as a plain agent event
   expect(c.got.some((m) => m.type === "agent.event")).toBe(false);
 
-  // sprout calls the handoff tool (as its MCP server would over the socket)
-  const tool = await connect();
-  tool.ask("tool.call", { thread: `${room.id}-sprout`, name: "handoff", args: { to: "beepo", task: "review my tests" } });
-  const res = (await tool.until((m) => m.type === "tool.result")).data;
-  expect(res.ok).toBe(true);
+  // sprout calls the handoff tool, as its MCP shim would
+  const ho1 = await callTool(sproutProc.cmd, "handoff", { to: "beepo", task: "review my tests" });
+  expect(ho1.isError).toBe(false);
   const ho = await c.until((m) => m.type === "room.message" && m.data.message.kind === "handoff");
   expect(ho.data.message.handoff).toMatchObject({ from: "sprout", to: "beepo", hop: 1 });
   await c.until((m) => m.type === "room.message" && m.data.message.kind === "buddy" && m.data.message.from === "beepo");
-
-  tool.ask("tool.call", { thread: `${room.id}-sprout`, name: "handoff", args: { to: "sprout", task: "myself" } });
-  expect((await tool.until((m) => m.type === "tool.result" && m.data.ok === false)).data.text).toContain("itself");
-  tool.close();
+  const self = await callTool(sproutProc.cmd, "handoff", { to: "sprout", task: "myself" });
+  expect(self.isError).toBe(true);
+  expect(self.text).toContain("itself");
 
   c.ask("room.history", { roomId: room.id });
   const hist = (await c.until((m) => m.type === "room.history.result")).data.messages;
@@ -99,9 +106,12 @@ test("remember shows a card and saves nothing until the user accepts; accepted n
   c.ask("crew.buddy.create", { by: "you", spec: { name: "Pip", sprite: "pip", job: "errands" } });
   await c.until((m) => m.type === "crew.created" && m.data.buddy.id === "pip");
 
-  const tool = await connect();
-  tool.ask("tool.call", { thread: "pip", name: "remember", args: { kind: "preference", text: "Likes answers in one line" } });
-  expect((await tool.until((m) => m.type === "tool.result")).data.text).toContain("do not assume it is saved");
+  // pip needs a session so it has a tool token: its first message starts one
+  c.ask("agent.send", { workspaceId: "pip", engine: "claude", text: "hi", mode: "manual" });
+  await c.until((m) => m.type === "agent.event" && m.data.workspaceId === "pip" && m.data.event.kind === "done");
+  const pipCmd = spawned.filter((x) => x.cwd.endsWith("/buddies/pip")).at(-1)!.cmd;
+  const rem = await callTool(pipCmd, "remember", { kind: "preference", text: "Likes answers in one line" });
+  expect(rem.text).toContain("do not assume it is saved");
   const card = (await c.until((m) => m.type === "notes.proposal")).data.proposal;
   expect(card).toMatchObject({ buddy: "pip", kind: "preference", text: "Likes answers in one line" });
 
@@ -115,35 +125,27 @@ test("remember shows a card and saves nothing until the user accepts; accepted n
   expect(after.notes[0]).toMatchObject({ text: "Likes answers in one short line", pinned: false });
   expect(after.proposals).toEqual([]);
 
+  // the note reaches the same session on its next message (it changed since the first)
   c.ask("agent.send", { workspaceId: "pip", engine: "claude", text: "hello", mode: "manual" });
-  await c.until((m) => m.type === "agent.event" && m.data.workspaceId === "pip" && m.data.event.kind === "done");
+  await until(() => userTexts(spawned.filter((s) => s.cwd.endsWith("/buddies/pip")).at(-1)!).length >= 2);
   const p = spawned.filter((s) => s.cwd.endsWith("/buddies/pip")).at(-1)!;
-  const first = userTexts(p)[0]!;
+  const first = userTexts(p)[1]!;
   expect(first).toContain("Likes answers in one short line");
   expect(first).toContain("user's own data");
   expect(first.endsWith("hello")).toBe(true);
   // the chat shows only what the user wrote
   c.ask("agent.history", { workspaceId: "pip" });
-  expect((await c.until((m) => m.type === "agent.history.result")).data.lines[0].text).toBe("hello");
+  expect((await c.until((m) => m.type === "agent.history.result")).data.lines.map((l: any) => l.text).filter((t: string) => t.startsWith("hello") || t === "hi")).toEqual(["hi", "hello"]);
   expect(readdirSync(join(tmp, "state"))).toContain("notes.json");
 
   // dismissing saves nothing
-  tool.ask("tool.call", { thread: "pip", name: "remember", args: { kind: "fact", text: "temp" } });
+  await callTool(pipCmd, "remember", { kind: "fact", text: "temp" });
   const second = (await c.until((m) => m.type === "notes.proposal" && m.data.proposal.text === "temp")).data.proposal;
   c.ask("notes.proposal.dismiss", { id: second.id });
   c.ask("notes.list", { buddy: "pip" });
   await new Promise((r) => setTimeout(r, 50));
   expect(c.got.filter((m) => m.type === "notes.result").at(-1).data.notes).toHaveLength(1);
-  tool.close(); c.close();
-});
-
-test("a thread with no buddy cannot remember, and an unknown thread cannot hand off", async () => {
-  const t = await connect();
-  t.ask("tool.call", { thread: "ws-none", name: "remember", args: { kind: "fact", text: "x" } });
-  expect((await t.until((m) => m.type === "tool.result")).data.ok).toBe(false);
-  t.ask("tool.call", { thread: "beepo", name: "handoff", args: { to: "pip", task: "x" } });
-  await t.until((m) => m.type === "tool.result" && m.data.text.includes("not in a room"));
-  t.close();
+  c.close();
 });
 
 test("connectors over the socket: add with a secret, probe lists tools, switch on per buddy, and the agent session gets it; the secret is never sent back", async () => {
@@ -175,16 +177,5 @@ test("connectors over the socket: add with a secret, probe lists tools, switch o
   c.close();
 });
 
-test("Belay's own MCP server speaks MCP: remember always, handoff only in a room, and a tool that does not exist is an error", async () => {
-  const calls: any[] = [];
-  const call = async (name: any, args: any) => { calls.push([name, args]); return { ok: true, text: "Suggested." }; };
-  const list = async (inRoom: boolean) => ((await handleMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" }, call, inRoom))!.result.tools as any[]).map((t) => t.name);
-  expect(await list(false)).toEqual(["remember"]);
-  expect(await list(true)).toEqual(["remember", "handoff"]);
-  const r = await handleMcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "remember", arguments: { kind: "fact", text: "x" } } }, call, false);
-  expect(r!.result).toEqual({ content: [{ type: "text", text: "Suggested." }], isError: false });
-  expect(calls).toEqual([["remember", { kind: "fact", text: "x" }]]);
-  expect((await handleMcp({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "handoff", arguments: {} } }, call, false))!.error).toBeDefined();
-  expect(await handleMcp({ jsonrpc: "2.0", method: "notifications/initialized" }, call, false)).toBeNull();
-  expect((await handleMcp({ jsonrpc: "2.0", id: 4, method: "initialize", params: { protocolVersion: "2025-03-26" } }, call, false))!.result.serverInfo.name).toBe("belay");
-});
+
+async function until(cond: () => boolean, ms = 3000) { const t = Date.now(); while (!cond()) { if (Date.now() - t > ms) throw new Error("timed out"); await new Promise((r) => setTimeout(r, 5)); } }

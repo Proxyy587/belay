@@ -2,7 +2,8 @@
 // Belay is given a command, starts it in the workspace folder, and the agent says which models and modes it has (`configOptions`).
 // Strict ACP: no per-vendor workarounds. What an agent lacks, it simply does not offer.
 import type { AgentEvent, AgentId } from "@belay/protocol";
-import type { Adapter, Proc, Sink, Spawn } from "./process";
+import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
+import { acpMcpServers, type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
 type ConfigOption = { id: string; category?: string; currentValue?: string; options?: { value: string; name?: string }[] };
@@ -15,8 +16,10 @@ export interface AcpOptions {
   spawn: Spawn;
   sink: Sink;
   resume?: string | null;
-  /** The `mcpServers` of `session/new`: Belay's own server and the connectors switched on for this buddy. */
-  mcpServers?: object[];
+  /** Belay's own tools as an MCP server (stdio), when the user has them on. */
+  mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
+  /** Connectors the user switched on for this buddy, passed beside Belay's own server. */
+  connectors?: McpServerSpec[];
 }
 
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -128,7 +131,7 @@ export class AcpAdapter implements Adapter {
       void this.read(proc);
       const init = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
       this.init = init;
-      const params = { cwd: this.o.cwd, mcpServers: this.o.mcpServers ?? [] };
+      const params = { cwd: this.o.cwd, mcpServers: acpMcpServers(this.o.mcp ?? null, this.o.connectors ?? []) };
       const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume);
       let res: Json | null = null;
       if (this.session && canResume) {
@@ -174,7 +177,7 @@ export class AcpAdapter implements Adapter {
   }
 
   // ---- a turn ----
-  async prompt(text: string, opts: { model?: string; mode?: string; effort?: string }): Promise<void> {
+  async prompt(text: string, opts: { model?: string; mode?: string; effort?: string; attachments?: Resolved[] }): Promise<void> {
     const end = (e: Extract<AgentEvent, { kind: "done" }>) => this.o.sink(e);
     if (this.closed) return end({ kind: "done", reason: "error", message: "This session is closed." });
     try {
@@ -187,7 +190,7 @@ export class AcpAdapter implements Adapter {
       }
       const turn = new Promise<void>((resolve) => { this.turn = { done: resolve }; });
       const result = await Promise.race([
-        this.request("session/prompt", { sessionId: this.session, prompt: [{ type: "text", text }] }),
+        this.request("session/prompt", { sessionId: this.session, prompt: [{ type: "text", text }, ...(opts.attachments ?? []).map((a) => (a.b64 && a.mime?.startsWith("image/") ? { type: "image", data: a.b64, mimeType: a.mime } : { type: "resource_link", uri: `file://${a.path}`, name: a.name }))] }),
         turn.then(() => null),
       ]);
       this.turn = null;
