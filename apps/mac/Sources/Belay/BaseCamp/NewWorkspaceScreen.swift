@@ -9,6 +9,11 @@ struct NewWorkspaceScreen: View {
     @ObservedObject var nav: CampNav
     @ObservedObject private var core = CoreLink.shared
     @State private var local = false
+    /// Race: one prompt, several contenders, each in its own worktree.
+    @State private var racing = false
+    @State private var drafts: [ContenderDraft] = []
+    @State private var verify = ""
+    @ObservedObject private var prefs = AgentPrefs.shared
     @State private var prompt = ""
     @State private var projectId: String?
     @State private var buddyId: String?
@@ -24,7 +29,10 @@ struct NewWorkspaceScreen: View {
         guard let p = pick, let name = core.engines.first(where: { $0.id == p.engine })?.status.name else { return "Describe a task for a buddy" }
         return "Describe a task for \(name)"
     }
-    private var canSend: Bool { !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && project != nil && buddy != nil && pending == nil }
+    private var canSend: Bool {
+        let text = !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && project != nil && pending == nil
+        return racing ? text && drafts.count >= RaceLogic.minContenders : text && buddy != nil
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -53,6 +61,7 @@ struct NewWorkspaceScreen: View {
     private var column: some View {
         VStack(spacing: 10) {
             if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips }
+            if racing, let n = core.raceNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
             if let n = work.notice ?? store.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
         }
         .frame(maxWidth: 592)
@@ -66,13 +75,23 @@ struct NewWorkspaceScreen: View {
                 .lineLimit(3...9).focused($focused)
                 .onSubmit { if canSend { submit() } }
                 .accessibilityLabel("Describe a task")
+            if racing { raceBuilder }
             HStack(spacing: 8) {
-                BCPill(title: buddy?.name ?? "Buddy", face: buddy?.sprite,
-                       items: store.buddies.map { BCMenuItem(id: $0.id, title: $0.name, face: $0.sprite, detail: $0.job, checked: $0.id == buddy?.id) }) { buddyId = $0 }
-                .help("Which buddy does it")
+                if !racing {
+                    BCPill(title: buddy?.name ?? "Buddy", face: buddy?.sprite,
+                           items: store.buddies.map { BCMenuItem(id: $0.id, title: $0.name, face: $0.sprite, detail: $0.job, checked: $0.id == buddy?.id) }) { buddyId = $0 }
+                    .help("Which buddy does it")
+                }
+                BCPill(symbol: racing ? "flag.2.crossed" : "person", title: racing ? "Race" : "One agent",
+                       items: [BCMenuItem(id: "one", title: "One agent", symbol: "person", detail: "one buddy, one workspace", checked: !racing),
+                               BCMenuItem(id: "race", title: "Race", symbol: "flag.2.crossed", detail: "2 to 5 agents, one prompt, pick the best", checked: racing)], openUp: true) { id in
+                    racing = (id == "race")
+                    if racing, drafts.isEmpty { seedDrafts() }
+                }
+                .help("Give the same prompt to several agents, each in its own worktree, and compare")
                 Spacer(minLength: 0)
-                AgentPickerBar(thread: nil)
-                BCSendButton(size: 30, enabled: canSend, label: "Create workspace", action: submit)
+                if !racing { AgentPickerBar(thread: nil) }
+                BCSendButton(size: 30, enabled: canSend, label: racing ? "Start race" : "Create workspace", action: submit)
             }
         }
         .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
@@ -87,17 +106,87 @@ struct NewWorkspaceScreen: View {
                    items: work.projects.map { BCMenuItem(id: $0.id, title: $0.name, symbol: "folder", checked: $0.id == project?.id) } + [.line, BCMenuItem(id: "__add", title: "Add a project…", symbol: "plus")]) { id in
                 if id == "__add" { chooseFolder() } else { projectId = id; base = nil }
             }
+            if !racing {
             BCPill(symbol: local ? "folder" : "arrow.triangle.branch", title: local ? "Local" : "Worktree",
                    items: [BCMenuItem(id: "worktree", title: "Worktree", symbol: "arrow.triangle.branch", detail: "own copy and branch", checked: !local),
                            BCMenuItem(id: "local", title: "Local", symbol: "folder", detail: "this folder, as it is", checked: local)]) { local = ($0 == "local") }
             .help(local ? "The agent works in your project folder itself, on its current branch" : "Each workspace gets its own git worktree and branch, so buddies never touch each other's files")
-            if !local {
+            }
+            if !local || racing {
                 BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: base ?? project?.defaultBranch ?? "main",
                        items: (project?.branches ?? ["main"]).map { BCMenuItem(id: $0, title: $0, checked: $0 == (base ?? project?.defaultBranch)) }) { base = $0 }
                 .help("The branch it starts from")
             }
             Spacer(minLength: 0)
         }
+    }
+
+    // MARK: race
+
+    struct ContenderDraft: Identifiable, Equatable { let id = UUID(); var engine: String; var model: String? }
+
+    private func seedDrafts() {
+        let engine = prefs.resolved(thread: nil)?.engine ?? prefs.usable.first?.id ?? "claude"
+        drafts = [ContenderDraft(engine: engine, model: nil), ContenderDraft(engine: engine, model: nil)]
+    }
+
+    /// One row per contender: agent, model, remove. The same agent twice with different models is fine.
+    private var raceBuilder: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(drafts.enumerated()), id: \.element.id) { i, d in
+                HStack(spacing: 8) {
+                    Text("\(i + 1)").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3).frame(width: 14)
+                    BCPill(symbol: "terminal", title: prefs.choice(d.engine)?.name ?? d.engine,
+                           items: prefs.usable.map { BCMenuItem(id: $0.id, title: $0.name, checked: $0.id == d.engine) }) { id in
+                        if let k = drafts.firstIndex(where: { $0.id == d.id }) { drafts[k].engine = id; drafts[k].model = nil }
+                    }
+                    BCPill(title: modelTitle(d), items: modelItems(d)) { id in
+                        if let k = drafts.firstIndex(where: { $0.id == d.id }) { drafts[k].model = id == "default" ? nil : id }
+                    }
+                    Spacer(minLength: 0)
+                    if drafts.count > RaceLogic.minContenders {
+                        BCIconButton(symbol: "xmark", label: "Remove contender \(i + 1)", size: 24) { drafts.removeAll { $0.id == d.id } }
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                if drafts.count < RaceLogic.maxContenders {
+                    Button { if let last = drafts.last { drafts.append(ContenderDraft(engine: last.engine, model: nil)) } } label: {
+                        Text("Add contender").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(BC.hover)).contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                TextField("Optional: runs this command on your Mac after each contender finishes, e.g. bun test", text: $verify)
+                    .textFieldStyle(.plain).font(BC.mono(11)).foregroundStyle(Tok.ink)
+                    .padding(.horizontal, 10).frame(height: 26).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+                    .accessibilityLabel("Command to run on your Mac after each contender finishes")
+                    .help("Runs this command on your Mac, in each contender's own folder, after it finishes. It does not ask first; it is only ever run from this form.")
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func modelItems(_ d: ContenderDraft) -> [BCMenuItem] {
+        let models = (prefs.choice(d.engine)?.models ?? []).filter { $0.id != "default" }.prefix(60)
+        return [BCMenuItem(id: "default", title: "Default", checked: d.model == nil)] + models.map { BCMenuItem(id: $0.id, title: AgentPickText.name($0.name), checked: $0.id == d.model) }
+    }
+
+    private func modelTitle(_ d: ContenderDraft) -> String {
+        guard let m = d.model else { return "Default" }
+        let n = prefs.choice(d.engine)?.models.first { $0.id == m }?.name ?? m
+        let s = AgentPickText.name(n)
+        return s.count > 22 ? String(s.prefix(21)) + "…" : s
+    }
+
+    private func startRace() {
+        guard canSend, let proj = project else { return }
+        let contenders: [[String: Any]] = drafts.map { d in
+            var c: [String: Any] = ["engine": d.engine]
+            if let m = d.model { c["model"] = m }
+            return c
+        }
+        core.createRace(project: proj.id, title: DiffLogic.title(from: prompt), prompt: prompt, base: base, contenders: contenders, verify: verify.isEmpty ? nil : verify)
+        prompt = ""
     }
 
     private var addProjectCard: some View {
@@ -142,6 +231,7 @@ struct NewWorkspaceScreen: View {
     }
 
     private func submit() {
+        if racing { startRace(); return }
         guard canSend, let proj = project, let b = buddy else { return }
         let text = prompt
         let title = DiffLogic.title(from: text)

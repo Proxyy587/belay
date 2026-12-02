@@ -6,6 +6,7 @@ import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
 import { AutomationReply, AutomationRequest } from "./automations";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
+import { RaceEvent, RaceRequest } from "./races";
 import { GitFlowEvent, GitFlowRequest } from "./gitflow";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 import { SessionEvent, SessionRequest } from "./sessions";
@@ -27,6 +28,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...AutomationRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
+  ...RaceRequest.options,
   ...GitFlowRequest.options,
   ...SessionRequest.options,
 ]);
@@ -48,6 +50,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...AccountReply.options,
   ...AutomationReply.options,
   ...WorkspaceEvent.options,
+  ...RaceEvent.options,
   ...GitFlowEvent.options,
   ...SessionEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),

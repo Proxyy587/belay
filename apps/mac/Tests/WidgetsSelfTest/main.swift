@@ -609,6 +609,38 @@ do {
     check(inside(far) && far.x + tip.width <= 950, "tips: no room on the right, so it goes to the left of the control")
 }
 
+// Races: wire shapes decode, clocks and wording, and the files chosen for a pick.
+do {
+    let json = """
+    {"id":"race-ab12cd","projectId":"p","title":"Fix","prompt":"go","base":"main","baseSha":"abc1234","createdAt":"2026-12-02T10:00:00.000Z","status":"running","winner":null,"verifyCommand":"bun test","verifyTimeoutSec":120,
+     "contenders":[
+      {"n":1,"workspaceId":"ws-aaaaaa","engine":"claude","model":"opus","mode":null,"effort":null,"account":null,"branch":"belay/fix-1","state":"working","startedAt":"2026-12-02T10:00:00Z","endedAt":null,"elapsedMs":0,"files":2,"additions":5,"deletions":1,"costUsd":null,"contextPercent":null,"note":null,"verify":{"state":"none","code":null,"tail":"","ms":null}},
+      {"n":2,"workspaceId":"ws-bbbbbb","engine":"opencode","model":"x/gpt-6","mode":null,"effort":null,"account":null,"branch":"belay/fix-2","state":"queued","startedAt":null,"endedAt":null,"elapsedMs":0,"files":0,"additions":0,"deletions":0,"costUsd":null,"contextPercent":null,"note":null,"verify":{"state":"passed","code":0,"tail":"ok","ms":900}}]}
+    """
+    let race = try? JSONDecoder().decode(RaceDTO.self, from: Data(json.utf8))
+    check(race?.contenders.count == 2 && race?.winner == nil && race?.contenders[0].costUsd == nil, "races: the core's race decodes")
+    if let race {
+        let now = ISO8601DateFormatter().date(from: "2026-12-02T10:01:05Z")!
+        check(RaceLogic.elapsed(race.contenders[0], now: now) == 65_000 && RaceLogic.elapsed(race.contenders[1], now: now) == 0, "races: a working column counts from its start, a queued one is 0")
+        check(RaceLogic.summary(race) == "1 working, 1 queued", "races: header summary")
+        check(RaceLogic.pickStops(race, winner: "ws-bbbbbb") == 1 && RaceLogic.pickStops(race, winner: "ws-aaaaaa") == 1, "races: picking says how many it will stop")
+        check(RaceLogic.verifyLabel(race.contenders[1].verify) == "Checks passed" && RaceLogic.verifyLabel(race.contenders[0].verify) == nil, "races: verify wording")
+    }
+    check(RaceLogic.clock(42_000) == "0:42" && RaceLogic.clock(725_000) == "12:05" && RaceLogic.clock(3_730_000) == "1:02:10" && RaceLogic.clock(-5) == "0:00", "races: clock")
+    check(RaceLogic.name(engine: "claude", engineName: "Claude Code", model: "opus") == "Claude Code, opus" && RaceLogic.name(engine: "opencode", engineName: nil, model: "x/gpt-6") == "opencode, gpt-6" && RaceLogic.name(engine: "claude", engineName: "Claude Code", model: "default") == "Claude Code", "races: contender names")
+    check(RaceLogic.stateLabel("needs-you") == "Needs you" && RaceLogic.isActive("queued") && !RaceLogic.isActive("done"), "races: state words")
+    var t = RaceLogic.Taking()
+    t.toggle(from: "ws-b", path: "a.txt"); t.toggle(from: "ws-c", path: "b.txt")
+    check(t.count == 2 && t.has(from: "ws-b", path: "a.txt"), "races: files chosen")
+    t.toggle(from: "ws-c", path: "a.txt")
+    check(t.count == 2 && t.has(from: "ws-c", path: "a.txt") && !t.has(from: "ws-b", path: "a.txt"), "races: a file comes from one contender only")
+    t.toggle(from: "ws-c", path: "a.txt")
+    check(t.count == 1, "races: choosing it again clears it")
+    t.drop(winner: "ws-c")
+    check(t.count == 0, "races: a new winner drops files that would come from itself")
+    check(RaceLogic.pickTitle(taking: 0) == "Pick winner" && RaceLogic.pickTitle(taking: 1) == "Pick winner and take 1 file" && RaceLogic.pickTitle(taking: 3) == "Pick winner and take 3 files", "races: pick button wording")
+}
+
 // Git flow wording and safety (B-023): the PR chip, comment lookup, and which addresses the shell may open.
 MainActor.assumeIsolated {
     func pr(_ state: String, draft: Bool = false, review: String = "none", checks: String = "none", failing: Int = 0) -> PrEntry {
