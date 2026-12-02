@@ -4,6 +4,7 @@ import { BuddyState, Buddy, BuddyId, CrewRequest, CrewEvent } from "./crew";
 import { ConnectStep, EngineId, EngineInsight, EngineStatus } from "./engines";
 import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
+import { AutomationReply, AutomationRequest } from "./automations";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
 import { GitFlowEvent, GitFlowRequest } from "./gitflow";
@@ -23,6 +24,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...CrewRequest.options,
   ...AgentRequest.options,
   ...AccountRequest.options,
+  ...AutomationRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
   ...RaceRequest.options,
@@ -44,6 +46,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...TaskEvent.options,
   ...AgentReply.options,
   ...AccountReply.options,
+  ...AutomationReply.options,
   ...WorkspaceEvent.options,
   ...RaceEvent.options,
   ...GitFlowEvent.options,
