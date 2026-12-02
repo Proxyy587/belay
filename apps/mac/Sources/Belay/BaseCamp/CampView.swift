@@ -10,6 +10,7 @@ import SwiftUI
 enum CampTarget: Hashable {
     case workspace(String)
     case buddy(String)
+    case room(String)
     /// The new-workspace prompt and the Settings page are places, not things to keep open: they never get a tab.
     case new
     case settings
@@ -42,7 +43,7 @@ final class CampNav: ObservableObject {
     }
 }
 
-enum CampSection: String, CaseIterable { case workspaces, buddies, tasks, routines }
+enum CampSection: String, CaseIterable { case workspaces, buddies, rooms, tasks, routines }
 
 struct CampView: View {
     @ObservedObject var store = BuddyStore.shared
@@ -129,6 +130,7 @@ extension CampView {
             switch t {
             case .workspace(let id): work.workspace(id) != nil
             case .buddy(let id): store.buddy(id) != nil
+            case .room(let id): CampExtras.shared.rooms.contains { $0.id == id }
             case .new, .settings: true
             }
         }
@@ -150,6 +152,7 @@ struct TargetScreen: View {
         case .settings: SettingsScreen(nav: nav, accounts: accounts ?? AIAccounts())
         case .workspace(let id): WorkspaceScreen(store: store, work: work, id: id, standalone: standalone, openWindow: openWindow)
         case .buddy(let id): BuddyScreen(store: store, id: id, standalone: standalone, openWindow: openWindow)
+        case .room(let id): RoomScreen(store: store, id: id)
         case .new: NewWorkspaceScreen(store: store, work: work, nav: nav)
         }
     }
@@ -237,6 +240,9 @@ struct CampTitleBar: View {
         case .buddy(let id):
             let b = store.buddy(id).map { store.shown($0) }
             return (b?.name ?? id, b?.sprite ?? .beepo, b?.state.bcDot)
+        case .room(let id):
+            let r = CampExtras.shared.rooms.first { $0.id == id }
+            return (r?.name ?? "Room", r.flatMap { $0.members.first }.map { store.sprite(of: $0.buddy) } ?? .beepo, nil)
         case .new, .settings: return ("New workspace", .beepo, nil)
         }
     }
@@ -253,6 +259,7 @@ struct CampRail: View {
         VStack(spacing: 6) {
             item(.workspaces, "square.stack.3d.up", "Workspaces", badge: false)
             item(.buddies, "person.2", "Buddies", badge: false)
+            item(.rooms, "bubble.left.and.bubble.right", "Rooms", badge: false)
             item(.tasks, "checklist", "Tasks", badge: store.needsYouCount > 0)
             item(.routines, "clock.arrow.circlepath", "Routines", badge: false)
             Spacer(minLength: 0)

@@ -4,7 +4,7 @@ import SwiftUI
 
 // MARK: - Profile
 
-private enum ProfileTab: Hashable { case details, tasks, routines }
+private enum ProfileTab: Hashable { case details, notes, tasks, routines }
 
 /// The buddy's profile, as dusk bot lays it out: a big face, a name, three tabs, and cards.
 struct BCProfile: View {
@@ -28,10 +28,11 @@ struct BCProfile: View {
                     Text(buddy.name).font(BC.text(17, .semibold)).foregroundStyle(Tok.ink)
                     Text(buddy.job).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
-                BCSegmented(items: [(.details, "Details"), (.tasks, tasks.isEmpty ? "Tasks" : "Tasks \(tasks.count)"), (.routines, "Routines")], selection: $tab)
+                BCSegmented(items: [(.details, "Details"), (.notes, "Notes"), (.tasks, tasks.isEmpty ? "Tasks" : "Tasks \(tasks.count)"), (.routines, "Routines")], selection: $tab)
                 VStack(alignment: .leading, spacing: Tok.s3) {
                     switch tab {
                     case .details: details
+                    case .notes: NotesTab(buddy: buddy)
                     case .tasks: tasksTab
                     case .routines: routinesTab
                     }

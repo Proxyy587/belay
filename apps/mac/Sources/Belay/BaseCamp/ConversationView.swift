@@ -123,6 +123,7 @@ struct ConversationPanel: View {
     private var children: [BuddyEntry] { store.buddies.filter { $0.madeBy == buddy.id }.map { store.shown($0) } }
 
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var extras = CampExtras.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -177,6 +178,7 @@ struct ConversationPanel: View {
                 }
                 if !children.isEmpty { LineageRow(children: children) }
                 if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
+                ForEach(extras.proposals(for: buddy.id)) { NoteProposalCard(proposal: $0) }
                 if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 if buddy.state == .working { ThinkingRow(label: "Working" + (buddy.detail.map { " · \($0)" } ?? "")) }
             }

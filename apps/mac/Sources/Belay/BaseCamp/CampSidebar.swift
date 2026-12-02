@@ -44,6 +44,7 @@ struct CampSidebar: View {
                     switch section {
                     case .workspaces: workspaces
                     case .buddies: buddies
+                    case .rooms: RoomsList(store: store, nav: nav)
                     case .tasks: tasks
                     case .routines: routines
                     }

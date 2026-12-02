@@ -310,6 +310,10 @@ final class CoreLink: ObservableObject {
     var onAgentRefused: ((String, String) -> Void)?
     /// A thread's saved conversation, to put back when the app starts again.
     var onAgentHistory: ((String, [TranscriptLineDTO]) -> Void)?
+    /// Replies this file does not know (rooms, notes, connectors): the type and the whole line.
+    var onOther: ((String, Data) -> Void)?
+    /// Called each time the socket opens, so a store can ask for what it shows.
+    var onReady: (() -> Void)?
     /// Agents you added by command (Settings → Agents), why the last add failed, and whether one is being checked now.
     @Published private(set) var customAgents: [CustomAgentDTO] = []
     @Published var customNotice: String?
@@ -401,6 +405,7 @@ final class CoreLink: ObservableObject {
             request("workspace.list")
             request("agents.custom.list")
             request("accounts.list")
+            onReady?()
             setAgentLimit(AppSettings.shared.agentLimit)
         } else if attempt < 20 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.connect(attempt: attempt + 1) }
@@ -421,7 +426,7 @@ final class CoreLink: ObservableObject {
 
     // MARK: requests
 
-    private func request(_ type: String, _ data: [String: Any] = [:], reply: ((String) -> Void)? = nil) {
+    func request(_ type: String, _ data: [String: Any] = [:], reply: ((String) -> Void)? = nil) {
         guard let socket else { return }
         nextId += 1
         let id = String(nextId)
@@ -639,7 +644,9 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<TaskData>.self, from: data) {
                 if let i = tasks.firstIndex(where: { $0.id == r.data.task.id }) { tasks[i] = r.data.task } else { tasks.append(r.data.task) }
             }
-        default: break
+        default:
+            // Rooms, notes and connectors (CampExtras.swift) decode their own replies.
+            onOther?(head.type, data)
         }
         inFlight.removeValue(forKey: head.id)?(line)
     }
