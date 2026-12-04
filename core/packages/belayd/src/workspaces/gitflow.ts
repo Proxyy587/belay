@@ -46,12 +46,9 @@ export function compareUrl(repo: string, base: string, head: string, title?: str
 }
 
 type CheckState = "pass" | "fail" | "pending" | "skipped";
-/** `gh pr view --json ...` into our PrInfo. Both check shapes gh may report (check runs, status contexts) are read. UNVERIFIED against a live GitHub. */
-export function parsePr(json: string): PrInfo | null {
-  let j: any;
-  try { j = JSON.parse(json); } catch { return null; }
-  if (!j || typeof j.number !== "number") return null;
-  const checks = (Array.isArray(j.statusCheckRollup) ? j.statusCheckRollup : []).slice(0, 100).map((c: any) => {
+/** Both check shapes gh may report (check runs, status contexts) into our small list. UNVERIFIED against a live GitHub. */
+export function parseChecks(rollup: unknown): { checks: { name: string; state: CheckState }[]; checksState: "pass" | "fail" | "pending" | "none" } {
+  const checks = (Array.isArray(rollup) ? rollup : []).slice(0, 100).map((c: any) => {
     const name = String(c?.name ?? c?.context ?? "check").slice(0, 200);
     const raw = String(c?.conclusion || c?.state || c?.status || "").toUpperCase();
     let state: CheckState = "pending";
@@ -60,16 +57,31 @@ export function parsePr(json: string): PrInfo | null {
     else if (["SKIPPED", "STALE"].includes(raw)) state = "skipped";
     return { name, state };
   });
-  const checksState = checks.length === 0 ? "none" : checks.some((c: any) => c.state === "fail") ? "fail" : checks.some((c: any) => c.state === "pending") ? "pending" : "pass";
+  const checksState = checks.length === 0 ? "none" : checks.some((c) => c.state === "fail") ? "fail" : checks.some((c) => c.state === "pending") ? "pending" : "pass";
+  return { checks, checksState };
+}
+export const reviewOf = (v: unknown): PrInfo["review"] => {
+  const rd = String(v ?? "").toUpperCase();
+  return rd === "APPROVED" ? "approved" : rd === "CHANGES_REQUESTED" ? "changes-requested" : rd === "REVIEW_REQUIRED" ? "review-required" : "none";
+};
+export const mergeableOf = (v: unknown): PrInfo["mergeable"] => {
+  const mg = String(v ?? "").toUpperCase();
+  return mg === "MERGEABLE" ? "yes" : mg === "CONFLICTING" ? "no" : "unknown";
+};
+
+/** `gh pr view --json ...` into our PrInfo. */
+export function parsePr(json: string): PrInfo | null {
+  let j: any;
+  try { j = JSON.parse(json); } catch { return null; }
+  if (!j || typeof j.number !== "number") return null;
+  const { checks, checksState } = parseChecks(j.statusCheckRollup);
   const st = String(j.state ?? "").toUpperCase();
-  const rd = String(j.reviewDecision ?? "").toUpperCase();
-  const mg = String(j.mergeable ?? "").toUpperCase();
   return {
     number: j.number, url: String(j.url ?? "").slice(0, 1000), title: String(j.title ?? "").slice(0, 400),
     state: st === "MERGED" ? "merged" : st === "CLOSED" ? "closed" : "open",
     draft: j.isDraft === true,
-    review: rd === "APPROVED" ? "approved" : rd === "CHANGES_REQUESTED" ? "changes-requested" : rd === "REVIEW_REQUIRED" ? "review-required" : "none",
-    mergeable: mg === "MERGEABLE" ? "yes" : mg === "CONFLICTING" ? "no" : "unknown",
+    review: reviewOf(j.reviewDecision),
+    mergeable: mergeableOf(j.mergeable),
     checks, checksState,
   };
 }

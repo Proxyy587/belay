@@ -51,6 +51,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         if let name = Self.argument("--settings-pane"), let s = SettingsSection.allCases.first(where: { $0.rawValue.hasPrefix(name.lowercased()) }) { camp.nav.settingsSection = s }
         if let id = Self.argument("--agent") { camp.nav.agentId = id }
         #endif
+        if args.contains("--pulls") { camp.open(.pulls) }   // screenshots
         if args.contains("--settings") { camp.showSettings() }
         else if !args.contains("--no-window"), !Self.launchedAsLoginItem, AppSettings.shared.openCampAtLaunch { camp.show() }
         #if DEBUG

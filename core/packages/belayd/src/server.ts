@@ -12,6 +12,7 @@ import { connectPlan, shQuote, watchSignIn, type WatchOptions } from "./engines/
 import { Workspaces } from "./workspaces/service";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
+import { Pulls } from "./workspaces/pulls";
 import { ReviewStore } from "./workspaces/review";
 import { gitRun } from "./workspaces/git";
 import { detectEngine, type Deps } from "./engines/detect";
@@ -169,10 +170,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const hookStates = () => (["claude", "codex"] as const).map((a) => stateOf(hookTargetsNow()[a]));
   const sessionsResult = () => ({ type: "sessions.result", sessions: sessionStore.list(), hold: { ...gateway.hold }, attention: sessionStore.attention() });
   const reviews = new ReviewStore(join(state, "reviews.json"));
-  const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: makeGhRun(deps.env, deps.home, ghDirs), onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
+  const ghRun = makeGhRun(deps.env, deps.home, ghDirs);
+  const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
+  const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
   const linearKey = new LinearKey(join(state, "linear-key.json"));
   const issues = new Issues({
-    gh: makeGhRun(deps.env, deps.home, ghDirs), git: gitRun, linearKey, linear: new LinearIssues(linearKey, linear?.fetch, linear?.url), linksFile: join(state, "issue-links.json"), cwd: deps.home,
+    gh: ghRun, git: gitRun, linearKey, linear: new LinearIssues(linearKey, linear?.fetch, linear?.url), linksFile: join(state, "issue-links.json"), cwd: deps.home,
     projects: () => workspaces.list().projects, createWorkspace: (p, t, b, base, local) => workspaces.createWorkspace(p, t, b, base, local),
   });
   /** What an agent's git tools may do: make a card. They get no way to answer it. */
@@ -723,6 +726,14 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!prTimer) { prTimer = setInterval(prTick, prPollMs); prTimer.unref(); }
         await prPush(req.id, true);
         return;
+      }
+      case "pr.list": return send(s, env.id, "pr.list.result", { type: "pr.list.result", ...(await pulls.list()) });
+      case "pr.review.open": {
+        const r = await pulls.open(req.projectId, req.number);
+        if (!r.ok) return refuse(r.why);
+        const w = workspaces.workspace(r.value.workspaceId);
+        if (r.value.created && w) push("workspace.updated", { workspace: w });
+        return send(s, env.id, "pr.review.open.result", { type: "pr.review.open.result", projectId: req.projectId, number: req.number, ...r.value });
       }
       case "workspace.review.list": return send(s, env.id, "workspace.review.result", { type: "workspace.review.result", id: req.id, comments: reviews.list(req.id) });
       case "workspace.review.add": case "workspace.review.update": case "workspace.review.delete": {

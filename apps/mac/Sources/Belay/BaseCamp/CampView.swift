@@ -22,9 +22,11 @@ enum CampTarget: Hashable {
 
     var isProject: Bool { if case .project = self { true } else { false } }
     /// Places never get a tab.
-    var isPlace: Bool { self == .new || self == .settings || self == .automations || self == .issues || isProject }
+    var isPlace: Bool { self == .new || self == .settings || self == .automations || self == .issues || self == .pulls || isProject }
     /// The Issues page: a place, not a thing to keep open.
     case issues
+    /// The Pull requests page: also a place.
+    case pulls
 }
 
 @MainActor
@@ -37,6 +39,8 @@ final class CampNav: ObservableObject {
     @Published var agentId: String?
     /// Which automation the Automations page shows.
     @Published var automationId: String?
+    /// Which Pull requests list is showing.
+    @Published var pullsFilter = PullsFilter.mine
 
     func open(_ t: CampTarget) {
         if !t.isPlace, !tabs.contains(t) { tabs.append(t) }
@@ -56,7 +60,7 @@ final class CampNav: ObservableObject {
     }
 }
 
-enum CampSection: String, CaseIterable { case workspaces, buddies, rooms, tasks, routines, automations, issues }
+enum CampSection: String, CaseIterable { case workspaces, buddies, rooms, tasks, routines, automations, issues, pulls }
 
 struct CampView: View {
     @ObservedObject var store = BuddyStore.shared
@@ -118,10 +122,11 @@ struct CampView: View {
 
     var body: some View {
         windowView
-        .onChange(of: nav.current) { _, t in settingsVisible(t == .settings) }
+        .onChange(of: nav.current) { _, t in settingsVisible(t == .settings); if t == .pulls { section = .pulls } else if t == .issues { section = .issues } else if t == .automations { section = .automations } }
         .onChange(of: store.buddies.map(\.id)) { _, _ in prune() }
         .onChange(of: work.workspaces.map(\.id)) { _, _ in prune() }
 
+        .onAppear { if nav.current == .pulls { section = .pulls } }
         .onAppear {
             #if DEBUG
             // `--demo-palette [text]`: open the palette (typing `text`) so it can be looked at without keys.
@@ -171,7 +176,7 @@ extension CampView {
             case .buddy(let id): store.buddy(id) != nil
             case .room(let id): CampExtras.shared.rooms.contains { $0.id == id }
             case .race(let id): CoreLink.shared.race(id) != nil
-            case .new, .settings, .automations, .issues: true
+            case .new, .settings, .automations, .issues, .pulls: true
             case .project(let id): work.project(id) != nil
             }
         }
@@ -216,6 +221,7 @@ struct TargetScreen: View {
         case .automations: AutomationsScreen(nav: nav, work: work)
         case .project(let id): ProjectScreen(work: work, nav: nav, id: id)
         case .issues: IssuesScreen(store: store, work: work, nav: nav)
+        case .pulls: PullsScreen(nav: nav)
         }
     }
 }
@@ -308,7 +314,7 @@ struct CampTitleBar: View {
         case .race(let id):
             let r = CoreLink.shared.race(id)
             return (r?.title ?? "Race", .beepo, r?.status == "running" ? Tok.live : nil)
-        case .new, .settings, .automations, .issues, .project: return ("New workspace", .beepo, nil)
+        case .new, .settings, .automations, .issues, .pulls, .project: return ("New workspace", .beepo, nil)
         }
     }
 }
@@ -329,6 +335,7 @@ struct CampRail: View {
             item(.routines, "clock.arrow.circlepath", "Routines", badge: false)
             item(.automations, "bolt.horizontal", "Automations", badge: false)
             item(.issues, "tray.full", "Issues", badge: false)
+            item(.pulls, "arrow.triangle.branch", "Pull requests", badge: false)
             Spacer(minLength: 0)
             BCIconButton(symbol: "gearshape", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
         }
@@ -337,10 +344,10 @@ struct CampRail: View {
     }
 
     private func item(_ s: CampSection, _ symbol: String, _ label: String, badge: Bool) -> some View {
-        let page = s == .automations || s == .issues
-        let here: CampTarget = s == .issues ? .issues : .automations
-        let on = section == s && nav.current != .settings && (!page || nav.current == here) && (page || (nav.current != .automations && nav.current != .issues))
-        return Button { withAnimation(Tok.hover) { section = s; if s == .automations { nav.open(.automations) } else if s == .issues { nav.open(.issues) } else if nav.current == .settings || nav.current == .automations || nav.current == .issues || nav.current.isProject { nav.current = nav.tabs.last ?? .new } } } label: {
+        let place: CampTarget? = s == .automations ? .automations : s == .issues ? .issues : s == .pulls ? .pulls : nil
+        let isPlace = nav.current == .automations || nav.current == .issues || nav.current == .pulls
+        let on = section == s && nav.current != .settings && (place != nil ? nav.current == place! : !isPlace)
+        return Button { withAnimation(Tok.hover) { section = s; if let place { nav.open(place) } else if isPlace || nav.current == .settings || nav.current.isProject { nav.current = nav.tabs.last ?? .new } } } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? BC.selected : .clear))

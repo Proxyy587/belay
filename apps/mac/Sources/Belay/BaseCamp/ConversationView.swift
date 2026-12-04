@@ -9,6 +9,7 @@ struct WorkspaceScreen: View {
     let id: String
     let standalone: Bool
     var openWindow: (CampTarget) -> Void
+    @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var panel = true
     #if DEBUG
@@ -43,8 +44,9 @@ struct WorkspaceScreen: View {
             }
             .animation(Tok.open, value: panel)
             .animation(Tok.open, value: tab)
-            .onAppear { work.refreshStatus(id); work.loadDiff(id); if PaletteHandoff.shared.takeChanges(id) { tab = .changes; panel = true } }
+            .onAppear { work.refreshStatus(id); work.loadDiff(id); focusReview(); if PaletteHandoff.shared.takeChanges(id) { tab = .changes; panel = true } }
             .onReceive(PaletteHandoff.shared.$changesFor) { want in if want == id, PaletteHandoff.shared.takeChanges(id) { withAnimation(Tok.open) { tab = .changes; panel = true } } }
+            .onChange(of: core.reviewFocus) { _, _ in focusReview() }
             .onChange(of: tab) { _, t in
                 if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 }
                 if t == .terminal, settings.campPanelWidth < 520 { settings.campPanelWidth = 520 }
@@ -52,6 +54,15 @@ struct WorkspaceScreen: View {
         } else {
             Text("This workspace is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+extension WorkspaceScreen {
+    /// A pull request was just opened into review: land on its Changes tab.
+    fileprivate func focusReview() {
+        guard core.reviewFocus == id else { return }
+        core.reviewFocus = nil
+        tab = .changes; panel = true
     }
 }
 

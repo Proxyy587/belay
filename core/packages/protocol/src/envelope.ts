@@ -11,7 +11,7 @@ import { ConnectorReply, ConnectorRequest } from "./connectors";
 import { IssueReply, IssueRequest } from "./issues";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
-import { GitFlowEvent, GitFlowRequest } from "./gitflow";
+import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest } from "./gitflow";
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 import { SessionEvent, SessionRequest } from "./sessions";
@@ -40,6 +40,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...CliRequest.options,
   ...RaceRequest.options,
   ...GitFlowRequest.options,
+  ...PullsRequest.options,
   ...SessionRequest.options,
 ]);
 
@@ -67,6 +68,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...CliReply.options,
   ...RaceEvent.options,
   ...GitFlowEvent.options,
+  ...PullsEvent.options,
   ...SessionEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
