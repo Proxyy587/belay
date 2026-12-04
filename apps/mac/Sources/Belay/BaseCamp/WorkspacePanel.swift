@@ -43,6 +43,7 @@ struct EnvironmentPanel: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(spacing: 0) {
+                    if CoreLink.shared.issueLink(for: workspace.id) != nil { IssueOriginRow(workspaceId: workspace.id); divider }
                     row("folder", work.project(workspace.projectId)?.name ?? "Project") {
                         BCIconButton(symbol: "folder", label: "Show in Finder", size: 24) { OpenIn.finder(workspace.path) }
                     }

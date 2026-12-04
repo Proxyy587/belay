@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added (issues as tasks, B-055, ADR 0037)
 - **belayd issue sources**: GitHub issues through your own `gh` (no token read by Belay) and Linear through a personal API key kept in a private 0600 file and never returned. List and filter by assigned to me, status, project; read one issue with its comments. Protocol `issues.*` messages. Tests use a fake `gh` and a fake Linear. UNVERIFIED against live GitHub and Linear.
+- **Issues page in Base camp** (rail item "Issues"; Tasks already means buddy tasks): sources and projects in the sidebar, issue list with source, status, assignee and labels, a calm detail with comments, Start workspace, and a "started from" row in the workspace panel. Empty, error, offline and not-signed-in states are one line and one action. Built with 0 warnings; not run against live services.
 - **Start workspace from an issue**: a worktree named from the issue, linked back to it; the first prompt carries the issue as marked untrusted data and only an asking mode (ADR 0011).
 
 ### Added (parity plan)
