@@ -210,6 +210,10 @@ private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
 private struct RefusedData: Decodable { let why: String }
 private struct CliApprovalData: Decodable { let id: String; let title: String; let detail: String? }
+private struct IssueSourcesData: Decodable { let sources: [IssueSourceDTO]; let repos: [String]; let linearProjects: [String] }
+private struct IssueListData: Decodable { let issues: [IssueDTO]; let sources: [IssueSourceDTO] }
+private struct IssueDetailData: Decodable { let detail: IssueDetailDTO }
+private struct IssueLinksData: Decodable { let links: [IssueLinkDTO] }
 private struct WorkspaceListData: Decodable { let projects: [ProjectDTO]; let workspaces: [WorkspaceDTO] }
 private struct WorkspaceOneData: Decodable { let workspace: WorkspaceDTO }
 private struct WorkspaceStatusData: Decodable { let status: WorkspaceStatusDTO }
@@ -426,6 +430,18 @@ final class CoreLink: ObservableObject {
     @Published var raceNotice: String?
     /// Contenders that could not be removed safely after a pick, in the core's words.
     @Published private(set) var raceKept: [RaceKept] = []
+    /// Issues (B-055): the list for the current filter, each source's health, the filter choices, the open issue, links to workspaces, the last refusal.
+    @Published private(set) var issues: [IssueDTO] = []
+    @Published private(set) var issueSources: [IssueSourceDTO] = []
+    @Published private(set) var issueRepos: [String] = []
+    @Published private(set) var issueLinearProjects: [String] = []
+    @Published private(set) var issueDetail: IssueDetailDTO?
+    @Published private(set) var issueLinks: [IssueLinkDTO] = []
+    @Published private(set) var issuesLoading = false
+    @Published private(set) var issuesLoaded = false
+    @Published var issueNotice: String?
+    /// The workspace an issue just made, so the page can send its first prompt and open it.
+    @Published private(set) var issueStarted: IssueStartedDTO?
     /// The race just made, so the new-workspace screen can open it.
     @Published private(set) var raceCreated: String?
     /// Outward steps waiting for your answer, the last result per workspace, each watched workspace's pull request, and review comments.
@@ -517,6 +533,7 @@ final class CoreLink: ObservableObject {
             request("workspace.list")
             request("agents.custom.list")
             request("race.list")
+            request("issues.links")
             request("accounts.list")
             onReady?()
             request("automation.list")
@@ -642,6 +659,23 @@ final class CoreLink: ObservableObject {
     func stopRace(_ id: String) { request("race.stop", ["id": id]) }
     func race(_ id: String) -> RaceDTO? { races.first { $0.id == id } }
     func consumeRaceCreated() { raceCreated = nil }
+
+    // MARK: issues (the core decides; these only ask)
+    func issuesSources() { request("issues.sources") }
+    func issuesLoad(_ f: IssueFilterState) { issuesLoading = true; issueNotice = nil; request("issues.list", ["filter": f.json]) }
+    func issueOpen(_ ref: String) { issueNotice = nil; request("issues.get", ["ref": ref]) }
+    func issueClose() { issueDetail = nil }
+    func issueLinearConnect(_ key: String) { request("issues.linear.connect", ["key": key]) }
+    func issueLinearDisconnect() { request("issues.linear.disconnect") }
+    func issueStart(ref: String, project: String, buddy: String, base: String?, local: Bool, mode: String?) {
+        issueNotice = nil
+        var d: [String: Any] = ["ref": ref, "projectId": project, "buddy": buddy, "local": local]
+        if let base { d["base"] = base }
+        if let mode { d["mode"] = mode }
+        request("issues.start", d)
+    }
+    func issueLink(for workspace: String) -> IssueLinkDTO? { issueLinks.first { $0.workspaceId == workspace } }
+    func consumeIssueStarted() { issueStarted = nil }
 
     private func upsert(race r: RaceDTO) {
         if let i = races.firstIndex(where: { $0.id == r.id }) { if races[i] != r { races[i] = r } } else { races.insert(r, at: 0) }
@@ -887,6 +921,18 @@ final class CoreLink: ObservableObject {
                     return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next)
                 }
             }
+        case "issues.sources.result":
+            if let r = try? dec.decode(Reply<IssueSourcesData>.self, from: data) { issueSources = r.data.sources; issueRepos = r.data.repos; issueLinearProjects = r.data.linearProjects }
+        case "issues.list.result":
+            if let r = try? dec.decode(Reply<IssueListData>.self, from: data) { issues = r.data.issues; issueSources = r.data.sources; issuesLoading = false; issuesLoaded = true }
+        case "issues.get.result":
+            if let r = try? dec.decode(Reply<IssueDetailData>.self, from: data) { issueDetail = r.data.detail }
+        case "issues.links.result":
+            if let r = try? dec.decode(Reply<IssueLinksData>.self, from: data) { issueLinks = r.data.links }
+        case "issues.start.result":
+            if let r = try? dec.decode(Reply<IssueStartedDTO>.self, from: data) { issueStarted = r.data }
+        case "issues.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { issueNotice = r.data.why; issuesLoading = false }
         case "automation.state":
             if let r = try? dec.decode(Reply<AutomationStateData>.self, from: data) { automations = r.data.automations; automationSocket = r.data.socket }
         case "automation.run.updated":

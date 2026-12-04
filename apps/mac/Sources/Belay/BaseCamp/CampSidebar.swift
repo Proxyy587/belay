@@ -49,6 +49,7 @@ struct CampSidebar: View {
                     case .tasks: tasks
                     case .routines: routines
                     case .automations: AutomationsSidebarList(nav: nav)
+                    case .issues: IssuesSidebarList()
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 12)

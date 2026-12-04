@@ -22,7 +22,9 @@ enum CampTarget: Hashable {
 
     var isProject: Bool { if case .project = self { true } else { false } }
     /// Places never get a tab.
-    var isPlace: Bool { self == .new || self == .settings || self == .automations || isProject }
+    var isPlace: Bool { self == .new || self == .settings || self == .automations || self == .issues || isProject }
+    /// The Issues page: a place, not a thing to keep open.
+    case issues
 }
 
 @MainActor
@@ -54,7 +56,7 @@ final class CampNav: ObservableObject {
     }
 }
 
-enum CampSection: String, CaseIterable { case workspaces, buddies, rooms, tasks, routines, automations }
+enum CampSection: String, CaseIterable { case workspaces, buddies, rooms, tasks, routines, automations, issues }
 
 struct CampView: View {
     @ObservedObject var store = BuddyStore.shared
@@ -147,7 +149,7 @@ extension CampView {
             case .buddy(let id): store.buddy(id) != nil
             case .room(let id): CampExtras.shared.rooms.contains { $0.id == id }
             case .race(let id): CoreLink.shared.race(id) != nil
-            case .new, .settings, .automations: true
+            case .new, .settings, .automations, .issues: true
             case .project(let id): work.project(id) != nil
             }
         }
@@ -191,6 +193,7 @@ struct TargetScreen: View {
         case .new: NewWorkspaceScreen(store: store, work: work, nav: nav)
         case .automations: AutomationsScreen(nav: nav, work: work)
         case .project(let id): ProjectScreen(work: work, nav: nav, id: id)
+        case .issues: IssuesScreen(store: store, work: work, nav: nav)
         }
     }
 }
@@ -283,7 +286,7 @@ struct CampTitleBar: View {
         case .race(let id):
             let r = CoreLink.shared.race(id)
             return (r?.title ?? "Race", .beepo, r?.status == "running" ? Tok.live : nil)
-        case .new, .settings, .automations, .project: return ("New workspace", .beepo, nil)
+        case .new, .settings, .automations, .issues, .project: return ("New workspace", .beepo, nil)
         }
     }
 }
@@ -303,6 +306,7 @@ struct CampRail: View {
             item(.tasks, "checklist", "Tasks", badge: store.needsYouCount > 0)
             item(.routines, "clock.arrow.circlepath", "Routines", badge: false)
             item(.automations, "bolt.horizontal", "Automations", badge: false)
+            item(.issues, "tray.full", "Issues", badge: false)
             Spacer(minLength: 0)
             BCIconButton(symbol: "gearshape", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
         }
@@ -311,8 +315,10 @@ struct CampRail: View {
     }
 
     private func item(_ s: CampSection, _ symbol: String, _ label: String, badge: Bool) -> some View {
-        let on = section == s && nav.current != .settings && (s == .automations) == (nav.current == .automations)
-        return Button { withAnimation(Tok.hover) { section = s; if s == .automations { nav.open(.automations) } else if nav.current == .settings || nav.current == .automations || nav.current.isProject { nav.current = nav.tabs.last ?? .new } } } label: {
+        let page = s == .automations || s == .issues
+        let here: CampTarget = s == .issues ? .issues : .automations
+        let on = section == s && nav.current != .settings && (!page || nav.current == here) && (page || (nav.current != .automations && nav.current != .issues))
+        return Button { withAnimation(Tok.hover) { section = s; if s == .automations { nav.open(.automations) } else if s == .issues { nav.open(.issues) } else if nav.current == .settings || nav.current == .automations || nav.current == .issues || nav.current.isProject { nav.current = nav.tabs.last ?? .new } } } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? BC.selected : .clear))

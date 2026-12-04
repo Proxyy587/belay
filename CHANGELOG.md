@@ -19,6 +19,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Scripts run in a terminal you can watch.** A new worktree workspace opens a "setup" terminal that runs install then setup; archiving runs teardown first (up to a minute; a failure does not block archiving). Run starts only when asked (`workspace.script.run`). Local workspaces (your own folder) never run scripts. Automation-made workspaces run setup too; race and helper-made ones do not yet.
 - Protocol (additive): `ProjectSettings`, `RepoConfig` on `Project`; `workspace.project.settings`, `workspace.project.trust`, `workspace.script.run`. Branch names now follow the project's prefix. Tests: `projectpage.test.ts` (fake repo, real socket, real terminals). The Swift mirror of the schema is still hand-written (no codegen exists yet).
 
+### Added (issues as tasks, B-055, ADR 0038)
+- **belayd issue sources**: GitHub issues through your own `gh` (no token read by Belay) and Linear through a personal API key kept in a private 0600 file and never returned. List and filter by assigned to me, status, project; read one issue with its comments. Protocol `issues.*` messages. Tests use a fake `gh` and a fake Linear. UNVERIFIED against live GitHub and Linear.
+- **Issues page in Base camp** (rail item "Issues"; Tasks already means buddy tasks): sources and projects in the sidebar, issue list with source, status, assignee and labels, a calm detail with comments, Start workspace, and a "started from" row in the workspace panel. Empty, error, offline and not-signed-in states are one line and one action. Built with 0 warnings; not run against live services.
+- **Start workspace from an issue**: a worktree named from the issue, linked back to it; the first prompt carries the issue as marked untrusted data and only an asking mode (ADR 0011).
+
 ### Added (parity plan)
 - **Paradev parity and launch checklist** (`docs/paradev-parity.md`): section-by-section gap list against Paradev, where Belay is ahead, what makes the harness better than the terminal, and what remains before launch in every stream. New tickets B-050 to B-059 in `docs/STATE.md`.
 
