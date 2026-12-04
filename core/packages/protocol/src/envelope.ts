@@ -8,6 +8,7 @@ import { AutomationReply, AutomationRequest } from "./automations";
 import { RoomReply, RoomRequest } from "./rooms";
 import { NotesReply, NotesRequest } from "./notes";
 import { ConnectorReply, ConnectorRequest } from "./connectors";
+import { IssueReply, IssueRequest } from "./issues";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
 import { GitFlowEvent, GitFlowRequest } from "./gitflow";
@@ -32,6 +33,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...RoomRequest.options,
   ...NotesRequest.options,
   ...ConnectorRequest.options,
+  ...IssueRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
   ...RaceRequest.options,
@@ -58,6 +60,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...RoomReply.options,
   ...NotesReply.options,
   ...ConnectorReply.options,
+  ...IssueReply.options,
   ...WorkspaceEvent.options,
   ...RaceEvent.options,
   ...GitFlowEvent.options,

@@ -40,6 +40,8 @@ import { Computer, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { PtyClient } from "./tools/ptyclient";
 import { drain, writeAll } from "./tools/sockwrite";
+import { Issues } from "./issues/service";
+import { LinearIssues, LinearKey, type Fetch as LinearFetch } from "./issues/linear";
 import { HookGateway } from "./sessions/gateway";
 import { SessionStore } from "./sessions/store";
 import { apply as applyHooks, preview as previewHooks, stateOf, targets as hookTargets } from "./sessions/installer";
@@ -76,6 +78,8 @@ export interface ServerOptions {
   prPollMs?: number;
   /** Where `gh` is searched (default: PATH plus the usual Homebrew folders). Injected by tests. */
   ghDirs?: string[];
+  /** Linear's GraphQL endpoint and fetch (tests point them at a fake server). */
+  linear?: { url?: string; fetch?: LinearFetch };
   /** How long a card waits for an answer (default 10 min). */
   cardTtlMs?: number;
   /** The command that starts the MCP shim for an agent (default: this program with --mcp). Tests inject a harmless one. */
@@ -101,7 +105,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, hooksSocketPath, hooksHome, shim, hold }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, hooksSocketPath, hooksHome, shim, hold }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -162,6 +166,11 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const sessionsResult = () => ({ type: "sessions.result", sessions: sessionStore.list(), hold: { ...gateway.hold }, attention: sessionStore.attention() });
   const reviews = new ReviewStore(join(state, "reviews.json"));
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: makeGhRun(deps.env, deps.home, ghDirs), onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
+  const linearKey = new LinearKey(join(state, "linear-key.json"));
+  const issues = new Issues({
+    gh: makeGhRun(deps.env, deps.home, ghDirs), git: gitRun, linearKey, linear: new LinearIssues(linearKey, linear?.fetch, linear?.url), linksFile: join(state, "issue-links.json"), cwd: deps.home,
+    projects: () => workspaces.list().projects, createWorkspace: (p, t, b, base, local) => workspaces.createWorkspace(p, t, b, base, local),
+  });
   /** What an agent's git tools may do: make a card. They get no way to answer it. */
   const agentGit = agentGateTools(flow);
   // A pull request is polled only while a pane for it is open (workspace.pr.watch), and only changed answers are pushed.
@@ -593,6 +602,23 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "workspace.project.remove": {
         const r = workspaces.removeProject(req.id);
         return r.ok ? send(s, env.id, "workspace.project.remove.result", { type: "workspace.project.remove.result", id: r.value }) : refuse(r.why);
+      }
+      // ---- issues (B-055) ----
+      case "issues.sources": return send(s, env.id, "issues.sources.result", { type: "issues.sources.result", ...(await issues.sources()) });
+      case "issues.list": return send(s, env.id, "issues.list.result", { type: "issues.list.result", ...(await issues.list(req.filter)), filter: req.filter });
+      case "issues.get": {
+        const r = await issues.get(req.ref);
+        return send(s, env.id, r.ok ? "issues.get.result" : "issues.refused", r.ok ? { type: "issues.get.result", detail: r.value } : { type: "issues.refused", why: r.state.note });
+      }
+      case "issues.linear.connect": issues.connectLinear(req.key); return send(s, env.id, "issues.sources.result", { type: "issues.sources.result", ...(await issues.sources()) });
+      case "issues.linear.disconnect": issues.disconnectLinear(); return send(s, env.id, "issues.sources.result", { type: "issues.sources.result", ...(await issues.sources()) });
+      case "issues.links": return send(s, env.id, "issues.links.result", { type: "issues.links.result", links: issues.linksList() });
+      case "issues.start": {
+        const r = await issues.start(req);
+        if (!r.ok) return send(s, env.id, "issues.refused", { type: "issues.refused", why: r.why });
+        send(s, env.id, "issues.start.result", { type: "issues.start.result", ...r.value });
+        push("workspace.updated", { workspace: r.value.workspace });
+        return push("issues.links.result", { links: issues.linksList() });
       }
       case "workspace.create": {
         const r = await workspaces.createWorkspace(req.projectId, req.title, req.buddy, req.base, req.local);
