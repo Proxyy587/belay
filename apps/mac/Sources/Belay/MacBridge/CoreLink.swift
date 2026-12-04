@@ -340,6 +340,8 @@ private struct TerminalListData: Decodable { let terminals: [TerminalDTO] }
 private struct TerminalReadData: Decodable { let id: String; let text: String; let exit: Int? }
 private struct TerminalReplayData: Decodable { let id: String; let data: String; let exit: Int? }
 private struct TerminalDataData: Decodable { let id: String; let data: String }
+private struct TerminalOpenedData: Decodable { let id: String; let workspaceId: String }
+private struct TerminalLayoutData: Decodable { let workspaceId: String; let layout: String? }
 
 /// A view that draws one terminal's bytes (TerminalView). CoreLink holds it weakly, so a closed view needs no cleanup.
 @MainActor protocol TerminalSink: AnyObject {
@@ -422,7 +424,14 @@ final class CoreLink: ObservableObject {
     @Published private(set) var activity: [String: [ActivityLine]] = [:]
     @Published private(set) var terminals: [TerminalDTO] = []
     @Published private(set) var terminalText: [String: String] = [:]
+    /// True once belayd has answered a terminal list, so "no shells" can be told from "not asked yet".
+    @Published private(set) var terminalsListed = false
+    /// A shell you asked for is open (`terminal.opened`): the terminals view places it in the arrangement. The arrangement a workspace had comes back
+    /// through `onTerminalLayout` (nil: none saved).
+    var onTerminalOpened: ((_ workspace: String, _ id: String) -> Void)?
+    var onTerminalLayout: ((_ workspace: String, _ layout: String?) -> Void)?
     private var terminalSinks: [String: WeakSink] = [:]
+    private var closedTerminals: Set<String> = []
     @Published private(set) var browserViews: [String: BrowserViewDTO] = [:]
     /// Per thread: the "/" menu, the last "@" search, the sessions kept, and how full the context is.
     @Published private(set) var slashCommands: [String: [SlashCommandDTO]] = [:]
@@ -686,13 +695,15 @@ final class CoreLink: ObservableObject {
     func setToolReach(_ reach: String, on: Bool) { toolReaches[reach] = on; request("tools.config.set", ["reach": reach, "on": on]) }
     func loadTerminals() { request("terminal.list") }
     func readTerminal(_ id: String) { request("terminal.read", ["id": id, "lines": 60]) }
-    func openTerminal(_ thread: String) { request("terminal.open", ["workspaceId": thread, "name": "shell"]); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.loadTerminals() } }
+    func openTerminal(_ thread: String) { request("terminal.open", ["workspaceId": thread, "name": "shell"]) }
     /// Watch one terminal: the core answers with `terminal.replay` (what the shell has shown so far), then pushes `terminal.data`.
     func attachTerminal(_ id: String, sink: TerminalSink) { terminalSinks[id] = WeakSink(sink); request("terminal.attach", ["id": id]) }
     func detachTerminal(_ id: String) { terminalSinks[id] = nil; request("terminal.detach", ["id": id]) }
     func resizeTerminal(_ id: String, cols: Int, rows: Int) { request("terminal.resize", ["id": id, "cols": cols, "rows": rows]) }
     func writeTerminal(_ id: String, _ data: String) { request("terminal.write", ["id": id, "data": data]) }
-    func closeTerminal(_ id: String) { request("terminal.close", ["id": id]); terminals.removeAll { $0.id == id } }
+    func closeTerminal(_ id: String) { closedTerminals.insert(id); request("terminal.close", ["id": id]); terminals.removeAll { $0.id == id } }
+    func loadTerminalLayout(_ workspace: String) { request("terminal.layout.get", ["workspaceId": workspace]) }
+    func saveTerminalLayout(_ workspace: String, _ layout: String) { request("terminal.layout.set", ["workspaceId": workspace, "layout": layout]) }
     func loadBrowser(_ thread: String) { request("browser.view", ["workspaceId": thread]) }
     /// End one thread's Mac lease, or every lease (nil).
     func takeBackMac(_ thread: String?) {
@@ -806,8 +817,17 @@ final class CoreLink: ObservableObject {
             }
         case "terminal.list.result":
             if let r = try? dec.decode(Reply<TerminalListData>.self, from: data) {
-                terminals = r.data.terminals
+                let live = r.data.terminals.filter { !closedTerminals.contains($0.id) }
+                if live != terminals { terminals = live }   // an unchanged list redraws nothing
+                terminalsListed = true
             }
+        case "terminal.opened":
+            if let r = try? dec.decode(Reply<TerminalOpenedData>.self, from: data) {
+                if !terminals.contains(where: { $0.id == r.data.id }) { terminals.append(TerminalDTO(id: r.data.id, workspaceId: r.data.workspaceId, name: "shell", cwd: "", exit: nil)) }
+                onTerminalOpened?(r.data.workspaceId, r.data.id)
+            }
+        case "terminal.layout.result":
+            if let r = try? dec.decode(Reply<TerminalLayoutData>.self, from: data) { onTerminalLayout?(r.data.workspaceId, r.data.layout) }
         case "terminal.read.result":
             if let r = try? dec.decode(Reply<TerminalReadData>.self, from: data) { terminalText[r.data.id] = r.data.text }
         case "terminal.replay":

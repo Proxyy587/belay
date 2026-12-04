@@ -113,6 +113,10 @@ export const AgentRequest = z.discriminatedUnion("type", [
   /** A shell you open yourself in a thread's folder (no card: you are the one typing), and keys you send to one. */
   z.object({ type: z.literal("terminal.open"), workspaceId: ThreadKey, name: z.string().max(40).optional() }),
   z.object({ type: z.literal("terminal.write"), id: z.string().max(12), data: z.string().max(4000) }),
+  /** How a workspace's terminals are arranged (tabs and splits). The shell draws it and sends it back as an opaque string; belayd only remembers it
+   *  per workspace, so the arrangement is there after a restart. `terminal.open` answers with `terminal.opened`, so the view can place the new shell. */
+  z.object({ type: z.literal("terminal.layout.get"), workspaceId: ThreadKey }),
+  z.object({ type: z.literal("terminal.layout.set"), workspaceId: ThreadKey, layout: z.string().max(20_000) }),
   /** A real terminal view: `attach` sends what the shell has shown so far (`terminal.replay`), then every byte as it comes (`terminal.data`)
    *  until `detach` or the connection closes. `resize` tells the shell the view's size in characters. */
   z.object({ type: z.literal("terminal.attach"), id: z.string().max(12) }),
@@ -142,6 +146,8 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("terminal.read.result"), id: z.string(), text: z.string().max(100_000), exit: z.number().int().nullable() }),
   z.object({ type: z.literal("terminal.replay"), id: z.string(), data: z.string().max(300_000), exit: z.number().int().nullable() }),
   z.object({ type: z.literal("terminal.data"), id: z.string(), data: z.string().max(300_000) }),
+  z.object({ type: z.literal("terminal.opened"), id: z.string(), workspaceId: z.string() }),
+  z.object({ type: z.literal("terminal.layout.result"), workspaceId: z.string(), layout: z.string().max(20_000).nullable() }),
   z.object({ type: z.literal("browser.view.result"), workspaceId: z.string(), url: z.string().max(2000).nullable(), title: z.string().max(300).nullable(), png: z.string().nullable() }),
   /** Something an agent's tool did that is worth a line in the activity feed (a terminal opened, a helper started, a commit). */
   z.object({ type: z.literal("tools.activity"), workspaceId: z.string(), kind: ToolReach, title: z.string().max(300), detail: z.string().max(500).nullable() }),

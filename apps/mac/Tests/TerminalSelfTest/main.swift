@@ -229,5 +229,37 @@ check(TerminalInput.mouse(.drag, button: 0, col: 1, row: 1, mods: [], mode: .pre
 check(TerminalInput.mouse(.press, button: 0, col: 0, row: 0, mods: [], mode: .press, sgr: false) == "\(E)[M !!", "mouse: legacy press")
 check(TerminalInput.mouse(.press, button: 0, col: 0, row: 0, mods: [], mode: .off, sgr: true) == nil, "mouse: nothing when reporting is off")
 
+// Layout: tabs and splits (B-051)
+do {
+    var l = TermLayout()
+    l.addTab("t1")
+    check(l.tabs.count == 1 && l.focusedLeaf == "t1", "layout: a first shell makes one tab with focus")
+    l.split(axis: .columns, new: "t2")
+    check(l.activeTab?.root.leaves == ["t1", "t2"] && l.focusedLeaf == "t2", "layout: a split keeps the old shell first and focuses the new one")
+    l.split("t1", axis: .rows, new: "t3")
+    check(l.activeTab?.root.leaves == ["t1", "t3", "t2"], "layout: any pane can be split")
+    l.addTab("t4")
+    check(l.tabs.count == 2 && l.focusedLeaf == "t4", "layout: a new tab is shown at once")
+    l.step(tabs: 1); check(l.focusedLeaf == "t2" || l.activeTab?.root.contains("t1") == true, "layout: tabs step and wrap")
+    l.step(panes: 1)
+    check(l.focusedLeaf != nil, "layout: panes step")
+    let first = l.tabs[0].id
+    l.setRatio(0.3, tab: first, path: [])
+    if case .split(_, let r, _, _) = l.tabs[0].root { check(r == 0.3, "layout: drag sets the ratio") } else { check(false, "layout: split expected") }
+    l.setRatio(0.01, tab: first, path: [])
+    if case .split(_, let r, _, _) = l.tabs[0].root { check(r == 0.15, "layout: the ratio keeps both panes usable") } else { check(false, "layout: split expected") }
+    l.remove("t3")
+    check(l.tabs[0].root.leaves == ["t1", "t2"], "layout: closing a pane gives its space to the sibling")
+    l.remove("t4")
+    check(l.tabs.count == 1, "layout: closing the last pane of a tab closes the tab")
+    let back = TermLayout.decode(l.encoded())
+    check(back == l, "layout: survives encoding")
+    check(TermLayout.decode("nonsense") == nil && TermLayout.decode(nil) == nil, "layout: damaged text is not a layout")
+    l.reconcile(live: ["t2", "t9"])
+    check(l.allLeaves.sorted() == ["t2", "t9"] && l.tabs.count == 2, "layout: shells that are gone leave, shells nobody placed get a tab")
+    l.reconcile(live: [])
+    check(l.tabs.isEmpty && l.activeTab == nil, "layout: nothing running, nothing shown")
+}
+
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")
 exit(failures == 0 ? 0 : 1)

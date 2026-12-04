@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (terminal splits and tabs, B-051)
+- **A Terminal tab in the workspace panel** with tabs and split panes. New terminal ⌘T, split to the right ⌘D, split below ⇧⌘D, close the pane ⌘W, step tabs ⇧⌘[ and ⇧⌘], step panes ⌥⌘← and ⌥⌘→ (they work while a terminal has the keyboard, so nothing is taken from the rest of the app). Drag the line between panes to resize. The focused pane is bright, the others a little dimmer; no pane titles. Up to six shells per workspace (the existing limit).
+- **Remembered.** belayd keeps each workspace's arrangement (`terminal.layout.get/set`; the shell app draws it and belayd stores it as an opaque string, so no layout logic moved into the core) and the shells stay in the PTY daemon, so quitting Belay and opening it again brings back the same tabs, splits and output. Shells an agent opens get a tab of their own; shells that ended or were closed leave the arrangement.
+- **Activity tab** lists the workspace's shells as rows that open the Terminal tab (a shell has one view, not two). The panel widens to 520 pt when you open the Terminal tab.
+- Protocol: `terminal.layout.get/set`, `terminal.layout.result`, and `terminal.opened` (the answer to `terminal.open`, with the new shell's id). Tests: `layouts.test.ts`, a socket round trip, and layout rules in `apps/mac/scripts/terminal-selftest.sh`.
+- Fixed: a terminal inside a split drew over, or under, its neighbours (the dirty rectangle was the whole container's); it now draws only inside itself.
+- No timers and no animation at rest: the view draws when bytes arrive; while the tab is open it asks belayd for the list of shells every 3 s, and an unchanged list redraws nothing.
+
 ### Added (parity plan)
 - **Paradev parity and launch checklist** (`docs/paradev-parity.md`): section-by-section gap list against Paradev, where Belay is ahead, what makes the harness better than the terminal, and what remains before launch in every stream. New tickets B-050 to B-059 in `docs/STATE.md`.
 

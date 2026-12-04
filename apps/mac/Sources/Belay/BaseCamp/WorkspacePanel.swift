@@ -3,7 +3,7 @@ import SwiftUI
 // The side of a workspace (Paradev's right sidebar, T3's environment card): where it lives, how to open it, its branch,
 // a commit box, its changes with real diffs, and the lineage of buddies this one made. Git runs in belayd; this reads and asks.
 
-enum EnvTab: Hashable { case overview, changes, activity }
+enum EnvTab: Hashable { case overview, changes, activity, terminal }
 
 struct EnvironmentPanel: View {
     @ObservedObject var store: BuddyStore
@@ -22,14 +22,18 @@ struct EnvironmentPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity")], selection: $tab)
+                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity"), (.terminal, "Terminal")], selection: $tab, pad: 9)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12).frame(height: 44)
             switch tab {
             case .overview: overview
             case .changes: ChangesPanel(work: work, workspace: workspace)
-            case .activity: ActivityPanel(store: store, work: work, workspace: workspace, openWorkspace: openWorkspace)
+            case .activity: ActivityPanel(store: store, work: work, workspace: workspace, openWorkspace: openWorkspace, showTerminal: { id in
+                tab = .terminal
+                if let id { TerminalSpaces.shared.space(workspace.id).reveal(id) }
+            })
+            case .terminal: TerminalSpaceView(workspace: workspace.id)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
