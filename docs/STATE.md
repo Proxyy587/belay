@@ -60,6 +60,16 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 | B-044 | Rooms: several buddies share a thread; routing, typed handoffs with loop protection, approval cards in the room, mute/remove | – | M | B-035 | Message routes to the addressed buddy; handoff limits hold; Rooms in Base camp | **done** (2026-12-02, `feat/rooms-notes-connectors`) |
 | B-045 | Notes: per-buddy notes, Notes tab, prompt injection within a budget, `remember` card the user accepts | – | M | B-035 | Notes are editable and in the prompt; nothing is saved without the user | **done** (2026-12-02) |
 | B-046 | Connectors: MCP server registry, per-buddy switches, probe, templates, ask-first and untrusted | – | M | B-035 | A fake stdio server is probed; connector tools ask first; secrets never returned | **done** (2026-12-02) |
+| B-050 | Project page and scripts: icon, base branch, default agent, setup/run/teardown scripts, branch prefix | PX | M | – | A new workspace runs the project's setup script; settings persist | todo |
+| B-051 | Terminal splits and tabs in a workspace | PX | M | B-013 | Two terminals side by side survive a restart | todo |
+| B-052 | Codex adapter in chat mode (RPC), approvals as cards | PX | L | B-035 | Real Codex answers in a workspace; a card comes before a write | todo |
+| B-053 | `belay` CLI for users and outside agents (workspaces, agents, wait until settled or blocked) | PX | M | B-035 | An outside agent starts a workspace and waits for it | todo |
+| B-054 | Pull requests page: list, checks status, open one into review | PX | M | B-023 | Your open PRs show with checks; one opens in review | todo |
+| B-055 | Issue sources (Linear, GitHub) and start a workspace from an issue | PX | M | B-046 | An issue becomes a workspace with its text as the prompt | todo |
+| B-056 | Provider triggers for automations (GitHub review request, Slack, Linear, Sentry) | PX | M | B-043 | A review request starts a run | todo |
+| B-057 | Skills and plugin manager: browse, install, per-agent toggle, diff before editing agent config | PX | L | B-016 | Install a skill, see the diff, remove it cleanly | todo |
+| B-058 | Pages: agent-made HTML docs saved in a workspace and opened in the app (share link later) | PX | M | B-035 | An agent publishes a page and it opens in Belay | todo |
+| B-059 | In-app browser pane and dev-port detection per workspace | PX | L | B-025 | A running dev server appears and opens in the pane | todo |
 | B-001 | Custom dropdown component (`BCDropdown`, menu host, replaces the macOS menu in Settings, composer, pickers, Open in) | FE | M | – | No `Menu`/`Picker(.menu)` left in Base camp or Settings; opens under the control, flips above near the bottom, Esc and outside click close; VoiceOver reads options | **done** (2026-11-30) |
 | B-002 | New Settings: side-panel sections (General, Notch, Widgets, Appearance, Buddies and agents, Workspaces, Privacy, Keyboard, About) with custom controls | FE | L | B-001 | Every existing option reachable; each setting changes something real; no dead toggles; no native tab bar | **done** (2026-11-30) |
 | B-003 | Title bar alignment: list toggle in line with the window buttons, safe-area fix, taller unified title bar | FE | S | – | Toggle and tabs centred with the traffic lights at 1000 pt and 1500 pt wide | **done** (2026-11-30) |
