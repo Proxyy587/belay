@@ -10,6 +10,8 @@ struct ActivityPanel: View {
     @ObservedObject private var core = CoreLink.shared
     let workspace: WorkspaceEntry
     var openWorkspace: (String) -> Void
+    /// Switch to the Terminal tab, on one shell or (nil) as it is.
+    var showTerminal: (String?) -> Void = { _ in }
 
     private var helpers: [WorkspaceEntry] { work.workspaces.filter { $0.parent == workspace.id && !$0.archived } }
     private var mine: [TerminalDTO] { core.terminals.filter { $0.workspaceId == workspace.id } }
@@ -26,10 +28,10 @@ struct ActivityPanel: View {
                 HStack {
                     Text("TERMINALS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
                     Spacer(minLength: 0)
-                    BCIconButton(symbol: "plus", label: "New terminal in this folder", size: 24) { core.openTerminal(workspace.id) }
+                    BCIconButton(symbol: "arrow.up.forward", label: "Open the Terminal tab", size: 24) { showTerminal(nil) }
                 }
                 if mine.isEmpty { Text("Shells keep running if you quit Belay, and come back when you open it again.").font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
-                ForEach(mine) { TerminalCard(terminal: $0) }
+                ForEach(mine) { t in TerminalRow(terminal: t) { showTerminal(t.id) } }
                 if let b = browser { BrowserCard(view: b) { core.loadBrowser(workspace.id) } }
                 if !lines.isEmpty { feed }
                 if helpers.isEmpty && rules.isEmpty && mine.isEmpty && browser == nil && lines.isEmpty { empty }
@@ -121,27 +123,24 @@ struct ActivityPanel: View {
     }
 }
 
-private struct TerminalCard: View {
+/// One shell, as a row. The shell itself is in the Terminal tab; a row here would otherwise be a second view of the same shell.
+private struct TerminalRow: View {
     let terminal: TerminalDTO
-    @ObservedObject private var core = CoreLink.shared
+    let open: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        Button(action: open) {
             HStack(spacing: 8) {
                 Image(systemName: "terminal").font(.system(size: 12)).foregroundStyle(Tok.ink2)
-                Text(terminal.name).font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
-                if let e = terminal.exit { Text("ended \(e)").font(BC.text(11)).foregroundStyle(Tok.ink3) }
+                Text(terminal.name).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                BCIconButton(symbol: "xmark", label: "Close terminal", size: 22) { core.closeTerminal(terminal.id) }
+                Text(terminal.exit.map { "ended \($0)" } ?? "running").font(BC.text(11)).foregroundStyle(terminal.exit == nil ? Tok.ink3 : Tok.ink3)
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Tok.ink3)
             }
-            .padding(.horizontal, 10).frame(height: 32)
-            // A real terminal: click it and type. Full-screen programs, colours, selection and paste all work.
-            TerminalSurface(id: terminal.id, exit: terminal.exit)
-                .frame(maxWidth: .infinity).frame(height: 300)
+            .padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.card))
         }
-        .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
-        .clipShape(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+        .buttonStyle(.plain).accessibilityLabel("Show terminal \(terminal.name)")
     }
 }
 

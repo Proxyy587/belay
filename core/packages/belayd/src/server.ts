@@ -37,6 +37,7 @@ import { CliService } from "./cli/service";
 import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
 import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
+import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools } from "./tools/browser";
 import { Computer, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
@@ -242,6 +243,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
   const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
   const ptyClient = ptyd ? new PtyClient({ socketPath: join(state, "ptyd.sock"), command: mcpCommand ?? defaultMcpCommand() }) : null;
+  const termLayouts = new LayoutStore(join(state, "terminal-layouts.json"));
   const terminals = new Terminals({ env: deps.env, pty: ptyClient?.spawner() });
   // Shells a previous run left in the daemon come back with their output and keep running.
   if (ptyClient) void ptyClient.list().then((rows) => terminals.adopt(rows, (tid, on) => ptyClient.pty(tid, on))).catch(() => undefined);
@@ -490,9 +492,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "terminal.open": {
         const cwd = cwdOf(req.workspaceId);
         if (!cwd) return refuse("there is no folder for that conversation");
-        try { terminals.open(req.workspaceId, cwd, req.name ?? "shell"); } catch (e) { return refuse(e instanceof Error ? e.message : "could not open a terminal"); }
-        return send(s, env.id, "pong", { type: "pong" });
+        let t: { id: string };
+        try { t = terminals.open(req.workspaceId, cwd, req.name ?? "shell"); } catch (e) { return refuse(e instanceof Error ? e.message : "could not open a terminal"); }
+        return send(s, env.id, "terminal.opened", { type: "terminal.opened", id: t.id, workspaceId: req.workspaceId });
       }
+      case "terminal.layout.get": return send(s, env.id, "terminal.layout.result", { type: "terminal.layout.result", workspaceId: req.workspaceId, layout: termLayouts.get(req.workspaceId) });
+      case "terminal.layout.set": termLayouts.set(req.workspaceId, req.layout); return send(s, env.id, "pong", { type: "pong" });
       case "terminal.attach": {
         const t = terminals.get(req.id);
         if (!t) return refuse("that terminal is gone");

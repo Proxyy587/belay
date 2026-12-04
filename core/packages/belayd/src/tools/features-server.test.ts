@@ -179,3 +179,13 @@ test("connectors over the socket: add with a secret, probe lists tools, switch o
 
 
 async function until(cond: () => boolean, ms = 3000) { const t = Date.now(); while (!cond()) { if (Date.now() - t > ms) throw new Error("timed out"); await new Promise((r) => setTimeout(r, 5)); } }
+
+test("a workspace's terminal layout is kept by belayd and comes back on request", async () => {
+  const c = await connect();
+  c.ask("terminal.layout.get", { workspaceId: "ws-layout" });
+  await c.until((m) => m.type === "terminal.layout.result" && m.data.layout === null);
+  c.ask("terminal.layout.set", { workspaceId: "ws-layout", layout: '{"tabs":[]}' });
+  c.ask("terminal.layout.get", { workspaceId: "ws-layout" });
+  await c.until((m) => m.type === "terminal.layout.result" && m.data.layout === '{"tabs":[]}');
+  c.close();
+});

@@ -139,13 +139,14 @@ nonisolated func bcSentence(_ s: String) -> String { s.prefix(1).uppercased() + 
 struct BCSegmented<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
+    var pad: CGFloat = 12
     var body: some View {
         HStack(spacing: 2) {
             ForEach(items, id: \.0) { item in
                 let on = item.0 == selection
                 Button { withAnimation(Tok.hover) { selection = item.0 } } label: {
                     Text(item.1).font(BC.text(12, .medium)).foregroundStyle(on ? Tok.ink : Tok.ink2)
-                        .padding(.horizontal, 12).frame(height: 26)
+                        .padding(.horizontal, pad).frame(height: 26)
                         .background(Capsule().fill(on ? BC.selected : .clear)).contentShape(Capsule())
                 }
                 .buttonStyle(.plain).accessibilityLabel(item.1).accessibilityAddTraits(on ? .isSelected : [])

@@ -12,6 +12,11 @@ final class TerminalView: NSView, @preconcurrency NSTextInputClient, NSUserInter
     let emu = TerminalEmulator(cols: 80, rows: 24, scrollback: 2000)
     /// Option sends Escape first (Meta), as shell and editor shortcuts such as Option-b and Option-f expect.
     var optionAsMeta = true
+    /// What the arrangement around this view is asked to do (⌘T, ⌘D, ⇧⌘D, ⌘W, tab and pane stepping), and that this view took focus.
+    var onCommand: ((TerminalCommand) -> Void)?
+    var onFocus: (() -> Void)?
+    /// Shown dimmer when another pane of the same tab has focus.
+    var isDimmed = false { didSet { if isDimmed != oldValue { needsDisplay = true } } }
 
     private let pad: CGFloat = 6
     private var fonts: [UInt8: CTFont] = [:]
@@ -172,8 +177,12 @@ final class TerminalView: NSView, @preconcurrency NSTextInputClient, NSUserInter
 
     // MARK: Drawing
 
-    override func draw(_ dirtyRect: NSRect) {
+    override func draw(_ rect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        // Inside a split the system may hand over the whole container's dirty rectangle: draw only inside this view.
+        ctx.clip(to: bounds)
+        let dirtyRect = rect.intersection(bounds)
+        guard !dirtyRect.isNull, !dirtyRect.isEmpty else { return }
         ctx.setFillColor(color(emu.reverseVideo ? Self.fgDefault : Self.bgDefault))
         ctx.fill(dirtyRect)
         let first = max(0, Int((dirtyRect.minY - pad) / cellH))
@@ -187,6 +196,7 @@ final class TerminalView: NSView, @preconcurrency NSTextInputClient, NSUserInter
             let cursorCol: Int? = (showCursor && r == emu.cy) ? emu.cx : nil
             drawRow(ctx, line, row: r, absolute: base + r, cursorCol: cursorCol, focused: focused)
         }
+        if isDimmed { ctx.setFillColor(CGColor(gray: 0, alpha: 0.28)); ctx.fill(dirtyRect) }
     }
 
     private struct Style: Equatable { var fg: UInt32; var bold: Bool; var italic: Bool; var underline: Bool; var strike: Bool }
@@ -284,7 +294,7 @@ final class TerminalView: NSView, @preconcurrency NSTextInputClient, NSUserInter
 
     // MARK: Keyboard
 
-    override func becomeFirstResponder() -> Bool { needsDisplay = true; if emu.focusReporting { send("\u{1b}[I", snap: false) }; return true }
+    override func becomeFirstResponder() -> Bool { needsDisplay = true; onFocus?(); if emu.focusReporting { send("\u{1b}[I", snap: false) }; return true }
     override func resignFirstResponder() -> Bool { needsDisplay = true; if emu.focusReporting { send("\u{1b}[O", snap: false) }; return true }
 
     private static let specialKeys: [UInt16: TermKey] = [
@@ -325,8 +335,10 @@ final class TerminalView: NSView, @preconcurrency NSTextInputClient, NSUserInter
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard window?.firstResponder === self, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-              let k = event.charactersIgnoringModifiers else { return false }
+        guard window?.firstResponder === self else { return false }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if let cmd = TerminalCommand(flags: flags, key: event.charactersIgnoringModifiers ?? "", keyCode: event.keyCode), let onCommand { onCommand(cmd); return true }
+        guard flags == .command, let k = event.charactersIgnoringModifiers else { return false }
         switch k {
         case "c" where selectedText() != nil: copy(nil); return true
         case "v": paste(nil); return true
@@ -500,6 +512,47 @@ final class TerminalView: NSView, @preconcurrency NSTextInputClient, NSUserInter
         if item.action == #selector(copy(_:)) { return selectedText() != nil }
         return true
     }
+}
+
+/// What the keyboard asks of the arrangement. ⌘T new tab, ⌘D split to the right, ⇧⌘D split below, ⌘W close the pane, ⇧⌘[ and ⇧⌘] step tabs,
+/// ⌥⌘← and ⌥⌘→ step panes. They work while a terminal has focus, so nothing is taken from the rest of the app.
+enum TerminalCommand: Equatable {
+    case newTab, splitRight, splitDown, closePane, nextTab, previousTab, nextPane, previousPane
+
+    init?(flags: NSEvent.ModifierFlags, key: String, keyCode: UInt16) {
+        switch (flags, key.lowercased()) {
+        case (.command, "t"): self = .newTab
+        case (.command, "d"): self = .splitRight
+        case ([.command, .shift], "d"): self = .splitDown
+        case (.command, "w"): self = .closePane
+        case ([.command, .shift], "]"), ([.command, .shift], "}"): self = .nextTab
+        case ([.command, .shift], "["), ([.command, .shift], "{"): self = .previousTab
+        default:
+            guard flags == [.command, .option] else { return nil }
+            switch keyCode { case 124: self = .nextPane; case 123: self = .previousPane; default: return nil }
+        }
+    }
+}
+
+/// Puts an existing TerminalView into SwiftUI. The arrangement keeps the views, so a split or a tab change moves the same view (and its
+/// attach to belayd) instead of making a new one.
+struct TerminalHost: NSViewRepresentable {
+    let view: TerminalView
+    let exit: Int?
+    let dimmed: Bool
+    let takeFocus: Bool
+    let tookFocus: () -> Void
+
+    func makeNSView(context: Context) -> TerminalView { view }
+    func updateNSView(_ v: TerminalView, context: Context) {
+        v.setExit(exit)
+        v.isDimmed = dimmed
+        if takeFocus {
+            tookFocus()
+            DispatchQueue.main.async { if let w = v.window, w.firstResponder !== v { w.makeFirstResponder(v) } }
+        }
+    }
+    static func dismantleNSView(_ v: TerminalView, coordinator: ()) {}
 }
 
 /// The terminal inside a SwiftUI card.

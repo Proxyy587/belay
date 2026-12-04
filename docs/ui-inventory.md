@@ -158,6 +158,7 @@ The place for long work: the notch is for glances. Opened from the notch band (m
 | Conversation | Talk to a buddy about this workspace | Always | | Your lines in a bubble, its lines as text, tool calls as rows; Ask or Task; drafts kept | Empty: one line. No engine runtime yet: the buddy says so | "Conversation: <title>" | built |
 | Lettered answer card (the rope) | Answer what a buddy waits on you for | While a task needs you | | A / B: Allow or Skip, Approve plan or Cancel, I paid or Stop | | the option | built |
 | Lineage line and list | See the buddies this one made and which work | When it made some | | Click opens that buddy | | "<name>, <state>" | built |
+| Terminal tab: tab strip (shell, shell 2, close, new, split right, split below), split panes with draggable lines, ⌘T ⌘D ⇧⌘D ⌘W, "New terminal" when empty | Run shells next to the chat, several at once; they and their layout survive quitting Belay | Workspace panel, Terminal | On | Click, drag a line, keys while a terminal has focus | | | built (B-051) |
 | Environment panel: folder, Open in…, Run your agent here, branch, Commit, Changes | Open the worktree, start your own CLI in it, commit | Workspace tab | On | Finder, Terminal, installed editors, `claude` or `codex` in a Terminal at the worktree | | | built |
 | Changes pane | See what changed, with the diff, and commit | Changes tab | | Expand a file for numbered diff lines; Commit is local, never pushes | No changes: the worktree path | "Diff of <path>" | built |
 | Profile (buddies) | See what a buddy is, is doing, will do | Buddy tab | On | Details, Tasks, Routines with on/off switches; Remove (two presses) | Beepo can't be removed | "Profile of <name>" | built |
@@ -172,7 +173,7 @@ The place for long work: the notch is for glances. Opened from the notch band (m
 | Resize handles | Make the sidebar and side panel the size you like | Between the sidebar and the content; at the side panel's left edge | 264 and 332 pt | Drag; double-click resets; sidebar 200 to 420 pt, side panel 260 to 560 pt, never smaller than the chat; sizes persist (Settings → Home) | Only the title bar moves the window | "Resize panel" | built |
 | Menus (dropdowns) | Pick one of several without the system pop-up | Pickers under the prompt, the Ask/Task switch, Open in…, Settings | | Belay's own floating list drawn by the window root, measured from the trigger; opens up when there is no room below; Esc or a click outside closes | | the chosen row, checked | built |
 
-Not shown on purpose (only real things): push and pull requests (outward, they go through the rope later), a terminal pane, a microphone (voice is phase A5), cloud.
+Not shown on purpose (only real things): push and pull requests (outward, they go through the rope later), a microphone (voice is phase A5), cloud.
 
 ## 2. Information hierarchy
 

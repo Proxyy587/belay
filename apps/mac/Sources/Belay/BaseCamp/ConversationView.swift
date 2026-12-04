@@ -12,7 +12,7 @@ struct WorkspaceScreen: View {
     @ObservedObject private var settings = AppSettings.shared
     @State private var panel = true
     #if DEBUG
-    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : EnvTab.overview   // screenshots
+    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : EnvTab.overview   // screenshots
     #else
     @State private var tab = EnvTab.overview
     #endif
@@ -24,7 +24,7 @@ struct WorkspaceScreen: View {
             GeometryReader { geo in
             // A narrow window keeps the conversation and tucks the side panel away; the button in the header brings it back.
             let room = geo.size.width >= 860
-            let lo: Double = tab == .changes ? 380 : 280
+            let lo: Double = tab == .terminal ? 400 : tab == .changes ? 380 : 280
             let hi = max(lo, min(620, Double(geo.size.width) - 420))
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: w.id,
@@ -45,7 +45,10 @@ struct WorkspaceScreen: View {
             .animation(Tok.open, value: tab)
             .onAppear { work.refreshStatus(id); work.loadDiff(id); if PaletteHandoff.shared.takeChanges(id) { tab = .changes; panel = true } }
             .onReceive(PaletteHandoff.shared.$changesFor) { want in if want == id, PaletteHandoff.shared.takeChanges(id) { withAnimation(Tok.open) { tab = .changes; panel = true } } }
-            .onChange(of: tab) { _, t in if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 } }
+            .onChange(of: tab) { _, t in
+                if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 }
+                if t == .terminal, settings.campPanelWidth < 520 { settings.campPanelWidth = 520 }
+            }
         } else {
             Text("This workspace is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
