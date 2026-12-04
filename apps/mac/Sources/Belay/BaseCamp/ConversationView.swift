@@ -43,7 +43,8 @@ struct WorkspaceScreen: View {
             }
             .animation(Tok.open, value: panel)
             .animation(Tok.open, value: tab)
-            .onAppear { work.refreshStatus(id); work.loadDiff(id) }
+            .onAppear { work.refreshStatus(id); work.loadDiff(id); if PaletteHandoff.shared.takeChanges(id) { tab = .changes; panel = true } }
+            .onReceive(PaletteHandoff.shared.$changesFor) { want in if want == id, PaletteHandoff.shared.takeChanges(id) { withAnimation(Tok.open) { tab = .changes; panel = true } } }
             .onChange(of: tab) { _, t in if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 } }
         } else {
             Text("This workspace is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)

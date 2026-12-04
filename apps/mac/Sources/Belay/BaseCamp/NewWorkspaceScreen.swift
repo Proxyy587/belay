@@ -55,7 +55,8 @@ struct NewWorkspaceScreen: View {
                 Spacer(minLength: 0)
             }
         }
-        .onAppear { focused = true; useProjectAgent() }
+        .onAppear { focused = true; useProjectAgent(); if PaletteHandoff.shared.takeRace() { racing = true } }
+        .onReceive(PaletteHandoff.shared.$race) { r in if r, PaletteHandoff.shared.takeRace() { racing = true } }
         .onChange(of: work.workspaces) { _, list in
             guard let p = pending, let w = list.first(where: { !p.known.contains($0.id) && $0.title == p.title && $0.buddy == p.buddy }) else { return }
             finish(w.id, p.buddy, p.text)

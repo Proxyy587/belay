@@ -77,7 +77,7 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 | B-032 | Notch widgets settings as page chips, a widget tile grid and one inspector | FE | M | B-002 | No repeated per-widget rows; every widget size, page, order and visibility still editable | **done** (2026-11-30) |
 | B-033 | Rename "Base camp" in the UI to "Belay" / "Home" | FE | S | – | No visible "Base camp" string | **done** (2026-11-30) |
 | B-004 | Light theme for Base camp (dusk-like light, follows system or a setting) | FE | M | B-002 | Every Base camp screen legible in light and dark; screenshots of both | todo |
-| B-005 | Command palette (⌘K): jump to a buddy, workspace, setting, or run "new workspace" | FE | M | B-001 | ⌘K opens, fuzzy match, Return acts, Esc closes | todo |
+| B-005 | Command palette (⌘K): jump to a buddy, workspace, setting, or run "new workspace" | FE | M | B-001 | ⌘K opens, fuzzy match, Return acts, Esc closes | **done** (2026-12-04, `feat/command-palette`; real key use UNVERIFIED) |
 | B-006 | Keyboard shortcut editor (Settings → Keyboard): list, rebind, conflict warning | FE | M | B-002 | Rebinding ⌘N persists and works; conflicts are shown | todo |
 | B-007 | Notification sounds and dock badge for "needs you" (chime on finish, badge count) | FE | S | B-002 | A task finishing plays the chosen sound; badge shows the count; both can be turned off | todo |
 | B-008 | Onboarding: first run finds installed AI CLIs, explains hooks, offers a first task | FE | M | – | A new user reaches a first workspace in under 2 minutes; nothing runs unasked | todo |
