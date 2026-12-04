@@ -17,6 +17,12 @@ enum CampTarget: Hashable {
     case settings
     /// The Automations page: a place, not a thing to keep open.
     case automations
+    /// A project's page (icon, base branch, scripts): a place, like Settings.
+    case project(String)
+
+    var isProject: Bool { if case .project = self { true } else { false } }
+    /// Places never get a tab.
+    var isPlace: Bool { self == .new || self == .settings || self == .automations || isProject }
 }
 
 @MainActor
@@ -31,14 +37,14 @@ final class CampNav: ObservableObject {
     @Published var automationId: String?
 
     func open(_ t: CampTarget) {
-        if t != .new, t != .settings, t != .automations, !tabs.contains(t) { tabs.append(t) }
+        if !t.isPlace, !tabs.contains(t) { tabs.append(t) }
         current = t
     }
 
     /// A buddy or workspace that has gone leaves no dead tab behind.
     func prune(keeping exists: (CampTarget) -> Bool) {
         tabs.removeAll { !exists($0) }
-        if current != .new, current != .settings, current != .automations, !exists(current) { current = tabs.last ?? .new }
+        if !current.isPlace, !exists(current) { current = tabs.last ?? .new }
     }
 
     func close(_ t: CampTarget) {
@@ -120,7 +126,8 @@ struct CampView: View {
             work.refresh()
             #if DEBUG
             let a = CommandLine.arguments
-            if let i = a.firstIndex(of: "--open-workspace"), i + 1 < a.count { nav.open(.workspace(a[i + 1])) }
+            if let i = a.firstIndex(of: "--open-project"), i + 1 < a.count { nav.open(.project(a[i + 1])) }
+            else if let i = a.firstIndex(of: "--open-workspace"), i + 1 < a.count { nav.open(.workspace(a[i + 1])) }
             else if let i = a.firstIndex(of: "--buddy"), i + 1 < a.count { nav.open(.buddy(a[i + 1])) }
             else if nav.current == .new, !a.contains("--new-workspace"), !a.contains("--settings"), let first = work.workspaces.first(where: { !$0.archived }) { nav.open(.workspace(first.id)) }
             #endif
@@ -141,6 +148,7 @@ extension CampView {
             case .room(let id): CampExtras.shared.rooms.contains { $0.id == id }
             case .race(let id): CoreLink.shared.race(id) != nil
             case .new, .settings, .automations: true
+            case .project(let id): work.project(id) != nil
             }
         }
     }
@@ -182,6 +190,7 @@ struct TargetScreen: View {
         case .race(let id): RaceScreen(id: id, openChat: openChat)
         case .new: NewWorkspaceScreen(store: store, work: work, nav: nav)
         case .automations: AutomationsScreen(nav: nav, work: work)
+        case .project(let id): ProjectScreen(work: work, nav: nav, id: id)
         }
     }
 }
@@ -274,7 +283,7 @@ struct CampTitleBar: View {
         case .race(let id):
             let r = CoreLink.shared.race(id)
             return (r?.title ?? "Race", .beepo, r?.status == "running" ? Tok.live : nil)
-        case .new, .settings, .automations: return ("New workspace", .beepo, nil)
+        case .new, .settings, .automations, .project: return ("New workspace", .beepo, nil)
         }
     }
 }
@@ -303,7 +312,7 @@ struct CampRail: View {
 
     private func item(_ s: CampSection, _ symbol: String, _ label: String, badge: Bool) -> some View {
         let on = section == s && nav.current != .settings && (s == .automations) == (nav.current == .automations)
-        return Button { withAnimation(Tok.hover) { section = s; if s == .automations { nav.open(.automations) } else if nav.current == .settings || nav.current == .automations { nav.current = nav.tabs.last ?? .new } } } label: {
+        return Button { withAnimation(Tok.hover) { section = s; if s == .automations { nav.open(.automations) } else if nav.current == .settings || nav.current == .automations || nav.current.isProject { nav.current = nav.tabs.last ?? .new } } } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? BC.selected : .clear))

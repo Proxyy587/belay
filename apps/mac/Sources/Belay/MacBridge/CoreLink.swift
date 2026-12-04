@@ -295,12 +295,24 @@ private final class LineSocket: @unchecked Sendable {
 }
 
 /// Workspace shapes, hand-mirrored from core/packages/protocol/src/workspaces.ts until codegen.
+struct ProjectScriptsDTO: Codable { var install = ""; var setup = ""; var run = ""; var teardown = "" }
+struct ProjectSettingsDTO: Codable { var icon = ""; var baseBranch = ""; var agent = ""; var branchPrefix = "belay/"; var scripts = ProjectScriptsDTO() }
+struct RepoConfigDTO: Decodable {
+    let found: Bool
+    let error: String?
+    let scripts: ProjectScriptsDTO
+    let ports: [Int]
+    let hash: String
+    let approved: Bool
+}
 struct ProjectDTO: Decodable {
     let id: String
     let name: String
     let path: String
     let defaultBranch: String
     let branches: [String]
+    let settings: ProjectSettingsDTO?
+    let repo: RepoConfigDTO?
 }
 struct WorkspaceDTO: Decodable {
     let id: String
@@ -601,6 +613,12 @@ final class CoreLink: ObservableObject {
 
     func listWorkspaces() { request("workspace.list") }
     func addProject(path: String) { request("workspace.project.add", ["path": path]) }
+    func saveProjectSettings(_ id: String, _ s: ProjectSettingsEntry) {
+        request("workspace.project.settings", ["id": id, "settings": [
+            "icon": s.icon, "baseBranch": s.baseBranch, "agent": s.agent, "branchPrefix": s.branchPrefix,
+            "scripts": ["install": s.install, "setup": s.setup, "run": s.run, "teardown": s.teardown]]])
+    }
+    func trustProject(_ id: String, hash: String) { request("workspace.project.trust", ["id": id, "hash": hash]) }
     func createWorkspace(project: String, title: String, buddy: String, base: String?, local: Bool = false) {
         var d: [String: Any] = ["projectId": project, "title": title, "buddy": buddy, "local": local]
         if let base { d["base"] = base }
@@ -891,10 +909,10 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { refusal = r.data.why }
         case "workspace.list.result":
             if let r = try? dec.decode(Reply<WorkspaceListData>.self, from: data) {
-                workspaceState = WorkspaceState(projects: r.data.projects.map { ProjectEntry(id: $0.id, name: $0.name, path: $0.path, defaultBranch: $0.defaultBranch, branches: $0.branches) },
+                workspaceState = WorkspaceState(projects: r.data.projects.map(Self.entry),
                                                 workspaces: r.data.workspaces.map(Self.entry))
             }
-        case "workspace.project.add.result", "workspace.create.result", "workspace.archive.result", "workspace.updated", "workspace.project.remove.result":
+        case "workspace.project.add.result", "workspace.create.result", "workspace.archive.result", "workspace.updated", "workspace.project.remove.result", "workspace.project.settings.result", "workspace.project.trust.result":
             request("workspace.list")
             if head.type == "workspace.create.result", let r = try? dec.decode(Reply<WorkspaceOneData>.self, from: data) { request("workspace.status", ["id": r.data.workspace.id]) }
         case "workspace.status.result":
@@ -979,6 +997,19 @@ final class CoreLink: ObservableObject {
             onOther?(head.type, data)
         }
         inFlight.removeValue(forKey: head.id)?(line)
+    }
+
+    private static func entry(_ p: ProjectDTO) -> ProjectEntry {
+        var e = ProjectEntry(id: p.id, name: p.name, path: p.path, defaultBranch: p.defaultBranch, branches: p.branches)
+        if let s = p.settings {
+            e.settings = ProjectSettingsEntry(icon: s.icon, baseBranch: s.baseBranch, agent: s.agent, branchPrefix: s.branchPrefix,
+                                              install: s.scripts.install, setup: s.scripts.setup, run: s.scripts.run, teardown: s.scripts.teardown)
+        }
+        if let r = p.repo {
+            e.repo = RepoConfigEntry(found: r.found, error: r.error, install: r.scripts.install, setup: r.scripts.setup, run: r.scripts.run,
+                                     teardown: r.scripts.teardown, ports: r.ports, hash: r.hash, approved: r.approved)
+        }
+        return e
     }
 
     private static func entry(_ w: WorkspaceDTO) -> WorkspaceEntry {

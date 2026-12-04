@@ -23,6 +23,11 @@ struct NewWorkspaceScreen: View {
 
     private var project: ProjectEntry? { projectId.flatMap { work.project($0) } ?? work.projects.first }
     private var buddy: BuddyEntry? { buddyId.flatMap { store.buddy($0) } ?? store.buddies.first { $0.id != "beepo" } ?? store.buddies.first }
+    /// A project's default agent (its page) becomes the box's agent while that project is chosen, if that agent can chat now.
+    private func useProjectAgent() {
+        guard let a = project?.settings.agent, !a.isEmpty, prefs.choice(a) != nil, prefs.defaultAgent != a else { return }
+        prefs.setDefaultAgent(a)
+    }
     private var pick: AgentPick? { AgentPrefs.shared.resolved(thread: nil) }
     /// "Describe a task for Claude Code": the line names who will do it.
     private var placeholder: String {
@@ -50,7 +55,7 @@ struct NewWorkspaceScreen: View {
                 Spacer(minLength: 0)
             }
         }
-        .onAppear { focused = true }
+        .onAppear { focused = true; useProjectAgent() }
         .onChange(of: work.workspaces) { _, list in
             guard let p = pending, let w = list.first(where: { !p.known.contains($0.id) && $0.title == p.title && $0.buddy == p.buddy }) else { return }
             finish(w.id, p.buddy, p.text)
@@ -104,7 +109,7 @@ struct NewWorkspaceScreen: View {
         HStack(spacing: 8) {
             BCPill(symbol: "folder", title: project?.name ?? "Project",
                    items: work.projects.map { BCMenuItem(id: $0.id, title: $0.name, symbol: "folder", checked: $0.id == project?.id) } + [.line, BCMenuItem(id: "__add", title: "Add a project…", symbol: "plus")]) { id in
-                if id == "__add" { chooseFolder() } else { projectId = id; base = nil }
+                if id == "__add" { chooseFolder() } else { projectId = id; base = nil; useProjectAgent() }
             }
             if !racing {
             BCPill(symbol: local ? "folder" : "arrow.triangle.branch", title: local ? "Local" : "Worktree",
@@ -113,8 +118,8 @@ struct NewWorkspaceScreen: View {
             .help(local ? "The agent works in your project folder itself, on its current branch" : "Each workspace gets its own git worktree and branch, so buddies never touch each other's files")
             }
             if !local || racing {
-                BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: base ?? project?.defaultBranch ?? "main",
-                       items: (project?.branches ?? ["main"]).map { BCMenuItem(id: $0, title: $0, checked: $0 == (base ?? project?.defaultBranch)) }) { base = $0 }
+                BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: base ?? project?.startBranch ?? "main",
+                       items: (project?.branches ?? ["main"]).map { BCMenuItem(id: $0, title: $0, checked: $0 == (base ?? project?.startBranch)) }) { base = $0 }
                 .help("The branch it starts from")
             }
             Spacer(minLength: 0)

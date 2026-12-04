@@ -141,7 +141,8 @@ struct CampSidebar: View {
         }
         ForEach(work.projects) { p in
             let mine = live.filter { $0.projectId == p.id }
-            if !mine.isEmpty { group(p.name, mine) }
+            // Every project gets its header, even with nothing live in it: the header opens the project's page.
+            if q.isEmpty || !mine.isEmpty { projectGroup(p, mine) }
         }
         if !settled.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
@@ -162,9 +163,9 @@ struct CampSidebar: View {
     /// "2 working of 6", against the limit set in Settings → Agents.
     private func runningSummary(_ n: Int) -> String { n == 0 ? "none working" : "\(n) working of \(AppSettings.shared.agentLimit)" }
 
-    private func group(_ title: String, _ items: [WorkspaceEntry]) -> some View {
+    private func projectGroup(_ p: ProjectEntry, _ items: [WorkspaceEntry]) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            label(title, count: items.count)
+            ProjectHeader(project: p, count: items.count, selected: nav.current == .project(p.id)) { withAnimation(Tok.hover) { nav.open(.project(p.id)) } }
             ForEach(items) { row($0) }
         }
     }
@@ -241,6 +242,35 @@ struct CampSidebar: View {
                 }
             }
         }
+    }
+}
+
+/// A project's header in the list: its mark, its name, how many are live. Pressing it opens the project's page.
+private struct ProjectHeader: View {
+    let project: ProjectEntry
+    let count: Int
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                ProjectMark(project: project, size: 20)
+                Text(project.name).font(BC.text(12, .medium)).foregroundStyle(selected ? Tok.ink : Tok.ink2).lineLimit(1).truncationMode(.tail)
+                if count > 0 { Text("\(count)").font(BC.text(12)).foregroundStyle(Tok.ink3) }
+                Spacer(minLength: 0)
+                Image(systemName: "slider.horizontal.3").font(.system(size: 11)).foregroundStyle(Tok.ink3).opacity(hover || selected ? 1 : 0)
+            }
+            .padding(.horizontal, 8).frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Tok.hover) { hover = h } }
+        .help("\(project.name): settings and scripts")
+        .accessibilityLabel("\(project.name), project settings")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
