@@ -90,3 +90,46 @@ export const GitFlowEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.review.result"), id: z.string(), comments: z.array(ReviewComment) }),
   z.object({ type: z.literal("workspace.review.sent"), id: z.string(), count: z.number().int() }),
 ]);
+
+// ---- Pull requests page (B-054): your open PRs and the ones waiting on you, across your projects, through the user's own `gh`.
+
+/** One open pull request. `workspaceId` is set when a Belay workspace made it (or was opened to review it). */
+export const PrListItem = z.object({
+  projectId: z.string().max(64),
+  projectName: z.string().max(200),
+  /** owner/name on GitHub */
+  repo: z.string().max(200),
+  number: z.number().int(),
+  url: z.string().max(1000),
+  title: z.string().max(400),
+  author: z.string().max(100),
+  headBranch: z.string().max(300),
+  baseBranch: z.string().max(300),
+  draft: z.boolean(),
+  review: z.enum(["approved", "changes-requested", "review-required", "none"]),
+  mergeable: z.enum(["yes", "no", "unknown"]),
+  checks: z.array(PrCheck).max(100),
+  checksState: z.enum(["pass", "fail", "pending", "none"]),
+  updatedAt: z.string().max(40),
+  /** You opened it. */
+  mine: z.boolean(),
+  /** GitHub asked you to review it. */
+  reviewRequested: z.boolean(),
+  workspaceId: z.string().nullable(),
+});
+export type PrListItem = z.infer<typeof PrListItem>;
+
+/** Why the list is empty or partial, in one word the shell turns into one line and one action. */
+export const PrListProblem = z.enum(["none", "no-gh", "signed-out", "offline", "no-projects", "no-github-projects", "failed"]);
+export type PrListProblem = z.infer<typeof PrListProblem>;
+
+export const PullsRequest = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("pr.list") }),
+  /** Open a pull request into review: the workspace that already has it, or a new one made from it (read-only fetch). */
+  z.object({ type: z.literal("pr.review.open"), projectId: z.string().max(64), number: z.number().int().min(1).max(10_000_000) }),
+]);
+
+export const PullsEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("pr.list.result"), items: z.array(PrListItem).max(300), problem: PrListProblem, note: z.string().max(400).nullable(), at: z.string() }),
+  z.object({ type: z.literal("pr.review.open.result"), projectId: z.string(), number: z.number().int(), workspaceId: z.string(), created: z.boolean() }),
+]);

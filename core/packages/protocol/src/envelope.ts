@@ -10,7 +10,7 @@ import { NotesReply, NotesRequest } from "./notes";
 import { ConnectorReply, ConnectorRequest } from "./connectors";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
-import { GitFlowEvent, GitFlowRequest } from "./gitflow";
+import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest } from "./gitflow";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 import { SessionEvent, SessionRequest } from "./sessions";
 
@@ -36,6 +36,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...WorkspaceRequest.options,
   ...RaceRequest.options,
   ...GitFlowRequest.options,
+  ...PullsRequest.options,
   ...SessionRequest.options,
 ]);
 
@@ -61,6 +62,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...WorkspaceEvent.options,
   ...RaceEvent.options,
   ...GitFlowEvent.options,
+  ...PullsEvent.options,
   ...SessionEvent.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

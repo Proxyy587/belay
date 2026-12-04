@@ -198,6 +198,54 @@ export class Workspaces {
     });
   }
 
+  /**
+   * Open someone's pull request as a workspace you can review. Reads from the remote only: it fetches the PR's head into
+   * refs/belay/pr/N and the base branch, makes a worktree on `belay/pr-N`, then moves HEAD back to the merge base while keeping
+   * the PR's files, so the Changes tab shows the whole PR as a diff and review comments work as they do on your own work.
+   * Nothing is sent anywhere. (Fetching writes a ref inside the project's .git.)
+   */
+  createFromPull(projectId: string, remote: string, number: number, baseRef: string, title: string): Promise<Result<Workspace>> {
+    return this.serial(async () => {
+      const project = this.projects.find((p) => p.id === projectId);
+      if (!project) return no("no such project");
+      if (!Number.isInteger(number) || number < 1) return no("that is not a pull request number");
+      if (!validRef(baseRef) || !/^[A-Za-z0-9._-]+$/.test(remote) || remote.startsWith("-")) return no("that branch or remote name is not allowed");
+      const repo = project.path;
+      if (!existsSync(repo)) return no("the project folder is missing");
+      const f1 = await this.run(["fetch", "--no-tags", "--", remote, `+refs/pull/${number}/head:refs/belay/pr/${number}`], repo, 60_000);
+      if (f1.code !== 0) return no(firstLine(f1.stderr));
+      const f2 = await this.run(["fetch", "--no-tags", "--", remote, baseRef], repo, 60_000);
+      if (f2.code !== 0) return no(firstLine(f2.stderr));
+      const baseSha = (await this.git(["rev-parse", "FETCH_HEAD"], repo)).stdout.trim();
+      const mb = await this.git(["merge-base", `refs/belay/pr/${number}`, baseSha], repo);
+      if (mb.code !== 0 || !mb.stdout.trim()) return no("could not find where this pull request branches off");
+      await this.git(["worktree", "prune"], repo);
+      let leaf = `pr-${number}`;
+      const inUse = async (l: string) => (await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/belay/${l}`], repo)).code === 0 || existsSync(join(this.root, projectId, `belay-${l}`));
+      while (await inUse(leaf)) leaf = `pr-${number}-${randomAlnum(4)}`;
+      const branch = `belay/${leaf}`;
+      const path = join(this.root, projectId, `belay-${leaf}`);
+      mkdirSync(join(this.root, projectId), { recursive: true, mode: 0o700 });
+      const add = await this.git(["worktree", "add", "-b", branch, "--", path, `refs/belay/pr/${number}`], repo);
+      if (add.code !== 0) return no(firstLine(add.stderr));
+      const soft = await this.git(["reset", "--soft", mb.stdout.trim()], path);
+      if (soft.code !== 0) {
+        await this.git(["worktree", "remove", "--force", "--", path], repo);
+        await this.git(["branch", "-D", "--", branch], repo);
+        return no(firstLine(soft.stderr));
+      }
+      let id = `ws-${randomAlnum(6)}`;
+      while (this.workspaces.some((w) => w.id === id)) id = `ws-${randomAlnum(6)}`;
+      let real = path;
+      try { real = realpathSync(path); } catch { /* keep */ }
+      const ws: Workspace = { id, projectId, title: `Review #${number}: ${title}`.slice(0, 200), branch, base: baseRef, path: real, buddy: "", createdAt: new Date().toISOString(), archived: false, local: false };
+      this.workspaces.push(ws);
+      project.branches = await this.branches(repo);
+      this.save();
+      return ok(ws);
+    });
+  }
+
   private emptyDir(p: string): boolean { try { return readdirSync(p).length === 0; } catch { return false; } }
 
   /** The workspace if it can be worked on (exists, not archived, folder present). */
