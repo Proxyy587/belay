@@ -8,3 +8,6 @@ mkdir -p build
 (cd ../../core && bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null 2>&1)
 (cd ../../core && bun build --compile packages/belayd/src/main.ts --outfile "$OLDPWD/build/belayd")
 echo "Built $(pwd)/build/belayd"
+# The `belay` command line tool (docs/cli.md): its own small program, so a terminal never starts the daemon.
+(cd ../../core && bun build --compile packages/belayd/src/cli/main.ts --outfile "$OLDPWD/build/belay")
+echo "Built $(pwd)/build/belay"

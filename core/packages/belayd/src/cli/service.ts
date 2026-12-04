@@ -1,0 +1,143 @@
+// What the `belay` command may ask of belayd (docs/cli.md, ADR 0037). Reads are answered at once from real state. Every change
+// (create, archive, send) raises a card and goes ahead only on a person's "Allow": the same gate an agent's tool meets (ADR 0005).
+// Nothing here answers a card, auto-allows, or reads credentials; replies carry no message text, tokens or environment.
+import type { AgentId, CliOutcome, CliWorkspace, EngineRow, Workspace } from "@belay/protocol";
+import type { AgentManager } from "../agents/manager";
+import type { Result, Workspaces } from "../workspaces/service";
+
+export type Refusal = { code: "denied" | "invalid" | "missing" | "busy"; why: string };
+type Out<T> = { ok: true; value: T } | ({ ok: false } & Refusal);
+const bad = (code: Refusal["code"], why: string): Out<never> => ({ ok: false, code, why });
+
+export interface CliDeps {
+  workspaces: Workspaces;
+  agents: AgentManager;
+  engines(): Promise<EngineRow[]>;
+  /** Archive with the server's side effects (terminals, browser tab, lease). */
+  archive(id: string, removeWorktree: boolean): Promise<Result<Workspace>>;
+  created(ws: Workspace): void;
+  push(type: string, data: object): void;
+  /** How long a card with no conversation waits (default 10 minutes). Unanswered is a no. */
+  askMs?: number;
+}
+
+export class CliService {
+  private cards = new Map<string, { resolve(allow: boolean): void; timer: ReturnType<typeof setTimeout> }>();
+  private n = 0;
+  constructor(private d: CliDeps) {}
+
+  private view(w: Workspace): CliWorkspace {
+    const st = this.d.agents.state(w.id);
+    const project = this.d.workspaces.project(w.projectId);
+    return { id: w.id, title: w.title, project: project?.name ?? w.projectId, branch: w.branch, path: w.path, archived: w.archived, local: w.local, parent: w.parent ?? null, state: st.state, waiting: st.waiting, engine: st.engine ?? this.d.agents.engineFor(w.id) };
+  }
+
+  /** An id, or an exact (case-insensitive) title among workspaces still open. */
+  private find(ref: string): Out<Workspace> {
+    const all = this.d.workspaces.list().workspaces;
+    const byId = all.find((w) => w.id === ref);
+    if (byId) return { ok: true, value: byId };
+    const hits = all.filter((w) => !w.archived && w.title.toLowerCase() === ref.toLowerCase());
+    if (hits.length === 1) return { ok: true, value: hits[0]! };
+    if (hits.length > 1) return bad("invalid", `${hits.length} workspaces are called "${ref}": use an id (belay workspaces list)`);
+    return bad("missing", `no workspace "${ref}" (belay workspaces list)`);
+  }
+
+  private findProject(ref: string): Out<string> {
+    const ps = this.d.workspaces.list().projects;
+    const hit = ps.find((p) => p.id === ref || p.path === ref) ?? ps.filter((p) => p.name.toLowerCase() === ref.toLowerCase())[0];
+    return hit ? { ok: true, value: hit.id } : bad("missing", `no project "${ref}" (belay workspaces list shows the projects' names)`);
+  }
+
+  /** Ask a person. In a workspace's own conversation when there is one (the very card an agent's tool raises), else in the app. */
+  private async ask(thread: string | null, title: string, detail: string): Promise<boolean> {
+    if (thread) return this.d.agents.ask(thread, { title, detail, always: true });
+    const id = `cli-${++this.n}`;
+    return new Promise<boolean>((resolve) => {
+      const done = (allow: boolean) => {
+        const c = this.cards.get(id);
+        if (!c) return;
+        clearTimeout(c.timer);
+        this.cards.delete(id);
+        this.d.push("cli.approval.resolved", { id });
+        resolve(allow);
+      };
+      const timer = setTimeout(() => done(false), this.d.askMs ?? 600_000);
+      timer.unref?.();
+      this.cards.set(id, { resolve: done, timer });
+      this.d.push("cli.approval", { id, title: title.slice(0, 300), detail: detail.slice(0, 600) });
+    });
+  }
+
+  /** The person's answer from the app. Unknown ids are ignored. */
+  answer(id: string, allow: boolean): boolean { const c = this.cards.get(id); if (!c) return false; c.resolve(allow); return true; }
+  /** belayd is quitting: every waiting card is a no. */
+  close() { for (const c of [...this.cards.values()]) c.resolve(false); }
+
+  async status() {
+    const l = this.d.workspaces.list();
+    const open = l.workspaces.filter((w) => !w.archived);
+    const states = open.map((w) => this.d.agents.state(w.id).state);
+    return { projects: l.projects.length, workspaces: open.length, working: states.filter((s) => s === "working").length, blocked: states.filter((s) => s === "blocked").length, maxRunning: this.d.agents.limit() };
+  }
+
+  async agents() {
+    const rows = await this.d.engines();
+    const open = this.d.workspaces.list().workspaces.filter((w) => !w.archived);
+    return {
+      agents: rows.map((r) => ({ id: r.status.id, name: r.status.name, installed: r.status.installed, auth: r.status.auth, version: r.status.version })),
+      sessions: open.map((w) => this.view(w)).filter((v) => v.state !== "idle" || v.engine).map((v) => ({ workspaceId: v.id, title: v.title, engine: v.engine, state: v.state, waiting: v.waiting })),
+    };
+  }
+
+  workspaces(archived = false) { return this.d.workspaces.list().workspaces.filter((w) => archived || !w.archived).map((w) => this.view(w)); }
+
+  async create(project: string, title: string, base?: string): Promise<Out<CliWorkspace>> {
+    const p = this.findProject(project);
+    if (!p.ok) return p;
+    const name = this.d.workspaces.project(p.value)?.name ?? p.value;
+    if (!(await this.ask(null, `A command-line tool wants to start a workspace: ${title}`, `Project ${name}${base ? `, from branch ${base}` : ""}. It gets its own git worktree and branch.`))) return bad("denied", "not allowed: the person said no, or did not answer in time");
+    const made = await this.d.workspaces.createWorkspace(p.value, title, "", base, false);
+    if (!made.ok) return bad("invalid", made.why);
+    this.d.created(made.value);
+    return { ok: true, value: this.view(made.value) };
+  }
+
+  async archive(ref: string, removeWorktree: boolean): Promise<Out<CliWorkspace>> {
+    const w = this.find(ref);
+    if (!w.ok) return w;
+    if (w.value.archived) return bad("invalid", "that workspace is already archived");
+    if (!(await this.ask(w.value.id, `A command-line tool wants to archive this workspace: ${w.value.title}`, removeWorktree ? "Its worktree folder is removed too; the branch and your project stay." : "Its work stays in its branch."))) return bad("denied", "not allowed: the person said no, or did not answer in time");
+    const r = await this.d.archive(w.value.id, removeWorktree);
+    return r.ok ? { ok: true, value: this.view(r.value) } : bad("invalid", r.why);
+  }
+
+  async send(ref: string, text: string, agent?: string): Promise<Out<{ id: string; state: CliWorkspace["state"] }>> {
+    const w = this.find(ref);
+    if (!w.ok) return w;
+    if (w.value.archived) return bad("invalid", "that workspace is archived");
+    const st = this.d.agents.state(w.value.id);
+    if (st.state !== "idle") return bad("busy", st.state === "blocked" ? "that agent is waiting for a person's answer" : "that agent is still working: belay wait it first");
+    let engine = (agent ?? this.d.agents.engineFor(w.value.id)) as AgentId | null;
+    if (!engine) {
+      const ready = (await this.d.engines()).find((r) => r.status.installed && r.status.auth !== "signed-out" && (r.status.id === "claude" || r.status.id === "opencode"));
+      engine = ready ? (ready.status.id as AgentId) : null;
+    }
+    if (!engine) return bad("invalid", "no agent is ready: install and sign in to one, or pass --agent");
+    if (!(await this.ask(w.value.id, `A command-line tool wants to message this agent`, text.slice(0, 500)))) return bad("denied", "not allowed: the person said no, or did not answer in time");
+    const sent = await this.d.agents.send({ workspaceId: w.value.id, engine, text });
+    if (!sent.ok) return bad("busy", sent.why);
+    return { ok: true, value: { id: w.value.id, state: this.d.agents.state(w.value.id).state } };
+  }
+
+  /** Real session state. `until` says what the caller expects; a blocked agent is never waited on past its question. */
+  async wait(ref: string, _until: "settled" | "blocked", timeoutSeconds: number, signal?: AbortSignal): Promise<Out<{ id: string; outcome: CliOutcome; state: CliWorkspace["state"]; waiting: string | null; changed: number }>> {
+    const w = this.find(ref);
+    if (!w.ok) return w;
+    const got = await this.d.agents.settled(w.value.id, timeoutSeconds * 1000, signal);
+    const st = this.d.agents.state(w.value.id);
+    const files = w.value.archived ? null : await this.d.workspaces.status(w.value.id);
+    const outcome: CliOutcome = got === "idle" ? "settled" : got;
+    return { ok: true, value: { id: w.value.id, outcome, state: st.state, waiting: st.waiting, changed: files?.ok ? files.value.files.length : 0 } };
+  }
+}

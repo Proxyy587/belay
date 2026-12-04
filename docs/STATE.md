@@ -63,7 +63,7 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 | B-050 | Project page and scripts: icon, base branch, default agent, setup/run/teardown scripts, branch prefix | PX | M | – | A new workspace runs the project's setup script; settings persist | todo |
 | B-051 | Terminal splits and tabs in a workspace | PX | M | B-013 | Two terminals side by side survive a restart | todo |
 | B-052 | Codex adapter in chat mode (RPC), approvals as cards | PX | L | B-035 | Real Codex answers in a workspace; a card comes before a write | todo |
-| B-053 | `belay` CLI for users and outside agents (workspaces, agents, wait until settled or blocked) | PX | M | B-035 | An outside agent starts a workspace and waits for it | todo |
+| B-053 | `belay` CLI for users and outside agents (workspaces, agents, wait until settled or blocked) | PX | M | B-035 | An outside agent starts a workspace and waits for it | **done in code** (2026-12-04, `feat/belay-cli`): CLI as a real process against a real belayd passes in `bun test`; UNVERIFIED on a real app launch (dialog, Settings button, signed DMG) |
 | B-054 | Pull requests page: list, checks status, open one into review | PX | M | B-023 | Your open PRs show with checks; one opens in review | todo |
 | B-055 | Issue sources (Linear, GitHub) and start a workspace from an issue | PX | M | B-046 | An issue becomes a workspace with its text as the prompt | todo |
 | B-056 | Provider triggers for automations (GitHub review request, Slack, Linear, Sentry) | PX | M | B-043 | A review request starts a run | todo |
@@ -122,6 +122,8 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 - Notarization with an 89 MB bundled Bun binary: hardened-runtime entitlements needed? (UNVERIFIED, B-027)
 
 ## Handoff note
+**B-053 (2026-12-04, `feat/belay-cli`):** `belay` command, ADR 0037, `docs/cli.md`. Not done: the `cli.approval` dialog and the Settings install button were built and compile (0 warnings) but never clicked on a real launch; `wait` for sessions started outside Belay; the card is not cancelled if the caller disconnects.
+
 **Latest (2026-12-02):** branch `feat/agent-parity`, see the CHANGELOG entry "a replacement for the terminal". Still missing against Paradev and the terminal: a real terminal emulator view (B-013), hooks and a session bus for agents started outside Belay (B-016), an in-app browser pane and dev-port detection (B-025), PR review, automations beyond routines, mobile and relay. Gotcha: the PTY daemon is detached and idles out after a minute with no shells and no client.
 
 **Before that (2026-12-01, night):** branch `feat/agent-tools` adds the tool layer (ADR 0033). To try it: open Base camp, make a workspace, ask the agent to "start a helper that ..." or "run a command in a terminal"; cards appear; the Activity tab shows what it did. Not done: terminals surviving an app quit (B-020), a global Esc for the Mac lease, "always allow" remembered across restarts (B-042), tools for ACP agents verified live, a visual pass on the Activity tab (built and compiled, not screenshotted). Gotcha: Bun's `socket.write` can be partial; use `tools/sockwrite.ts`. `main` is in another worktree, so the branch is not merged; nothing is pushed.
