@@ -44,6 +44,8 @@ export const AgentEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("context"), used: z.number().int().nonnegative(), max: z.number().int().nonnegative(), percent: z.number().min(0).max(100), cost: z.string().max(400).nullable(), autoCompactAt: z.number().int().nonnegative().nullable() }),
   /** What the user said "always allow" to in this workspace (sent when it changes or is asked for). */
   z.object({ kind: z.literal("rules"), rules: z.array(z.object({ id: z.string().max(20), label: z.string().max(200) })).max(200) }),
+  /** The agent's plan, whole, each time it changes (Codex). `pending` has not started. */
+  z.object({ kind: z.literal("plan"), entries: z.array(z.object({ text: z.string().max(300), status: z.enum(["pending", "running", "done"]) })).min(1).max(50) }),
   /** The conversation was compacted: older turns are now a summary. */
   z.object({ kind: z.literal("compacted") }),
   /** The turn is over. `error` carries the agent's own words. */

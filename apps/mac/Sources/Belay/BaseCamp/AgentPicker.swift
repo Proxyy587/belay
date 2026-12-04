@@ -14,8 +14,8 @@ struct AgentPick: Equatable, Codable {
     /// Which login of the agent answers (an `accounts` id). nil: the agent's default account.
     var account: String? = nil
 
-    /// Agents Belay can hold a conversation with: Claude Code (its own stream protocol), OpenCode (ACP), and any ACP agent you added.
-    static let chatEngines = ["claude", "opencode"]
+    /// Agents Belay can hold a conversation with: Claude Code (its own stream protocol), Codex (its app-server RPC), OpenCode (ACP), and any ACP agent you added.
+    static let chatEngines = ["claude", "codex", "opencode"]
     var canChat: Bool { Self.chatEngines.contains(engine) || engine.hasPrefix("x-") }
 }
 

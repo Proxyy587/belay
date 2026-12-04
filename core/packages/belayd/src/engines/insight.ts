@@ -14,6 +14,8 @@ export type ControlRunner = (
 
 export interface InsightDeps extends Deps {
   control: ControlRunner;
+  /** Lists Codex's models (default: really starts `codex app-server`). */
+  codexModels?: CodexModels;
   /** A folder with nothing in it, so the probe never loads a project's own settings or CLAUDE.md. */
   probeDir: string;
   now(): Date;
@@ -31,12 +33,12 @@ const CLAUDE_MODES: ModeOption[] = [
   { id: "bypassPermissions", name: "Full access", detail: "Runs everything without asking. Belay asks you to confirm first.", flag: "--permission-mode bypassPermissions", verified: true },
 ];
 
-/** From T3 Code's mapping (MIT source, read 2026-11-30). UNVERIFIED: Codex is not installed on the dev Mac. */
+/** Codex chat sets its approval policy and sandbox per thread (agents/codex.ts CODEX_POLICY). UNVERIFIED live: Codex is not installed on the dev Mac.
+ * Full access is not offered in chat and "never ask" is never sent. */
 const CODEX_MODES: ModeOption[] = [
-  { id: "untrusted", name: "Ask first", detail: "Asks before commands; read-only sandbox.", flag: "--ask-for-approval untrusted", verified: false },
-  { id: "on-request", name: "Auto-accept edits", detail: "Writes inside the workspace; asks for the rest.", flag: "--ask-for-approval on-request", verified: false },
-  { id: "plan", name: "Plan", detail: "Plans first and waits for your go-ahead.", flag: null, verified: false },
-  { id: "full", name: "Full access", detail: "No approvals, no sandbox. Belay asks you to confirm first.", flag: "--dangerously-bypass-approvals-and-sandbox", verified: false },
+  { id: "untrusted", name: "Ask first", detail: "Asks before commands and edits; writes only inside the workspace.", flag: "approvalPolicy untrusted, sandbox workspace-write", verified: false },
+  { id: "on-request", name: "Auto-accept edits", detail: "Writes inside the workspace; Codex asks when it needs more.", flag: "approvalPolicy on-request, sandbox workspace-write", verified: false },
+  { id: "read-only", name: "Read only", detail: "Reads and answers; cannot change files.", flag: "approvalPolicy on-request, sandbox read-only", verified: false },
 ];
 
 /** UNVERIFIED: Cursor's CLI modes are taken from its public docs, not run here. */
@@ -191,6 +193,76 @@ async function openCodeInsight(s: EngineStatus, deps: InsightDeps): Promise<Pick
   };
 }
 
+// ---- Codex ----
+
+/** Models out of one `model/list` page. Efforts are read from each entry when it lists them (field names UNVERIFIED live). */
+export function parseCodexModels(page: unknown): ModelOption[] {
+  const list = rec(page).data;
+  if (!Array.isArray(list)) return [];
+  const out: ModelOption[] = [];
+  for (const m of list.slice(0, 400)) {
+    const o = rec(m);
+    if (o.hidden === true) continue;
+    const id = str(o.model) ?? str(o.id);
+    if (!id) continue;
+    const eff = Array.isArray(o.supportedReasoningEfforts) ? o.supportedReasoningEfforts : [];
+    const efforts = eff.map((e) => (typeof e === "string" ? e : str(rec(e).reasoningEffort, 16))).filter((e): e is string => !!e && e.length <= 16).slice(0, 8);
+    out.push({ id, name: str(o.displayName) ?? id, provider: null, efforts });
+  }
+  return out;
+}
+
+/** Starts `codex app-server`, asks `model/list` (no model call, no thread) and stops it: the pages, or null. Injected so tests need no Codex. */
+export type CodexModels = (cmd: string[], opts: { cwd: string; env: Record<string, string | undefined>; timeoutMs: number }) => Promise<unknown[] | null>;
+
+export const realCodexModels: CodexModels = async (cmd, { cwd, env, timeoutMs }) => {
+  try {
+    const proc = Bun.spawn(cmd, { cwd, env: env as Record<string, string>, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+    const send = (o: object) => { proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n"); proc.stdin.flush(); };
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "belay", title: null, version: "0.1.0" }, capabilities: { experimentalApi: true, requestAttestation: false } } });
+    const timer = setTimeout(() => proc.kill(), timeoutMs);
+    const pages: unknown[] = [];
+    const dec = new TextDecoder();
+    let buf = "";
+    let result: unknown[] | null = null;
+    outer: for await (const chunk of proc.stdout) {
+      buf += dec.decode(chunk);
+      if (buf.length > 4_000_000) break;
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        let d: any;
+        try { d = JSON.parse(line); } catch { continue; }
+        if (d.id === 1) {
+          if (d.error) break outer;
+          send({ method: "initialized" });
+          send({ id: 2, method: "model/list", params: { limit: 100, includeHidden: false } });
+        } else if (typeof d.id === "number" && d.id >= 2) {
+          if (d.error) break outer;
+          pages.push(d.result);
+          const cursor = typeof d.result?.nextCursor === "string" ? d.result.nextCursor : null;
+          if (!cursor || pages.length >= 10) { result = pages; break outer; }
+          send({ id: d.id + 1, method: "model/list", params: { cursor, limit: 100, includeHidden: false } });
+        }
+      }
+    }
+    clearTimeout(timer);
+    try { proc.stdin.end(); } catch { /* closed */ }
+    proc.kill();
+    return result;
+  } catch { return null; }
+};
+
+async function codexInsight(s: EngineStatus, deps: InsightDeps): Promise<Pick<EngineInsight, "models">> {
+  mkdirSync(deps.probeDir, { recursive: true });
+  const dir = s.path!.slice(0, s.path!.lastIndexOf("/"));
+  const env = { ...subscriptionEnv(deps.env), PATH: [dir, ...searchDirs(deps.env, deps.home)].join(":") };
+  const pages = await (deps.codexModels ?? realCodexModels)([s.path!, "app-server"], { cwd: deps.probeDir, env, timeoutMs: 15_000 });
+  const items = (pages ?? []).flatMap((p) => parseCodexModels(p));
+  return { models: items.length ? { state: "ok", items, note: null } : { state: "failed", items: [], note: "Codex listed no models. Try Refresh." } };
+}
+
 // ---- One answer per agent ----
 
 const none = (note: string): { state: Reported; note: string } => ({ state: "not-reported", note });
@@ -209,6 +281,7 @@ export async function insightFor(s: EngineStatus, deps: InsightDeps): Promise<En
     return { ...base, usage: { ...none("Not installed."), windows: [] }, models: { ...none("Not installed."), items: [] } };
   }
   if (s.id === "claude") return { ...base, ...(await claudeInsight(s, deps)) };
+  if (s.id === "codex" && s.auth !== "signed-out") return { ...base, ...(await codexInsight(s, deps)) };
   if (s.id === "opencode") return { ...base, ...(await openCodeInsight(s, deps)) };
   return base;
 }

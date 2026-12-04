@@ -346,6 +346,20 @@ final class BuddyStore: ObservableObject {
             if e.reason == "error" {
                 threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I couldn't finish. " + (e.message ?? "The agent stopped.")))
             }
+        case "plan":
+            // The agent's plan is one row that updates in place; opening it lists every step.
+            guard let entries = e.entries, !entries.isEmpty else { return }
+            let i = openMessage(key)
+            let done = entries.filter { $0.status == "done" }.count
+            let now = entries.first { $0.status == "running" }?.text
+            let label = "Plan: \(done) of \(entries.count) done" + (now.map { ", now \($0)" } ?? "")
+            let detail = entries.map { ($0.status == "done" ? "[x] " : $0.status == "running" ? "[~] " : "[ ] ") + $0.text }.joined(separator: "\n")
+            let status = done == entries.count ? "done" : "running"
+            if let j = threads[key]![i].steps.firstIndex(where: { $0.toolId == "plan" }) {
+                threads[key]![i].steps[j].label = label; threads[key]![i].steps[j].status = status; threads[key]![i].steps[j].detail = detail
+            } else {
+                threads[key]![i].steps.append(ChatStep(label: label, toolId: "plan", status: status, detail: detail))
+            }
         default: break // started and thought: shown later
         }
     }

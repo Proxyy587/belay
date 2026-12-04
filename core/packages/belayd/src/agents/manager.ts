@@ -9,6 +9,7 @@ import { basename, extname, join } from "node:path";
 import { realControl, type ControlRunner } from "../engines/insight";
 import { AcpAdapter } from "./acp";
 import { ClaudeAdapter } from "./claude";
+import { CodexAdapter } from "./codex";
 import type { CustomAgents } from "./custom";
 import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
@@ -168,7 +169,7 @@ export class AgentManager {
     if (status) {
       if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
       if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
-      if (req.engine !== "claude" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet` };
+      if (req.engine !== "claude" && req.engine !== "codex" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet` };
     }
 
     // Which login answers: the one asked for, else the agent's default. Only Claude Code and Codex have accounts.
@@ -221,7 +222,10 @@ export class AgentManager {
         adapter = req.engine === "claude"
           ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: mcp ? TOOLS_PROMPT : undefined,
             always: this.rules ? { covered: (t, i) => this.rules!.covered(ws, cwd, t, i), offer: (t, i) => this.rules!.offer(cwd, t, i), add: (t, i) => { this.rules!.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules!.list(ws).map(({ id, label }) => ({ id, label })) }); } } : undefined })
-          : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors });
+          : req.engine === "codex"
+            // Codex over its app-server RPC. Belay's own tools and connectors are not lent to it yet (B-052 follow-up).
+            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model })
+            : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors });
       }
       s = { engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
       this.sessions.set(ws, s);

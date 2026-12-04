@@ -101,7 +101,10 @@ struct AgentEventDTO: Decodable, Equatable {
     let autoCompactAt: Int?
     // rules (what "Always allow" remembered)
     let rules: [AlwaysRuleDTO]?
+    // plan (the agent's steps, whole each time)
+    let entries: [PlanEntryDTO]?
 }
+struct PlanEntryDTO: Decodable, Equatable { let text: String; let status: String }   // pending | running | done
 struct AlwaysRuleDTO: Decodable, Equatable, Identifiable { let id: String; let label: String }
 struct SlashCommandDTO: Decodable, Equatable, Identifiable { let name: String; let description: String; let hint: String?; var id: String { name } }
 struct FileHitDTO: Decodable, Equatable, Identifiable { let path: String; let dir: Bool; var id: String { path } }
