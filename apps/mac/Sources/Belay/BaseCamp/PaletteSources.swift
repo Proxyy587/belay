@@ -31,6 +31,7 @@ enum PaletteSources {
             out.append(PaletteEntry(id: "act.close", title: "Close this tab", group: "Actions", symbol: "xmark", shortcut: "⌘⇧W", run: { withAnimation(Tok.hover) { nav.close(nav.current) } }))
         }
         out.append(PaletteEntry(id: "act.automations", title: "Open automations", group: "Actions", keywords: ["schedule", "routines"], symbol: "clock.arrow.circlepath", suggested: false, run: { go(nav, .automations) }))
+        out.append(PaletteEntry(id: "act.pulls", title: "Open pull requests", group: "Actions", keywords: ["github", "review", "checks", "pr"], symbol: "arrow.triangle.branch", run: { go(nav, .pulls) }))
         out.append(PaletteEntry(id: "act.issues", title: "Open issues", group: "Actions", keywords: ["github", "linear", "tasks", "tickets"], symbol: "circle.dashed", run: { go(nav, .issues) }))
         for p in work.projects {
             out.append(PaletteEntry(id: "project.\(p.id)", title: p.name, subtitle: "Project settings", group: "Actions", keywords: ["scripts", "branch", "project"], symbol: "folder", suggested: false, run: { go(nav, .project(p.id)) }))
