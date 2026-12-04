@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-050: project page and scripts)
+- **Project page in Base camp.** Press a project's header in the sidebar (every project now has one, even with nothing live in it): mark (emoji or letters, never an image), base branch, default agent, branch prefix, four script slots (install, setup, run, teardown), and the project's workspaces. Save and Revert appear only when something changed. New workspace uses the project's base branch and default agent.
+- **`.belay/config.toml` in a repository** (`install`, `setup`, `run`, `teardown` or `archive`, `ports`; strings or lists; also under `[scripts]`) is read and shown, never run on its own. The page shows an approval card with the exact commands; "Allow these scripts" approves that text for that project, and any change to the file asks again. A script you wrote on the page replaces the repository's for that step. Symlinks leaving the repo and files over 64 KB are ignored.
+- **Scripts run in a terminal you can watch.** A new worktree workspace opens a "setup" terminal that runs install then setup; archiving runs teardown first (up to a minute; a failure does not block archiving). Run starts only when asked (`workspace.script.run`). Local workspaces (your own folder) never run scripts. Automation-made workspaces run setup too; race and helper-made ones do not yet.
+- Protocol (additive): `ProjectSettings`, `RepoConfig` on `Project`; `workspace.project.settings`, `workspace.project.trust`, `workspace.script.run`. Branch names now follow the project's prefix. Tests: `projectpage.test.ts` (fake repo, real socket, real terminals). The Swift mirror of the schema is still hand-written (no codegen exists yet).
+
 ### Added (parity plan)
 - **Paradev parity and launch checklist** (`docs/paradev-parity.md`): section-by-section gap list against Paradev, where Belay is ahead, what makes the harness better than the terminal, and what remains before launch in every stream. New tickets B-050 to B-059 in `docs/STATE.md`.
 

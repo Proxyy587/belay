@@ -1,0 +1,216 @@
+import SwiftUI
+
+// A project's page (B-050): the mark, where new workspaces start, who works in them, and the scripts that set one up and tear it down.
+// The scripts you type here are yours and run as written. A repository can also ship `.belay/config.toml`; that is someone else's
+// text, so it is shown here and nothing in it runs until you press Allow, and a changed file asks again.
+
+struct ProjectScreen: View {
+    @ObservedObject var work: WorkspaceStore
+    @ObservedObject var nav: CampNav
+    @ObservedObject private var prefs = AgentPrefs.shared
+    let id: String
+    @State private var draft = ProjectSettingsEntry()
+    @State private var loaded: String?
+    @State private var saving = false
+
+    private var project: ProjectEntry? { work.project(id) }
+
+    var body: some View {
+        Group {
+            if let p = project { page(p) } else {
+                Text("This project is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear { load() }
+        .onChange(of: project?.settings) { old, new in
+            // What belayd keeps (the prefix is tidied) replaces the draft after a save, or when nothing was being edited.
+            if let new, saving || draft == old { draft = new; saving = false }
+        }
+    }
+
+    private func load() {
+        guard loaded != id, let p = project else { return }
+        draft = p.settings; loaded = id
+    }
+
+    private func page(_ p: ProjectEntry) -> some View {
+        let changed = draft != p.settings
+        return SPage(title: p.name, subtitle: (p.path as NSString).abbreviatingWithTildeInPath) {
+            VStack(alignment: .leading, spacing: 22) {
+                if p.repo.found { repoCard(p) }
+                SGroup(title: "New workspaces", footer: "Each one starts from the base branch, on a branch named with the prefix.") {
+                    SRow(title: "Icon", detail: "An emoji or a letter") {
+                        field($draft.icon, "\(p.mark)", width: 56, mono: false)
+                    }
+                    SRow(title: "Base branch") {
+                        BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: draft.baseBranch.isEmpty ? "\(p.defaultBranch) (default)" : draft.baseBranch,
+                               items: [BCMenuItem(id: "", title: "\(p.defaultBranch) (default)", checked: draft.baseBranch.isEmpty)] +
+                                   p.branches.filter { $0 != p.defaultBranch }.map { BCMenuItem(id: $0, title: $0, checked: $0 == draft.baseBranch) }) { draft.baseBranch = $0 }
+                    }
+                    SRow(title: "Default agent", detail: "Used when you start a workspace here") {
+                        BCPill(symbol: "sparkles", title: agentName(draft.agent),
+                               items: [BCMenuItem(id: "", title: "The one I used last", checked: draft.agent.isEmpty)] +
+                                   prefs.usable.map { BCMenuItem(id: $0.id, title: $0.name, checked: $0.id == draft.agent) }) { draft.agent = $0 }
+                    }
+                    SRow(title: "Branch prefix", detail: "For example belay/ or feat/") {
+                        field($draft.branchPrefix, "none", width: 160, mono: true)
+                    }
+                }
+                SGroup(title: "Scripts", footer: "Yours run as written, in the new workspace's folder, in a terminal you can watch. Local workspaces never run them.") {
+                    script("Install", "Runs first in a new workspace", $draft.install)
+                    script("Setup", "Runs after install", $draft.setup)
+                    script("Run", "Starts when you press Run in a workspace", $draft.run)
+                    script("Teardown", "Runs when a workspace is archived, before its folder goes", $draft.teardown)
+                }
+                workspaces(p)
+            }
+            .overlay(alignment: .topTrailing) { saveBar(p, changed: changed) }
+        }
+        .onAppear { load() }
+    }
+
+    // MARK: pieces
+
+    private func agentName(_ id: String) -> String {
+        id.isEmpty ? "The one I used last" : prefs.choice(id)?.name ?? id
+    }
+
+    private func field(_ text: Binding<String>, _ prompt: String, width: CGFloat, mono: Bool) -> some View {
+        TextField("", text: text, prompt: Text(prompt).foregroundStyle(Tok.ink3))
+            .textFieldStyle(.plain).font(mono ? BC.mono(12) : BC.text(13)).foregroundStyle(Tok.ink)
+            .padding(.horizontal, 10).frame(width: width, height: 28)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+    }
+
+    private func script(_ title: String, _ detail: String, _ text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(BC.text(13)).foregroundStyle(Tok.ink)
+                Text(detail).font(BC.text(12)).foregroundStyle(Tok.ink3)
+            }
+            TextField("", text: text, prompt: Text("Nothing").foregroundStyle(Tok.ink3), axis: .vertical)
+                .textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink).lineLimit(1...6)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                .accessibilityLabel("\(title) script")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .overlay(alignment: .top) { Rectangle().fill(BC.line).frame(height: 1) }
+    }
+
+    /// Save and Revert show up only when something changed, so a page you only read stays quiet.
+    @ViewBuilder private func saveBar(_ p: ProjectEntry, changed: Bool) -> some View {
+        if changed {
+            HStack(spacing: 8) {
+                Button("Revert") { withAnimation(Tok.hover) { draft = p.settings } }
+                    .buttonStyle(.plain).font(BC.text(12)).foregroundStyle(Tok.ink2)
+                Button { saving = true; work.saveSettings(p.id, draft) } label: {
+                    Text("Save").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28)
+                        .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).keyboardShortcut("s", modifiers: .command)
+            }
+            .transition(.opacity)
+            .offset(y: -34)
+        }
+    }
+
+    /// The repository's own scripts: shown in full, never run until allowed, and a change to the file asks again.
+    @ViewBuilder private func repoCard(_ p: ProjectEntry) -> some View {
+        let r = p.repo
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: r.approved ? "checkmark.seal" : "exclamationmark.shield").font(.system(size: 13)).foregroundStyle(r.approved ? BC.add : Tok.warning)
+                Text(r.approved ? "Repository scripts are allowed" : r.error != nil || r.scripts.isEmpty ? "This repository has a .belay/config.toml" : "This repository wants to run scripts")
+                    .font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                Spacer(minLength: 0)
+            }
+            if let e = r.error {
+                Text(e).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
+            } else if r.scripts.isEmpty {
+                Text("It sets no scripts.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+            } else {
+                if !r.approved {
+                    Text("They come from the repository, not from you, and run on your Mac. Read them first. Nothing runs until you allow it, and a changed file asks again.")
+                        .font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(r.scripts, id: \.name) { s in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(s.name).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3).frame(width: 62, alignment: .leading)
+                            Text(s.text).font(BC.mono(12)).foregroundStyle(Tok.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if !r.ports.isEmpty {
+                        HStack(spacing: 10) {
+                            Text("ports").font(BC.text(11, .medium)).foregroundStyle(Tok.ink3).frame(width: 62, alignment: .leading)
+                            Text(r.ports.map(String.init).joined(separator: ", ")).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                        }
+                    }
+                }
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                if p.settings.hasAnyScript {
+                    Text("A script you wrote below replaces the repository's for that step.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                }
+                HStack(spacing: 8) {
+                    if r.approved {
+                        Button { work.trustRepoScripts(p.id, hash: "") } label: {
+                            Text("Stop allowing").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 14).frame(height: 28)
+                                .background(Capsule().fill(BC.selected)).contentShape(Capsule())
+                        }.buttonStyle(.plain)
+                    } else {
+                        Button { work.trustRepoScripts(p.id, hash: r.hash) } label: {
+                            Text("Allow these scripts").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28)
+                                .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                    if let n = work.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2) }
+                }
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
+        .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(r.approved || r.error != nil || r.scripts.isEmpty ? BC.line : Tok.warning.opacity(0.5), lineWidth: 1))
+    }
+
+    private func workspaces(_ p: ProjectEntry) -> some View {
+        let mine = work.workspaces.filter { $0.projectId == p.id }.sorted { $0.createdAt > $1.createdAt }
+        return SGroup(title: "Workspaces") {
+            if mine.isEmpty {
+                Text("None yet. Press the pencil to give a buddy a task here.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                    .padding(.horizontal, 14).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ForEach(mine) { w in
+                Button { withAnimation(Tok.hover) { nav.open(.workspace(w.id)) } } label: {
+                    HStack(spacing: 10) {
+                        Text(w.title).font(BC.text(13)).foregroundStyle(w.archived ? Tok.ink3 : Tok.ink).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(w.local ? "local" : w.branch).font(BC.mono(11)).foregroundStyle(Tok.ink3).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200, alignment: .trailing)
+                        TimelineView(.everyMinute) { ctx in Text(DiffLogic.ago(w.createdAt, now: ctx.date)).font(BC.text(11)).foregroundStyle(Tok.ink3).frame(width: 52, alignment: .trailing) }
+                    }
+                    .padding(.horizontal, 14).frame(height: 40).contentShape(Rectangle())
+                    .overlay(alignment: .top) { Rectangle().fill(BC.line).frame(height: 1) }
+                }
+                .buttonStyle(.plain).accessibilityLabel("\(w.title)\(w.archived ? ", settled" : "")")
+            }
+        }
+    }
+}
+
+extension ProjectSettingsEntry {
+    var hasAnyScript: Bool { ![install, setup, run, teardown].allSatisfy(\.isEmpty) }
+}
+
+/// The mark in front of a project's name: its emoji or letters on a quiet tile. Never an image.
+struct ProjectMark: View {
+    let project: ProjectEntry
+    var size: CGFloat = 18
+    var body: some View {
+        Text(project.mark).font(.system(size: size * 0.62, weight: .medium)).foregroundStyle(Tok.ink2)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(BC.hover))
+            .accessibilityHidden(true)
+    }
+}

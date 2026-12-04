@@ -5,12 +5,49 @@ import Foundation
 // added; a workspace is one task in it, on its own branch and worktree, worked on by one buddy. belayd runs git and owns the
 // truth (ADR 0001); this only holds what it last reported. `--buddies-demo` fills it in memory, like the crew.
 
+/// What the user chose for a project (belayd keeps it). Empty string: not set.
+struct ProjectSettingsEntry: Equatable {
+    var icon = ""
+    var baseBranch = ""
+    var agent = ""
+    var branchPrefix = "belay/"
+    var install = ""
+    var setup = ""
+    var run = ""
+    var teardown = ""
+}
+
+/// The repository's own `.belay/config.toml`, as belayd read it. Untrusted until `approved`.
+struct RepoConfigEntry: Equatable {
+    var found = false
+    var error: String?
+    var install = ""
+    var setup = ""
+    var run = ""
+    var teardown = ""
+    var ports: [Int] = []
+    var hash = ""
+    var approved = false
+
+    /// The scripts, in the order they matter, with what they are for.
+    var scripts: [(name: String, text: String)] {
+        [("install", install), ("setup", setup), ("run", run), ("teardown", teardown)].filter { !$0.1.isEmpty }
+    }
+}
+
 struct ProjectEntry: Identifiable, Equatable {
     let id: String
     var name: String
     var path: String
     var defaultBranch: String
     var branches: [String]
+    var settings = ProjectSettingsEntry()
+    var repo = RepoConfigEntry()
+
+    /// The branch a new workspace starts from.
+    var startBranch: String { settings.baseBranch.isEmpty ? defaultBranch : settings.baseBranch }
+    /// The mark shown for it: the chosen emoji or letters, else the name's first letter.
+    var mark: String { settings.icon.isEmpty ? String(name.prefix(1)).uppercased() : settings.icon }
 }
 
 struct WorkspaceEntry: Identifiable, Equatable {
@@ -123,6 +160,25 @@ final class WorkspaceStore: ObservableObject {
         return nil
     }
 
+    func saveSettings(_ project: String, _ s: ProjectSettingsEntry) {
+        notice = nil
+        if isDemo {
+            if let i = projects.firstIndex(where: { $0.id == project }) { projects[i].settings = s }
+            return
+        }
+        CoreLink.shared.saveProjectSettings(project, s)
+    }
+
+    /// The answer to the approval card for a repository's scripts. `hash: ""` takes the approval back.
+    func trustRepoScripts(_ project: String, hash: String) {
+        notice = nil
+        if isDemo {
+            if let i = projects.firstIndex(where: { $0.id == project }) { projects[i].repo.approved = !hash.isEmpty }
+            return
+        }
+        CoreLink.shared.trustProject(project, hash: hash)
+    }
+
     func commit(_ id: String, message: String, onlyStaged: Bool = false) {
         notice = nil
         if isDemo {
@@ -171,7 +227,9 @@ final class WorkspaceStore: ObservableObject {
         isDemo = true
         let now = Date()
         projects = [
-            ProjectEntry(id: "belay", name: "belay", path: "~/Developer/belay", defaultBranch: "main", branches: ["main", "feat/base-camp", "perf/smooth"]),
+            ProjectEntry(id: "belay", name: "belay", path: "~/Developer/belay", defaultBranch: "main", branches: ["main", "feat/base-camp", "perf/smooth"],
+                         settings: ProjectSettingsEntry(icon: "🧗", setup: "bun install"),
+                         repo: RepoConfigEntry(found: true, install: "bun install", setup: "cp .env.example .env", run: "bun dev", teardown: "docker compose down", ports: [3000], hash: "demo", approved: false)),
             ProjectEntry(id: "clarity", name: "clarity", path: "~/Developer/clarity", defaultBranch: "main", branches: ["main"]),
         ]
         workspaces = [

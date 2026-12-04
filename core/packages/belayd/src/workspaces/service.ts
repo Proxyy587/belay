@@ -2,7 +2,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
 import { homedir } from "node:os";
-import { Project, Workspace, type FileChange, type WorkspaceStatus } from "@belay/protocol";
+import { Project, ProjectSettings, Workspace, type FileChange, type ProjectScripts, type WorkspaceStatus } from "@belay/protocol";
+import { readRepoConfig } from "./repoconfig";
 import { gitRun, type Run } from "./git";
 import { randomAlnum, slug, validBranch, validProjectId, validRef, validRelPath, validWorkspaceId } from "./names";
 import { countLines, parseNumstat, parsePorcelain } from "./parse";
@@ -66,7 +67,63 @@ export class Workspaces {
     chmodSync(this.file, 0o600);
   }
 
-  list() { return { projects: [...this.projects], workspaces: [...this.workspaces] }; }
+  /** A project as the shell sees it: with what the repository's own `.belay/config.toml` says right now (read fresh, never stored). */
+  private shown(p: Project): Project { return { ...p, repo: readRepoConfig(p.path, p.approvedHash) }; }
+  list() { return { projects: this.projects.map((p) => this.shown(p)), workspaces: [...this.workspaces] }; }
+  shownProject(id: string): Project | undefined { const p = this.project(id); return p && this.shown(p); }
+
+  /** A branch prefix git will accept: lowercase words joined by dashes, ending in one slash, or empty. */
+  static cleanPrefix(raw: string): string {
+    const parts = raw.toLowerCase().split("/").map((x) => x.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")).filter(Boolean);
+    const out = parts.length ? `${parts.join("/")}/`.slice(0, 40) : "";
+    return out && !out.endsWith("/") ? out.slice(0, out.lastIndexOf("/") + 1) : out;
+  }
+
+  updateSettings(id: string, input: unknown): Result<Project> {
+    const p = this.project(id);
+    if (!p) return no("no such project");
+    const r = ProjectSettings.safeParse(input);
+    if (!r.success) return no("those settings are not valid");
+    const s = r.data;
+    const icon = [...s.icon.trim()].slice(0, 2).join("");
+    const base = s.baseBranch.trim();
+    if (base && !validRef(base)) return no("that base branch name is not allowed");
+    const agent = s.agent.trim();
+    if (agent && !/^[a-z0-9][a-z0-9._-]{0,39}$/.test(agent)) return no("that is not an agent id");
+    const scripts = Object.fromEntries(Object.entries(s.scripts).map(([k, v]) => [k, v.replace(/\0/g, "").trim()])) as ProjectScripts;
+    p.settings = { icon, baseBranch: base, agent, branchPrefix: Workspaces.cleanPrefix(s.branchPrefix), scripts };
+    this.save();
+    return ok(this.shown(p));
+  }
+
+  /** The user's answer to the approval card. Only the fingerprint that is on disk right now can be approved; "" revokes. */
+  trust(id: string, hash: string): Result<Project> {
+    const p = this.project(id);
+    if (!p) return no("no such project");
+    if (hash === "") p.approvedHash = "";
+    else {
+      const repo = readRepoConfig(p.path, "");
+      if (!repo.hash || repo.hash !== hash) return no("the repository's scripts changed since you looked; review them again");
+      p.approvedHash = hash;
+    }
+    this.save();
+    return ok(this.shown(p));
+  }
+
+  /** The scripts that may run for this project, slot by slot: the user's own if set, else the repository's if the user approved exactly them. */
+  effectiveScripts(projectId: string): { scripts: ProjectScripts; fromRepo: (keyof ProjectScripts)[] } {
+    const p = this.project(projectId);
+    const none: ProjectScripts = { install: "", setup: "", run: "", teardown: "" };
+    if (!p) return { scripts: none, fromRepo: [] };
+    const repo = readRepoConfig(p.path, p.approvedHash);
+    const out = { ...none };
+    const fromRepo: (keyof ProjectScripts)[] = [];
+    for (const k of Object.keys(none) as (keyof ProjectScripts)[]) {
+      if (p.settings.scripts[k]) out[k] = p.settings.scripts[k];
+      else if (repo.approved && repo.scripts[k]) { out[k] = repo.scripts[k]; fromRepo.push(k); }
+    }
+    return { scripts: out, fromRepo };
+  }
   workspace(id: string) { return this.workspaces.find((w) => w.id === id); }
   project(id: string) { return this.projects.find((p) => p.id === id); }
   /** Helpers started by this workspace's agent, oldest first. */
@@ -104,15 +161,15 @@ export class Workspaces {
         const refreshed = { ...dup, defaultBranch: await this.defaultBranch(toplevel), branches: await this.branches(toplevel) };
         this.projects = this.projects.map((p) => (p.id === dup.id ? refreshed : p));
         this.save();
-        return ok(refreshed);
+        return ok(this.shown(refreshed));
       }
       const base = slug(basename(toplevel), 40, "project");
       let id = base;
       for (let n = 2; this.projects.some((p) => p.id === id); n++) id = `${base}-${n}`;
-      const project: Project = { id, name: basename(toplevel), path: toplevel, defaultBranch: await this.defaultBranch(toplevel), branches: await this.branches(toplevel) };
+      const project: Project = { id, name: basename(toplevel), path: toplevel, defaultBranch: await this.defaultBranch(toplevel), branches: await this.branches(toplevel), settings: ProjectSettings.parse({}), approvedHash: "" };
       this.projects.push(project);
       this.save();
-      return ok(project);
+      return ok(this.shown(project));
     });
   }
 
@@ -156,7 +213,7 @@ export class Workspaces {
         this.save();
         return ok(lws);
       }
-      const from = base?.trim() || project.defaultBranch;
+      const from = base?.trim() || project.settings.baseBranch || project.defaultBranch;
       if (!validRef(from)) return no("that base branch name is not allowed");
       const baseOk = await this.git(["rev-parse", "--verify", "--quiet", `${from}^{commit}`], repo);
       if (baseOk.code !== 0) return no(`base branch ${from} does not exist (or the repo has no commits yet)`);
@@ -166,12 +223,13 @@ export class Workspaces {
 
       const stem = slug(title);
       let branchSlug = stem;
+      const prefix = project.settings.branchPrefix;
       const taken = async (s: string) =>
-        (await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/belay/${s}`], repo)).code === 0 ||
+        (await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/${prefix}${s}`], repo)).code === 0 ||
         this.workspaces.some((w) => w.projectId === projectId && !w.archived && w.path === join(this.root, projectId, `belay-${s}`)) ||
         (existsSync(join(this.root, projectId, `belay-${s}`)) && !this.emptyDir(join(this.root, projectId, `belay-${s}`)));
       while (await taken(branchSlug)) branchSlug = `${stem}-${randomAlnum(4)}`;
-      const branch = `belay/${branchSlug}`;
+      const branch = `${prefix}${branchSlug}`;
       if (!validBranch(branch)) return no("could not make a safe branch name from that title");
       const path = join(this.root, projectId, `belay-${branchSlug}`);
 

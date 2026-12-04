@@ -35,6 +35,7 @@ import { ToolHost, REACHES, type Reach } from "./tools/host";
 import { ToolServer } from "./tools/socket";
 import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
+import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
 import { Browser, browserTools } from "./tools/browser";
 import { Computer, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
@@ -275,7 +276,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       // An automation's workspace belongs to beepo, so a question it raises lights the same needs-you the rest of Belay uses.
       createWorkspace: async (projectId, title) => {
         const r = await workspaces.createWorkspace(projectId, title, "beepo");
-        if (r.ok) push("workspace.updated", { workspace: r.value });
+        if (r.ok) { runSetup(r.value, workspaces, terminals, deps.env); push("workspace.updated", { workspace: r.value }); }
         return r.ok ? { ok: true, value: r.value.id } : r;
       },
       projectAlive: (id) => workspaces.list().projects.some((p) => p.id === id),
@@ -594,9 +595,24 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const r = workspaces.removeProject(req.id);
         return r.ok ? send(s, env.id, "workspace.project.remove.result", { type: "workspace.project.remove.result", id: r.value }) : refuse(r.why);
       }
+      case "workspace.project.settings": {
+        const r = workspaces.updateSettings(req.id, req.settings);
+        return r.ok ? send(s, env.id, "workspace.project.settings.result", { type: "workspace.project.settings.result", project: r.value }) : refuse(r.why);
+      }
+      case "workspace.project.trust": {
+        const r = workspaces.trust(req.id, req.hash);
+        return r.ok ? send(s, env.id, "workspace.project.trust.result", { type: "workspace.project.trust.result", project: r.value }) : refuse(r.why);
+      }
+      case "workspace.script.run": {
+        const ws = workspaces.live(req.id);
+        if (!ws.ok) return refuse(ws.why);
+        const t = runRun(ws.value, workspaces, terminals, deps.env);
+        return typeof t === "string" ? refuse(t) : send(s, env.id, "workspace.script.run.result", { type: "workspace.script.run.result", id: req.id, terminalId: t.id });
+      }
       case "workspace.create": {
         const r = await workspaces.createWorkspace(req.projectId, req.title, req.buddy, req.base, req.local);
         if (!r.ok) return refuse(r.why);
+        runSetup(r.value, workspaces, terminals, deps.env); // the user's own scripts, or the repo's after approval; watch it in the "setup" terminal
         send(s, env.id, "workspace.create.result", { type: "workspace.create.result", workspace: r.value });
         return push("workspace.updated", { workspace: r.value });
       }
@@ -663,6 +679,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return push("workspace.review.result", { id: req.id, comments: reviews.list(req.id) });
       }
       case "workspace.archive": {
+        const before = workspaces.workspace(req.id);
+        if (before && !before.archived) await runTeardown(before, workspaces, terminals, deps.env);
         const r = await workspaces.archive(req.id, req.removeWorktree);
         if (!r.ok) return refuse(r.why);
         terminals.closeThread(req.id); void browser.closeTab(req.id); computer.revoke(req.id);

@@ -8,6 +8,9 @@ Replies go to the asker as `{v:1,id,type,data:{type,...}}`; `workspace.updated` 
 | `workspace.list` | | `workspace.list.result {projects, workspaces}` |
 | `workspace.project.add` | `path` (absolute) | `workspace.project.add.result {project}` (existing project if already added) |
 | `workspace.project.remove` | `id` | `workspace.project.remove.result {id}` (record only; refused with unarchived workspaces) |
+| `workspace.project.settings` | `id, settings {icon, baseBranch, agent, branchPrefix, scripts{install,setup,run,teardown}}` | `workspace.project.settings.result {project}` |
+| `workspace.project.trust` | `id, hash` (`""` revokes) | `workspace.project.trust.result {project}`; refused if the file changed since `repo.hash` |
+| `workspace.script.run` | `id` | `workspace.script.run.result {id, terminalId}`; runs the run script in a terminal, only on a user action |
 | `workspace.create` | `projectId, title, buddy, base?` | `workspace.create.result {workspace}` + push `workspace.updated` |
 | `workspace.status` | `id` | `workspace.status.result {status}` |
 | `workspace.diff` | `id, path?` | `workspace.diff.result {id, path, diff, truncated}` (400 KB cap) |
@@ -32,3 +35,5 @@ The gate: a card is made by `propose` (from the shell, or from the agent's `git_
 Rules: git runs as an argv array (no shell), `--` before paths, `GIT_TERMINAL_PROMPT=0`, 20 s timeout. Worktrees live in `~/.belay/worktrees/<projectId>/belay-<slug>`;
 removal only happens (via `git worktree remove`, no force) when the realpath is inside that root. State: `workspaces.json` (0600) in the socket's folder (`~/Library/Application Support/Belay`).
 Branch `belay/<slug(title)>`, with a 4-char suffix if taken. Archiving keeps the branch.
+
+Project scripts: a project's own scripts (typed by the user) run as written; scripts from `.belay/config.toml` run only after `workspace.project.trust` for exactly that text (sha256 fingerprint in `project.repo.hash`). Setup (install, then setup) runs in a terminal named `setup` in a new worktree workspace; teardown runs before archive. Local workspaces never run scripts. Branch = `settings.branchPrefix` + slug.

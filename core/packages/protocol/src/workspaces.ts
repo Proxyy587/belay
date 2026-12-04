@@ -4,12 +4,59 @@ import { z } from "zod";
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
 export const WorkspaceId = z.string().regex(/^ws-[a-z0-9]{6}$/);
 
+/** The script slots. Empty string = none. `run` is started by the user, never automatically. */
+export const ProjectScripts = z.object({
+  /** Runs first in a new workspace (dependencies). */
+  install: z.string().max(4000).default(""),
+  /** Runs after install in a new workspace. */
+  setup: z.string().max(4000).default(""),
+  /** Started by the user from the workspace. */
+  run: z.string().max(4000).default(""),
+  /** Runs when the workspace is archived, before its folder is removed. */
+  teardown: z.string().max(4000).default(""),
+});
+export type ProjectScripts = z.infer<typeof ProjectScripts>;
+
+/** What the user chose for one project, kept by belayd. Scripts typed here were written by the user, so they run without a card. */
+export const ProjectSettings = z.object({
+  /** An emoji or one or two letters. Never an image. "" = the first letter of the name. */
+  icon: z.string().max(8).default(""),
+  /** New workspaces start from this branch. "" = the repository's own default. */
+  baseBranch: z.string().max(200).default(""),
+  /** Engine id a new workspace starts with. "" = whatever the box last used. */
+  agent: z.string().max(40).default(""),
+  /** Put in front of every new workspace branch. "" = none. */
+  branchPrefix: z.string().max(40).default("belay/"),
+  scripts: ProjectScripts.default({ install: "", setup: "", run: "", teardown: "" }),
+});
+export type ProjectSettings = z.infer<typeof ProjectSettings>;
+
+/** `.belay/config.toml` in the repository, as read. Untrusted: it is the repository's text, not the user's. */
+export const RepoConfig = z.object({
+  /** False when the file is missing. */
+  found: z.boolean(),
+  /** Why it could not be read, in words. */
+  error: z.string().optional(),
+  scripts: ProjectScripts,
+  ports: z.array(z.number().int().min(1).max(65535)).max(16),
+  /** Fingerprint of the scripts; an approval is for exactly this text. */
+  hash: z.string(),
+  /** True when the user approved exactly this fingerprint for this project. */
+  approved: z.boolean(),
+});
+export type RepoConfig = z.infer<typeof RepoConfig>;
+
 export const Project = z.object({
   id: Slug,
   name: z.string(),
   path: z.string(),
   defaultBranch: z.string(),
   branches: z.array(z.string()).max(50),
+  settings: ProjectSettings.default({ icon: "", baseBranch: "", agent: "", branchPrefix: "belay/", scripts: { install: "", setup: "", run: "", teardown: "" } }),
+  /** Fingerprint of the repo scripts the user approved ("" = none). */
+  approvedHash: z.string().max(80).default(""),
+  /** Filled in when listing; not stored. */
+  repo: RepoConfig.optional(),
 });
 export type Project = z.infer<typeof Project>;
 
@@ -59,6 +106,11 @@ export const WorkspaceRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.list") }),
   z.object({ type: z.literal("workspace.project.add"), path: z.string().min(1).max(4096) }),
   z.object({ type: z.literal("workspace.project.remove"), id: z.string().max(64) }),
+  z.object({ type: z.literal("workspace.project.settings"), id: z.string().max(64), settings: ProjectSettings }),
+  /** The answer to the approval card: allow exactly these repo scripts (by fingerprint) for this project. hash "" revokes. */
+  z.object({ type: z.literal("workspace.project.trust"), id: z.string().max(64), hash: z.string().max(80) }),
+  /** Start the project's run script in a terminal of this workspace. Only ever on a user action. */
+  z.object({ type: z.literal("workspace.script.run"), id: z.string().max(16) }),
   z.object({ type: z.literal("workspace.create"), projectId: z.string().max(64), title: z.string().max(200), buddy: z.string().max(40).default(""), base: z.string().max(200).optional(), local: z.boolean().default(false) }),
   z.object({ type: z.literal("workspace.status"), id: z.string().max(16) }),
   z.object({ type: z.literal("workspace.diff"), id: z.string().max(16), path: z.string().max(4096).optional() }),
@@ -72,6 +124,9 @@ export const WorkspaceEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.list.result"), projects: z.array(Project), workspaces: z.array(Workspace) }),
   z.object({ type: z.literal("workspace.project.add.result"), project: Project }),
   z.object({ type: z.literal("workspace.project.remove.result"), id: z.string() }),
+  z.object({ type: z.literal("workspace.project.settings.result"), project: Project }),
+  z.object({ type: z.literal("workspace.project.trust.result"), project: Project }),
+  z.object({ type: z.literal("workspace.script.run.result"), id: z.string(), terminalId: z.string() }),
   z.object({ type: z.literal("workspace.create.result"), workspace: Workspace }),
   z.object({ type: z.literal("workspace.status.result"), status: WorkspaceStatus }),
   z.object({ type: z.literal("workspace.diff.result"), id: z.string(), path: z.string(), diff: z.string(), truncated: z.boolean() }),
