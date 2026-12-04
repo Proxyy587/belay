@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (parity plan)
+- **Paradev parity and launch checklist** (`docs/paradev-parity.md`): section-by-section gap list against Paradev, where Belay is ahead, what makes the harness better than the terminal, and what remains before launch in every stream. New tickets B-050 to B-059 in `docs/STATE.md`.
+
 ### Added (rooms, buddy notes, connectors)
 - **Rooms** (B-044, ADR 0036, `docs/rooms-notes-connectors.md`): several buddies in one thread. Messages route to the addressed buddy's own agent session (`@name`, `@all`, else the lead); typed handoffs between buddies are shown in the room with a hop limit, no self-handoff, a rate limit and the run limit; approval cards appear in the room; mute or remove a member. Rooms in the rail and sidebar.
 - **Notes** (B-045): each buddy keeps small notes you can add, edit, pin and delete in a Notes tab. They go into its prompt within a token budget as your own data, never as permission. A buddy can only suggest a note (`remember`); you keep, edit or dismiss the card.
