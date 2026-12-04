@@ -153,7 +153,7 @@ describe("insightFor", () => {
     expect(d.calls.length).toBe(0);
   });
   test("an agent with no verified source says not-reported instead of guessing", async () => {
-    const i = await insightFor(status({ id: "codex", name: "Codex", path: "/usr/local/bin/codex" }), deps(async () => null));
+    const i = await insightFor(status({ id: "cursor", name: "Cursor", path: "/usr/local/bin/cursor-agent" }), deps(async () => null));
     expect(i.usage.state).toBe("not-reported");
     expect(i.models.state).toBe("not-reported");
     expect(i.modes.every((m) => !m.verified)).toBe(true);
