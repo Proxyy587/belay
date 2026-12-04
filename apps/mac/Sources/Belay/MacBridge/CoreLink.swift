@@ -209,6 +209,7 @@ private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
 private struct RefusedData: Decodable { let why: String }
+private struct CliApprovalData: Decodable { let id: String; let title: String; let detail: String? }
 private struct WorkspaceListData: Decodable { let projects: [ProjectDTO]; let workspaces: [WorkspaceDTO] }
 private struct WorkspaceOneData: Decodable { let workspace: WorkspaceDTO }
 private struct WorkspaceStatusData: Decodable { let status: WorkspaceStatusDTO }
@@ -924,6 +925,21 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
         case "workspace.review.result":
             if let r = try? dec.decode(Reply<ReviewData>.self, from: data) { reviews[r.data.id] = r.data.comments }
+        case "cli.approval":
+            // A command-line request (docs/cli.md) with no conversation to sit in: ask here. "Don't allow" is the default button; closing it is a no too.
+            if let r = try? dec.decode(Reply<CliApprovalData>.self, from: data) {
+                let id = r.data.id, title = r.data.title, detail = r.data.detail
+                Task { @MainActor in
+                    let alert = NSAlert()
+                    alert.messageText = title
+                    alert.informativeText = (detail.map { $0 + "\n\n" } ?? "") + "It was started from a terminal or another agent. Nothing happens unless you allow it."
+                    alert.addButton(withTitle: "Don't allow")
+                    alert.addButton(withTitle: "Allow")
+                    NSApp.activate(ignoringOtherApps: true)
+                    let allow = alert.runModal() == .alertSecondButtonReturn
+                    self.request("cli.answer", ["id": id, "allow": allow])
+                }
+            }
         case "workspace.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { workspaceNotice = r.data.why }
         case "sessions.result":

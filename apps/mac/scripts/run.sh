@@ -27,6 +27,8 @@ fi
 if [ "${BELAY_BUNDLE_CORE:-}" = "1" ]; then
   [ -x build/belayd ] || { echo "build/belayd is missing: run scripts/build-core.sh" >&2; exit 1; }
   cp build/belayd "$APP/Contents/Resources/belayd"
+  [ -x build/belay ] || { echo "build/belay is missing: run scripts/build-core.sh" >&2; exit 1; }
+  cp build/belay "$APP/Contents/Resources/belay"   # the command line tool; Settings, General installs a link to it only when asked
 fi
 codesign --force --sign - "$APP" >/dev/null
 [ "${1:-}" = "--build-only" ] && { echo "Built $(pwd)/$APP"; exit 0; }

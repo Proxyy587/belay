@@ -396,6 +396,8 @@ private struct GeneralPage: View {
     @State private var login = LoginItem.isOn
     @State private var approval = LoginItem.needsApproval
     @State private var loginError: String?
+    @State private var cliState = CommandLineTool.state()
+    @State private var cliError: String?
     var body: some View {
         SPage(title: "General", subtitle: "How Belay starts and how hard it works.") {
             SGroup(title: "Startup") {
@@ -404,6 +406,16 @@ private struct GeneralPage: View {
                         isOn: Binding(get: { login }, set: { want in loginError = LoginItem.set(want); login = LoginItem.isOn; approval = LoginItem.needsApproval }))
                 if approval { SButton(title: "Needs your OK in System Settings", label: "Open Login Items…") { LoginItem.openSystemSettings() } }
                 if let loginError { SRow(title: loginError) { EmptyView() } }
+            }
+            SGroup(title: "Command line", footer: "Adds a link at ~/.local/bin/belay, only when you click. The command starts workspaces and waits on agents for terminals and other agents; every change it makes asks you first. See docs/cli.md.") {
+                switch cliState {
+                case .missing: SRow(title: "This build does not include the belay command.") { EmptyView() }
+                case .notInstalled: SButton(title: "belay command", detail: "Use Belay from a terminal or from another agent.", label: "Install command line tool") { cliError = CommandLineTool.install(); cliState = CommandLineTool.state() }
+                case .installed(let onPath):
+                    SButton(title: "belay command is installed", detail: onPath ? "~/.local/bin/belay" : "~/.local/bin/belay. Add ~/.local/bin to your PATH to run it by name.", label: "Remove") { cliError = CommandLineTool.remove(); cliState = CommandLineTool.state() }
+                case .blocked(let why): SRow(title: why) { EmptyView() }
+                }
+                if let cliError { SRow(title: cliError) { EmptyView() } }
             }
             SGroup(title: "Performance", footer: performanceFooter, onReset: { s.performanceMode = .auto }, isDefault: s.performanceMode == .auto) {
                 SSegment(title: "Mode", detail: "How much animation Belay allows itself.", selection: $s.performanceMode,
@@ -414,7 +426,7 @@ private struct GeneralPage: View {
                 SToggle(title: "Copy new screenshots to the clipboard", isOn: $s.screenshotAutoCopy)
             }
         }
-        .onAppear { login = LoginItem.isOn; approval = LoginItem.needsApproval }
+        .onAppear { login = LoginItem.isOn; approval = LoginItem.needsApproval; cliState = CommandLineTool.state() }
     }
 
     private var performanceFooter: String {

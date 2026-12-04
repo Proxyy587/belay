@@ -1,0 +1,63 @@
+# The `belay` command
+
+For people in a terminal and for agents Belay did not start. It talks to the running Belay app over protocol v1 (a 0600 Unix socket) and nothing else. Decision: ADR 0037. Ticket: B-053.
+
+## Install
+
+The DMG carries the program inside the app. Open Settings, General, Command line, and click **Install command line tool**. It adds a link at `~/.local/bin/belay` (add that folder to your PATH if it is not there). Nothing is linked until you click; Remove takes the link away; a file you made there yourself is never overwritten. Without the app, the same program builds with `apps/mac/scripts/build-core.sh` (`apps/mac/build/belay`).
+
+Belay must be running. If it is not, every command says "Belay is not running. Open the Belay app, then try again." and exits 5. It never starts the app and never waits for it.
+
+## Commands
+
+| Command | Does | Asks you first |
+|---|---|---|
+| `belay status` | Running or not, projects, open workspaces, how many are working or waiting for a person | no |
+| `belay agents list` | Agents on this Mac (installed, signed in) and the sessions in your workspaces with their state | no |
+| `belay workspaces list [--archived]` | Workspaces with id, title, project, branch, state | no |
+| `belay workspaces create <project> <title> [--base <branch>]` | A git worktree and branch for the task | yes, a dialog in the app |
+| `belay workspaces archive <workspace> [--remove-worktree]` | Archives it | yes, a card in that workspace |
+| `belay send <workspace> <text>` (`-` reads stdin; `--agent <id>`) | Gives the workspace's agent a message | yes, a card in that workspace showing the text |
+| `belay wait <workspace> --until settled\|blocked [--timeout <s>]` | Holds until the agent finishes its turn or stops for a person (default 600 s) | no |
+
+A `<workspace>` is an id (`ws-abc123`) or an exact title. A `<project>` is an id, a name or a path of a project already added in the app. The agent for `send` is the one the workspace last used, else Claude Code (or OpenCode) if one is ready; `--agent` picks another.
+
+Every command takes `--json` (one JSON object on stdout: `{"ok":true,...}` or `{"ok":false,"error":{"kind","message"}}`) and `--socket <path>` (else `BELAY_SOCKET`, else `~/Library/Application Support/Belay/belayd.sock`).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done, or `wait` saw the agent settle |
+| 1 | Error (also: the agent is busy, so `send` was refused) |
+| 2 | Bad use, or no such workspace or project |
+| 3 | `wait`: the agent is blocked, waiting for a person's answer |
+| 4 | `wait` timed out (or Belay did not answer) |
+| 5 | Belay is not running |
+| 6 | Not allowed: you said no, or nobody answered within 10 minutes |
+
+## Approval
+
+Anything that changes something is a card, never automatic (ADR 0005). `send` and `archive` raise the same card an agent's tool does, in that workspace; `create` has no workspace yet, so the app shows a dialog with "Don't allow" as the default button. Unanswered is a no. `belay wait` never answers a card, including the agent's own questions: a blocked agent stays blocked until you answer it in Belay.
+
+The agent you message still asks for its own tool permissions as usual, and works in its own mode; the CLI cannot raise it.
+
+## What it prints
+
+Ids, titles, branches, folders, and states. Not the text you sent, not the agent's replies, not environment variables, tokens or login details.
+
+## Example: an agent starts work and waits
+
+```sh
+ws=$(belay workspaces create myproject "Fix the flaky test" --json | jq -r .workspace.id)
+belay send "$ws" "Find and fix the flaky test in tests/queue.test.ts. Run the suite when done."
+belay wait "$ws" --until settled --timeout 1800; echo "exit $?"   # 0 settled, 3 blocked, 4 timeout
+```
+
+## Not built
+
+No `agents wait` for sessions started outside Belay (the session bus has them; a command for it is later), no reading an agent's reply, no terminals or browser commands. Those stay MCP-only (ADR 0033) until asked for.
+
+## Checked
+
+`bun test` runs the program as a real process against a real belayd on a temp socket, with a fake agent and a simulated person (`core/packages/belayd/src/cli/cli.test.ts`), and the compiled binary was run against a compiled belayd. UNVERIFIED on a real launch: the dialog, the Settings button, the DMG's second binary after signing and notarization.

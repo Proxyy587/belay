@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added (B-052: Codex chat)
 - **Codex in chat mode.** belayd drives the user's own `codex app-server` (JSON-RPC over stdio) behind the same `agent.send/stop/approve` surface as Claude Code: streamed words and thoughts, command/edit/tool rows with diffs, the plan, a context meter, resume by thread id, Stop (refuses a waiting card, then interrupts), and every command or file-change request as an approval card that only your answer settles. Modes are Ask first, Auto-accept edits and Read only; "never ask" and full access are not offered and no bypass flag is used. Models and their effort levels are read from Codex's own `model/list`. Protocol: new `plan` agent event. Mac: Codex joins the agents that can chat (Settings, Agents), and a plan shows as one updating row. UNVERIFIED live: tested against a fake process using frames Paradev recorded (MIT, read-only reference); Codex is not installed on the dev Mac.
 
+### Added (belay command line tool, B-053, ADR 0037)
+- **`belay` command** (`docs/cli.md`): `status`, `agents list`, `workspaces list|create|archive`, `send`, `wait --until settled|blocked`, `--json` everywhere, distinct exit codes (settled 0, blocked 3, timeout 4, not running 5, not allowed 6). It speaks protocol v1 over the 0600 socket (new additive `cli.*` messages), prints no secrets or message text, and fails with a clear message when Belay is not running. Create, archive and send always ask first (a card in the workspace, or a dialog for create); no answer is a no. `wait` reads the real session state and never answers a card.
+- Built by `build-core.sh` and shipped in the app bundle; Settings, General, Command line links it into `~/.local/bin` only when you click.
+
 ### Added (parity plan)
 - **Paradev parity and launch checklist** (`docs/paradev-parity.md`): section-by-section gap list against Paradev, where Belay is ahead, what makes the harness better than the terminal, and what remains before launch in every stream. New tickets B-050 to B-059 in `docs/STATE.md`.
 

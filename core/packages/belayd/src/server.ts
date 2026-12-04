@@ -33,6 +33,7 @@ import { CATALOG, Connectors } from "./connectors/connectors";
 import { buddyTools } from "./tools/buddy";
 import { ToolHost, REACHES, type Reach } from "./tools/host";
 import { ToolServer } from "./tools/socket";
+import { CliService } from "./cli/service";
 import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
 import { Browser, browserTools } from "./tools/browser";
@@ -145,6 +146,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const send = (s: import("bun").Socket<Conn>, id: string, type: string, data: object) => writeAll(s, JSON.stringify({ v: 1, id, type, data }) + "\n");
   const push1 = (s: import("bun").Socket<Conn>, type: string, data: object) => send(s, "", type, data);
   /** Terminals each connection is watching, so a closed connection stops them. */
+  const waiters = new WeakMap<import("bun").Socket<Conn>, Set<AbortController>>();
   const termViews = new WeakMap<import("bun").Socket<Conn>, Map<string, () => void>>();
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
@@ -268,6 +270,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     ...computerTools({ computer }),
     ...gitTools({ workspaces, flow }),
   );
+  /** Archive and let go of what the workspace held (shells, browser tab, Mac lease): one path for the app and the command line. */
+  const archiveWs = async (id: string, removeWorktree: boolean) => {
+    const r = await workspaces.archive(id, removeWorktree);
+    if (r.ok) { terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
+    return r;
+  };
+  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
   const hooks = hooksPath ?? join(state, "hooks.sock");
   const automations: Automations = new Automations({
     file: join(state, "automations.json"), socketPath: hooks,
@@ -341,6 +350,28 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     };
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
+      case "cli.status": return send(s, env.id, "cli.status.result", { type: "cli.status.result", protocol: 1, ...(await cli.status()) });
+      case "cli.agents": return send(s, env.id, "cli.agents.result", { type: "cli.agents.result", ...(await cli.agents()) });
+      case "cli.workspaces": return send(s, env.id, "cli.workspaces.result", { type: "cli.workspaces.result", workspaces: cli.workspaces(req.archived) });
+      case "cli.workspace.create": case "cli.workspace.archive": {
+        const r = req.type === "cli.workspace.create" ? await cli.create(req.project, req.title, req.base) : await cli.archive(req.workspace, req.removeWorktree);
+        return r.ok ? send(s, env.id, "cli.workspace.result", { type: "cli.workspace.result", workspace: r.value }) : send(s, env.id, "cli.refused", { type: "cli.refused", code: r.code, why: r.why });
+      }
+      case "cli.send": {
+        const r = await cli.send(req.workspace, req.text, req.agent);
+        return r.ok ? send(s, env.id, "cli.send.result", { type: "cli.send.result", workspaceId: r.value.id, state: r.value.state }) : send(s, env.id, "cli.refused", { type: "cli.refused", code: r.code, why: r.why });
+      }
+      case "cli.wait": {
+        // A closed connection stops the wait, so an abandoned `belay wait` leaves nothing polling.
+        const ac = new AbortController();
+        const gone = waiters.get(s) ?? new Set<AbortController>();
+        gone.add(ac); waiters.set(s, gone);
+        const r = await cli.wait(req.workspace, req.until, req.timeoutSeconds, ac.signal);
+        gone.delete(ac);
+        if (ac.signal.aborted) return;
+        return r.ok ? send(s, env.id, "cli.wait.result", { type: "cli.wait.result", workspaceId: r.value.id, outcome: r.value.outcome, state: r.value.state, waiting: r.value.waiting, changed: r.value.changed }) : send(s, env.id, "cli.refused", { type: "cli.refused", code: r.code, why: r.why });
+      }
+      case "cli.answer": cli.answer(req.id, req.allow); return;
       case "sessions.list": return send(s, env.id, "sessions.result", sessionsResult());
       case "sessions.seen": sessionStore.seen(req.id); return;
       case "sessions.dismiss": sessionStore.dismiss(req.id); return;
@@ -663,11 +694,9 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return push("workspace.review.result", { id: req.id, comments: reviews.list(req.id) });
       }
       case "workspace.archive": {
-        const r = await workspaces.archive(req.id, req.removeWorktree);
+        const r = await archiveWs(req.id, req.removeWorktree);
         if (!r.ok) return refuse(r.why);
-        terminals.closeThread(req.id); void browser.closeTab(req.id); computer.revoke(req.id);
-        send(s, env.id, "workspace.archive.result", { type: "workspace.archive.result", workspace: r.value });
-        return push("workspace.updated", { workspace: r.value });
+        return send(s, env.id, "workspace.archive.result", { type: "workspace.archive.result", workspace: r.value });
       }
       case "race.create": {
         const r = await races.create({ projectId: req.projectId, title: req.title, prompt: req.prompt, base: req.base, contenders: req.contenders, verify: req.verify, verifyTimeoutSec: req.verifyTimeoutSec, fromUser: true });
@@ -722,7 +751,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socket: {
       open(s) { s.data = { buf: "" }; clients.add(s); },
       drain(s) { drain(s); },
-      close(s) { clients.delete(s); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
+      close(s) { clients.delete(s); for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();
         if (s.data.buf.length > 16_000_000) return s.end();
@@ -740,6 +769,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socketPath,
     /** For tests and the agent runtime: its git tools only ever make cards. */
     agentGit,
-    stop() { clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

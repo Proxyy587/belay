@@ -446,6 +446,9 @@ export class AgentManager {
     return { state: waiting ? "blocked" : s?.running ? "working" : "idle", waiting, engine: s?.engine ?? null };
   }
 
+  /** The agent this thread last used (live session, else the saved one), or null if it never ran. */
+  engineFor(ws: string): AgentId | null { return this.sessions.get(ws)?.engine ?? this.saved[ws]?.engine ?? null; }
+
   /** The agent's last answer in this thread (what a coordinator reads when a helper finishes). */
   lastReply(ws: string, max = 6000): string {
     const lines = this.transcripts.lines(ws);

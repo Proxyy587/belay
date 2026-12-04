@@ -12,3 +12,4 @@ export * from "./automations";
 export * from "./rooms";
 export * from "./notes";
 export * from "./connectors";
+export * from "./cli";
