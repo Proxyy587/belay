@@ -61,10 +61,11 @@ struct CampView: View {
     @State private var sidebar = true
     @State private var query = ""
     @FocusState private var searching: Bool
+    @StateObject private var palette = PaletteModel()
     var openWindow: (CampTarget) -> Void
     var settingsVisible: (Bool) -> Void
 
-    var body: some View {
+    private var frameView: some View {
         VStack(spacing: 0) {
             CampTitleBar(store: store, work: work, nav: nav, sidebar: $sidebar, sidebarWidth: CGFloat(settings.campSidebarWidth))
             HStack(spacing: 0) {
@@ -85,27 +86,41 @@ struct CampView: View {
                     .padding(.leading, sidebar ? 0 : BC.inset).padding(.trailing, BC.inset).padding(.bottom, BC.inset)
             }
         }
+    }
+
+    private var windowView: some View {
+        frameView
+        .overlay { PaletteView(model: palette) }
         .animation(Tok.open, value: sidebar)
         .ignoresSafeArea(.container, edges: .top)
         .background(BC.frame.ignoresSafeArea())
         .bcMenus(menus)
         .overlay(alignment: .top) { LeaseBanner() }
         .background {
-            // Keys: ⌘K finds, ⌘N starts a workspace, ⌘\ shows or hides the list, ⌘⇧W closes the tab.
+            // Keys: ⌘K opens the command palette, ⌘N starts a workspace, ⌘\ shows or hides the list, ⌘⇧W closes the tab.
             Group {
-                Button("") { section = .workspaces; sidebar = true; searching = true }.keyboardShortcut("k", modifiers: .command)
+                Button("") { palette.toggle() }.keyboardShortcut("k", modifiers: .command)
                 Button("") { withAnimation(Tok.hover) { nav.open(.new) } }.keyboardShortcut("n", modifiers: .command)
                 Button("") { withAnimation(Tok.open) { sidebar.toggle() } }.keyboardShortcut("\\", modifiers: .command)
                 Button("") { nav.close(nav.current) }.keyboardShortcut("w", modifiers: [.command, .shift])
             }
             .opacity(0).allowsHitTesting(false)
         }
+    }
+
+    var body: some View {
+        windowView
         .onChange(of: nav.current) { _, t in settingsVisible(t == .settings) }
         .onChange(of: store.buddies.map(\.id)) { _, _ in prune() }
         .onChange(of: work.workspaces.map(\.id)) { _, _ in prune() }
 
         .onAppear {
             #if DEBUG
+            // `--demo-palette [text]`: open the palette (typing `text`) so it can be looked at without keys.
+            if let i = CommandLine.arguments.firstIndex(of: "--demo-palette") {
+                let text = i + 1 < CommandLine.arguments.count && !CommandLine.arguments[i + 1].hasPrefix("--") ? CommandLine.arguments[i + 1] : ""
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { palette.open(); palette.query = text }
+            }
             // `--demo-menu`: open a sample menu so the component can be looked at without clicking.
             if CommandLine.arguments.contains("--demo-menu") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
@@ -117,6 +132,7 @@ struct CampView: View {
             }
             #endif
             settingsVisible(nav.current == .settings)
+            registerPalette()
             work.refresh()
             #if DEBUG
             let a = CommandLine.arguments
@@ -133,6 +149,12 @@ struct CampView: View {
 }
 
 extension CampView {
+    fileprivate func registerPalette() {
+        let sidebarBinding = $sidebar
+        let toggle: @MainActor () -> Void = { withAnimation(Tok.open) { sidebarBinding.wrappedValue.toggle() } }
+        PaletteSources.registerCamp(nav: nav, actions: CampPaletteActions(toggleSidebar: toggle))
+    }
+
     fileprivate func prune() {
         nav.prune { t in
             switch t {

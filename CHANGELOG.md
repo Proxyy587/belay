@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (command palette)
+- **Command palette** (B-005): ⌘K opens a centred, quiet palette in Home. Fuzzy search over workspaces, buddies, rooms, races, automations, settings pages, agents and models, and actions (new workspace, start a race, show or hide the list, close the tab, open in your editor, show in Finder, open in Terminal, review changes and commit). Recent items first; arrow keys move, Return acts, Esc closes; VoiceOver reads each row and the result count. Pages join it through `PaletteRegistry.register(source:)` without touching the palette. Matching and ranking are pure and tested by `apps/mac/scripts/palette-selftest.sh`. ⌘K no longer jumps to the sidebar search field.
+
 ### Added (parity plan)
 - **Paradev parity and launch checklist** (`docs/paradev-parity.md`): section-by-section gap list against Paradev, where Belay is ahead, what makes the harness better than the terminal, and what remains before launch in every stream. New tickets B-050 to B-059 in `docs/STATE.md`.
 

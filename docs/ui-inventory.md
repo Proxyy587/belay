@@ -149,9 +149,10 @@ The place for long work: the notch is for glances. Opened from the notch band (m
 
 | Element | Purpose (user job) | Appears | Default | Interactions | States | A11y label | Status |
 |---|---|---|---|---|---|---|---|
+| Command palette | Reach anything from the keyboard | ⌘K | Closed | Type to fuzzy search; ↑ ↓ move; Return acts; Esc or a click outside closes; empty box shows recent items, then a few suggestions | Empty: recent and suggestions; no match: "Nothing matches"; reduced motion: fade only | "Command palette", "Search commands, workspaces and settings", each row "title, subtitle", result count announced | built |
 | Title bar tabs | Keep several workspaces and buddies open | Always | The first workspace | Click, × to close, + for a new workspace, ⌘N, ⌘⇧W | Dot: orange needs you, green working | "<title>" | built |
 | Rail: Workspaces, Buddies, Tasks, Routines, Settings (⌘,); each icon has a hover label | Switch what the list shows | Always | Workspaces | Click; a dot on Tasks when something needs you | | "Workspaces" etc. | built |
-| Workspace list: Needs you, Working, then per project, Settled | See every task, grouped by what wants you | Workspaces section | On | Click opens a tab; ⌘K searches; right side shows +N −N or how long ago | Empty: how to add a project | "<title>, <buddy>, <state>" | built |
+| Workspace list: Needs you, Working, then per project, Settled | See every task, grouped by what wants you | Workspaces section | On | Click opens a tab; the sidebar search filters it; right side shows +N −N or how long ago | Empty: how to add a project | "<title>, <buddy>, <state>" | built |
 | Buddy list, two lines | See every buddy and what it last said (orange when it waits) | Buddies section | | Click opens its conversation | | "<name>, <preview>" | built |
 | New workspace screen | Give a buddy a task in its own worktree | + or ⌘N | | Prompt, buddy, project, base branch; creates a real worktree through belayd | No project: "Add a project" with a folder chooser | "Describe a task" | built |
 | Conversation | Talk to a buddy about this workspace | Always | | Your lines in a bubble, its lines as text, tool calls as rows; Ask or Task; drafts kept | Empty: one line. No engine runtime yet: the buddy says so | "Conversation: <title>" | built |
