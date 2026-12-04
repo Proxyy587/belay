@@ -13,7 +13,7 @@
 | Chat mode (adapters, approvals, plans, subagents) | **Done**: Claude over stream-json, ACP (OpenCode), approval cards, plan and question cards, resume, transcripts | Codex adapter (RPC) not wired; Cursor, Gemini, Grok, Antigravity insight | B-038, B-052 |
 | Agents drive the app (CLI + MCP) | **Done in part**: per-session MCP with helpers, terminals, browser, git, Mac | A `belay` CLI for users and outside agents; `wait --until settled\|blocked` over real session state | B-053 |
 | Hooks and session status for agents started elsewhere | **Done in code**: `belay-hook`, bus, installer with diff and uninstall | Never run against real Claude Code or Codex (see STATE open questions) | B-016 verify |
-| Changes, PR, review threads | **Done in code**: stage, commit, push, PR, merge as cards; review comments to agent | Real GitHub and `gh` shapes unverified; no PR list page; no checks status | B-023 verify, B-054 |
+| Changes, PR, review threads | **Done in code**: stage, commit, push, PR, merge as cards; review comments to agent | Real GitHub and `gh` shapes unverified; PR list and checks status built (B-054); real gh shapes still unverified | B-023 verify |
 | Tasks page (Linear, GitHub issues) | Tasks tab for buddy tasks only | Issue sources (Linear, GitHub) and "start a workspace from an issue" | B-055 |
 | Automations | **Done**: schedule with catch-up, webhook, file watcher, git poll, history | Provider triggers (GitHub review request, Slack, Linear, Sentry) | B-056 |
 | Plugins and skills | Connectors (MCP registry, probe, ask-first) done | Plugin catalog and one-click install; skills install and per-agent toggles; agent-setup for skills | B-057 |

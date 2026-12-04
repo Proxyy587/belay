@@ -9,6 +9,7 @@ struct WorkspaceScreen: View {
     let id: String
     let standalone: Bool
     var openWindow: (CampTarget) -> Void
+    @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var panel = true
     #if DEBUG
@@ -43,11 +44,21 @@ struct WorkspaceScreen: View {
             }
             .animation(Tok.open, value: panel)
             .animation(Tok.open, value: tab)
-            .onAppear { work.refreshStatus(id); work.loadDiff(id) }
+            .onAppear { work.refreshStatus(id); work.loadDiff(id); focusReview() }
+            .onChange(of: core.reviewFocus) { _, _ in focusReview() }
             .onChange(of: tab) { _, t in if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 } }
         } else {
             Text("This workspace is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+extension WorkspaceScreen {
+    /// A pull request was just opened into review: land on its Changes tab.
+    fileprivate func focusReview() {
+        guard core.reviewFocus == id else { return }
+        core.reviewFocus = nil
+        tab = .changes; panel = true
     }
 }
 

@@ -226,6 +226,8 @@ private struct StageData: Decodable { let id: String; let status: WorkspaceStatu
 private struct PendingData: Decodable { let action: PendingActionEntry }
 private struct ActionDoneData: Decodable { let actionId: String; let workspaceId: String; let kind: String; let ok: Bool; let message: String; let url: String? }
 private struct PrStatusData: Decodable { let id: String; let gh: GhStateEntry; let pr: PrEntry?; let compareUrl: String?; let note: String? }
+private struct PullsData: Decodable { let items: [PullEntry]; let problem: String; let note: String?; let at: String }
+private struct PullOpenedData: Decodable { let workspaceId: String; let created: Bool }
 private struct ReviewData: Decodable { let id: String; let comments: [ReviewCommentEntry] }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
@@ -417,6 +419,13 @@ final class CoreLink: ObservableObject {
     @Published private(set) var actionResults: [String: ActionResultEntry] = [:]
     @Published private(set) var prStates: [String: PrStateEntry] = [:]
     @Published private(set) var reviews: [String: [ReviewCommentEntry]] = [:]
+    /// The pull requests page: what belayd last listed, whether it is asking now, and the workspace a pull request was just opened into.
+    @Published private(set) var pulls = PullsList()
+    @Published private(set) var pullsBusy = false
+    @Published private(set) var pullOpened: String?
+    @Published private(set) var openingPull: String?
+    /// The workspace to land on its Changes tab (set when a pull request is opened into review).
+    @Published var reviewFocus: String?
     /// Which reaches agents may use, what their tools did per thread, their terminals (with the text last read) and browser tabs.
     @Published private(set) var toolReaches: [String: Bool] = [:]
     @Published private(set) var activity: [String: [ActivityLine]] = [:]
@@ -742,6 +751,31 @@ final class CoreLink: ObservableObject {
         if let a = pick.account { d["account"] = a }
         request("workspace.review.send", d)
     }
+    // MARK: pull requests page (belayd asks the user's own gh; opening one fetches its head and makes a review workspace)
+
+    func listPulls() { pullsBusy = true; request("pr.list", [:]) }
+    func openPullReview(_ p: PullEntry) { openingPull = p.id; request("pr.review.open", ["projectId": p.projectId, "number": p.number]) }
+    func consumePullOpened() { pullOpened = nil }
+    #if DEBUG
+    /// `--demo-pulls [problem]`: sample rows (or one problem) so the page can be looked at without a GitHub account. Screenshots only.
+    func demoPulls(problem: String) {
+        func p(_ n: Int, _ title: String, _ who: String, mine: Bool, ask: Bool, draft: Bool = false, review: String, checks: [(String, String)], ago: Int, ws: String? = nil) -> PullEntry {
+            let cs = checks.map { PrCheckEntry(name: $0.0, state: $0.1) }
+            let st = cs.isEmpty ? "none" : cs.contains { $0.state == "fail" } ? "fail" : cs.contains { $0.state == "pending" } ? "pending" : "pass"
+            let t = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-Double(ago) * 60))
+            return PullEntry(projectId: "belay", projectName: "belay", repo: "acme/belay", number: n, url: "https://github.com/acme/belay/pull/\(n)", title: title, author: who, headBranch: "b\(n)", baseBranch: "main", draft: draft, review: review, mergeable: "yes", checks: cs, checksState: st, updatedAt: t, mine: mine, reviewRequested: ask, workspaceId: ws)
+        }
+        let rows = [
+            p(142, "Move the theme controls into their own tab", "me", mine: true, ask: false, review: "review-required", checks: [("build", "pass"), ("lint", "pass"), ("tests", "pending")], ago: 12, ws: "ws-demo01"),
+            p(139, "Fix the flaky checkout test that fails when the clock crosses midnight in a time zone with a half hour offset", "me", mine: true, ask: false, review: "approved", checks: [("build", "pass"), ("tests", "pass")], ago: 190),
+            p(131, "Sketch the onboarding flow", "me", mine: true, ask: false, draft: true, review: "none", checks: [], ago: 60 * 30),
+            p(144, "Add retry to the sync worker", "sam", mine: false, ask: true, review: "review-required", checks: [("build", "pass"), ("tests", "fail"), ("lint", "fail")], ago: 45),
+            p(140, "Bump the SDK", "robin", mine: false, ask: true, review: "changes-requested", checks: [("build", "pass")], ago: 60 * 26),
+        ]
+        pulls = problem.isEmpty ? PullsList(items: rows, problem: "none", note: nil, at: Date(), loaded: true) : PullsList(items: [], problem: problem, note: nil, at: Date(), loaded: true)
+    }
+    #endif
+
     func archiveWorkspace(_ id: String) { request("workspace.archive", ["id": id, "removeWorktree": true]) }
 
     func removeBuddy(_ id: String) { request("crew.buddy.remove", ["by": "you", "id": id]) }
@@ -921,7 +955,17 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
         case "workspace.review.result":
             if let r = try? dec.decode(Reply<ReviewData>.self, from: data) { reviews[r.data.id] = r.data.comments }
+        case "pr.list.result":
+            if let r = try? dec.decode(Reply<PullsData>.self, from: data) {
+                pulls = PullsList(items: r.data.items, problem: r.data.problem, note: r.data.note, at: ISO8601DateFormatter().date(from: r.data.at), loaded: true)
+            }
+            pullsBusy = false
+        case "pr.review.open.result":
+            if let r = try? dec.decode(Reply<PullOpenedData>.self, from: data) { pullOpened = r.data.workspaceId; request("pr.list", [:]) }
+            openingPull = nil
         case "workspace.refused":
+            openingPull = nil
+            pullsBusy = false
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { workspaceNotice = r.data.why }
         case "sessions.result":
             if let r = try? dec.decode(Reply<LiveSessionsData>.self, from: data) { LiveSessions.shared.reset(r.data.sessions, attention: r.data.attention) }

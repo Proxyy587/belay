@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (pull requests page)
+- **Pull requests page** (B-054): "Pull requests" in the Base camp rail lists your open PRs and the ones waiting on your review across every project on GitHub, through your own `gh`. One quiet row each: title, project, number, age, and two chips (checks, review state); click a row for its checks. **Review** opens the PR into the same Changes tab and review comments as your own work (so "Send to agent" works): Belay fetches the PR head (inbound only, nothing is sent), makes a review workspace whose diff is the whole PR, and next time reuses it. PRs made by a workspace link back to it. Empty, offline, signed-out, no-`gh` and no-GitHub-project states each say one line with one action. Lists: Mine, To review, From workspaces.
+
 ### Added (parity plan)
 - **Paradev parity and launch checklist** (`docs/paradev-parity.md`): section-by-section gap list against Paradev, where Belay is ahead, what makes the harness better than the terminal, and what remains before launch in every stream. New tickets B-050 to B-059 in `docs/STATE.md`.
 
