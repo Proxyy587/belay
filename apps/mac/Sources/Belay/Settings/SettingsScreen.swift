@@ -6,11 +6,12 @@ import SwiftUI
 // their existing settings, and Base camp gets its own.
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, basecamp, notch, widgets, appearance, agents, connectors, skills, data, privacy, keyboard, about
+    case general, aboutMe, basecamp, notch, widgets, appearance, agents, connectors, skills, data, privacy, keyboard, about
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: "General"
+        case .aboutMe: "About me"
         case .basecamp: "Home"
         case .notch: "Notch"
         case .widgets: "Notch widgets"
@@ -27,6 +28,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .aboutMe: "person.text.rectangle"
         case .basecamp: "square.stack.3d.up"
         case .notch: "capsule.tophalf.filled"
         case .widgets: "square.grid.2x2"
@@ -291,7 +293,7 @@ struct SettingsNav: View {
     /// Paradev groups its settings under small headings and has a search over them; so does this. Words beside each section are what the
     /// search also matches ("model" finds Agents).
     private static let groups: [(title: String, sections: [(SettingsSection, String)])] = [
-        ("Personal", [(.general, "startup login dock menu bar language"), (.basecamp, "sidebar width comfortable text size diff chat")]),
+        ("Personal", [(.general, "startup login dock menu bar language"), (.aboutMe, "memory name city work diet people family preferences remember"), (.basecamp, "sidebar width comfortable text size diff chat")]),
         ("Notch", [(.notch, "smart notch hover open close delay screen"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius")]),
         ("Agents and workflow", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.connectors, "mcp server tool connector files web database"), (.skills, "skill skills instructions how-to template prompt playbook"), (.data, "vault login password backup export restore import memory memories buddy share file encrypted")]),
         ("System", [(.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
@@ -375,6 +377,7 @@ struct SettingsScreen: View {
             Group {
                 switch nav.settingsSection {
                 case .general: GeneralPage()
+                case .aboutMe: AboutMePage()
                 case .basecamp: BaseCampPage()
                 case .notch: NotchPage()
                 case .widgets: WidgetsPage()

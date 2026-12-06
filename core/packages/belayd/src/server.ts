@@ -29,7 +29,7 @@ import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
 import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
 import { Rooms } from "./rooms/rooms";
-import { DEFAULT_BUDGET_TOKENS, Notes } from "./notes/notes";
+import { ABOUT_ME, DEFAULT_BUDGET_TOKENS, Notes } from "./notes/notes";
 import { CATALOG, Connectors } from "./connectors/connectors";
 import { buddyTools } from "./tools/buddy";
 import { ToolSelections, offered } from "./tools/selection";
@@ -279,7 +279,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
-    context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
+    context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnEnd: () => races?.turnEnded(),
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,

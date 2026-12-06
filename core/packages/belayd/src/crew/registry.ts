@@ -40,6 +40,7 @@ export class Registry {
     if (id.length < 2) return { ok: false, why: "give the buddy a name" };
     // A conversation is keyed by a workspace's id ("ws-…") or a buddy's id: the two must never meet.
     if (id.startsWith("ws-")) return { ok: false, why: "a name can't start with ws-" };
+    if (id === "about-me") return { ok: false, why: "that name is kept for the notes every buddy shares" };
     if (this.get(id)) return { ok: false, why: `there is already a buddy called ${id}` };
     if (!SPRITES.includes(spec.sprite as (typeof SPRITES)[number])) return { ok: false, why: `no character called ${spec.sprite}` };
 

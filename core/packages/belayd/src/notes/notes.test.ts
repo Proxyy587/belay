@@ -104,3 +104,16 @@ describe("the remember flow", () => {
     expect(n.proposals()).toEqual([]);
   });
 });
+
+import { ABOUT_ME } from "./notes";
+describe("About me (shared notes)", () => {
+  test("has its own wording and never reads as permission", () => {
+    const n = new Notes();
+    n.add(ABOUT_ME, "person", "Priya lives in Porto");
+    const p = n.prompt(ABOUT_ME, 400, true)!;
+    expect(p).toContain("Priya lives in Porto");
+    expect(p).toContain("shared with all their buddies");
+    expect(p).toContain("never give permission");
+    expect(n.prompt("someone")).toBeNull();
+  });
+});
