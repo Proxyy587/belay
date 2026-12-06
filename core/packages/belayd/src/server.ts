@@ -312,7 +312,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     ...toolkitTools({ web: new Web(), reports, reminders, wrote: () => push("reports.result", reportsNow()) }),
     ...buddyTools({ notes, buddyOf: buddyOfThread, rooms, proposed: (proposal) => push("notes.proposal", { proposal }) }),
     ...helperTools({ agents, workspaces, created: (workspace) => push("workspace.updated", { workspace }) }),
-    ...terminalTools({ terminals, cwdOf }),
+    ...terminalTools({ terminals, cwdOf, wake: (t, text) => agents.wake(t, text) }),
     ...browserTools({ browser }),
     ...computerTools({ computer }),
     ...gitTools({ workspaces, flow }),

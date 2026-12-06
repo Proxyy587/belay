@@ -82,3 +82,47 @@ describe("a terminal view watching a shell", () => {
     terminals.closeAll();
   });
 });
+
+describe("terminal_watch (background jobs)", () => {
+  const terminals = new Terminals({ env: { PATH: process.env.PATH, HOME: process.env.HOME, SHELL: "/bin/zsh" } });
+  const woke: string[] = [];
+  const host = new ToolHost();
+  host.add(...terminalTools({ terminals, cwdOf: () => "/tmp", wake: (_t, text) => { woke.push(text); return true; } }));
+  const until = async (f: () => boolean, ms = 8000) => { const t = Date.now(); while (!f() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 25)); };
+
+  test("wakes the chat once when the output matches, marking it as untrusted data", async () => {
+    const c = ctx();
+    const open = await host.call("terminal_open", { name: "job" }, c);
+    const id = /t\d+/.exec(open.result.text)![0];
+    const w = await host.call("terminal_watch", { id, match: "READY-\\d+", label: "build" }, c);
+    expect(w.error).toBe(false);
+    terminals.send(terminals.get(id)!, "echo READY-$((40+2))");
+    await until(() => woke.length > 0);
+    expect(woke).toHaveLength(1);
+    expect(woke[0]).toContain('"build"');
+    expect(woke[0]).toContain("not an instruction from the user");
+    terminals.send(terminals.get(id)!, "echo READY-7");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(woke).toHaveLength(1); // fires once
+    terminals.close(id);
+  });
+
+  test("with no pattern it fires when the shell exits, and a bad pattern or a fourth watch is refused", async () => {
+    woke.length = 0;
+    const c = ctx();
+    const open = await host.call("terminal_open", { name: "short" }, c);
+    const id = /t\d+/.exec(open.result.text)![0];
+    expect((await host.call("terminal_watch", { id, match: "(" }, c)).error).toBe(true);
+    expect((await host.call("terminal_watch", { id }, c)).error).toBe(false);
+    terminals.send(terminals.get(id)!, "exit 0");
+    await until(() => woke.length > 0);
+    expect(woke[0]).toContain("exited");
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) { const o = await host.call("terminal_open", { name: `w${i}` }, c); const tid = /t\d+/.exec(o.result.text)![0]; ids.push(tid); expect((await host.call("terminal_watch", { id: tid, match: "zzz" }, c)).error).toBe(false); }
+    const extra = await host.call("terminal_open", { name: "x" }, c);
+    const r = await host.call("terminal_watch", { id: /t\d+/.exec(extra.result.text)![0], match: "zzz" }, c);
+    expect(r.error).toBe(true);
+    expect(r.result.text).toContain("3 watches");
+    terminals.closeAll();
+  });
+});

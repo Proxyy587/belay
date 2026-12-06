@@ -387,6 +387,22 @@ export class AgentManager {
   }
 
   /** What the user said "always" to in this workspace, and taking one back. */
+  private wakes = new Map<string, number[]>();
+  /**
+   * A background job spoke: start a turn for this thread with its text. Only a thread that already has a saved session and is idle may be woken,
+   * at most 6 times an hour, in the permission mode it already had, so a wake never asks less than the chat did. Returns whether it went.
+   */
+  wake(ws: string, text: string): boolean {
+    const saved = this.saved[ws];
+    const s = this.sessions.get(ws);
+    if (!saved || s?.running) return false;
+    const now = Date.now();
+    const recent = (this.wakes.get(ws) ?? []).filter((t) => now - t < 3_600_000);
+    if (recent.length >= 6) return false;
+    this.wakes.set(ws, [...recent, now]);
+    void this.send({ workspaceId: ws, engine: saved.engine, text, mode: s?.mode }).catch(() => {});
+    return true;
+  }
   rulesOf(ws: string) { return (this.rules?.list(ws) ?? []).map(({ id, label }) => ({ id, label })); }
   addExactRule(ws: string, command: string): boolean { return !!this.rules?.addExact(ws, command); }
   removeRule(ws: string, id: string): boolean { return this.rules?.remove(ws, id) ?? false; }
