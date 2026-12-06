@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - About me (N-03): Settings → About me, one shared notes list every buddy reads (400-token budget, own data, never permission). The name `about-me` is reserved.
 - Chat find (⌘-less bar in the header), export a chat as Markdown, and quote-reply under a message (N-16 part).
 - Notifications (N-18): macOS notice and a sound when a buddy finishes or needs you while Belay is in the background; Settings → General → Notifications.
+- First-run welcome (N-19): lists the agents found on this Mac and their sign-in state, explains the rope (default Ask), offers a first task; shows once, skippable, can be shown again from General.
 - `docs/newbot-parity.md`: behaviour-level gap list against newbot, including cloud and team products (clean-room, ADR 0008/0018).
 
 ### Fixed (dropdown height)

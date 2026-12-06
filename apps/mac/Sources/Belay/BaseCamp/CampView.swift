@@ -74,6 +74,7 @@ struct CampView: View {
     @State private var section = CampSection.workspaces
     @State private var sidebar = true
     @State private var query = ""
+    @State private var welcome = !OnboardingState.done && !OnboardingState.suppressed
     @FocusState private var searching: Bool
     @StateObject private var palette = PaletteModel()
     var openWindow: (CampTarget) -> Void
@@ -105,6 +106,14 @@ struct CampView: View {
     private var windowView: some View {
         frameView
         .overlay { PaletteView(model: palette) }
+        .overlay {
+            if welcome {
+                ZStack {
+                    Color.black.opacity(0.45).ignoresSafeArea()
+                    OnboardingCard(newTask: { nav.open(.new) }, openSettings: { nav.open(.settings) }, dismiss: { OnboardingState.done = true; withAnimation(Tok.open) { welcome = false } })
+                }.transition(.opacity)
+            }
+        }
         .animation(Tok.open, value: sidebar)
         .ignoresSafeArea(.container, edges: .top)
         .background(BC.frame.ignoresSafeArea())
