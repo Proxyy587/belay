@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed (found by running the app and real agents)
+- **Skills and Data were not in the Settings sidebar**, so they could only be reached by a debug flag. Both are listed now (and searchable).
+- **Skills templates, saved logins and reports were not loaded when the app started**: the page asked before the engine connection was ready. They are requested on connect.
+- Tested for real, outside the unit tests: live web search and page read; a real browser filling a real login form through the vault (and refusing on a look-alike host); real Claude Code calling `set_reminder`, `write_report`, `web_fetch` (with its card) and `use_skill`; a model-by-address server driven through the real agent path; a reminder firing by itself after a restart; `belay mcp` against a running `belayd`.
+
 ### Added (B-068, B-058, B-056: buddy files, page preview, review requests)
 - **Share a buddy as a file** (Settings, Data): export a buddy's name, character, job, notes and the skills switched on for it as a `.belaybuddy` file (plain JSON); import one to add a buddy. Never tools, connectors, keys, logins, routines or reach. An imported buddy starts as careful as any new buddy (observe only, ask first), its notes wait as suggestions, its skills come in switched off, a clashing name becomes "Nova 2", and only the known fields are read from the file.
 - **HTML reports show as a page** in the Library (Page or Source): scripts off, nothing stored, no link or form can navigate. Preview only.
