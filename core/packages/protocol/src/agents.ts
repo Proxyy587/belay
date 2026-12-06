@@ -98,6 +98,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.sessions"), workspaceId: ThreadKey }),
   z.object({ type: z.literal("agent.session.use"), workspaceId: ThreadKey, sessionId: z.string().max(200).nullable() }),
   z.object({ type: z.literal("agent.rules"), workspaceId: ThreadKey }),
+  /** Custom level: always allow this exact command line in this thread. */
+  z.object({ type: z.literal("agent.rule.add"), workspaceId: ThreadKey, command: z.string().min(1).max(500) }),
   z.object({ type: z.literal("agent.rule.remove"), workspaceId: ThreadKey, ruleId: z.string().max(20) }),
   z.object({ type: z.literal("agent.stop"), workspaceId: ThreadKey }),
   z.object({ type: z.literal("agent.approve"), workspaceId: ThreadKey, approvalId: z.string().max(64), optionId: z.string().max(200) }),

@@ -758,6 +758,7 @@ final class CoreLink: ObservableObject {
     func loadSessions(_ thread: String) { request("agent.sessions", ["workspaceId": thread]) }
     func useSession(_ thread: String, id: String?) { request("agent.session.use", ["workspaceId": thread, "sessionId": id as Any? ?? NSNull()]) }
     func loadRules(_ thread: String) { request("agent.rules", ["workspaceId": thread]) }
+    func addExactRule(_ thread: String, command: String) { request("agent.rule.add", ["workspaceId": thread, "command": command]) }
     func removeRule(_ thread: String, id: String) { request("agent.rule.remove", ["workspaceId": thread, "ruleId": id]) }
     func loadContext(_ thread: String) { request("agent.context", ["workspaceId": thread]) }
 

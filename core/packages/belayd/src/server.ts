@@ -457,6 +457,9 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       }
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       case "agent.rules": return send(s, env.id, "agent.event", { type: "agent.event", workspaceId: req.workspaceId, event: { kind: "rules", rules: agents.rulesOf(req.workspaceId) } });
+      case "agent.rule.add":
+        agents.addExactRule(req.workspaceId, req.command);
+        return push("agent.event", { workspaceId: req.workspaceId, event: { kind: "rules", rules: agents.rulesOf(req.workspaceId) } });
       case "agent.rule.remove":
         agents.removeRule(req.workspaceId, req.ruleId);
         return push("agent.event", { workspaceId: req.workspaceId, event: { kind: "rules", rules: agents.rulesOf(req.workspaceId) } });

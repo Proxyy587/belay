@@ -388,6 +388,7 @@ export class AgentManager {
 
   /** What the user said "always" to in this workspace, and taking one back. */
   rulesOf(ws: string) { return (this.rules?.list(ws) ?? []).map(({ id, label }) => ({ id, label })); }
+  addExactRule(ws: string, command: string): boolean { return !!this.rules?.addExact(ws, command); }
   removeRule(ws: string, id: string): boolean { return this.rules?.remove(ws, id) ?? false; }
 
   stop(ws: string): boolean {

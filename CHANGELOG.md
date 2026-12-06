@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Custom approval allow-list (N-02): type one exact command in a thread's Activity tab and only that exact line skips the question. Kept per workspace, revocable.
+- `docs/newbot-parity.md`: behaviour-level gap list against newbot, including cloud and team products (clean-room, ADR 0008/0018).
+
 ### Fixed (dropdown height)
 - **No dropdown fills the window any more.** Every menu (value pickers in Settings, the pills under a prompt, the voice list) is at most 320 pt tall, about ten rows, and scrolls inside that; a panel such as the model picker is at most 440 pt. Before, a long list (many models or voices) was only limited by the window. Seen with a 60-item test list (`--demo-long-menu`, debug only); the model picker panel was not looked at.
 

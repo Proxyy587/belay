@@ -24,7 +24,7 @@ struct ActivityPanel: View {
             VStack(alignment: .leading, spacing: 14) {
                 if core.macLeases.contains(workspace.id) { lease }
                 if !helpers.isEmpty { helperList }
-                if !rules.isEmpty { rulesList }
+                rulesList
                 HStack {
                     Text("TERMINALS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
                     Spacer(minLength: 0)
@@ -50,10 +50,24 @@ struct ActivityPanel: View {
         }
     }
 
+    @State private var customCommand = ""
+
     /// What you told the agent it may always do here. Each can be taken back; anything else still asks.
     private var rulesList: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("ALWAYS ALLOWED HERE").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+            // Custom level: type one exact command line. Only that exact line skips the question.
+            HStack(spacing: 8) {
+                TextField("Allow one exact command, then Return", text: $customCommand).textFieldStyle(.plain)
+                    .font(BC.text(12)).foregroundStyle(Tok.ink)
+                    .onSubmit {
+                        let c = customCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !c.isEmpty else { return }
+                        core.addExactRule(workspace.id, command: c); customCommand = ""
+                    }
+            }
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(BC.field))
             ForEach(rules) { r in
                 HStack(spacing: 8) {
                     Text(r.label).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
