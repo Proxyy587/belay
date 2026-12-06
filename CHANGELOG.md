@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-062: Library page)
+- **Library in Base camp** (rail item "Library", also in the command palette): **Reports** lists what your buddies saved, reads one as plain text (never rendered or run), copies it, shows it in Finder, deletes it after a second click. **Reminders** adds one in plain words ("in 20 minutes", "tomorrow at 9", "weekdays at 8:30"), shows what is waiting and what already fired, snoozes 10 minutes, deletes.
+- **A reminder shows one macOS notification** when it is due. The permission is asked the first time one fires, never at launch; if it is off the Dock icon bounces instead.
+- Built with 0 warnings. UNVERIFIED: not looked at on screen, and the notification was not seen firing.
+
 ### Added (B-060: everyday assistant tools)
 - **Web research, reports and reminders for agents** (`belayd`, `docs/assistant-parity.md`). Three new reaches on Belay's tool server, each with its own switch in Settings, Agents, "What agents can reach":
   - **Web:** `web_search` and `web_fetch` read public pages as text. Only http(s) to public addresses (loopback, private, link-local and `.local` names are refused, and every redirect is checked again), 2 MB and 15 s caps, results wrapped as untrusted, and the user is asked once per chat.

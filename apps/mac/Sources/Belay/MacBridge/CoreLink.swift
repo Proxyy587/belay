@@ -209,6 +209,11 @@ private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
 private struct RefusedData: Decodable { let why: String }
+private struct RemindersData: Decodable { let reminders: [ReminderDTO] }
+private struct ReminderFiredData: Decodable { let reminder: ReminderDTO }
+private struct ReportsData: Decodable { let reports: [ReportDTO]; let dir: String }
+private struct ReportReadData: Decodable { let name: String; let text: String; let truncated: Bool }
+private struct ReportPathData: Decodable { let name: String; let path: String }
 private struct CliApprovalData: Decodable { let id: String; let title: String; let detail: String? }
 private struct IssueSourcesData: Decodable { let sources: [IssueSourceDTO]; let repos: [String]; let linearProjects: [String] }
 private struct IssueListData: Decodable { let issues: [IssueDTO]; let sources: [IssueSourceDTO] }
@@ -434,6 +439,12 @@ final class CoreLink: ObservableObject {
     @Published var raceNotice: String?
     /// Contenders that could not be removed safely after a pick, in the core's words.
     @Published private(set) var raceKept: [RaceKept] = []
+    /// Library (B-062): saved reports, the one being read, and reminders.
+    @Published private(set) var reports: [ReportDTO] = []
+    @Published private(set) var reportsDir = ""
+    @Published private(set) var reportText: ReportTextDTO?
+    @Published private(set) var reminders: [ReminderDTO] = []
+    @Published var libraryNotice: String?
     /// Issues (B-055): the list for the current filter, each source's health, the filter choices, the open issue, links to workspaces, the last refusal.
     @Published private(set) var issues: [IssueDTO] = []
     @Published private(set) var issueSources: [IssueSourceDTO] = []
@@ -552,6 +563,7 @@ final class CoreLink: ObservableObject {
             request("agents.custom.list")
             request("race.list")
             request("issues.links")
+            request("reminders.list")
             request("accounts.list")
             onReady?()
             request("automation.list")
@@ -677,6 +689,15 @@ final class CoreLink: ObservableObject {
     func stopRace(_ id: String) { request("race.stop", ["id": id]) }
     func race(_ id: String) -> RaceDTO? { races.first { $0.id == id } }
     func consumeRaceCreated() { raceCreated = nil }
+
+    // MARK: library (the core keeps reports and reminders; these only ask)
+    func libraryLoad() { request("reports.list"); request("reminders.list") }
+    func reportOpen(_ name: String) { request("reports.read", ["name": name]) }
+    func reportDelete(_ name: String) { request("reports.delete", ["name": name]) }
+    func reportReveal(_ name: String) { request("reports.path", ["name": name]) }
+    func reminderAdd(_ text: String, when: String) { libraryNotice = nil; request("reminders.add", ["text": text, "when": when]) }
+    func reminderDelete(_ id: String) { request("reminders.delete", ["id": id]) }
+    func reminderSnooze(_ id: String, minutes: Int) { request("reminders.snooze", ["id": id, "minutes": minutes]) }
 
     // MARK: issues (the core decides; these only ask)
     func issuesSources() { request("issues.sources") }
@@ -975,6 +996,18 @@ final class CoreLink: ObservableObject {
                     return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next)
                 }
             }
+        case "reminders.result":
+            if let r = try? dec.decode(Reply<RemindersData>.self, from: data) { reminders = r.data.reminders; libraryNotice = nil }
+        case "reminders.fired":
+            if let r = try? dec.decode(Reply<ReminderFiredData>.self, from: data) { ReminderNotifier.fire(r.data.reminder) }
+        case "reminders.refused", "reports.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { libraryNotice = r.data.why }
+        case "reports.result":
+            if let r = try? dec.decode(Reply<ReportsData>.self, from: data) { reports = r.data.reports; reportsDir = r.data.dir }
+        case "reports.read.result":
+            if let r = try? dec.decode(Reply<ReportReadData>.self, from: data) { reportText = ReportTextDTO(name: r.data.name, text: r.data.text, truncated: r.data.truncated) }
+        case "reports.path.result":
+            if let r = try? dec.decode(Reply<ReportPathData>.self, from: data) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: r.data.path)]) }
         case "issues.sources.result":
             if let r = try? dec.decode(Reply<IssueSourcesData>.self, from: data) { issueSources = r.data.sources; issueRepos = r.data.repos; issueLinearProjects = r.data.linearProjects }
         case "issues.list.result":
