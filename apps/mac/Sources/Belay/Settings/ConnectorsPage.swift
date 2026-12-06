@@ -21,9 +21,6 @@ struct ConnectorsPage: View {
             ForEach(extras.connectors) { c in card(c) }
             addGroup
             templates
-            SGroup(title: "Saved logins", footer: "Design note only, not built: a way to let a buddy use a website you are signed in to, with each login switched on per buddy and every use asking first. Belay would keep no passwords in its own files. See docs/rooms-notes-connectors.md.") {
-                SRow(title: "Not available yet") { EmptyView() }
-            }
         }
         .onAppear { CoreLink.shared.request("connectors.list"); CoreLink.shared.request("connectors.catalog") }
     }

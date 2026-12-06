@@ -15,8 +15,8 @@ export interface ToolCtx {
   note(kind: Reach, title: string, detail?: string): void;
 }
 
-export type Reach = "helpers" | "terminal" | "browser" | "computer" | "git" | "web" | "reports" | "reminders";
-export const REACHES: Reach[] = ["helpers", "terminal", "browser", "computer", "git", "web", "reports", "reminders"];
+export type Reach = "helpers" | "terminal" | "browser" | "computer" | "git" | "web" | "reports" | "reminders" | "vault";
+export const REACHES: Reach[] = ["helpers", "terminal", "browser", "computer", "git", "web", "reports", "reminders", "vault"];
 
 /** What a tool hands back: text, and optionally one picture (a screenshot). */
 export type ToolResult = { text: string; image?: { mime: string; data: string } };
@@ -54,10 +54,12 @@ export function clip(s: string, max = 12_000): string {
 
 export class ToolHost {
   private defs = new Map<string, ToolDef>();
+  /** Scrubs every tool result before it reaches an agent (the vault sets it: a saved secret never leaves in text). */
+  redact: (s: string) => string = (s) => s;
   /** Which reaches are switched on (Settings). Off means the tool is not even listed. */
   private on: Record<Reach, boolean>;
   constructor(enabled?: Partial<Record<Reach, boolean>>) {
-    this.on = { helpers: true, terminal: true, browser: true, git: true, web: true, reports: true, reminders: true, computer: false, ...enabled };
+    this.on = { helpers: true, terminal: true, browser: true, git: true, web: true, reports: true, reminders: true, vault: true, computer: false, ...enabled };
   }
 
   add(...defs: ToolDef[]) { for (const d of defs) this.defs.set(d.name, d); }
@@ -82,9 +84,10 @@ export class ToolHost {
     if (!this.on[d.reach]) return { result: { text: `The ${d.reach} reach is switched off in Belay's settings.` }, error: true };
     const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     try {
-      return { result: await d.run(a, ctx), error: false };
+      const r = await d.run(a, ctx);
+      return { result: { ...r, text: this.redact(r.text) }, error: false };
     } catch (e) {
-      return { result: { text: e instanceof ToolError ? e.message : `That failed: ${e instanceof Error ? e.message.slice(0, 300) : "unknown error"}` }, error: true };
+      return { result: { text: this.redact(e instanceof ToolError ? e.message : `That failed: ${e instanceof Error ? e.message.slice(0, 300) : "unknown error"}`) }, error: true };
     }
   }
 }

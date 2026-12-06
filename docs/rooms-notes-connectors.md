@@ -23,8 +23,8 @@
 - Every connector tool call is outward: its card says so; options Allow, Allow for this chat (memory only, that connector only), Don't allow; the tool row is labelled untrusted. Modes that never ask are refused while a connector is on.
 - Catalog: filesystem, fetch, memory, git, sqlite servers as templates (name and command line). Nothing is installed; all UNVERIFIED.
 
-## Saved logins (design note only, not built)
-Idea: let a buddy use a website the user is signed in to. Each login would be switched on per buddy, every use would ask first, and Belay would hold no passwords or tokens in its own files (ADR 0004): the login would stay in the browser or system that owns it. Open questions: where the session lives, and how to show which site a buddy is acting on.
+## Vault (B-064)
+Built. A login is saved in Settings, Data, encrypted on this Mac (key in its own 0600 file). An agent can list names and sites and ask Belay to type a login into the open page; Belay refuses unless the page is the saved site, asks every time, and never returns the value (results are also scrubbed). Not built: using a login in a terminal command, 1Password, and Keychain storage for the key.
 
 ## UNVERIFIED
 Claude's `can_use_tool` for MCP tools and `--mcp-config` with the stream-json flags (spec fakes only); ACP `mcpServers` shape against a real agent; the compiled belayd `--mcp` mode; catalog commands.

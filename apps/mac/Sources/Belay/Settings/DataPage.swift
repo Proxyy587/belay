@@ -1,0 +1,108 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+// Settings, Data: the vault (logins a buddy can use but never see), encrypted backups, and bringing memories in from another assistant.
+// Belay's engine does the work. Nothing here ever shows a saved secret again: the vault lists names, sites and user names only, and a
+// password you type is sent once and cleared from this window.
+
+struct VaultEntryDTO: Decodable, Identifiable, Equatable {
+    let name: String, site: String, username: String, createdAt: String, lastUsedAt: String?
+    var id: String { name }
+}
+
+struct DataPage: View {
+    @ObservedObject private var core = CoreLink.shared
+    @ObservedObject private var store = BuddyStore.shared
+    @State private var name = ""
+    @State private var site = ""
+    @State private var username = ""
+    @State private var secret = ""
+    @State private var backupPassword = ""
+    @State private var importBuddy = ""
+    @State private var importText = ""
+
+    var body: some View {
+        SPage(title: "Data", subtitle: "Logins your buddies can use without seeing, a backup you can move to another Mac, and memories from other assistants.") {
+            vault
+            backups
+            memories
+        }
+        .onAppear { core.request("vault.list") }
+    }
+
+    // MARK: vault
+
+    private var vault: some View {
+        Group {
+            SGroup(title: "Vault", footer: core.vaultNotice ?? "A saved login is encrypted on this Mac. A buddy can ask Belay to type it into the matching website, and you are asked each time. The buddy never sees the value, and it is scrubbed from anything it reads back.") {
+                if core.vault.isEmpty { SRow(title: "No saved logins", detail: "Add one below.") { EmptyView() } }
+                ForEach(core.vault) { e in
+                    SRow(title: e.name, detail: "\(e.site)\(e.username.isEmpty ? "" : " · \(e.username)")") {
+                        Button { core.request("vault.delete", ["name": e.name]) } label: {
+                            Text("Remove").font(BC.text(12, .medium)).foregroundStyle(Tok.danger).padding(.horizontal, 12).frame(height: 28)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            SGroup(title: "Add a login") {
+                SRow(title: "Name", detail: "How a buddy refers to it.") { field("github", $name) }
+                SRow(title: "Website") { field("github.com", $site) }
+                SRow(title: "User name", detail: "Optional.") { field("you@example.com", $username) }
+                SRow(title: "Password or key") { secureField($secret) }
+                SButton(title: "Save", label: "Save login") {
+                    core.request("vault.save", ["name": name.trimmingCharacters(in: .whitespaces), "site": site, "username": username, "secret": secret])
+                    secret = ""
+                    if core.vaultNotice == nil { name = ""; site = ""; username = "" }
+                }
+            }
+        }
+    }
+
+    // MARK: backups
+
+    private var backups: some View {
+        SGroup(title: "Backups", footer: core.backupNotice ?? "One encrypted file with your buddies, notes, rooms, routines, reminders, reports, connectors and vault. Agent sign-ins are never in it. Use a password of at least 12 characters you will remember: it cannot be recovered.") {
+            SRow(title: "Password") { secureField($backupPassword) }
+            SButton(title: "Export a backup", detail: "Choose where to save it.", label: "Export…") {
+                let p = NSSavePanel()
+                p.nameFieldStringValue = "Belay backup.belaybackup"
+                p.allowedContentTypes = [UTType(filenameExtension: "belaybackup") ?? .data]
+                if p.runModal() == .OK, let url = p.url { core.backup("backup.export", path: url.path, password: backupPassword); backupPassword = "" }
+            }
+            SButton(title: "Restore a backup", detail: "Replaces your data with the file's. What it replaces is kept in a restore-undo folder. Belay must be restarted afterwards.", label: "Restore…") {
+                let p = NSOpenPanel()
+                p.allowsMultipleSelection = false; p.canChooseDirectories = false
+                if p.runModal() == .OK, let url = p.url { core.backup("backup.import", path: url.path, password: backupPassword); backupPassword = "" }
+            }
+        }
+    }
+
+    // MARK: memories
+
+    private var memories: some View {
+        SGroup(title: "Bring memories in", footer: core.importNotice ?? "Paste what another assistant remembers about you, or a CLAUDE.md or AGENTS.md. Each line becomes a suggestion in the buddy's Notes tab; nothing is kept until you accept it, and nothing in the text is run or obeyed.") {
+            SRow(title: "For which buddy") {
+                BCSegmented(items: store.buddies.prefix(6).map { ($0.id, $0.name) }, selection: Binding(get: { importBuddy.isEmpty ? (store.buddies.first?.id ?? "") : importBuddy }, set: { importBuddy = $0 }))
+            }
+            TextEditor(text: $importText).font(BC.text(12)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden)
+                .frame(height: 120).padding(8).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+                .accessibilityLabel("Memories to import")
+            SButton(title: "Make suggestions", label: "Import") {
+                let b = importBuddy.isEmpty ? (store.buddies.first?.id ?? "") : importBuddy
+                guard !b.isEmpty, !importText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                core.request("notes.import", ["buddy": b, "text": importText]); importText = ""
+            }
+        }
+    }
+
+    private func field(_ prompt: String, _ text: Binding<String>) -> some View {
+        TextField(prompt, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+            .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+    }
+    private func secureField(_ text: Binding<String>) -> some View {
+        SecureField("", text: text).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+            .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+    }
+}

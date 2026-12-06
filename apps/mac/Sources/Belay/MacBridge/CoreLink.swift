@@ -209,6 +209,9 @@ private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
 private struct RefusedData: Decodable { let why: String }
+private struct VaultData: Decodable { let entries: [VaultEntryDTO] }
+private struct BackupDoneData: Decodable { let kind: String; let files: Int; let bytes: Int; let restartNeeded: Bool; let undoDir: String? }
+private struct ImportDoneData: Decodable { let proposed: Int; let skipped: Int }
 private struct RemindersData: Decodable { let reminders: [ReminderDTO] }
 private struct ReminderFiredData: Decodable { let reminder: ReminderDTO }
 private struct ReportsData: Decodable { let reports: [ReportDTO]; let dir: String }
@@ -445,6 +448,11 @@ final class CoreLink: ObservableObject {
     @Published private(set) var reportText: ReportTextDTO?
     @Published private(set) var reminders: [ReminderDTO] = []
     @Published var libraryNotice: String?
+    /// Data settings: saved logins (never their values), and the last answer to a backup or import.
+    @Published private(set) var vault: [VaultEntryDTO] = []
+    @Published var vaultNotice: String?
+    @Published var backupNotice: String?
+    @Published var importNotice: String?
     /// Issues (B-055): the list for the current filter, each source's health, the filter choices, the open issue, links to workspaces, the last refusal.
     @Published private(set) var issues: [IssueDTO] = []
     @Published private(set) var issueSources: [IssueSourceDTO] = []
@@ -689,6 +697,8 @@ final class CoreLink: ObservableObject {
     func stopRace(_ id: String) { request("race.stop", ["id": id]) }
     func race(_ id: String) -> RaceDTO? { races.first { $0.id == id } }
     func consumeRaceCreated() { raceCreated = nil }
+
+    func backup(_ type: String, path: String, password: String) { backupNotice = nil; request(type, ["path": path, "password": password]) }
 
     // MARK: library (the core keeps reports and reminders; these only ask)
     func libraryLoad() { request("reports.list"); request("reminders.list") }
@@ -995,6 +1005,20 @@ final class CoreLink: ObservableObject {
                     let next = (r.data.nextRun[w.id] ?? nil).flatMap { iso.date(from: $0) }
                     return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next)
                 }
+            }
+        case "vault.result":
+            if let r = try? dec.decode(Reply<VaultData>.self, from: data) { vault = r.data.entries; vaultNotice = nil }
+        case "vault.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { vaultNotice = r.data.why }
+        case "backup.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { backupNotice = r.data.why }
+        case "backup.done":
+            if let r = try? dec.decode(Reply<BackupDoneData>.self, from: data) {
+                backupNotice = r.data.kind == "export" ? "Saved \(r.data.files) files." : "Restored \(r.data.files) files. Quit and reopen Belay to load them." + (r.data.undoDir.map { " What they replaced is in \($0)." } ?? "")
+            }
+        case "notes.import.result":
+            if let r = try? dec.decode(Reply<ImportDoneData>.self, from: data) {
+                importNotice = r.data.proposed == 0 ? "Nothing new to suggest." : "\(r.data.proposed) suggestions are waiting in the buddy's Notes tab" + (r.data.skipped > 0 ? " (\(r.data.skipped) skipped)." : ".")
             }
         case "reminders.result":
             if let r = try? dec.decode(Reply<RemindersData>.self, from: data) { reminders = r.data.reminders; libraryNotice = nil }

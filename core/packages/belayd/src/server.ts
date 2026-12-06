@@ -43,6 +43,10 @@ import { Browser, browserTools } from "./tools/browser";
 import { Computer, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { toolkitTools } from "./tools/toolkit";
+import { vaultTools } from "./tools/vault";
+import { Vault } from "./vault/vault";
+import { exportBackup, openBackup, restoreBackup } from "./backup/backup";
+import { importNotes } from "./notes/import";
 import { Reports } from "./reports/reports";
 import { Reminders } from "./reminders/reminders";
 import { Web } from "./web/web";
@@ -289,7 +293,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     changed: () => push("reminders.result", { reminders: reminders.list() }),
   });
   reminders.tick();
+  const vault = new Vault(join(state, "vault.json"), join(state, "vault.key"));
+  toolHost.redact = (t) => vault.redact(t);
   toolHost.add(
+    ...vaultTools({ vault, browser }),
     ...toolkitTools({ web: new Web(), reports, reminders, wrote: () => push("reports.result", reportsNow()) }),
     ...buddyTools({ notes, buddyOf: buddyOfThread, rooms, proposed: (proposal) => push("notes.proposal", { proposal }) }),
     ...helperTools({ agents, workspaces, created: (workspace) => push("workspace.updated", { workspace }) }),
@@ -627,6 +634,28 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "room.stop": rooms.stopAll(req.roomId); return;
       case "room.approve": if (!rooms.approve(req.roomId, req.buddy, req.approvalId, req.optionId)) roomNo(s, env.id, "that question is no longer waiting"); return;
       // ---- notes ----
+      case "vault.list": return send(s, env.id, "vault.result", { type: "vault.result", entries: vault.list() });
+      case "vault.save": { const r = vault.put(req.name, req.site, req.username, req.secret); return r.ok ? push("vault.result", { entries: vault.list() }) : send(s, env.id, "vault.refused", { type: "vault.refused", why: r.why }); }
+      case "vault.delete": vault.remove(req.name); return push("vault.result", { entries: vault.list() });
+      case "backup.export": {
+        const r = exportBackup(state, req.password);
+        if (!r.ok) return send(s, env.id, "backup.refused", { type: "backup.refused", why: r.why });
+        try { writeFileSync(req.path, r.value.bytes, { mode: 0o600 }); } catch { return send(s, env.id, "backup.refused", { type: "backup.refused", why: "the backup could not be written there" }); }
+        return send(s, env.id, "backup.done", { type: "backup.done", kind: "export", files: r.value.files, bytes: r.value.bytes.length, restartNeeded: false, undoDir: null });
+      }
+      case "backup.import": {
+        let bytes: Buffer;
+        try { bytes = readFileSync(req.path); } catch { return send(s, env.id, "backup.refused", { type: "backup.refused", why: "that file could not be read" }); }
+        const opened = openBackup(bytes, req.password);
+        if (!opened.ok) return send(s, env.id, "backup.refused", { type: "backup.refused", why: opened.why });
+        const done = restoreBackup(state, opened.value);
+        return send(s, env.id, "backup.done", { type: "backup.done", kind: "import", files: done.written, bytes: bytes.length, restartNeeded: true, undoDir: done.undoDir });
+      }
+      case "notes.import": {
+        const r = importNotes(notes, req.buddy, req.text);
+        for (const proposal of r.proposals) push("notes.proposal", { proposal });
+        return send(s, env.id, "notes.import.result", { type: "notes.import.result", buddy: req.buddy, proposed: r.proposals.length, skipped: r.skipped });
+      }
       case "reminders.list": return send(s, env.id, "reminders.result", { type: "reminders.result", reminders: reminders.list() });
       case "reminders.add": { const r = reminders.add(req.text, req.when); return r.ok ? undefined : send(s, env.id, "reminders.refused", { type: "reminders.refused", why: r.why }); }
       case "reminders.delete": reminders.remove(req.id); return;

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-061, B-064, B-065: vault, backups, memory import)
+- **Vault** (Settings, Data): save a login once (name, website, user name, password). It is encrypted with AES-256-GCM, the key is a separate 0600 file, and no message ever carries the value back. Agents get `vault_list` (names only) and `vault_fill`, which types the value into the open page through the browser: refused unless the page is the saved site (subdomains yes, look-alikes like `github.com.evil.io` no), asks every time, and the value is never in a tool result. Every tool result is also scrubbed of any stored value. Replaces the old "Saved logins" design note.
+- **Encrypted backup and restore** (Settings, Data): one file (`.belaybackup`) with buddies, notes, rooms, routines, reminders, reports, connectors and the vault; scrypt plus AES-256-GCM; password of 12 or more characters. Agent sign-ins, sockets, the browser profile and attachments are never included. A restore checks every path stays inside Belay's folder, keeps what it replaces in `restore-undo/`, sets files to 0600, and asks you to restart.
+- **Bring memories in** (Settings, Data): paste another assistant's memory export or a CLAUDE.md/AGENTS.md; each line becomes a suggestion in the buddy's Notes tab (duplicates skipped, 20 per paste). Nothing is kept until you accept it and nothing in the text is obeyed.
+- Tests: `data.test.ts` (15); core suite 514 pass. Found and fixed while testing: a restore over an existing file kept its old, looser permissions; a path with a doubled slash passed the path check. UNVERIFIED: a real login through a real browser, the Mac pages by eye.
+
 ### Added (B-062: Library page)
 - **Library in Base camp** (rail item "Library", also in the command palette): **Reports** lists what your buddies saved, reads one as plain text (never rendered or run), copies it, shows it in Finder, deletes it after a second click. **Reminders** adds one in plain words ("in 20 minutes", "tomorrow at 9", "weekdays at 8:30"), shows what is waiting and what already fired, snoozes 10 minutes, deletes.
 - **A reminder shows one macOS notification** when it is due. The permission is asked the first time one fires, never at launch; if it is off the Dock icon bounces instead.

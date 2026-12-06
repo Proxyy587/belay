@@ -15,3 +15,4 @@ export * from "./connectors";
 export * from "./cli";
 export * from "./issues";
 export * from "./toolkit";
+export * from "./data";
