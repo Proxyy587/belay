@@ -1,5 +1,5 @@
 import AppKit
-import UserNotifications
+@preconcurrency import UserNotifications
 
 /// A macOS notification and a sound when a buddy finishes or needs you while Belay is in the background. Silent when you are looking at
 /// Belay. The permission is asked the first time one is due, never at launch, and Belay never presses the prompt; with notifications off
