@@ -209,6 +209,9 @@ private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
 private struct RefusedData: Decodable { let why: String }
+private struct SkillsData: Decodable { let skills: [SkillDTO] }
+private struct SkillRevisionsData: Decodable { let id: String; let revisions: [SkillRevisionDTO] }
+private struct SkillTemplatesData: Decodable { let templates: [SkillTemplateDTO] }
 private struct VaultData: Decodable { let entries: [VaultEntryDTO] }
 private struct BackupDoneData: Decodable { let kind: String; let files: Int; let bytes: Int; let restartNeeded: Bool; let undoDir: String? }
 private struct ImportDoneData: Decodable { let proposed: Int; let skipped: Int }
@@ -453,6 +456,11 @@ final class CoreLink: ObservableObject {
     @Published var vaultNotice: String?
     @Published var backupNotice: String?
     @Published var importNotice: String?
+    /// Skills (B-057): the user's how-to instructions, starter templates, saved versions per skill, the last refusal.
+    @Published private(set) var skills: [SkillDTO] = []
+    @Published private(set) var skillTemplates: [SkillTemplateDTO] = []
+    @Published private(set) var skillRevisions: [String: [SkillRevisionDTO]] = [:]
+    @Published var skillNotice: String?
     /// Issues (B-055): the list for the current filter, each source's health, the filter choices, the open issue, links to workspaces, the last refusal.
     @Published private(set) var issues: [IssueDTO] = []
     @Published private(set) var issueSources: [IssueSourceDTO] = []
@@ -1006,6 +1014,14 @@ final class CoreLink: ObservableObject {
                     return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next)
                 }
             }
+        case "skills.result":
+            if let r = try? dec.decode(Reply<SkillsData>.self, from: data) { skills = r.data.skills; skillNotice = nil }
+        case "skills.templates.result":
+            if let r = try? dec.decode(Reply<SkillTemplatesData>.self, from: data) { skillTemplates = r.data.templates }
+        case "skills.revisions.result":
+            if let r = try? dec.decode(Reply<SkillRevisionsData>.self, from: data) { skillRevisions[r.data.id] = r.data.revisions }
+        case "skills.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { skillNotice = r.data.why }
         case "vault.result":
             if let r = try? dec.decode(Reply<VaultData>.self, from: data) { vault = r.data.entries; vaultNotice = nil }
         case "vault.refused":

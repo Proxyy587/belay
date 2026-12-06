@@ -47,6 +47,8 @@ import { vaultTools } from "./tools/vault";
 import { Vault } from "./vault/vault";
 import { exportBackup, openBackup, restoreBackup } from "./backup/backup";
 import { importNotes } from "./notes/import";
+import { Skills, TEMPLATES } from "./skills/skills";
+import { skillTools } from "./tools/skills";
 import { Reports } from "./reports/reports";
 import { Reminders } from "./reminders/reminders";
 import { Web } from "./web/web";
@@ -251,6 +253,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   let saved: Partial<Record<Reach, boolean>> = {};
   try { saved = JSON.parse(readFileSync(toolsFile, "utf8")); } catch { /* defaults */ }
   const toolHost = new ToolHost(saved);
+  const skills = new Skills(join(state, "skills.json"));
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
   const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
   const ptyClient = ptyd ? new PtyClient({ socketPath: join(state, "ptyd.sock"), command: mcpCommand ?? defaultMcpCommand() }) : null;
@@ -269,7 +272,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
-    context: (thread) => { const b = buddyOfThread(thread); return b ? notes.prompt(b) : null; },
+    context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnEnd: () => races?.turnEnded(),
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
@@ -297,6 +300,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   toolHost.redact = (t) => vault.redact(t);
   toolHost.add(
     ...vaultTools({ vault, browser }),
+    ...skillTools({ skills, buddyOf: buddyOfThread }),
     ...toolkitTools({ web: new Web(), reports, reminders, wrote: () => push("reports.result", reportsNow()) }),
     ...buddyTools({ notes, buddyOf: buddyOfThread, rooms, proposed: (proposal) => push("notes.proposal", { proposal }) }),
     ...helperTools({ agents, workspaces, created: (workspace) => push("workspace.updated", { workspace }) }),
@@ -592,7 +596,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "crew.buddy.remove": {
         const r = registry.remove(req.by, req.id);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
-        for (const id of r.value) { rooms.forgetBuddy(id); notes.forget(id); connectors.forgetBuddy(id); talk.forget(id); routines.removeFor(id); for (const t of tasks.values()) if (t.buddy === id) put(M.stop(t)); push("crew.removed", { id, by: req.by }); }
+        for (const id of r.value) { rooms.forgetBuddy(id); notes.forget(id); skills.forgetBuddy(id); connectors.forgetBuddy(id); talk.forget(id); routines.removeFor(id); for (const t of tasks.values()) if (t.buddy === id) put(M.stop(t)); push("crew.removed", { id, by: req.by }); }
         push("crew.routines", routineState());
         return push("crew.roster", roster());
       }
@@ -634,6 +638,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "room.stop": rooms.stopAll(req.roomId); return;
       case "room.approve": if (!rooms.approve(req.roomId, req.buddy, req.approvalId, req.optionId)) roomNo(s, env.id, "that question is no longer waiting"); return;
       // ---- notes ----
+      case "skills.list": return send(s, env.id, "skills.result", { type: "skills.result", skills: skills.list() });
+      case "skills.templates": return send(s, env.id, "skills.templates.result", { type: "skills.templates.result", templates: TEMPLATES });
+      case "skills.save": { const r = skills.save_({ id: req.id, name: req.name, description: req.description, body: req.body }); return r.ok ? push("skills.result", { skills: skills.list() }) : send(s, env.id, "skills.refused", { type: "skills.refused", why: r.why }); }
+      case "skills.delete": skills.remove(req.id); return push("skills.result", { skills: skills.list() });
+      case "skills.enable": skills.enable(req.id, req.buddy, req.on); return push("skills.result", { skills: skills.list() });
+      case "skills.revisions": return send(s, env.id, "skills.revisions.result", { type: "skills.revisions.result", id: req.id, revisions: skills.revisions(req.id) });
+      case "skills.restore": { const r = skills.restore(req.id, req.n); return r.ok ? push("skills.result", { skills: skills.list() }) : send(s, env.id, "skills.refused", { type: "skills.refused", why: r.why }); }
       case "vault.list": return send(s, env.id, "vault.result", { type: "vault.result", entries: vault.list() });
       case "vault.save": { const r = vault.put(req.name, req.site, req.username, req.secret); return r.ok ? push("vault.result", { entries: vault.list() }) : send(s, env.id, "vault.refused", { type: "vault.refused", why: r.why }); }
       case "vault.delete": vault.remove(req.name); return push("vault.result", { entries: vault.list() });

@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-057, B-067: skills, read aloud)
+- **Skills** (Settings, Skills): write how-to instructions once ("weekly report", "research brief") and switch each on for the buddies that may use it. A buddy is told only the name and one-line description of its skills; `use_skill` reads the full text when the task fits. A skill is your own text and never grants permission. Editing keeps the last 10 versions (History, Restore). Four starter templates, in our own words, only fill the form. Plugin and marketplace installs are not part of this.
+- **Read a reply aloud** (speaker button under each reply, voice choice in Settings, General): uses the Mac's own voices; code blocks, links and markup are not read, long replies are read in part. Nothing is sent anywhere. `apps/mac/scripts/speech-selftest.sh` checks the text cleaning.
+- Tests: `skills.test.ts` (8); core suite passes. UNVERIFIED: the audio itself, and the Skills page by eye.
+
 ### Added (B-061, B-064, B-065: vault, backups, memory import)
 - **Vault** (Settings, Data): save a login once (name, website, user name, password). It is encrypted with AES-256-GCM, the key is a separate 0600 file, and no message ever carries the value back. Agents get `vault_list` (names only) and `vault_fill`, which types the value into the open page through the browser: refused unless the page is the saved site (subdomains yes, look-alikes like `github.com.evil.io` no), asks every time, and the value is never in a tool result. Every tool result is also scrubbed of any stored value. Replaces the old "Saved logins" design note.
 - **Encrypted backup and restore** (Settings, Data): one file (`.belaybackup`) with buddies, notes, rooms, routines, reminders, reports, connectors and the vault; scrypt plus AES-256-GCM; password of 12 or more characters. Agent sign-ins, sockets, the browser profile and attachments are never included. A restore checks every path stays inside Belay's folder, keeps what it replaces in `restore-undo/`, sets files to 0600, and asks you to restart.

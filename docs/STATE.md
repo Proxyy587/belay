@@ -71,8 +71,9 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 | B-061 | Bring memories in from another assistant or a CLAUDE.md/AGENTS.md, as suggestions | PX | S | B-045 | Pasted text becomes cards; nothing saved unasked | **done in core + Settings, Data** (2026-12-07) |
 | B-064 | Vault: logins an agent uses but never sees | PX | M | B-025 | Fill refused on another site; value never in a result | **done in core + Settings, Data**; UNVERIFIED with a real browser login |
 | B-065 | Encrypted backup and restore | PX | M | – | Round trip; crafted file cannot escape the folder | **done in core + Settings, Data** (2026-12-07) |
+| B-067 | Read a reply aloud with system voices | PX | S | – | A reply is spoken; code is not | **done** (2026-12-07); audio UNVERIFIED |
 | B-056 | Provider triggers for automations (GitHub review request, Slack, Linear, Sentry) | PX | M | B-043 | A review request starts a run | todo |
-| B-057 | Skills and plugin manager: browse, install, per-agent toggle, diff before editing agent config | PX | L | B-016 | Install a skill, see the diff, remove it cleanly | todo |
+| B-057 | Skills and plugin manager: browse, install, per-agent toggle, diff before editing agent config | PX | L | B-016 | Install a skill, see the diff, remove it cleanly | **half done** (2026-12-07): the user's own per-buddy skills with revisions, templates and `use_skill` are built (Settings, Skills). Plugin browse/install and editing agents' own config files are not built |
 | B-058 | Pages: agent-made HTML docs saved in a workspace and opened in the app (share link later) | PX | M | B-035 | An agent publishes a page and it opens in Belay | todo |
 | B-059 | In-app browser pane and dev-port detection per workspace | PX | L | B-025 | A running dev server appears and opens in the pane | todo |
 | B-001 | Custom dropdown component (`BCDropdown`, menu host, replaces the macOS menu in Settings, composer, pickers, Open in) | FE | M | – | No `Menu`/`Picker(.menu)` left in Base camp or Settings; opens under the control, flips above near the bottom, Esc and outside click close; VoiceOver reads options | **done** (2026-11-30) |
