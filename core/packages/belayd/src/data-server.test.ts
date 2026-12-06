@@ -121,6 +121,19 @@ test("buddy pack: export one, import it as a new careful buddy with suggestions 
   c.close();
 });
 
+test("a starting role makes a careful buddy; an unknown role is refused", async () => {
+  const c = await connect();
+  const list = await c.call("buddy.template.list", {}, "buddy.template.result");
+  expect(list.templates.length).toBeGreaterThanOrEqual(5);
+  const made = await c.call("buddy.template.use", { id: "reviewer" }, "buddy.pack.done");
+  expect(made.name).toBe("Reviewer");
+  const roster = c.got.filter((m) => m.type === "crew.roster").at(-1).data.buddies.find((b: any) => b.id === "reviewer");
+  expect(roster.tiers).toEqual(["observe"]);
+  expect(roster.autonomy).toBe("ask");
+  expect((await c.call("buddy.template.use", { id: "nope" }, "buddy.pack.refused")).why).toContain("does not exist");
+  c.close();
+});
+
 test("notes import makes suggestions only; skills and providers answer; a provider that is not there is refused with a reason", async () => {
   const c = await connect();
   const r = await c.call("notes.import", { buddy: "beepo", text: "- User prefers dark mode\n- Wife is named Ana" }, "notes.import.result");

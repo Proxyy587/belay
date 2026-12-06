@@ -218,6 +218,8 @@ private struct SkillTemplatesData: Decodable { let templates: [SkillTemplateDTO]
 private struct VaultData: Decodable { let entries: [VaultEntryDTO] }
 private struct BackupDoneData: Decodable { let kind: String; let files: Int; let bytes: Int; let restartNeeded: Bool; let undoDir: String? }
 private struct ImportDoneData: Decodable { let proposed: Int; let skipped: Int }
+struct RoleTemplateDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let job: String; let blurb: String; let sprite: String; let skills: Int }
+private struct TemplatesReply: Decodable { let templates: [RoleTemplateDTO] }
 private struct PackDoneData: Decodable { let kind: String; let buddy: String; let name: String; let notes: Int; let skills: Int }
 private struct RemindersData: Decodable { let reminders: [ReminderDTO] }
 private struct ReminderFiredData: Decodable { let reminder: ReminderDTO }
@@ -464,6 +466,7 @@ final class CoreLink: ObservableObject {
     @Published var backupNotice: String?
     @Published var importNotice: String?
     @Published var packNotice: String?
+    @Published private(set) var roleTemplates: [RoleTemplateDTO] = []
     /// Skills (B-057): the user's how-to instructions, starter templates, saved versions per skill, the last refusal.
     @Published private(set) var skills: [SkillDTO] = []
     @Published private(set) var skillTemplates: [SkillTemplateDTO] = []
@@ -1059,6 +1062,8 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<BackupDoneData>.self, from: data) {
                 backupNotice = r.data.kind == "export" ? "Saved \(r.data.files) files." : "Restored \(r.data.files) files. Quit and reopen Belay to load them." + (r.data.undoDir.map { " What they replaced is in \($0)." } ?? "")
             }
+        case "buddy.template.result":
+            if let r = try? dec.decode(Reply<TemplatesReply>.self, from: data) { roleTemplates = r.data.templates }
         case "buddy.pack.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { packNotice = r.data.why }
         case "buddy.pack.done":

@@ -27,6 +27,7 @@ struct DataPage: View {
         SPage(title: "Data", subtitle: "Logins your buddies can use without seeing, a backup you can move to another Mac, and memories from other assistants.") {
             vault
             backups
+            roles
             packs
             memories
         }
@@ -79,6 +80,21 @@ struct DataPage: View {
                 if p.runModal() == .OK, let url = p.url { core.backup("backup.import", path: url.path, password: backupPassword); backupPassword = "" }
             }
         }
+    }
+
+    // MARK: starting roles
+
+    private var roles: some View {
+        SGroup(title: "Starting roles", footer: core.packNotice ?? "Ready-made buddies. Each starts as careful as any new buddy: its notes wait for you to accept them and its skills start switched off. A role carries no tools, connectors or reach.") {
+            ForEach(core.roleTemplates) { t in
+                SRow(title: t.name, detail: "\(t.blurb)") {
+                    Button { core.packNotice = nil; core.request("buddy.template.use", ["id": t.id]) } label: {
+                        Text("Add").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+        .onAppear { core.request("buddy.template.list") }
     }
 
     // MARK: buddy packs

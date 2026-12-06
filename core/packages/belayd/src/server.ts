@@ -29,6 +29,7 @@ import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
 import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
 import { Rooms } from "./rooms/rooms";
+import { ROLE_TEMPLATES, templateList } from "./packs/templates";
 import { ABOUT_ME, DEFAULT_BUDGET_TOKENS, Notes } from "./notes/notes";
 import { CATALOG, Connectors } from "./connectors/connectors";
 import { buddyTools } from "./tools/buddy";
@@ -690,10 +691,19 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         try { writeFileSync(req.path, JSON.stringify(pack, null, 1), { mode: 0o600 }); } catch { return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "the file could not be written there" }); }
         return send(s, env.id, "buddy.pack.done", { type: "buddy.pack.done", kind: "export", buddy: b.id, name: b.name, notes: pack.notes.length, skills: pack.skills.length });
       }
+      case "buddy.template.list": return send(s, env.id, "buddy.template.result", { type: "buddy.template.result", templates: templateList() });
+      case "buddy.template.use":
       case "buddy.pack.import": {
-        let text: string;
-        try { text = readFileSync(req.path, "utf8"); } catch { return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "that file could not be read" }); }
-        const p = parsePack(text);
+        let p: ReturnType<typeof parsePack>;
+        if (req.type === "buddy.template.use") {
+          const t = ROLE_TEMPLATES.find((x) => x.id === req.id);
+          if (!t) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "that starting role does not exist" });
+          p = { ok: true, value: t.pack };
+        } else {
+          let text: string;
+          try { text = readFileSync(req.path, "utf8"); } catch { return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "that file could not be read" }); }
+          p = parsePack(text);
+        }
         if (!p.ok) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: p.why });
         const name = freeName(p.value.buddy.name, (n) => { const id = slug(n); return id.length < 2 || id.startsWith("ws-") || !!registry.get(id); });
         const made = registry.create("you", { name, sprite: (SPRITES as readonly string[]).includes(p.value.buddy.sprite) ? p.value.buddy.sprite : SPRITES[0]!, job: p.value.buddy.job });
