@@ -61,3 +61,8 @@ No `agents wait` for sessions started outside Belay (the session bus has them; a
 ## Checked
 
 `bun test` runs the program as a real process against a real belayd on a temp socket, with a fake agent and a simulated person (`core/packages/belayd/src/cli/cli.test.ts`), and the compiled binary was run against a compiled belayd. UNVERIFIED on a real launch: the dialog, the Settings button, the DMG's second binary after signing and notarization.
+
+## `belay mcp` (B-063)
+`belay mcp` serves the same commands to another agent as an MCP server on stdio. Add it to an agent's MCP config as the command `belay` with the argument `mcp`.
+
+Tools: `belay_status`, `belay_agents`, `belay_workspaces`, `belay_create_workspace`, `belay_send`, `belay_wait`, `belay_archive_workspace`. Each runs the matching command with `--json` and returns its output, so the two cannot disagree. The rules are the same: protocol v1 over the 0600 socket, no secrets or message text in replies, and create, send and archive ask the person in the Belay app first (no answer is a no). `belay_wait` never answers a card. Text arguments are passed after `--`, so a message that looks like an option stays a message. UNVERIFIED against a real outside agent; tested with a scripted client.

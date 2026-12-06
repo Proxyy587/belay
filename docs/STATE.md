@@ -72,6 +72,7 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 | B-064 | Vault: logins an agent uses but never sees | PX | M | B-025 | Fill refused on another site; value never in a result | **done in core + Settings, Data**; UNVERIFIED with a real browser login |
 | B-065 | Encrypted backup and restore | PX | M | – | Round trip; crafted file cannot escape the folder | **done in core + Settings, Data** (2026-12-07) |
 | B-067 | Read a reply aloud with system voices | PX | S | – | A reply is spoken; code is not | **done** (2026-12-07); audio UNVERIFIED |
+| B-063 | `belay mcp`: the CLI as an MCP server | PX | S | B-053 | An outside agent lists workspaces and waits; changes ask | **done in code** (2026-12-07); scripted client only |
 | B-056 | Provider triggers for automations (GitHub review request, Slack, Linear, Sentry) | PX | M | B-043 | A review request starts a run | todo |
 | B-057 | Skills and plugin manager: browse, install, per-agent toggle, diff before editing agent config | PX | L | B-016 | Install a skill, see the diff, remove it cleanly | **half done** (2026-12-07): the user's own per-buddy skills with revisions, templates and `use_skill` are built (Settings, Skills). Plugin browse/install and editing agents' own config files are not built |
 | B-058 | Pages: agent-made HTML docs saved in a workspace and opened in the app (share link later) | PX | M | B-035 | An agent publishes a page and it opens in Belay | todo |
