@@ -23,7 +23,7 @@ export class ToolServer {
   revoke(token: string) { this.tokens.delete(token); }
 
   /** For an engine that runs inside belayd (a model reached by address): the same tools, the same token rules, no socket. */
-  list(token: string) { return this.tokens.has(token) ? this.host.list() : []; }
+  list(token: string) { const c = this.tokens.get(token); return c ? this.host.list(c().thread) : []; }
   async invoke(token: string, name: string, args: unknown): Promise<{ text: string; isError: boolean }> {
     const ctx = this.tokens.get(token);
     if (!ctx) return { text: "This session is over.", isError: true };
@@ -63,7 +63,7 @@ export class ToolServer {
     try { r = JSON.parse(line); } catch { return { id: 0, error: "bad request" }; }
     const ctx = this.tokens.get(r.token);
     if (!ctx) return { id: r.id, error: "This session is over." };
-    if (r.op === "list") return { id: r.id, tools: this.host.list() };
+    if (r.op === "list") return { id: r.id, tools: this.host.list(ctx().thread) };
     if (r.op === "call" && typeof r.name === "string") {
       const { result, error } = await this.host.call(r.name, r.args, ctx());
       return { id: r.id, error: false, isError: error, ...result };

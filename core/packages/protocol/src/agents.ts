@@ -109,6 +109,9 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.limit"), max: z.number().int().min(1).max(16) }),
   /** Which reaches agents may use (helpers, terminal, browser, computer, git). */
   z.object({ type: z.literal("tools.config.get") }),
+  /** Tool selection for one buddy: `only` offers just `allow`; otherwise everything but `exclude`. Selectors are names, or a prefix ending in `*`. */
+  z.object({ type: z.literal("tools.selection.get"), buddy: z.string().max(60) }),
+  z.object({ type: z.literal("tools.selection.set"), buddy: z.string().max(60), only: z.boolean(), allow: z.array(z.string().max(101)).max(200), exclude: z.array(z.string().max(101)).max(200) }),
   z.object({ type: z.literal("tools.config.set"), reach: ToolReach, on: z.boolean() }),
   /** The terminals agents have open for a thread, and the latest text of one. */
   z.object({ type: z.literal("terminal.list"), workspaceId: ThreadKey.optional() }),
@@ -145,6 +148,8 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.files.result"), workspaceId: z.string(), query: z.string(), items: z.array(z.object({ path: z.string().max(500), dir: z.boolean() })).max(60) }),
   z.object({ type: z.literal("agent.sessions.result"), workspaceId: z.string(), sessions: z.array(SessionRow) }),
   z.object({ type: z.literal("agent.history.result"), workspaceId: z.string(), lines: z.array(TranscriptLine) }),
+  z.object({ type: z.literal("tools.selection.refused"), why: z.string().max(300) }),
+  z.object({ type: z.literal("tools.selection.result"), buddy: z.string().max(60), only: z.boolean(), allow: z.array(z.string()), exclude: z.array(z.string()), tools: z.array(z.string()) }),
   z.object({ type: z.literal("tools.config.result"), reaches: z.record(ToolReach, z.boolean()) }),
   z.object({ type: z.literal("terminal.list.result"), terminals: z.array(TerminalRow) }),
   z.object({ type: z.literal("terminal.read.result"), id: z.string(), text: z.string().max(100_000), exit: z.number().int().nullable() }),

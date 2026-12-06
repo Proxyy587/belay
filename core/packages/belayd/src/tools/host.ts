@@ -66,8 +66,11 @@ export class ToolHost {
   enabled(): Record<Reach, boolean> { return { ...this.on }; }
   setEnabled(r: Reach, v: boolean) { this.on[r] = v; }
 
-  list(): { name: string; description: string; inputSchema: object }[] {
-    return [...this.defs.values()].filter((d) => this.on[d.reach]).map((d) => ({
+  /** Narrows what one thread sees (tool selection per buddy). Only ever removes tools. */
+  visible: (thread: string, name: string) => boolean = () => true;
+
+  list(thread?: string): { name: string; description: string; inputSchema: object }[] {
+    return [...this.defs.values()].filter((d) => this.on[d.reach] && (thread === undefined || this.visible(thread, d.name))).map((d) => ({
       name: d.name,
       description: d.description,
       inputSchema: {
@@ -81,6 +84,7 @@ export class ToolHost {
   async call(name: string, args: unknown, ctx: ToolCtx): Promise<{ result: ToolResult; error: boolean }> {
     const d = this.defs.get(name);
     if (!d) return { result: { text: `There is no tool called ${name}.` }, error: true };
+    if (!this.visible(ctx.thread, name)) return { result: { text: `${name} is not among the tools picked for this buddy.` }, error: true };
     if (!this.on[d.reach]) return { result: { text: `The ${d.reach} reach is switched off in Belay's settings.` }, error: true };
     const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     try {

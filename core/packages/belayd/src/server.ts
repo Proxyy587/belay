@@ -32,6 +32,7 @@ import { Rooms } from "./rooms/rooms";
 import { DEFAULT_BUDGET_TOKENS, Notes } from "./notes/notes";
 import { CATALOG, Connectors } from "./connectors/connectors";
 import { buddyTools } from "./tools/buddy";
+import { ToolSelections, offered } from "./tools/selection";
 import { ToolHost, REACHES, type Reach } from "./tools/host";
 import { ToolServer } from "./tools/socket";
 import { CliService } from "./cli/service";
@@ -256,6 +257,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   let saved: Partial<Record<Reach, boolean>> = {};
   try { saved = JSON.parse(readFileSync(toolsFile, "utf8")); } catch { /* defaults */ }
   const toolHost = new ToolHost(saved);
+  const toolSelections = new ToolSelections(join(state, "tool-selection.json"));
+  toolHost.visible = (thread, name) => { const b = buddyOfThread(thread); return !b || offered(toolSelections.get(b), name); };
   const skills = new Skills(join(state, "skills.json"));
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
   const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
@@ -510,6 +513,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return push("agents.custom.result", { agents: custom.list() });
       }
       case "agents.custom.remove": custom.remove(req.id); return push("agents.custom.result", { agents: custom.list() });
+      case "tools.selection.get":
+      case "tools.selection.set": {
+        const sel = req.type === "tools.selection.set" ? toolSelections.set(req.buddy, req) : toolSelections.get(req.buddy);
+        if (!sel) return push("tools.selection.refused", { why: "A tool name can only hold letters, numbers and _ . : - (and * at the end)." });
+        return push("tools.selection.result", { buddy: req.buddy, ...sel, tools: toolHost.list().map((t) => t.name) });
+      }
       case "tools.config.get": return send(s, env.id, "tools.config.result", { type: "tools.config.result", reaches: toolHost.enabled() });
       case "tools.config.set": {
         toolHost.setEnabled(req.reach, req.on);

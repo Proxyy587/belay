@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - Custom approval allow-list (N-02): type one exact command in a thread's Activity tab and only that exact line skips the question. Kept per workspace, revocable.
+- Tool selection per buddy (N-04): Settings → Connectors → Tool selection. Allow list, exclude list (wins), `prefix*` selectors; only removes tools, stored 0600.
 - `docs/newbot-parity.md`: behaviour-level gap list against newbot, including cloud and team products (clean-room, ADR 0008/0018).
 
 ### Fixed (dropdown height)

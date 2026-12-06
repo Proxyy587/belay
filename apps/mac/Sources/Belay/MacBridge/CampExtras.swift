@@ -29,6 +29,7 @@ struct ConnectorDTO: Decodable, Equatable, Identifiable {
 }
 struct ConnectorToolDTO: Decodable, Equatable, Identifiable { let name: String; let description: String; var id: String { name } }
 struct ProbeDTO: Decodable, Equatable { let id: String; let ok: Bool; let serverName: String?; let tools: [ConnectorToolDTO]; let error: String? }
+struct ToolSelectionDTO: Decodable, Equatable { let buddy: String; let only: Bool; let allow: [String]; let exclude: [String]; let tools: [String] }
 struct TemplateDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let command: String; let note: String; let verified: Bool }
 
 /// What one member of a room is doing right now, built from the events that stream in. Cleared when its turn ends; the finished
@@ -74,6 +75,8 @@ final class CampExtras: ObservableObject {
     @Published private(set) var templates: [TemplateDTO] = []
     @Published private(set) var probes: [String: ProbeDTO] = [:]
     @Published private(set) var probing: Set<String> = []
+    @Published private(set) var toolSelections: [String: ToolSelectionDTO] = [:]
+    @Published var toolNotice: String?
     @Published var connectorNotice: String?
 
     private var historyAsked = Set<String>()
@@ -144,6 +147,11 @@ final class CampExtras: ObservableObject {
         if !env.isEmpty { d["env"] = env }
         core.request("connectors.add", d)
     }
+    func loadToolSelection(_ buddy: String) { core.request("tools.selection.get", ["buddy": buddy]) }
+    func saveToolSelection(_ buddy: String, only: Bool, allow: [String], exclude: [String]) {
+        toolNotice = nil
+        core.request("tools.selection.set", ["buddy": buddy, "only": only, "allow": allow, "exclude": exclude])
+    }
     func removeConnector(_ id: String) { probes[id] = nil; core.request("connectors.remove", ["id": id]) }
     func enable(_ id: String, buddy: String, _ on: Bool) { core.request("connectors.enable", ["id": id, "buddy": buddy, "enabled": on]) }
     func probe(_ id: String) {
@@ -189,6 +197,8 @@ final class CampExtras: ObservableObject {
         case "connectors.result": if let r = try? dec.decode(Env<ConnectorsData>.self, from: data) { connectors = r.data.connectors }
         case "connectors.catalog.result": if let r = try? dec.decode(Env<TemplatesData>.self, from: data) { templates = r.data.templates }
         case "connectors.probe.result": if let r = try? dec.decode(Env<ProbeData>.self, from: data) { probes[r.data.probe.id] = r.data.probe; probing.remove(r.data.probe.id) }
+        case "tools.selection.result": if let r = try? dec.decode(Env<ToolSelectionDTO>.self, from: data) { toolSelections[r.data.buddy] = r.data }
+        case "tools.selection.refused": if let r = try? dec.decode(Env<Why>.self, from: data) { toolNotice = r.data.why }
         case "connectors.refused": if let r = try? dec.decode(Env<Why>.self, from: data) { connectorNotice = r.data.why }
         default: break
         }
