@@ -33,6 +33,10 @@ final class AppSettings: ObservableObject {
     /// The side panel (a workspace's details, a buddy's profile): drag its edge to change it.
     @Published var campPanelWidth: Double { didSet { save(campPanelWidth, "campPanelWidth") } }
     @Published var campChatSize: Double { didSet { save(campChatSize, "campChatSize") } }
+    /// Tell me when a buddy finishes or needs me while Belay is in the background (Settings, Notifications). `alertSound` is a macOS system sound name, or "" for none.
+    @Published var notifyFinish: Bool { didSet { save(notifyFinish, "notifyFinish") } }
+    @Published var notifyAsk: Bool { didSet { save(notifyAsk, "notifyAsk") } }
+    @Published var alertSound: String { didSet { save(alertSound, "alertSound") } }
     @Published var campShowDiffStats: Bool { didSet { save(campShowDiffStats, "campShowDiffStats") } }
     /// How many agents may work at once (Settings → Agents). Each running turn uses your plan, so the engine caps them (default 6).
     @Published var agentLimit: Int { didSet { save(agentLimit, "agentLimit"); CoreLink.shared.setAgentLimit(agentLimit) } }
@@ -214,6 +218,9 @@ final class AppSettings: ObservableObject {
         campPanelWidth = d.object(forKey: "campPanelWidth") as? Double ?? 332
         campChatSize = d.object(forKey: "campChatSize") as? Double ?? 15
         campShowDiffStats = d.object(forKey: "campShowDiffStats") as? Bool ?? true
+        notifyFinish = d.object(forKey: "notifyFinish") as? Bool ?? true
+        notifyAsk = d.object(forKey: "notifyAsk") as? Bool ?? true
+        alertSound = d.string(forKey: "alertSound") ?? "Glass"
         openCampAtLaunch = d.object(forKey: "openCampAtLaunch") as? Bool ?? true
         speechVoice = d.string(forKey: "speechVoice")
         agentLimit = min(16, max(1, d.object(forKey: "agentLimit") as? Int ?? 6))

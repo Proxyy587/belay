@@ -412,6 +412,11 @@ private struct GeneralPage: View {
             SGroup(title: "Reading aloud", footer: "The speaker button under a reply reads it with a voice installed on this Mac. Nothing is sent anywhere. Add better voices in System Settings, Accessibility, Spoken Content.") {
                 SChoice(title: "Voice", selection: Binding(get: { s.speechVoice ?? "" }, set: { s.speechVoice = $0.isEmpty ? nil : $0 }), options: [("", "System default")] + Speaker.voices().map { ($0.id, $0.name) }, width: 240)
             }
+            SGroup(title: "Notifications", footer: "Only when Belay is in the background. A notice names the buddy and what happened, never the conversation. If macOS notifications are off, the Dock icon bounces instead.") {
+                SToggle(title: "A buddy finishes", isOn: $s.notifyFinish)
+                SToggle(title: "A buddy needs me", detail: "A question, or a step that needs your yes.", isOn: $s.notifyAsk)
+                SChoice(title: "Sound", selection: $s.alertSound, options: [("", "None")] + AttentionNotifier.sounds.map { ($0, $0) }, width: 160)
+            }
             SGroup(title: "Startup") {
                 SToggle(title: "Open the main window when Belay starts", detail: "Turn off to start quietly, with just the notch.", isOn: $s.openCampAtLaunch)
                 SToggle(title: "Open Belay at login", detail: "It starts quietly; The main window opens from the Dock or the menu bar.",

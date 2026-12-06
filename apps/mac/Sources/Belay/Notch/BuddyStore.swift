@@ -333,12 +333,16 @@ final class BuddyStore: ObservableObject {
             }
         case "approval":
             guard let id = e.id, let options = e.options else { return }
-            if !(queue[key] ?? []).contains(where: { $0.id == id }) { queue[key, default: []].append(AgentApproval(id: id, title: e.title ?? "The agent asks to continue", detail: e.detail, options: options)) }
+            if !(queue[key] ?? []).contains(where: { $0.id == id }) {
+                queue[key, default: []].append(AgentApproval(id: id, title: e.title ?? "The agent asks to continue", detail: e.detail, options: options))
+                AttentionNotifier.shared.asked(thread: key, title: e.title ?? "The agent asks to continue")
+            }
             syncApprovals(key)
         case "approval.resolved":
             queue[key]?.removeAll { $0.id == e.id }
             syncApprovals(key)
         case "done":
+            if agentRunning.contains(key) { AttentionNotifier.shared.finished(thread: key) }
             agentRunning.remove(key)
             queue[key] = nil
             syncApprovals(key)
