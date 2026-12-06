@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-068, B-058, B-056: buddy files, page preview, review requests)
+- **Share a buddy as a file** (Settings, Data): export a buddy's name, character, job, notes and the skills switched on for it as a `.belaybuddy` file (plain JSON); import one to add a buddy. Never tools, connectors, keys, logins, routines or reach. An imported buddy starts as careful as any new buddy (observe only, ask first), its notes wait as suggestions, its skills come in switched off, a clashing name becomes "Nova 2", and only the known fields are read from the file.
+- **HTML reports show as a page** in the Library (Page or Source): scripts off, nothing stored, no link or form can navigate. Preview only.
+- **GitHub review requests** are a named automation event (`pull_request.review_requested`); Slack, Linear, Sentry and email sources were already there. Payload shapes are from memory of each provider's docs and UNVERIFIED live.
+- Vault: a site must now be a real host name (`!!!` was accepted before; found by the socket test).
+- Tests: `data-server.test.ts` runs every new message over the real socket (7), plus the pack and review tests; core suite passes. Seen on screen: the Library page in the running app. `belayd` now imports no schema library of its own: the pack schema lives in the protocol package.
+
 ### Added (B-066: models by address)
 - **Ollama, LM Studio and any OpenAI-compatible endpoint** as agents (Settings, Agents, "Models by address"). Belay checks the address once (`GET /models`), lists its models, and chats with them like any other agent (engine id `p-<name>`): streamed words, tool rows, approval cards, Stop. A key is kept in a private 0600 file, never sent back, and only goes over https or to this Mac.
 - **The loop is Belay's own** (`agents/openai.ts`): the model gets `read_file`, `list_dir` and `write_file` confined to the workspace folder (symlinks out, `..` and `.git` refused; a write asks first, "Auto-accept edits" skips the card, "Read only" refuses) plus every Belay tool (helpers, terminals, browser, git, web, reports, reminders, vault, skills) with their own rules. A model that does not take tools still talks. Long conversations drop the oldest exchange, never half a tool call; a run stops after 20 steps and says so.

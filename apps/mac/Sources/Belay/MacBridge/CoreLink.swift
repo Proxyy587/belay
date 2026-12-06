@@ -218,6 +218,7 @@ private struct SkillTemplatesData: Decodable { let templates: [SkillTemplateDTO]
 private struct VaultData: Decodable { let entries: [VaultEntryDTO] }
 private struct BackupDoneData: Decodable { let kind: String; let files: Int; let bytes: Int; let restartNeeded: Bool; let undoDir: String? }
 private struct ImportDoneData: Decodable { let proposed: Int; let skipped: Int }
+private struct PackDoneData: Decodable { let kind: String; let buddy: String; let name: String; let notes: Int; let skills: Int }
 private struct RemindersData: Decodable { let reminders: [ReminderDTO] }
 private struct ReminderFiredData: Decodable { let reminder: ReminderDTO }
 private struct ReportsData: Decodable { let reports: [ReportDTO]; let dir: String }
@@ -462,6 +463,7 @@ final class CoreLink: ObservableObject {
     @Published var vaultNotice: String?
     @Published var backupNotice: String?
     @Published var importNotice: String?
+    @Published var packNotice: String?
     /// Skills (B-057): the user's how-to instructions, starter templates, saved versions per skill, the last refusal.
     @Published private(set) var skills: [SkillDTO] = []
     @Published private(set) var skillTemplates: [SkillTemplateDTO] = []
@@ -1051,6 +1053,14 @@ final class CoreLink: ObservableObject {
         case "backup.done":
             if let r = try? dec.decode(Reply<BackupDoneData>.self, from: data) {
                 backupNotice = r.data.kind == "export" ? "Saved \(r.data.files) files." : "Restored \(r.data.files) files. Quit and reopen Belay to load them." + (r.data.undoDir.map { " What they replaced is in \($0)." } ?? "")
+            }
+        case "buddy.pack.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { packNotice = r.data.why }
+        case "buddy.pack.done":
+            if let r = try? dec.decode(Reply<PackDoneData>.self, from: data) {
+                packNotice = r.data.kind == "export"
+                    ? "Saved \(r.data.name) with \(r.data.notes) note\(r.data.notes == 1 ? "" : "s") and \(r.data.skills) skill\(r.data.skills == 1 ? "" : "s")."
+                    : "Added \(r.data.name). \(r.data.notes) note suggestion\(r.data.notes == 1 ? "" : "s") wait in its Notes tab, and \(r.data.skills) skill\(r.data.skills == 1 ? " is" : "s are") in Settings, Skills, switched off until you turn them on."
             }
         case "notes.import.result":
             if let r = try? dec.decode(Reply<ImportDoneData>.self, from: data) {

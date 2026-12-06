@@ -47,6 +47,8 @@ import { vaultTools } from "./tools/vault";
 import { Vault } from "./vault/vault";
 import { exportBackup, openBackup, restoreBackup } from "./backup/backup";
 import { importNotes } from "./notes/import";
+import { buildPack, freeName, parsePack } from "./packs/pack";
+import { SPRITES, slug } from "./crew/registry";
 import { Skills, TEMPLATES } from "./skills/skills";
 import { Providers } from "./providers/providers";
 import { skillTools } from "./tools/skills";
@@ -667,6 +669,33 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!opened.ok) return send(s, env.id, "backup.refused", { type: "backup.refused", why: opened.why });
         const done = restoreBackup(state, opened.value);
         return send(s, env.id, "backup.done", { type: "backup.done", kind: "import", files: done.written, bytes: bytes.length, restartNeeded: true, undoDir: done.undoDir });
+      }
+      case "buddy.pack.export": {
+        const b = registry.get(req.buddy);
+        if (!b) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "no such buddy" });
+        const mine = skills.forBuddy(b.id);
+        const pack = buildPack(b, notes.list(b.id), mine);
+        try { writeFileSync(req.path, JSON.stringify(pack, null, 1), { mode: 0o600 }); } catch { return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "the file could not be written there" }); }
+        return send(s, env.id, "buddy.pack.done", { type: "buddy.pack.done", kind: "export", buddy: b.id, name: b.name, notes: pack.notes.length, skills: pack.skills.length });
+      }
+      case "buddy.pack.import": {
+        let text: string;
+        try { text = readFileSync(req.path, "utf8"); } catch { return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "that file could not be read" }); }
+        const p = parsePack(text);
+        if (!p.ok) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: p.why });
+        const name = freeName(p.value.buddy.name, (n) => { const id = slug(n); return id.length < 2 || id.startsWith("ws-") || !!registry.get(id); });
+        const made = registry.create("you", { name, sprite: (SPRITES as readonly string[]).includes(p.value.buddy.sprite) ? p.value.buddy.sprite : SPRITES[0]!, job: p.value.buddy.job });
+        if (!made.ok) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: made.why });
+        push("crew.created", { buddy: made.value, by: "you" });
+        push("crew.roster", roster());
+        let keptNotes = 0, keptSkills = 0;
+        for (const n of p.value.notes.slice(0, 20)) { const r = notes.propose(made.value.id, n.kind, n.text); if (r.ok) { keptNotes++; push("notes.proposal", { proposal: r.value }); } }
+        for (const sk of p.value.skills) {
+          const r = skills.save_({ name: freeName(sk.name, (n) => skills.list().some((x) => x.name.toLowerCase() === n.toLowerCase())), description: sk.description, body: sk.body });
+          if (r.ok) keptSkills++;
+        }
+        push("skills.result", { skills: skills.list() });
+        return send(s, env.id, "buddy.pack.done", { type: "buddy.pack.done", kind: "import", buddy: made.value.id, name: made.value.name, notes: keptNotes, skills: keptSkills });
       }
       case "notes.import": {
         const r = importNotes(notes, req.buddy, req.text);

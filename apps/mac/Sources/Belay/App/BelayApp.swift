@@ -52,6 +52,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         if let id = Self.argument("--agent") { camp.nav.agentId = id }
         #endif
         if args.contains("--pulls") { camp.open(.pulls) }   // screenshots
+        if args.contains("--library") { camp.open(.library) }
         if args.contains("--settings") { camp.showSettings() }
         else if !args.contains("--no-window"), !Self.launchedAsLoginItem, AppSettings.shared.openCampAtLaunch { camp.show() }
         #if DEBUG

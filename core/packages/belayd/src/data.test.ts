@@ -50,6 +50,8 @@ describe("vault", () => {
     const { v } = mkVault();
     expect(v.put("x", "not a site at all!!", "", "secret").ok).toBe(false);
     expect(v.put("x", "x.com", "", "").ok).toBe(false);
+    for (const bad of ["!!!", "a b.com", "bad_host.com", "-x.com", "x..com", "", "https://", "just-a-word"]) expect(siteOf(bad)).toBeNull();
+    for (const good of ["github.com", "https://mail.google.com/x", "localhost:3000", "127.0.0.1"]) expect(siteOf(good)).not.toBeNull();
     expect(v.remove("nope")).toBe(false);
   });
 });

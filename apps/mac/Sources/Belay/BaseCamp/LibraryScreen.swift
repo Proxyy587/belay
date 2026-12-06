@@ -140,6 +140,7 @@ private struct ReportsPane: View {
     @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var nav = LibraryNav.shared
     @State private var confirmDelete: String?
+    @State private var asPage = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -195,11 +196,20 @@ private struct ReportsPane: View {
                         pill("Delete", symbol: "trash") { confirmDelete = t.name }
                     }
                 }.padding(.horizontal, 16).padding(.vertical, 10)
+                if t.name.hasSuffix(".html") {
+                    HStack { BCSegmented(items: [(true, "Page"), (false, "Source")], selection: $asPage); Spacer(minLength: 0) }.padding(.horizontal, 16).padding(.bottom, 8)
+                }
+                if t.name.hasSuffix(".html") && asPage {
+                    // A preview, not a browser: scripts off, nothing stored, links do nothing (HTMLPreview.swift).
+                    HTMLPreview(html: t.text).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.white)
+                    Text("Preview only: scripts and links are switched off. Use Show in Finder to open the file yourself.").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(8)
+                } else {
                 ScrollView(.vertical) {
-                    // Plain text on purpose: a report written by an agent is never rendered as a page and never run.
+                    // Plain text otherwise: a report written by an agent is never run.
                     Text(t.text).font(t.name.hasSuffix(".csv") || t.name.hasSuffix(".json") ? BC.mono(12) : BC.text(13)).foregroundStyle(Tok.ink)
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(16)
                     if t.truncated { Text("Only the first part is shown. Open the file to read all of it.").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.bottom, 16) }
+                }
                 }
             }
         } else {

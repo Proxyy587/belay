@@ -15,7 +15,12 @@ interface Row { name: string; site: string; username: string; createdAt: string;
 /** "https://www.GitHub.com/login" -> "github.com". Bare hosts work too. */
 export function siteOf(input: string): string | null {
   const t = input.trim().toLowerCase();
-  try { const u = new URL(/^[a-z]+:\/\//.test(t) ? t : `https://${t}`); return u.hostname.replace(/^www\./, "") || null; } catch { return null; }
+  try {
+    const u = new URL(/^[a-z]+:\/\//.test(t) ? t : `https://${t}`);
+    const host = u.hostname.replace(/^www\./, "");
+    // A real name: letters, digits and hyphens in dotted labels (or localhost, or an address). Anything else is not a site.
+    return /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(host) || host === "localhost" || /^\[[0-9a-f:]+\]$/.test(host) ? host : null;
+  } catch { return null; }
 }
 /** A page on `site` or one of its subdomains, never a look-alike (evilgithub.com, github.com.evil.io). */
 export function hostMatches(site: string, host: string): boolean {

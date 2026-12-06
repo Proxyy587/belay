@@ -21,11 +21,13 @@ struct DataPage: View {
     @State private var backupPassword = ""
     @State private var importBuddy = ""
     @State private var importText = ""
+    @State private var packBuddy = ""
 
     var body: some View {
         SPage(title: "Data", subtitle: "Logins your buddies can use without seeing, a backup you can move to another Mac, and memories from other assistants.") {
             vault
             backups
+            packs
             memories
         }
         .onAppear { core.request("vault.list") }
@@ -75,6 +77,29 @@ struct DataPage: View {
                 let p = NSOpenPanel()
                 p.allowsMultipleSelection = false; p.canChooseDirectories = false
                 if p.runModal() == .OK, let url = p.url { core.backup("backup.import", path: url.path, password: backupPassword); backupPassword = "" }
+            }
+        }
+    }
+
+    // MARK: buddy packs
+
+    private var packs: some View {
+        SGroup(title: "Share a buddy", footer: core.packNotice ?? "A buddy as one file: its name, character, job, notes and the skills switched on for it. Never its tools, connectors, keys or logins. A buddy you add from a file starts as careful as any new buddy; its notes wait for you to accept them and its skills start switched off.") {
+            SRow(title: "Buddy") {
+                BCSegmented(items: store.buddies.prefix(6).map { ($0.id, $0.name) }, selection: Binding(get: { packBuddy.isEmpty ? (store.buddies.first?.id ?? "") : packBuddy }, set: { packBuddy = $0 }))
+            }
+            SButton(title: "Save a buddy as a file", label: "Export…") {
+                let id = packBuddy.isEmpty ? (store.buddies.first?.id ?? "") : packBuddy
+                guard !id.isEmpty else { return }
+                let p = NSSavePanel()
+                p.nameFieldStringValue = "\(store.buddy(id)?.name ?? id).belaybuddy"
+                p.allowedContentTypes = [UTType(filenameExtension: "belaybuddy") ?? .json]
+                if p.runModal() == .OK, let url = p.url { core.packNotice = nil; core.request("buddy.pack.export", ["buddy": id, "path": url.path]) }
+            }
+            SButton(title: "Add a buddy from a file", detail: "Only add files from people you trust.", label: "Import…") {
+                let p = NSOpenPanel()
+                p.allowsMultipleSelection = false; p.canChooseDirectories = false
+                if p.runModal() == .OK, let url = p.url { core.packNotice = nil; core.request("buddy.pack.import", ["path": url.path]) }
             }
         }
     }
