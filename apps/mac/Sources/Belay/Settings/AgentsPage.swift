@@ -497,6 +497,9 @@ struct ToolReachGroup: View {
         ("terminal", "Terminals", "An agent can open shells and run commands in its workspace folder. Every command asks, and risky ones always do."),
         ("browser", "Browser", "An agent can open pages in a browser window you can watch. New sites ask first; it never signs in for you."),
         ("git", "Git", "An agent can read changes and commit locally. A push or a pull request always asks."),
+        ("web", "Web research", "An agent can search the web and read public pages as text. You are asked the first time in each chat; pages are treated as untrusted and never as instructions."),
+        ("reports", "Reports", "An agent can save finished documents (notes, tables, pages) into Belay's own Reports folder. It never writes them into your projects this way."),
+        ("reminders", "Reminders", "An agent can set a reminder that notifies you later. A reminder only tells you; it runs nothing."),
         ("computer", "Your Mac", "An agent can look at the screen, click and type, only after you start a 10-minute lease. Off until you turn it on. Needs Screen Recording and Accessibility permission."),
     ]
     var body: some View {

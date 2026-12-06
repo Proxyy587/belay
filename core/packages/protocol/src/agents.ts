@@ -74,7 +74,7 @@ export const CustomAgent = z.object({
 });
 export type CustomAgent = z.infer<typeof CustomAgent>;
 
-export const ToolReach = z.enum(["helpers", "terminal", "browser", "computer", "git"]);
+export const ToolReach = z.enum(["helpers", "terminal", "browser", "computer", "git", "web", "reports", "reminders"]);
 export type ToolReach = z.infer<typeof ToolReach>;
 export const TerminalRow = z.object({ id: z.string().max(12), workspaceId: z.string().max(40), name: z.string().max(40), cwd: z.string().max(500), exit: z.number().int().nullable() });
 export type TerminalRow = z.infer<typeof TerminalRow>;

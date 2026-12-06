@@ -42,6 +42,10 @@ import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools } from "./tools/browser";
 import { Computer, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
+import { toolkitTools } from "./tools/toolkit";
+import { Reports } from "./reports/reports";
+import { Reminders } from "./reminders/reminders";
+import { Web } from "./web/web";
 import { PtyClient } from "./tools/ptyclient";
 import { drain, writeAll } from "./tools/sockwrite";
 import { Issues } from "./issues/service";
@@ -277,7 +281,16 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     approve: (thread, approvalId, optionId) => agents.approve(thread, approvalId, optionId),
     push: (type, data) => push(type, data),
   });
+  const reports = new Reports(join(state, "reports"));
+  const reportsNow = () => ({ reports: reports.list(), dir: reports.dir });
+  const reminders = new Reminders({
+    file: join(state, "reminders.json"),
+    fire: (reminder) => push("reminders.fired", { reminder }),
+    changed: () => push("reminders.result", { reminders: reminders.list() }),
+  });
+  reminders.tick();
   toolHost.add(
+    ...toolkitTools({ web: new Web(), reports, reminders, wrote: () => push("reports.result", reportsNow()) }),
     ...buddyTools({ notes, buddyOf: buddyOfThread, rooms, proposed: (proposal) => push("notes.proposal", { proposal }) }),
     ...helperTools({ agents, workspaces, created: (workspace) => push("workspace.updated", { workspace }) }),
     ...terminalTools({ terminals, cwdOf }),
@@ -614,6 +627,14 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "room.stop": rooms.stopAll(req.roomId); return;
       case "room.approve": if (!rooms.approve(req.roomId, req.buddy, req.approvalId, req.optionId)) roomNo(s, env.id, "that question is no longer waiting"); return;
       // ---- notes ----
+      case "reminders.list": return send(s, env.id, "reminders.result", { type: "reminders.result", reminders: reminders.list() });
+      case "reminders.add": { const r = reminders.add(req.text, req.when); return r.ok ? undefined : send(s, env.id, "reminders.refused", { type: "reminders.refused", why: r.why }); }
+      case "reminders.delete": reminders.remove(req.id); return;
+      case "reminders.snooze": { const r = reminders.snooze(req.id, req.minutes); return r.ok ? undefined : send(s, env.id, "reminders.refused", { type: "reminders.refused", why: r.why }); }
+      case "reports.list": return send(s, env.id, "reports.result", { type: "reports.result", ...reportsNow() });
+      case "reports.read": { const r = reports.read(req.name); return r.ok ? send(s, env.id, "reports.read.result", { type: "reports.read.result", name: req.name, ...r.value }) : send(s, env.id, "reports.refused", { type: "reports.refused", why: r.why }); }
+      case "reports.delete": reports.remove(req.name); return push("reports.result", reportsNow());
+      case "reports.path": { const r = reports.path(req.name); return r.ok ? send(s, env.id, "reports.path.result", { type: "reports.path.result", name: req.name, path: r.value }) : send(s, env.id, "reports.refused", { type: "reports.refused", why: r.why }); }
       case "notes.list": return notesNow(req.buddy, s, env.id);
       case "notes.add": { const r = notes.add(req.buddy, req.kind, req.text, req.pinned); return r.ok ? notesNow(req.buddy) : noteNo(r.why); }
       case "notes.edit": { const r = notes.edit(req.buddy, req.id, { kind: req.kind, text: req.text }); return r.ok ? notesNow(req.buddy) : noteNo(r.why); }

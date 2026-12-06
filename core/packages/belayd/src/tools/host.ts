@@ -15,8 +15,8 @@ export interface ToolCtx {
   note(kind: Reach, title: string, detail?: string): void;
 }
 
-export type Reach = "helpers" | "terminal" | "browser" | "computer" | "git";
-export const REACHES: Reach[] = ["helpers", "terminal", "browser", "computer", "git"];
+export type Reach = "helpers" | "terminal" | "browser" | "computer" | "git" | "web" | "reports" | "reminders";
+export const REACHES: Reach[] = ["helpers", "terminal", "browser", "computer", "git", "web", "reports", "reminders"];
 
 /** What a tool hands back: text, and optionally one picture (a screenshot). */
 export type ToolResult = { text: string; image?: { mime: string; data: string } };
@@ -57,7 +57,7 @@ export class ToolHost {
   /** Which reaches are switched on (Settings). Off means the tool is not even listed. */
   private on: Record<Reach, boolean>;
   constructor(enabled?: Partial<Record<Reach, boolean>>) {
-    this.on = { helpers: true, terminal: true, browser: true, git: true, computer: false, ...enabled };
+    this.on = { helpers: true, terminal: true, browser: true, git: true, web: true, reports: true, reminders: true, computer: false, ...enabled };
   }
 
   add(...defs: ToolDef[]) { for (const d of defs) this.defs.set(d.name, d); }

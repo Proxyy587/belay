@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-060: everyday assistant tools)
+- **Web research, reports and reminders for agents** (`belayd`, `docs/assistant-parity.md`). Three new reaches on Belay's tool server, each with its own switch in Settings, Agents, "What agents can reach":
+  - **Web:** `web_search` and `web_fetch` read public pages as text. Only http(s) to public addresses (loopback, private, link-local and `.local` names are refused, and every redirect is checked again), 2 MB and 15 s caps, results wrapped as untrusted, and the user is asked once per chat.
+  - **Reports:** `write_report`, `list_reports`, `read_report` save md, html, csv, txt or json into Belay's own Reports folder. Names are flat and never overwritten; nothing leaves that folder.
+  - **Reminders:** `set_reminder` ("in 20 minutes", "tomorrow at 9", "weekdays at 8:30"), `list_reminders`, `cancel_reminder`. A reminder only notifies; it survives a restart, and a sleep tells you once.
+- Protocol (additive): `reminders.*` and `reports.*` messages; `web`, `reports`, `reminders` join the tool reaches.
+- Tests: `toolkit.test.ts` (13); core suite 499 pass. UNVERIFIED: the search page against the live site, a real agent using the tools, the Mac switches by eye. Not built yet: the Reports and Reminders pages and the notification in the Mac app (B-062).
+
 ### Added (B-052: Codex chat)
 - **Codex in chat mode.** belayd drives the user's own `codex app-server` (JSON-RPC over stdio) behind the same `agent.send/stop/approve` surface as Claude Code: streamed words and thoughts, command/edit/tool rows with diffs, the plan, a context meter, resume by thread id, Stop (refuses a waiting card, then interrupts), and every command or file-change request as an approval card that only your answer settles. Modes are Ask first, Auto-accept edits and Read only; "never ask" and full access are not offered and no bypass flag is used. Models and their effort levels are read from Codex's own `model/list`. Protocol: new `plan` agent event. Mac: Codex joins the agents that can chat (Settings, Agents), and a plan shows as one updating row. UNVERIFIED live: tested against a fake process using frames Paradev recorded (MIT, read-only reference); Codex is not installed on the dev Mac.
 
