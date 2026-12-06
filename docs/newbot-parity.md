@@ -38,9 +38,31 @@
 | 28 | Backups: encrypted export/import | Built (B-065) | – |
 | 29 | Localisation of the whole UI | Gap | **N-22** (after UI settles) |
 | 30 | Phone app, QR pairing, E2E relay, phone web app, push | Gap (P10, P11, B-024 spike) | **N-23** big, own phase |
-| 31 | Cloud home, team cloud, organisations, billing, sandboxed bot box, VPS deploy, file sync to cloud | Skip | Needs hosted infra and accounts (ADR 0027: nothing paid yet) |
+| 31 | Cloud and team products | Gap, see §1b | Later phase P13; needs hosted infra and accounts (ADR 0027) |
 | 32 | Mascot / bot faces, avatar generator, group avatars | Partial (15 characters) | **N-24** avatar picker, group avatar |
 | 33 | Desktop-to-desktop companion; Linux and Windows builds | Skip | Belay is a Mac app (ADR 0028) |
+
+
+## 1b. Cloud and team products (behaviour, our words)
+
+Nothing here is built, and none of it can be without servers and accounts the owner must open (B-029, B-030). Listed so the gap is written down.
+
+| # | Behaviour | Belay plan |
+|---|---|---|
+| C-01 | **Personal cloud home:** one always-on machine per person (volume, TLS), reached from desktop, phone and web; local use stays free; the person brings their own AI sign-in, the cloud adds no AI usage; may sleep when idle and wake on demand | P13. Own relay/host first (N-23), hosted plans later |
+| C-02 | **Cloud plans** with machine size, disk and allowances, trial, cancel, usage meter, buy and upsell screens | Needs billing (ADR 0027) |
+| C-03 | **Cloud bots can use your Mac** while the app is open: terminal, files, downloads, open apps and links, optionally screen; a job poll over a signed session, no open port; calls show in chat; Allow/Deny/Always cards; switch to turn off | After N-23 and N-14 |
+| C-04 | **Sandboxed bot box** on the cloud: engine, shell and tools in an unprivileged sandbox, private data folder, loopback-only network with an egress gate, env allow-list | Only if a hosted runner ships |
+| C-05 | **Bring your own VPS:** a Linux server you own becomes a bot's computer over SSH; a managed desktop container per bot; live screen; take-control over a local tunnel; never stores the SSH key | P11 remote hosts |
+| C-06 | **Move to cloud:** move local bots to the cloud and back, with an offer and a progress scene | After C-01 |
+| C-07 | **Files sync:** share chosen folders read-only to the cloud (never home, drive roots or the app's own data), stop sharing keeps a 30-day trash; bots' work comes down to a Documents folder | After C-01 |
+| C-08 | **Team cloud:** one machine, several people; invite by signed link; roles Owner, Admin, Member; a bot's main chat is shared, "new conversation" is private to its author (even Admins cannot read it); per-bot sharing; one inbox per person; Members cannot connect apps or make webhooks | P13 |
+| C-09 | **Organisations:** sign in to an organisation, its logo in the sidebar, shared bot icons, branding refresh on heartbeat | P13 |
+| C-10 | **Organisation library:** admin publishes bot packages and skills; members add them in one click under "From organisation"; skills arrive switched on because the admin was the review | P13 |
+| C-11 | **Share a department** (a group of bots) as one file: names, roles, instructions, look, skills text only (never scripts), size limits; import under Templates | Extend B-068 to groups (N-01) |
+| C-12 | **Admin dashboard and API:** members, packages, branding, usage, audit; admin API v2 and per-bot API keys | P13 |
+| C-13 | **Account and sign-in:** account gate, device sign-in, account menu, move account | ADR 0029 first |
+| C-14 | **Self-hosting:** run the server on your own VPS with a pairing code; deploy guide; operations runbook; capacity limits | After N-23 |
 
 ## 2. Build order (each is one branch off `feat/newbot-parity`, one commit per task)
 
