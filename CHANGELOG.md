@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-066: models by address)
+- **Ollama, LM Studio and any OpenAI-compatible endpoint** as agents (Settings, Agents, "Models by address"). Belay checks the address once (`GET /models`), lists its models, and chats with them like any other agent (engine id `p-<name>`): streamed words, tool rows, approval cards, Stop. A key is kept in a private 0600 file, never sent back, and only goes over https or to this Mac.
+- **The loop is Belay's own** (`agents/openai.ts`): the model gets `read_file`, `list_dir` and `write_file` confined to the workspace folder (symlinks out, `..` and `.git` refused; a write asks first, "Auto-accept edits" skips the card, "Read only" refuses) plus every Belay tool (helpers, terminals, browser, git, web, reports, reminders, vault, skills) with their own rules. A model that does not take tools still talks. Long conversations drop the oldest exchange, never half a tool call; a run stops after 20 steps and says so.
+- Tests: `providers.test.ts` (14), including a real local HTTP server with real streaming; core suite 541 pass. UNVERIFIED: a real Ollama or LM Studio (neither is installed on the dev Mac), the Settings group and model picker by eye, and how well small local models use tools. A restarted Belay starts the model's conversation fresh (the words stay on screen, the model does not remember them).
+
 ### Added (B-063: belay mcp)
 - **`belay mcp`**: the `belay` command's abilities as an MCP server on stdio, for another agent to drive Belay (status, agents, workspaces, create, send, wait, archive). Same rules as the command: nothing changes without a card in the app, no message text or secrets in replies, no answer is a no. Message text goes after `--` so it can never become an option (found and fixed while testing). `docs/cli.md`. UNVERIFIED with a real outside agent.
 

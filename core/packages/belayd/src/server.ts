@@ -48,6 +48,7 @@ import { Vault } from "./vault/vault";
 import { exportBackup, openBackup, restoreBackup } from "./backup/backup";
 import { importNotes } from "./notes/import";
 import { Skills, TEMPLATES } from "./skills/skills";
+import { Providers } from "./providers/providers";
 import { skillTools } from "./tools/skills";
 import { Reports } from "./reports/reports";
 import { Reminders } from "./reminders/reminders";
@@ -256,6 +257,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const skills = new Skills(join(state, "skills.json"));
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
   const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
+  const providers = new Providers({ file: join(state, "providers.json"), keyFile: join(state, "providers-keys.json") });
   const ptyClient = ptyd ? new PtyClient({ socketPath: join(state, "ptyd.sock"), command: mcpCommand ?? defaultMcpCommand() }) : null;
   const termLayouts = new LayoutStore(join(state, "terminal-layouts.json"));
   const terminals = new Terminals({ env: deps.env, pty: ptyClient?.spawner() });
@@ -268,7 +270,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   toolServer.start();
   const agents: AgentManager = new AgentManager({
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
-    custom, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
+    custom, providers, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
@@ -638,6 +640,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "room.stop": rooms.stopAll(req.roomId); return;
       case "room.approve": if (!rooms.approve(req.roomId, req.buddy, req.approvalId, req.optionId)) roomNo(s, env.id, "that question is no longer waiting"); return;
       // ---- notes ----
+      case "providers.list": return send(s, env.id, "providers.result", { type: "providers.result", providers: providers.list() });
+      case "providers.add": { const r = await providers.add(req.name, req.kind, req.baseUrl, req.apiKey); return r.ok ? push("providers.result", { providers: providers.list() }) : send(s, env.id, "providers.refused", { type: "providers.refused", why: r.why }); }
+      case "providers.refresh": { const r = await providers.refresh(req.id); return r.ok ? push("providers.result", { providers: providers.list() }) : send(s, env.id, "providers.refused", { type: "providers.refused", why: r.why }); }
+      case "providers.remove": { providers.remove(req.id); return push("providers.result", { providers: providers.list() }); }
       case "skills.list": return send(s, env.id, "skills.result", { type: "skills.result", skills: skills.list() });
       case "skills.templates": return send(s, env.id, "skills.templates.result", { type: "skills.templates.result", templates: TEMPLATES });
       case "skills.save": { const r = skills.save_({ id: req.id, name: req.name, description: req.description, body: req.body }); return r.ok ? push("skills.result", { skills: skills.list() }) : send(s, env.id, "skills.refused", { type: "skills.refused", why: r.why }); }

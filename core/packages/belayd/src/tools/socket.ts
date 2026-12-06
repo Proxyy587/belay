@@ -22,6 +22,15 @@ export class ToolServer {
   }
   revoke(token: string) { this.tokens.delete(token); }
 
+  /** For an engine that runs inside belayd (a model reached by address): the same tools, the same token rules, no socket. */
+  list(token: string) { return this.tokens.has(token) ? this.host.list() : []; }
+  async invoke(token: string, name: string, args: unknown): Promise<{ text: string; isError: boolean }> {
+    const ctx = this.tokens.get(token);
+    if (!ctx) return { text: "This session is over.", isError: true };
+    const { result, error } = await this.host.call(name, args, ctx());
+    return { text: result.text, isError: error };
+  }
+
   start() {
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     if (existsSync(this.path)) {

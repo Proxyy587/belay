@@ -97,6 +97,7 @@ struct AgentsPage: View {
                     }
                 }
                 CustomAgentsGroup()
+                ProvidersGroup()
                 if !missing.isEmpty {
                     SGroup(title: "Not installed") { ForEach(missing) { r in MissingAgentRow(row: r) } }
                 }
@@ -521,5 +522,51 @@ struct ToolReachGroup: View {
                 }
             }
         }
+    }
+}
+
+
+/// Models reached by address: Ollama or LM Studio on this Mac, or any OpenAI-compatible endpoint with your own key. Belay runs the
+/// conversation itself; the model gets read, list and write tools for the workspace (writes ask first) and Belay's own tools.
+private struct ProvidersGroup: View {
+    @ObservedObject private var core = CoreLink.shared
+    @State private var kind = "ollama"
+    @State private var name = ""
+    @State private var url = ""
+    @State private var key = ""
+
+    var body: some View {
+        SGroup(title: "Models by address", footer: core.providerNotice ?? "Run a model on this Mac with Ollama or LM Studio, or use any OpenAI-compatible service with your own key. Belay checks the address once and lists its models. A key is kept in a private file and never shown again; it is only sent over https or to this Mac.") {
+            ForEach(core.providers) { p in
+                SRow(title: p.name, detail: "\(p.baseUrl) · \(p.models.count) model\(p.models.count == 1 ? "" : "s")\(p.hasKey ? " · key saved" : "")") {
+                    HStack(spacing: 8) {
+                        chip(core.providerBusy ? "Asking…" : "Refresh") { core.refreshProvider(p.id) }
+                        chip("Remove") { core.removeProvider(p.id) }
+                    }
+                }
+            }
+            SSegment(title: "Add", selection: $kind, options: [("ollama", "Ollama"), ("lmstudio", "LM Studio"), ("custom", "Other")])
+            SRow(title: "Name") { field("My model server", $name, 200) }
+            if kind == "custom" { SRow(title: "Address", detail: "Ends in /v1, like https://api.example.com/v1") { field("https://…/v1", $url, 260) } }
+            if kind == "custom" {
+                SRow(title: "Key", detail: "Optional for a server on this Mac.") {
+                    SecureField("", text: $key).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                        .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                }
+            }
+            SRow(title: "") {
+                chip(core.providerBusy ? "Checking…" : "Add") {
+                    core.addProvider(name: name.isEmpty ? (kind == "ollama" ? "Ollama" : kind == "lmstudio" ? "LM Studio" : "") : name, kind: kind, baseUrl: url, apiKey: key)
+                    key = ""
+                }
+                .opacity(core.providerBusy ? 0.4 : 1).allowsHitTesting(!core.providerBusy)
+            }
+        }
+        .onChange(of: core.providers.count) { _, _ in if core.providerNotice == nil { name = ""; url = "" } }
+    }
+
+    private func field(_ title: String, _ text: Binding<String>, _ width: CGFloat) -> some View {
+        TextField(title, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+            .padding(.horizontal, 10).frame(width: width, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
     }
 }

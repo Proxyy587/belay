@@ -16,7 +16,7 @@ struct AgentPick: Equatable, Codable {
 
     /// Agents Belay can hold a conversation with: Claude Code (its own stream protocol), Codex (its app-server RPC), OpenCode (ACP), and any ACP agent you added.
     static let chatEngines = ["claude", "codex", "opencode"]
-    var canChat: Bool { Self.chatEngines.contains(engine) || engine.hasPrefix("x-") }
+    var canChat: Bool { Self.chatEngines.contains(engine) || engine.hasPrefix("x-") || engine.hasPrefix("p-") }
 }
 
 /// One agent you can chat with, with what it offers.
@@ -53,7 +53,15 @@ final class AgentPrefs: ObservableObject {
                         models: a.models.map { ModelOptionDTO(id: $0.id, name: $0.name, provider: nil, efforts: []) },
                         modes: a.modes.map { ModeOptionDTO(id: $0.id, name: $0.name, detail: "", flag: nil, verified: false) }, custom: true)
         }
-        return builtin + mine
+        // Models reached by address: Belay runs the conversation itself, with its own file tools and Belay's tools.
+        let byAddress: [AgentChoice] = core.providers.filter { !$0.models.isEmpty }.map { p in
+            AgentChoice(id: p.id, name: p.name, plan: nil,
+                        models: p.models.map { ModelOptionDTO(id: $0, name: $0, provider: nil, efforts: []) },
+                        modes: [ModeOptionDTO(id: "ask", name: "Ask first", detail: "Asks before writing a file.", flag: nil, verified: true),
+                                ModeOptionDTO(id: "auto-edit", name: "Auto-accept edits", detail: "Writes files in the workspace without asking. Tools that reach outside still ask.", flag: nil, verified: true),
+                                ModeOptionDTO(id: "read", name: "Read only", detail: "Reads and answers; writes nothing.", flag: nil, verified: true)], custom: true)
+        }
+        return builtin + mine + byAddress
     }
 
     /// The agent new chats use (Settings → Agents). Threads already started keep theirs.

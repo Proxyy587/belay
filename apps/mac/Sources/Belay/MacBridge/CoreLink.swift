@@ -151,6 +151,9 @@ struct CustomAgentDTO: Decodable, Equatable, Identifiable {
     let checkedAt: String
 }
 private struct CustomData: Decodable { let agents: [CustomAgentDTO] }
+/// A model reached by address (Ollama, LM Studio, an OpenAI-compatible endpoint). The key is never sent here: only whether one is saved.
+struct ProviderDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let baseUrl: String; let models: [String]; let hasKey: Bool; let checkedAt: String }
+private struct ProvidersData: Decodable { let providers: [ProviderDTO] }
 private struct AgentEventData: Decodable { let workspaceId: String; let event: AgentEventDTO }
 private struct AgentRefusedData: Decodable { let workspaceId: String; let why: String }
 
@@ -409,6 +412,9 @@ final class CoreLink: ObservableObject {
     var onReady: (() -> Void)?
     /// Agents you added by command (Settings → Agents), why the last add failed, and whether one is being checked now.
     @Published private(set) var customAgents: [CustomAgentDTO] = []
+    @Published private(set) var providers: [ProviderDTO] = []
+    @Published var providerNotice: String?
+    @Published private(set) var providerBusy = false
     @Published var customNotice: String?
     /// Every login of Claude Code and Codex, folders that look like profiles made earlier, each account's own usage, and why the last change failed.
     @Published private(set) var accounts: [AccountDTO] = []
@@ -580,6 +586,7 @@ final class CoreLink: ObservableObject {
             request("race.list")
             request("issues.links")
             request("reminders.list")
+            request("providers.list")
             request("accounts.list")
             onReady?()
             request("automation.list")
@@ -795,6 +802,15 @@ final class CoreLink: ObservableObject {
     func renameAccount(_ id: String, to name: String) { request("accounts.rename", ["id": id, "name": name]) }
 
     func removeCustomAgent(_ id: String) { request("agents.custom.remove", ["id": id]) }
+    func addProvider(name: String, kind: String, baseUrl: String, apiKey: String) {
+        providerNotice = nil; providerBusy = true
+        var d: [String: Any] = ["name": name, "kind": kind]
+        if kind == "custom" { d["baseUrl"] = baseUrl }
+        if !apiKey.isEmpty { d["apiKey"] = apiKey }
+        request("providers.add", d)
+    }
+    func refreshProvider(_ id: String) { providerNotice = nil; providerBusy = true; request("providers.refresh", ["id": id]) }
+    func removeProvider(_ id: String) { request("providers.remove", ["id": id]) }
     func loadToolReaches() { request("tools.config.get") }
     func setToolReach(_ reach: String, on: Bool) { toolReaches[reach] = on; request("tools.config.set", ["reach": reach, "on": on]) }
     func loadTerminals() { request("terminal.list") }
@@ -1014,6 +1030,10 @@ final class CoreLink: ObservableObject {
                     return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next)
                 }
             }
+        case "providers.result":
+            if let r = try? dec.decode(Reply<ProvidersData>.self, from: data) { providers = r.data.providers; providerBusy = false; providerNotice = nil }
+        case "providers.refused":
+            if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { providerNotice = r.data.why; providerBusy = false }
         case "skills.result":
             if let r = try? dec.decode(Reply<SkillsData>.self, from: data) { skills = r.data.skills; skillNotice = nil }
         case "skills.templates.result":

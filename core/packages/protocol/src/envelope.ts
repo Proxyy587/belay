@@ -12,6 +12,7 @@ import { IssueReply, IssueRequest } from "./issues";
 import { ToolkitReply, ToolkitRequest } from "./toolkit";
 import { DataReply, DataRequest } from "./data";
 import { SkillsReply, SkillsRequest } from "./skills";
+import { ProvidersReply, ProvidersRequest } from "./providers";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
 import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest } from "./gitflow";
@@ -41,6 +42,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...ToolkitRequest.options,
   ...DataRequest.options,
   ...SkillsRequest.options,
+  ...ProvidersRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
   ...CliRequest.options,
@@ -73,6 +75,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...ToolkitReply.options,
   ...DataReply.options,
   ...SkillsReply.options,
+  ...ProvidersReply.options,
   ...WorkspaceEvent.options,
   ...CliReply.options,
   ...RaceEvent.options,

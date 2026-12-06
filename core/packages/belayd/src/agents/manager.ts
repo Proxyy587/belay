@@ -10,6 +10,8 @@ import { realControl, type ControlRunner } from "../engines/insight";
 import { AcpAdapter } from "./acp";
 import { ClaudeAdapter } from "./claude";
 import { CodexAdapter } from "./codex";
+import { OpenAiAdapter } from "./openai";
+import type { Providers } from "../providers/providers";
 import type { CustomAgents } from "./custom";
 import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
@@ -20,7 +22,7 @@ import { searchDirs, subscriptionEnv } from "../engines/detect";
 import type { McpServerSpec } from "../connectors/connectors";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
-import { TOOLS_PROMPT } from "../tools/prompt";
+import { PROVIDER_PROMPT, TOOLS_PROMPT } from "../tools/prompt";
 
 export interface ManagerDeps {
   /** The thread's folder: a workspace's, or a buddy's own for a chat with the buddy; null when it does not exist or is archived. */
@@ -29,6 +31,8 @@ export interface ManagerDeps {
   engine(id: EngineId): Promise<EngineStatus>;
   /** The agents the user added by command. */
   custom?: CustomAgents;
+  /** Models reached by address (Ollama, LM Studio, an OpenAI-compatible endpoint). */
+  providers?: Providers;
   /** The logins of each agent (CLAUDE_CONFIG_DIR, CODEX_HOME). */
   accounts?: Accounts;
   /** Where each conversation's words are kept, so they survive a restart. */
@@ -165,7 +169,10 @@ export class AgentManager {
 
     const custom = req.engine.startsWith("x-") ? this.d.custom?.get(req.engine) : undefined;
     if (req.engine.startsWith("x-") && !custom) return { ok: false, why: "that agent was removed: pick another" };
-    const status = custom ? undefined : await this.d.engine(req.engine as EngineId);
+    const provider = req.engine.startsWith("p-") ? this.d.providers?.get(req.engine) : undefined;
+    if (req.engine.startsWith("p-") && !provider) return { ok: false, why: "that provider was removed: pick another" };
+    if (provider && !(req.model || provider.models[0])) return { ok: false, why: `${provider.name} listed no models: check it in Settings, Agents, then pick one` };
+    const status = custom || provider ? undefined : await this.d.engine(req.engine as EngineId);
     if (status) {
       if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
       if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
@@ -212,7 +219,12 @@ export class AgentManager {
       }
       const resume = this.saved[ws]?.engine === req.engine && (this.saved[ws]!.account ?? null) === account ? this.saved[ws]!.sessionId : null;
       let adapter: Adapter;
-      if (custom) {
+      if (provider) {
+        const model = (req.model || provider.models[0])!;
+        const t = this.d.tools;
+        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, system: PROVIDER_PROMPT,
+          tools: t && tokenOf ? { list: () => t.server.list(tokenOf!), invoke: (n, a) => t.server.invoke(tokenOf!, n, a) } : undefined });
+      } else if (custom) {
         adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors });
       } else {
         const path = status!.path!;
