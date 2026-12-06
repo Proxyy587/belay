@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Notifications (N-18): macOS notice and a sound when a buddy finishes or needs you while Belay is in the background; Settings → General → Notifications.
 - First-run welcome (N-19): lists the agents found on this Mac and their sign-in state, explains the rope (default Ask), offers a first task; shows once, skippable, can be shown again from General.
 - Starting roles (N-01): Settings → Data → Starting roles adds a ready-made buddy (Reviewer, Fixer, Scribe, Scout, Tidy, Shipper) in one click, through the same careful path as importing a buddy file.
+- Daily-brief offer (N-06): one card on the New workspace screen. "Turn it on" makes an ordinary 08:00 routine that only reads reminders and calendar; "Not now" is remembered. Never created without a yes.
 - `docs/newbot-parity.md`: behaviour-level gap list against newbot, including cloud and team products (clean-room, ADR 0008/0018).
 
 ### Fixed (dropdown height)

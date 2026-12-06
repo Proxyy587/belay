@@ -52,6 +52,7 @@ struct NewWorkspaceScreen: View {
                 Spacer(minLength: 0)
                 column
                 Spacer(minLength: 0)
+                DayBriefCard().padding(.bottom, 18)
                 Spacer(minLength: 0)
             }
         }
