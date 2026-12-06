@@ -81,6 +81,10 @@ extension View {
 
 struct BCMenuLayer: View {
     @ObservedObject var host: BCMenuHost
+    /// No dropdown is ever taller than this, whatever the window: a long list scrolls inside it (about ten rows).
+    static let maxMenuHeight: CGFloat = 320
+    /// A panel (the model picker) may be taller, since it has a search box and a rail, but never the whole window.
+    static let maxPanelHeight: CGFloat = 440
 
     var body: some View {
         GeometryReader { geo in
@@ -119,7 +123,7 @@ struct BCMenuLayer: View {
         let above = p.anchor.minY - 6 - 8
         let below = size.height - (p.anchor.maxY + 6) - 8
         let up = above >= min(420, below) || above > below
-        let room = max(160, up ? above : below)
+        let room = min(Self.maxPanelHeight, max(160, up ? above : below))
         let x = max(8, min(p.trailing ? p.anchor.maxX - p.width : p.anchor.minX, size.width - p.width - 8))
         return p.content
             .frame(width: p.width)
@@ -138,8 +142,8 @@ struct BCMenuLayer: View {
         let width = max(m.minWidth, m.anchor.width, 190)
         let rows = m.items.reduce(0) { $0 + ($1.divider ? 9 : $1.header ? 26 : 30) }
         let full = CGFloat(rows) + 12
-        // A long list (an agent with dozens of models) scrolls instead of running off the window.
-        let height = min(full, max(120, size.height - 40))
+        // A long list (an agent with dozens of models, every voice on the Mac) scrolls inside a fixed height instead of filling the window.
+        let height = min(full, Self.maxMenuHeight, max(120, size.height - 40))
         let below = m.anchor.maxY + 6
         let openUp = below + height > size.height - 8 && m.anchor.minY - 6 - height > 8
         let y = openUp ? m.anchor.minY - 6 - height : min(below, max(8, size.height - height - 8))
@@ -152,7 +156,7 @@ struct BCMenuLayer: View {
             }
         }
         return Group {
-            if full > height { ScrollView(.vertical, showsIndicators: false) { list }.frame(height: height - 12) } else { list }
+            if full > height { ScrollView(.vertical, showsIndicators: true) { list }.frame(height: height - 12) } else { list }
         }
         .padding(6)
         .frame(width: width, alignment: .leading)
@@ -256,6 +260,11 @@ struct BCPill: View {
         #if DEBUG
         .onAppear {
             // `--demo-pill`: open this pill's menu by itself, to check it appears beside its trigger.
+            if CommandLine.arguments.contains("--demo-long-menu"), title == "Codeforces" || title == "Ask" {
+                // A list far taller than the window, to check the height cap and the scrolling.
+                let many = (0..<60).map { BCMenuItem(id: "m\($0)", title: "Choice number \($0 + 1)") }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { host.show(anchor: frame, items: many, pick: { _ in }) }
+            }
             if CommandLine.arguments.contains("--demo-pill"), title == "Ask" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { host.show(anchor: frame, items: items, pick: pick) }
             }

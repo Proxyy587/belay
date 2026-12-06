@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed (dropdown height)
+- **No dropdown fills the window any more.** Every menu (value pickers in Settings, the pills under a prompt, the voice list) is at most 320 pt tall, about ten rows, and scrolls inside that; a panel such as the model picker is at most 440 pt. Before, a long list (many models or voices) was only limited by the window. Seen with a 60-item test list (`--demo-long-menu`, debug only); the model picker panel was not looked at.
+
 ### Fixed (found by running the app and real agents)
 - **Skills and Data were not in the Settings sidebar**, so they could only be reached by a debug flag. Both are listed now (and searchable).
 - **Skills templates, saved logins and reports were not loaded when the app started**: the page asked before the engine connection was ready. They are requested on connect.
