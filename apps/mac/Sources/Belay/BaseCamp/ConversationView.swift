@@ -140,10 +140,21 @@ struct ConversationPanel: View {
 
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var extras = CampExtras.shared
+    @State private var finding = false
+    @State private var query = ""
+    @State private var hit = 0
+    @FocusState private var findFocus: Bool
+
+    /// Lines whose text contains the query (case-insensitive), in order.
+    private var matches: [ChatLine] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? [] : store.thread(threadKey).filter { $0.text.localizedCaseInsensitiveContains(q) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             header
+            if finding { findBar }
             thread
             Composer(store: store, buddy: buddy, threadKey: threadKey).padding(.horizontal, 20).padding(.bottom, 14).padding(.top, 6)
         }
@@ -177,19 +188,60 @@ struct ConversationPanel: View {
                 }
                 .buttonStyle(.plain).help("Show changes").accessibilityLabel("Changes, \(c.0) added, \(c.1) removed")
             }
+            BCIconButton(symbol: "magnifyingglass", label: "Find in this chat", active: finding) { toggleFind() }
+            BCIconButton(symbol: "square.and.arrow.up", label: "Export this chat as Markdown") { exportChat() }
             if !standalone { BCIconButton(symbol: "arrow.up.forward.app", label: "Open in its own window", action: openWindow) }
             BCIconButton(symbol: "sidebar.right", label: panel ? "Hide the side panel" : "Show the side panel", active: panel) { withAnimation(Tok.open) { panel.toggle() } }
         }
         .padding(.leading, 16).padding(.trailing, 10).frame(height: 44)
     }
 
+    private var findBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
+            TextField("Find in this chat", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                .focused($findFocus).onSubmit { step(1) }
+                .onChange(of: query) { hit = 0 }
+            Text(matches.isEmpty ? (query.isEmpty ? "" : "No matches") : "\(min(hit, matches.count - 1) + 1) of \(matches.count)")
+                .font(BC.text(12)).foregroundStyle(Tok.ink3)
+            BCIconButton(symbol: "chevron.up", label: "Previous match", size: 24) { step(-1) }
+            BCIconButton(symbol: "chevron.down", label: "Next match", size: 24) { step(1) }
+            BCIconButton(symbol: "xmark", label: "Close find", size: 24) { toggleFind() }
+        }
+        .padding(.horizontal, 12).frame(height: 34)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
+        .padding(.horizontal, 20).padding(.bottom, 4)
+        .onKeyPress(.escape) { toggleFind(); return .handled }
+    }
+
+    private func toggleFind() {
+        withAnimation(Tok.hover) { finding.toggle() }
+        if finding { findFocus = true } else { query = "" }
+    }
+    private func step(_ d: Int) {
+        guard !matches.isEmpty else { return }
+        hit = (hit + d + matches.count) % matches.count
+        scrollTarget = matches[hit].id
+    }
+    @State private var scrollTarget: UUID?
+
+    /// The whole chat as Markdown, saved where you choose. Nothing leaves the Mac.
+    private func exportChat() {
+        let md = ChatExport.markdown(title: crumb.title, buddy: buddy.name, lines: store.thread(threadKey), nameOf: { store.buddy($0)?.name ?? $0 })
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = ChatExport.fileName(crumb.title)
+        panel.allowedContentTypes = [.plainText]
+        if panel.runModal() == .OK, let url = panel.url { try? md.write(to: url, atomically: true, encoding: .utf8) }
+    }
+
     private var thread: some View {
         let lines = store.thread(threadKey)
-        return ScrollView(.vertical, showsIndicators: false) {
+        let current: UUID? = finding && !matches.isEmpty ? matches[min(hit, matches.count - 1)].id : nil
+        return ScrollViewReader { proxy in ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
                 if lines.isEmpty && waiting == nil { emptyState }
                 ForEach(runs(lines)) { run in
-                    Group { if run.from == nil { youRun(run) } else { buddyRun(run) } }
+                    Group { if run.from == nil { youRun(run, current) } else { buddyRun(run, current) } }
                         .transition(Tok.reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
                 }
                 if !children.isEmpty { LineageRow(children: children) }
@@ -209,22 +261,26 @@ struct ConversationPanel: View {
         }
         .defaultScrollAnchor(.bottom)
         .frame(maxHeight: .infinity)
+        .onChange(of: scrollTarget) { _, id in if let id { withAnimation(Tok.open) { proxy.scrollTo(id, anchor: .center) } } }
+        } // ScrollViewReader
     }
 
-    private func youRun(_ run: Run) -> some View {
+    private func youRun(_ run: Run, _ current: UUID?) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
             ForEach(run.lines) { line in
                 Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
                     .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BC.field))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tok.warning, lineWidth: current == line.id ? 2 : 0))
                     .frame(maxWidth: 540, alignment: .trailing)
+                    .id(line.id)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    private func buddyRun(_ run: Run) -> some View {
+    private func buddyRun(_ run: Run, _ current: UUID?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 BuddyView(id: store.sprite(of: run.from ?? buddy.id), size: 20)
@@ -233,9 +289,12 @@ struct ConversationPanel: View {
             ForEach(run.lines) { line in
                 VStack(alignment: .leading, spacing: 8) {
                     MessageText(text: line.text)
+                        .padding(current == line.id ? 6 : 0)
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Tok.warning, lineWidth: current == line.id ? 2 : 0))
                     ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail) }
-                    MessageActions(text: line.text, key: "\(line.id)")
+                    MessageActions(text: line.text, key: "\(line.id)") { store.drafts[threadKey] = ChatExport.quote(line.text) }
                 }
+                .id(line.id)
             }
         }
     }
@@ -257,9 +316,10 @@ struct ConversationPanel: View {
 private struct MessageActions: View {
     let text: String
     let key: String
+    var quote: () -> Void
     @State private var hover = false
     var body: some View {
-        HStack(spacing: 2) { CopyButton(text: text, label: "Copy message"); SpeakButton(key: key, text: text) }
+        HStack(spacing: 2) { CopyButton(text: text, label: "Copy message"); BCIconButton(symbol: "arrowshape.turn.up.left", label: "Quote in reply", size: 24, action: quote); SpeakButton(key: key, text: text) }
             .opacity(hover ? 1 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
