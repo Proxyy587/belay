@@ -234,7 +234,7 @@ struct ConversationPanel: View {
                 VStack(alignment: .leading, spacing: 8) {
                     MessageText(text: line.text)
                     ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail) }
-                    MessageActions(text: line.text)
+                    MessageActions(text: line.text, key: "\(line.id)")
                 }
             }
         }
@@ -256,9 +256,10 @@ struct ConversationPanel: View {
 /// Copy, under a message, shown on hover (chatcn's Message actions): the toolbar never takes room until you point at the message.
 private struct MessageActions: View {
     let text: String
+    let key: String
     @State private var hover = false
     var body: some View {
-        HStack(spacing: 2) { CopyButton(text: text, label: "Copy message") }
+        HStack(spacing: 2) { CopyButton(text: text, label: "Copy message"); SpeakButton(key: key, text: text) }
             .opacity(hover ? 1 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
