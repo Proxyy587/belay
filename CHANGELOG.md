@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Starting roles (N-01): Settings → Data → Starting roles adds a ready-made buddy (Reviewer, Fixer, Scribe, Scout, Tidy, Shipper) in one click, through the same careful path as importing a buddy file.
 - Daily-brief offer (N-06): one card on the New workspace screen. "Turn it on" makes an ordinary 08:00 routine that only reads reminders and calendar; "Not now" is remembered. Never created without a yes.
 - Background jobs (N-08): `terminal_watch` lets an agent leave a terminal running and be woken when its output matches or it exits (3 per chat, once each, at most 6 wakes an hour, the chat's own permission mode, output marked as untrusted data).
+- Models page (N-11): Settings → Models searches every model of every usable agent and provider; "Use" sets the next new workspace's model.
 - `docs/newbot-parity.md`: behaviour-level gap list against newbot, including cloud and team products (clean-room, ADR 0008/0018).
 
 ### Fixed (dropdown height)

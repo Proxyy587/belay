@@ -73,6 +73,27 @@ Nothing here is built, and none of it can be without servers and accounts the ow
 5. **Heavy:** N-13 browser pane, N-14 computer use, N-23 phone and relay.
 6. **Later:** N-05, N-12, N-17, N-20 to N-22, N-24.
 
+## 2b. Progress (2026-12-06, branch `feat/newbot-parity`)
+
+| Id | State |
+|---|---|
+| N-01 starting roles | Built (6 roles, Settings → Data) |
+| N-02 Custom allow-list | Built (exact commands, per workspace) |
+| N-03 About me | Built |
+| N-04 tool selection | Built |
+| N-06 daily-brief card | Built (one card, one routine, only on a yes) |
+| N-07 suggestions | **Not built** (needs goal detection) |
+| N-08 background jobs | Built as `terminal_watch` (wake on match or exit); no Telegram-style templates |
+| N-09 / N-10 connected apps | **Not built** (one-click sign-in, token guides) |
+| N-11 All models | Built (search + use; no price/context badges: agents do not report them) |
+| N-13 browser pane | **Not built** (agents already drive a browser; no pane yet, B-059) |
+| N-14 computer use | **Partial** (lease and tools exist; spike B-026 open) |
+| N-15 call mode | **Not built** (mic input and read-aloud exist) |
+| N-16 chat polish | Part: find, export, quote reply. Not yet: pinned banner, reactions, day separators, new-messages divider, failed-send retry |
+| N-18 notifications | Built |
+| N-19 onboarding | Built |
+| N-23 phone and relay | **Not built** (needs B-024 spike and owner accounts B-030) |
+
 ## 3. Rules while building
 
 - Read the behaviour here, not newbot's source. If a detail is unclear, write UNVERIFIED and decide ourselves.

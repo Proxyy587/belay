@@ -6,7 +6,7 @@ import SwiftUI
 // their existing settings, and Base camp gets its own.
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, aboutMe, basecamp, notch, widgets, appearance, agents, connectors, skills, data, privacy, keyboard, about
+    case general, aboutMe, basecamp, notch, widgets, appearance, agents, models, connectors, skills, data, privacy, keyboard, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -17,6 +17,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .widgets: "Notch widgets"
         case .appearance: "Notch appearance"
         case .agents: "Agents"
+        case .models: "Models"
         case .connectors: "Connectors"
         case .skills: "Skills"
         case .data: "Data"
@@ -34,6 +35,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .widgets: "square.grid.2x2"
         case .appearance: "paintbrush"
         case .agents: "terminal"
+        case .models: "cpu"
         case .connectors: "puzzlepiece.extension"
         case .skills: "wand.and.stars"
         case .data: "externaldrive"
@@ -295,7 +297,7 @@ struct SettingsNav: View {
     private static let groups: [(title: String, sections: [(SettingsSection, String)])] = [
         ("Personal", [(.general, "startup login dock menu bar language"), (.aboutMe, "memory name city work diet people family preferences remember"), (.basecamp, "sidebar width comfortable text size diff chat")]),
         ("Notch", [(.notch, "smart notch hover open close delay screen"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius")]),
-        ("Agents and workflow", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.connectors, "mcp server tool connector files web database"), (.skills, "skill skills instructions how-to template prompt playbook"), (.data, "vault login password backup export restore import memory memories buddy share file encrypted")]),
+        ("Agents and workflow", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.models, "model models search all provider context price reasoning default"), (.connectors, "mcp server tool connector files web database"), (.skills, "skill skills instructions how-to template prompt playbook"), (.data, "vault login password backup export restore import memory memories buddy share file encrypted")]),
         ("System", [(.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
     ]
 
@@ -383,6 +385,7 @@ struct SettingsScreen: View {
                 case .widgets: WidgetsPage()
                 case .appearance: AppearancePage()
                 case .agents: AgentsPage(nav: nav, accounts: accounts)
+                case .models: ModelsPage()
                 case .connectors: ConnectorsPage()
                 case .skills: SkillsPage()
                 case .data: DataPage()
