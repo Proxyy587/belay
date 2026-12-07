@@ -155,6 +155,8 @@ struct CampView: View {
         windowView
         .onAppear {
             // `--runs`: open the Library on its Runs tab (screenshots).
+            // `--automations`: open the Automations page (screenshots).
+            if CommandLine.arguments.contains("--automations") { section = .automations; nav.open(.automations) }
             // `--settings-models`: open Settings on the Models page (screenshots).
             if CommandLine.arguments.contains("--settings-models") { nav.settingsSection = .models; nav.open(.settings) }
             if CommandLine.arguments.contains("--runs") { LibraryNav.shared.tab = .runs; section = .library; nav.open(.library) }
