@@ -312,7 +312,7 @@ struct ConversationPanel: View {
     private func youRun(_ run: Run, _ current: UUID?) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
             ForEach(run.lines) { line in
-                YouBubble(line: line, found: current == line.id, marks: marks, thread: threadKey)
+                YouBubble(line: line, found: current == line.id, marks: marks, thread: threadKey, tint: AppSettings.shared.messageColor == "buddy" ? BuddyArt.smooth(buddy.sprite).layers.first?.color : nil)
                     .id(line.id)
             }
         }
@@ -441,13 +441,14 @@ private struct YouBubble: View {
     let found: Bool
     @ObservedObject var marks: ChatMarks
     let thread: String
+    var tint: Color? = nil
     @State private var hover = false
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
             Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
                 .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 5, topTrailingRadius: 18, style: .continuous).fill(BC.field))
+                .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 5, topTrailingRadius: 18, style: .continuous).fill(tint.map { $0.opacity(0.32) } ?? BC.field))
                 .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 5, topTrailingRadius: 18, style: .continuous).strokeBorder(Tok.warning, lineWidth: found ? 2 : 0))
                 .frame(maxWidth: 520, alignment: .trailing)
             ReactionChips(thread: thread, text: line.text, marks: marks)

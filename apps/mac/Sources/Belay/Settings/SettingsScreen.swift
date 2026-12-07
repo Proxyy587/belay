@@ -379,7 +379,7 @@ struct SettingsScreen: View {
                 case .models: ModelsPage()
                 case .connectors: ConnectorsPage()
                 case .skills: SkillsPage()
-                case .data: DataPage()
+                case .data: DataPage(accounts: accounts)
                 case .privacy: PrivacyPage()
                 case .keyboard: KeyboardPage()
                 case .about: AboutPage()
@@ -403,6 +403,10 @@ private struct GeneralPage: View {
     @State private var cliError: String?
     var body: some View {
         SPage(title: "General", subtitle: "How Belay starts and how hard it works.") {
+            SGroup(title: "Look") {
+                SSegment(title: "Your message colour", detail: "Whether your messages wear your buddy's colour.", symbol: "drop", selection: $s.messageColor, options: [("buddy", "Buddy colour"), ("neutral", "Neutral")])
+                SChoice(title: "Buddy order", detail: "Needs-you groups stay on top, or list buddies by name.", symbol: "arrow.up.arrow.down", selection: $s.buddyOrder, options: [("state", "By what needs you"), ("name", "By name")], width: 180)
+            }
             SGroup(title: "Notifications", footer: "Only when Belay is in the background. A notice names the buddy and what happened, never the conversation. If macOS notifications are off, the Dock icon bounces instead.") {
                 SToggle(title: "A buddy finishes", symbol: "bell", isOn: $s.notifyFinish)
                 SToggle(title: "A buddy needs me", detail: "A question, or a step that needs your yes.", symbol: "exclamationmark.bubble", isOn: $s.notifyAsk)

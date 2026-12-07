@@ -197,7 +197,7 @@ struct CampSidebar: View {
     private var buddyGroups: [BuddyGroup] {
         let shown = store.buddies.map { store.shown($0) }
         let all = q.isEmpty ? shown : shown.filter { $0.name.lowercased().contains(q) || $0.job.lowercased().contains(q) }
-        let ordered = BuddyLogic.ordered(all, state: \.state)
+        let ordered = AppSettings.shared.buddyOrder == "name" ? all.sorted { $0.name.lowercased() < $1.name.lowercased() } : BuddyLogic.ordered(all, state: \.state)
         let sets: [(String, Set<BuddyRunState>)] = [("Needs you", [.waiting, .error]), ("Working", [.working]), ("Ready", [.idle, .done]), ("Paused", [.paused])]
         return sets.compactMap { title, states in
             let m = ordered.filter { states.contains($0.state) }

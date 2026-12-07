@@ -12,6 +12,7 @@ struct VaultEntryDTO: Decodable, Identifiable, Equatable {
 }
 
 struct DataPage: View {
+    let accounts: AIAccounts
     @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var store = BuddyStore.shared
     @State private var name = ""
@@ -25,11 +26,19 @@ struct DataPage: View {
 
     var body: some View {
         SPage(title: "Data", subtitle: "Logins your buddies can use without seeing, a backup you can move to another Mac, and memories from other assistants.") {
+            #if DEBUG
+            if CommandLine.arguments.contains("--health") { HealthGroup(accounts: accounts) }
+            #endif
             vault
             backups
             roles
             packs
             memories
+            #if DEBUG
+            if !CommandLine.arguments.contains("--health") { HealthGroup(accounts: accounts) }
+            #else
+            HealthGroup(accounts: accounts)
+            #endif
         }
         .onAppear { core.request("vault.list") }
     }

@@ -84,14 +84,17 @@ Nothing here is built, and none of it can be without servers and accounts the ow
 | N-06 daily-brief card | Built (one card, one routine, only on a yes) |
 | N-07 suggestions | Built (the agent detects the goal and calls `suggest_next_step`; rules and rest live in `belayd/src/notes/suggestions.ts`) |
 | N-08 background jobs | Built as `terminal_watch` (wake on match or exit); no Telegram-style templates |
-| N-09 / N-10 connected apps | **Not built** (one-click sign-in, token guides) |
+| N-09 / N-10 connected apps | **Partial.** Connect apps sheet (sidebar button): token apps (GitHub, Slack, Notion, Figma) with numbered guides and a hidden-token field, Linear by address; Google, Microsoft, Zoom, Dropbox and Jira are listed as "Soon" because they need a hosted sign-in. Command lines UNVERIFIED (never run). Per-buddy grants stay in Settings → Connectors |
 | N-11 All models | Built (search + use; no price/context badges: agents do not report them) |
 | N-13 browser pane | Built as a live picture of the agent's own browser window (refreshed, not streamed) with back/forward/reload/address. No separate profiles manager yet; not tried against a live Chromium in this session |
 | N-14 computer use | **Partial** (lease and tools exist; spike B-026 open) |
-| N-15 call mode | **Not built** (mic input and read-aloud exist) |
+| N-15 call mode | **Built** (wave button in the box: listen, send on a pause, read the reply aloud, listen again; press the face to cut in). Logic self-tested; the live microphone loop is UNVERIFIED on screen because it needs the mic and speech permissions |
 | N-16 chat polish | Built: find, export, quote reply, pinned banner, reactions, day headings, New messages divider (this run only), Retry on failure. Day headings skip history restored from disk (it carries no time); reactions and pins are tied to the chat plus a fingerprint of the text |
 | N-18 notifications | Built |
 | N-19 onboarding | Built |
+| N-21 diagnostics | Built as Settings → Data → Health check (engine, agents, connected apps, disk, three permissions; read only). No log doctor yet |
+| N-24 faces | Built: twelve moods (thinking, searching, working, listening, happy, excited, love, surprised, confused, annoyed, sad, asleep) as eye shapes, brows and hearts on our own art, with small slow motion; state picks the face |
+| Settings pages | Voice (voice, speed, read replies aloud, call pause), Artifacts (report count, open Library), General look (message colour, buddy order) |
 | N-23 phone and relay | **Not built** (needs B-024 spike and owner accounts B-030) |
 
 ## 3. Rules while building
