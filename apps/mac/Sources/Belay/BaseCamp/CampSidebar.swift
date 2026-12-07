@@ -36,7 +36,11 @@ struct CampSidebar: View {
                 }
                 .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                 .accessibilityElement(children: .contain)
-                BCIconButton(symbol: "square.and.pencil", label: "New workspace  ⌘N", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
+                if section == .buddies {
+                    BCIconButton(symbol: "plus", label: "New buddy", size: 30) { withAnimation(Tok.open) { nav.newBuddy = true } }
+                } else {
+                    BCIconButton(symbol: "square.and.pencil", label: "New workspace  ⌘N", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
+                }
             }
             .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 8)
 
@@ -206,16 +210,6 @@ struct CampSidebar: View {
     }
 
     @ViewBuilder private var buddies: some View {
-        Button { withAnimation(Tok.open) { nav.newBuddy = true } } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "plus").font(.system(size: 13, weight: .medium)).foregroundStyle(Tok.ink2).frame(width: 32, height: 32)
-                    .background(Circle().strokeBorder(Tok.ink3.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                Text("New buddy").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityLabel("New buddy")
         ForEach(buddyGroups) { g in
             VStack(alignment: .leading, spacing: 1) {
                 label(g.title, count: g.members.count)
