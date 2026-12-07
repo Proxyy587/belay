@@ -16,7 +16,7 @@ struct ReminderDTO: Decodable, Identifiable, Equatable {
 }
 struct ReportTextDTO: Equatable { let name: String; let text: String; let truncated: Bool }
 
-enum LibraryTab: String { case reports, reminders }
+enum LibraryTab: String { case reports, reminders, runs }
 
 enum LibraryLogic {
     static func date(_ iso: String) -> Date? {
@@ -62,6 +62,9 @@ final class LibraryNav: ObservableObject {
     static let shared = LibraryNav()
     @Published var tab = LibraryTab.reports
     @Published var report: String?
+    /// The run open in the Runs tab, and the one it is being compared with.
+    @Published var run: String?
+    @Published var compare: String?
 }
 
 // MARK: - Sidebar
@@ -74,8 +77,9 @@ struct LibrarySidebarList: View {
         VStack(alignment: .leading, spacing: 1) {
             row("doc.text", "Reports", count: core.reports.count, on: nav.tab == .reports) { nav.tab = .reports }
             row("bell", "Reminders", count: core.reminders.filter { $0.next != nil }.count, on: nav.tab == .reminders) { nav.tab = .reminders }
+            row("waveform.path.ecg", "Runs", count: core.runs.count, on: nav.tab == .runs) { nav.tab = .runs }
         }
-        .onAppear { core.libraryLoad() }
+        .onAppear { core.libraryLoad(); core.runsLoad() }
     }
 
     private func row(_ symbol: String, _ title: String, count: Int, on: Bool, action: @escaping () -> Void) -> some View {
@@ -102,15 +106,15 @@ struct LibraryScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: nav.tab == .reports ? "doc.text" : "bell").font(.system(size: 13)).foregroundStyle(Tok.ink2)
-                Text(nav.tab == .reports ? "Reports" : "Reminders").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                Image(systemName: nav.tab == .reports ? "doc.text" : nav.tab == .runs ? "waveform.path.ecg" : "bell").font(.system(size: 13)).foregroundStyle(Tok.ink2)
+                Text(nav.tab == .reports ? "Reports" : nav.tab == .runs ? "Runs" : "Reminders").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
                 Spacer(minLength: 0)
-                BCIconButton(symbol: "arrow.clockwise", label: "Refresh", size: 28) { core.libraryLoad() }
+                BCIconButton(symbol: "arrow.clockwise", label: "Refresh", size: 28) { core.libraryLoad(); core.runsLoad() }
             }
             .padding(.horizontal, 16).frame(height: 44)
             if core.state != .ready {
                 note("The engine isn't running", "Reports and reminders live in Belay's engine. Open Settings, Agents, to see why.")
-            } else if nav.tab == .reports { ReportsPane() } else { RemindersPane() }
+            } else if nav.tab == .reports { ReportsPane() } else if nav.tab == .runs { RunsPane() } else { RemindersPane() }
         }
         .onAppear { core.libraryLoad() }
     }
@@ -122,6 +126,8 @@ struct LibraryScreen: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(32)
     }
 }
+
+@MainActor func libraryPill(_ title: String, symbol: String? = nil, action: @escaping () -> Void) -> some View { pill(title, symbol: symbol, action: action) }
 
 @MainActor private func pill(_ title: String, symbol: String? = nil, action: @escaping () -> Void) -> some View {
     Button(action: action) {

@@ -223,6 +223,7 @@ private struct TemplatesReply: Decodable { let templates: [RoleTemplateDTO] }
 private struct PackDoneData: Decodable { let kind: String; let buddy: String; let name: String; let notes: Int; let skills: Int }
 private struct RemindersData: Decodable { let reminders: [ReminderDTO] }
 private struct ReminderFiredData: Decodable { let reminder: ReminderDTO }
+private struct RunsData: Decodable { let runs: [RunDTO] }
 private struct ReportsData: Decodable { let reports: [ReportDTO]; let dir: String }
 private struct ReportReadData: Decodable { let name: String; let text: String; let truncated: Bool }
 private struct ReportPathData: Decodable { let name: String; let path: String }
@@ -461,6 +462,8 @@ final class CoreLink: ObservableObject {
     @Published private(set) var reportText: ReportTextDTO?
     @Published private(set) var reminders: [ReminderDTO] = []
     @Published var libraryNotice: String?
+    /// The run inspector's list, newest first (the core keeps it; N-25).
+    @Published var runs: [RunDTO] = []
     /// Data settings: saved logins (never their values), and the last answer to a backup or import.
     @Published private(set) var vault: [VaultEntryDTO] = []
     @Published var vaultNotice: String?
@@ -728,6 +731,9 @@ final class CoreLink: ObservableObject {
 
     // MARK: library (the core keeps reports and reminders; these only ask)
     func libraryLoad() { request("reports.list"); request("reminders.list") }
+    func runsLoad() { request("runs.list") }
+    func runDelete(_ id: String) { request("runs.delete", ["id": id]) }
+    func runsClear() { request("runs.clear") }
     func reportOpen(_ name: String) { request("reports.read", ["name": name]) }
     func reportDelete(_ name: String) { request("reports.delete", ["name": name]) }
     func reportReveal(_ name: String) { request("reports.path", ["name": name]) }
@@ -1093,6 +1099,8 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<ReminderFiredData>.self, from: data) { ReminderNotifier.fire(r.data.reminder) }
         case "reminders.refused", "reports.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { libraryNotice = r.data.why }
+        case "runs.result":
+            if let r = try? dec.decode(Reply<RunsData>.self, from: data) { runs = r.data.runs }
         case "reports.result":
             if let r = try? dec.decode(Reply<ReportsData>.self, from: data) { reports = r.data.reports; reportsDir = r.data.dir }
         case "reports.read.result":

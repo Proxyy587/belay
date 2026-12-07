@@ -153,6 +153,10 @@ struct CampView: View {
 
     var body: some View {
         windowView
+        .onAppear {
+            // `--runs`: open the Library on its Runs tab (screenshots).
+            if CommandLine.arguments.contains("--runs") { LibraryNav.shared.tab = .runs; section = .library; nav.open(.library) }
+        }
         .onChange(of: nav.current) { _, t in settingsVisible(t == .settings); if t == .pulls { section = .pulls } else if t == .issues { section = .issues } else if t == .automations { section = .automations } else if t == .library { section = .library } }
         .onChange(of: store.buddies.map(\.id)) { _, ids in
             if let snap = nav.buddySnapshot, let new = ids.first(where: { !snap.contains($0) }) { nav.buddySnapshot = nil; section = .buddies; withAnimation(Tok.open) { nav.open(.buddy(new)) } }
