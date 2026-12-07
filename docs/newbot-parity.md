@@ -86,7 +86,7 @@ Nothing here is built, and none of it can be without servers and accounts the ow
 | N-08 background jobs | Built as `terminal_watch` (wake on match or exit); no Telegram-style templates |
 | N-09 / N-10 connected apps | **Not built** (one-click sign-in, token guides) |
 | N-11 All models | Built (search + use; no price/context badges: agents do not report them) |
-| N-13 browser pane | **Not built** (agents already drive a browser; no pane yet, B-059) |
+| N-13 browser pane | Built as a live picture of the agent's own browser window (refreshed, not streamed) with back/forward/reload/address. No separate profiles manager yet; not tried against a live Chromium in this session |
 | N-14 computer use | **Partial** (lease and tools exist; spike B-026 open) |
 | N-15 call mode | **Not built** (mic input and read-aloud exist) |
 | N-16 chat polish | Built: find, export, quote reply, pinned banner, reactions, day headings, New messages divider (this run only), Retry on failure. Day headings skip history restored from disk (it carries no time); reactions and pins are tied to the chat plus a fingerprint of the text |

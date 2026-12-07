@@ -3,7 +3,7 @@ import SwiftUI
 // The side of a workspace (Paradev's right sidebar, T3's environment card): where it lives, how to open it, its branch,
 // a commit box, its changes with real diffs, and the lineage of buddies this one made. Git runs in belayd; this reads and asks.
 
-enum EnvTab: Hashable { case overview, changes, activity, terminal }
+enum EnvTab: Hashable { case overview, changes, activity, terminal, browser }
 
 struct EnvironmentPanel: View {
     @ObservedObject var store: BuddyStore
@@ -21,10 +21,11 @@ struct EnvironmentPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity"), (.terminal, "Terminal")], selection: $tab, pad: 9)
-                Spacer(minLength: 0)
+            ScrollViewReader { proxy in ScrollView(.horizontal, showsIndicators: false) {
+                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity"), (.terminal, "Terminal"), (.browser, "Browser")], selection: $tab, pad: 9)
             }
+            .onChange(of: tab) { _, t in withAnimation(Tok.hover) { proxy.scrollTo(t) } }
+            .onAppear { proxy.scrollTo(tab) } }
             .padding(.horizontal, 12).frame(height: 44)
             switch tab {
             case .overview: overview
@@ -34,6 +35,7 @@ struct EnvironmentPanel: View {
                 if let id { TerminalSpaces.shared.space(workspace.id).reveal(id) }
             })
             case .terminal: TerminalSpaceView(workspace: workspace.id)
+            case .browser: BrowserPane(workspace: workspace.id)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)

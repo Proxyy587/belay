@@ -131,6 +131,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("terminal.resize"), id: z.string().max(12), cols: z.number().int().min(10).max(500), rows: z.number().int().min(2).max(300) }),
   /** The browser tab an agent opened for a thread: its address, title and a current picture (base64 PNG). */
   z.object({ type: z.literal("browser.view"), workspaceId: ThreadKey }),
+  /** Move the thread's browser tab yourself: back, forward, reload, or go to an address you typed (http and https only). */
+  z.object({ type: z.literal("browser.nav"), workspaceId: ThreadKey, action: z.enum(["back", "forward", "reload", "go"]), url: z.string().max(2000).optional() }),
   /** Take back the Mac: ends a computer lease at once. */
   z.object({ type: z.literal("computer.revoke"), workspaceId: ThreadKey.optional() }),
   z.object({ type: z.literal("agents.custom.list") }),
@@ -157,6 +159,7 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("terminal.data"), id: z.string(), data: z.string().max(300_000) }),
   z.object({ type: z.literal("terminal.opened"), id: z.string(), workspaceId: z.string() }),
   z.object({ type: z.literal("terminal.layout.result"), workspaceId: z.string(), layout: z.string().max(20_000).nullable() }),
+  z.object({ type: z.literal("browser.refused"), why: z.string().max(400) }),
   z.object({ type: z.literal("browser.view.result"), workspaceId: z.string(), url: z.string().max(2000).nullable(), title: z.string().max(300).nullable(), png: z.string().nullable() }),
   /** Something an agent's tool did that is worth a line in the activity feed (a terminal opened, a helper started, a commit). */
   z.object({ type: z.literal("tools.activity"), workspaceId: z.string(), kind: ToolReach, title: z.string().max(300), detail: z.string().max(500).nullable() }),

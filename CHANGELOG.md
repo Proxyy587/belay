@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Buddy and workspace chat no longer overflows its card: the side panel hides until the chat keeps 560 pt, and the composer's left controls scroll instead of widening the chat.
 
 ### Added
+- Browser pane (N-13): a Browser tab in the workspace side panel shows the page an agent opened, refreshed every 1.5 s while the tab is open, with Back, Forward, Reload, an address box and Open in your own browser. Core: `browser.nav`.
 - Suggestions (N-07): an agent that hears a goal can offer one next step with `suggest_next_step`; you get a card with Do it, Not now (rests that goal 3 days) and Don't suggest this (mutes it). One open per buddy, one new per buddy per day. The chat now follows new content to the bottom.
 - Chat polish (N-16): day headings (Today, Yesterday, weekday), a pinned message banner you can jump to, emoji reactions, a New messages divider, Retry on a failed reply, message times on hover, and a redone message bubble. Self-test: `apps/mac/scripts/chatpolish-selftest.sh`. `apps/mac/scripts/shot.sh` screenshots the running app.
 - Topic buddies: ask beepo for something ongoing (a gym routine) and its agent can make a buddy named after the topic (`gym`), seeded with the context from the chat, after you say yes (`create_buddy`). beepo is no longer capped at three made buddies.

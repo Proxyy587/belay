@@ -145,11 +145,11 @@ struct BCSegmented<T: Hashable>: View {
             ForEach(items, id: \.0) { item in
                 let on = item.0 == selection
                 Button { withAnimation(Tok.hover) { selection = item.0 } } label: {
-                    Text(item.1).font(BC.text(12, .medium)).foregroundStyle(on ? Tok.ink : Tok.ink2)
+                    Text(item.1).font(BC.text(12, .medium)).foregroundStyle(on ? Tok.ink : Tok.ink2).lineLimit(1).fixedSize()
                         .padding(.horizontal, pad).frame(height: 26)
                         .background(Capsule().fill(on ? BC.selected : .clear)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).accessibilityLabel(item.1).accessibilityAddTraits(on ? .isSelected : [])
+                .buttonStyle(.plain).accessibilityLabel(item.1).accessibilityAddTraits(on ? .isSelected : []).id(item.0)
             }
         }
     }

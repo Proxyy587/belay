@@ -28,6 +28,11 @@ export function checkUrl(raw: string): URL {
   return u;
 }
 
+/** The page script behind a Back, Forward or Reload press in the app. `go` is not here: it passes through checkUrl first. */
+export function navScript(action: "back" | "forward" | "reload"): string {
+  return action === "back" ? "history.back()" : action === "forward" ? "history.forward()" : "location.reload()";
+}
+
 export class Browser {
   private proc: ReturnType<typeof Bun.spawn> | null = null;
   private ws: WebSocket | null = null;

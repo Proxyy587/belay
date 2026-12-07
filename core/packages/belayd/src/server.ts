@@ -42,7 +42,7 @@ import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
 import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
 import { LayoutStore } from "./tools/layouts";
-import { Browser, browserTools } from "./tools/browser";
+import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
 import { Computer, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { toolkitTools } from "./tools/toolkit";
@@ -413,6 +413,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     const refuse = (why: string) => send(s, env.id, "workspace.refused", { type: "workspace.refused", why });
     const roomNo = (sock: typeof s, id: string, why: string) => send(sock, id, "room.refused", { type: "room.refused", why });
     const noteNo = (why: string) => push("notes.refused", { why });
+    const browserView = async (workspaceId: string, sock: Parameters<typeof send>[0], id: string) => {
+      const info = await browser.info(workspaceId);
+      let png: string | null = null;
+      if (info) { try { png = await browser.screenshot(await browser.tab(workspaceId)); } catch { /* no picture */ } }
+      return send(sock, id, "browser.view.result", { type: "browser.view.result", workspaceId, url: info?.url ?? null, title: info?.title ?? null, png });
+    };
     const notesNow = (buddy: string, to?: typeof s, id?: string) => {
       const data = { type: "notes.result", buddy, notes: notes.list(buddy), proposals: notes.proposals(buddy), budgetTokens: DEFAULT_BUDGET_TOKENS };
       return to ? send(to, id ?? "", "notes.result", data) : push("notes.result", data);
@@ -576,12 +582,16 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "terminal.detach": termViews.get(s)?.get(req.id)?.(); termViews.get(s)?.delete(req.id); return send(s, env.id, "pong", { type: "pong" });
       case "terminal.resize": terminals.resize(req.id, req.cols, req.rows); return send(s, env.id, "pong", { type: "pong" });
       case "terminal.write": { const t = terminals.get(req.id); if (t && t.exit === null) t.pty.write(req.data); return send(s, env.id, "pong", { type: "pong" }); }
-      case "browser.view": {
-        const info = await browser.info(req.workspaceId);
-        let png: string | null = null;
-        if (info) { try { png = await browser.screenshot(await browser.tab(req.workspaceId)); } catch { /* no picture */ } }
-        return send(s, env.id, "browser.view.result", { type: "browser.view.result", workspaceId: req.workspaceId, url: info?.url ?? null, title: info?.title ?? null, png });
+      case "browser.nav": {
+        if (!browser.hasTab(req.workspaceId)) return send(s, env.id, "browser.refused", { type: "browser.refused", why: "no page is open for this chat yet" });
+        try {
+          const t = await browser.tab(req.workspaceId);
+          if (req.action === "go") await browser.goto(t, checkUrl(req.url ?? "").toString());
+          else await browser.eval(t, navScript(req.action));
+        } catch (e) { return send(s, env.id, "browser.refused", { type: "browser.refused", why: e instanceof Error ? e.message.slice(0, 300) : "could not do that" }); }
+        return browserView(req.workspaceId, s, env.id);
       }
+      case "browser.view": return browserView(req.workspaceId, s, env.id);
       case "computer.revoke": computer.revoke(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.stop": agents.stop(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.approve":

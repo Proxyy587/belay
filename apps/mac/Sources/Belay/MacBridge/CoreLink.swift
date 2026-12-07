@@ -372,6 +372,7 @@ struct WorkspaceStatusDTO: Decodable {
 // Tools lent to agents (core/packages/protocol/src/agents.ts): what they did, the terminals they opened, the browser tab they drive.
 struct ToolActivityDTO: Decodable { let workspaceId: String; let kind: String; let title: String; let detail: String? }
 struct TerminalDTO: Decodable, Identifiable, Equatable { let id: String; let workspaceId: String; let name: String; let cwd: String; let exit: Int? }
+private struct Why: Decodable { let why: String }
 struct BrowserViewDTO: Decodable, Equatable { let workspaceId: String; let url: String?; let title: String?; let png: String? }
 struct ActivityLine: Identifiable, Equatable { let id = UUID(); let kind: String; let title: String; let detail: String?; let at: Date }
 private struct ToolsConfigData: Decodable { let reaches: [String: Bool] }
@@ -512,6 +513,7 @@ final class CoreLink: ObservableObject {
     private var terminalSinks: [String: WeakSink] = [:]
     private var closedTerminals: Set<String> = []
     @Published private(set) var browserViews: [String: BrowserViewDTO] = [:]
+    @Published private(set) var browserNotice: String?
     /// Per thread: the "/" menu, the last "@" search, the sessions kept, and how full the context is.
     @Published private(set) var slashCommands: [String: [SlashCommandDTO]] = [:]
     @Published private(set) var fileHits: [String: (query: String, items: [FileHitDTO])] = [:]
@@ -835,6 +837,13 @@ final class CoreLink: ObservableObject {
     func loadTerminalLayout(_ workspace: String) { request("terminal.layout.get", ["workspaceId": workspace]) }
     func saveTerminalLayout(_ workspace: String, _ layout: String) { request("terminal.layout.set", ["workspaceId": workspace, "layout": layout]) }
     func loadBrowser(_ thread: String) { request("browser.view", ["workspaceId": thread]) }
+    /// Back, forward, reload, or go to an address you typed. The core only opens http and https pages.
+    func browserNav(_ thread: String, _ action: String, url: String? = nil) {
+        browserNotice = nil
+        var d: [String: Any] = ["workspaceId": thread, "action": action]
+        if let url { d["url"] = url }
+        request("browser.nav", d)
+    }
     /// End one thread's Mac lease, or every lease (nil).
     func takeBackMac(_ thread: String?) {
         if let thread { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
@@ -989,6 +998,8 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<TerminalReplayData>.self, from: data) { terminalSinks[r.data.id]?.sink?.terminalReplay(r.data.data, exit: r.data.exit) }
         case "terminal.data":
             if let r = try? dec.decode(Reply<TerminalDataData>.self, from: data) { terminalSinks[r.data.id]?.sink?.terminalData(r.data.data) }
+        case "browser.refused":
+            if let r = try? dec.decode(Reply<Why>.self, from: data) { browserNotice = r.data.why }
         case "browser.view.result":
             if let r = try? dec.decode(Reply<BrowserViewDTO>.self, from: data) { browserViews[r.data.workspaceId] = r.data }
         case "agent.refused":
