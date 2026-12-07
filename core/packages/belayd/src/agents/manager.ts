@@ -72,7 +72,7 @@ export interface ManagerDeps {
 /** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
 const NO_ASK_MODES = new Set(["bypassPermissions", "dontAsk", "full", "yolo"]);
 
-interface Session { engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
+interface Session { /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
 export type Settled = "idle" | "blocked" | "timeout";
 export interface ThreadState { state: "idle" | "working" | "blocked"; /** What it is waiting for you to answer, in words. */ waiting: string | null; engine: AgentId | null }
 export interface McpSpec { name: string; command: string; args: string[]; env: Record<string, string> }
@@ -263,7 +263,7 @@ export class AgentManager {
             ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model })
             : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors });
       }
-      s = { engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
+      s = { fresh: resume === null, briefed: false, engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
       this.sessions.set(ws, s);
     }
     const att = this.resolve(ws, req.attachments ?? []);
@@ -277,8 +277,11 @@ export class AgentManager {
     if (req.mode) session.mode = req.mode;
     // The buddy's notes go in front of the message when this session has not seen them (or they changed). The words you see are yours.
     const ctx = this.d.context?.(ws) ?? null;
-    const text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
+    let text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
     session.ctx = ctx;
+    // A new session knows nothing of this chat's earlier turns (a restart, a new login, another agent): once, give it Belay's own notes on them.
+    if (session.fresh && !session.briefed) { const b = this.d.runs?.brief(ws); if (b) text = `${b}\n\n---\n${text}`; }
+    session.briefed = true;
     this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route);
     session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.

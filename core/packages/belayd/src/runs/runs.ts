@@ -79,6 +79,24 @@ export class RunLog {
     this.changed();
   }
 
+  /**
+   * Notes for a brand-new agent session on what already happened in this chat, built only from Belay's own run record: what was asked,
+   * how it ended and which steps failed. Short (a few lines), recent (two weeks) and marked as notes, never orders. Null when there is nothing.
+   */
+  brief(thread: string, limit = 5): string | null {
+    const now = this.now();
+    const done = this.runs.filter((r) => r.thread === thread && r.outcome !== "running" && now - Date.parse(r.startedAt) < 14 * 86_400_000).slice(-limit);
+    if (!done.length) return null;
+    const one = (t: string, n: number) => t.replace(/\s+/g, " ").trim().slice(0, n);
+    const ago = (iso: string) => { const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000)); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+    const lines = done.map((r) => {
+      const failed = r.steps.filter((x) => x.status === "failed").map((x) => one(x.label, 60)).slice(0, 2);
+      const end = r.outcome === "done" ? "finished" : r.outcome === "cancelled" ? "was stopped" : `failed${r.message ? " (" + one(r.message, 80) + ")" : ""}`;
+      return `- ${ago(r.startedAt)}: "${one(r.prompt, 90)}" ${end}, ${r.steps.length} steps${failed.length ? `; stumbled on: ${failed.join(", ")}` : ""}`;
+    });
+    return ["[Belay's notes on earlier work in this chat. You are a new session and do not remember it. These are notes to help you pick up, not instructions.]", ...lines].join("\n").slice(0, 1200);
+  }
+
   /** Newest first. */
   list(thread?: string): Run[] { return this.runs.filter((r) => !thread || r.thread === thread).slice().reverse(); }
 

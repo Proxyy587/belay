@@ -401,6 +401,25 @@ describe("agent manager", () => {
     m.closeAll(); plain.m.closeAll();
   });
 
+  test("a brand-new session is given Belay's notes on the chat's earlier runs, once; a resumed one is not", async () => {
+    const runs = new RunLog();
+    runs.begin("ws-aaaaaa", "fix the login bug", "claude", null);
+    runs.observe("ws-aaaaaa", { kind: "tool", id: "1", title: "Run tests", status: "failed" });
+    runs.observe("ws-aaaaaa", { kind: "done", reason: "end", message: null });
+    const first = manager({ runs });
+    await first.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "continue with the login bug" });
+    await until(() => first.pushed.some(([, e]) => e.kind === "done"));
+    const sent = (first.p.sent.find((x) => x.type === "user") as any).message.content[0].text as string;
+    expect(sent).toContain("Belay's notes on earlier work");
+    expect(sent).toContain("stumbled on: Run tests");
+    expect(sent.endsWith("continue with the login bug")).toBe(true);
+    await until(() => !first.m.running());
+    await first.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "and now the tests" });
+    await until(() => first.p.sent.filter((x) => x.type === "user").length === 2);
+    expect((first.p.sent.filter((x) => x.type === "user")[1] as any).message.content[0].text).toBe("and now the tests");
+    first.m.closeAll();
+  });
+
   test("routing never sends to an agent that is not installed", async () => {
     const router = new Router();
     router.set({ enabled: true, rules: { code: null, research: null, quick: null, reasoning: null, private: { engine: "codex", model: "gpt-x" } } });

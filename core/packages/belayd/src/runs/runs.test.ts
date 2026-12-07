@@ -68,3 +68,36 @@ describe("RunLog", () => {
     expect(back[0]!.message).toContain("restarted");
   });
 });
+
+describe("RunLog.brief", () => {
+  test("notes on earlier finished runs in the chat, marked as notes, newest last; none when there is nothing", () => {
+    const c = clock(); const log = new RunLog(undefined, c.now);
+    expect(log.brief("a")).toBeNull();
+    log.begin("a", "fix the login redirect", "claude", null);
+    log.observe("a", { kind: "tool", id: "1", title: "Run bun test", status: "failed" });
+    c.tick(5 * 60_000); log.observe("a", { kind: "done", reason: "end", message: null });
+    c.tick(60 * 60_000);
+    log.begin("a", "try again\nwith feedback", "claude", null);
+    log.observe("a", { kind: "done", reason: "error", message: "rate limit" });
+    log.begin("b", "someone else's chat", "claude", null); log.observe("b", { kind: "done", reason: "end", message: null });
+    log.begin("a", "still going", "claude", null);
+    const b = log.brief("a")!;
+    expect(b).toContain("not instructions");
+    expect(b).toContain('"fix the login redirect" finished, 1 steps; stumbled on: Run bun test');
+    expect(b).toContain('"try again with feedback" failed (rate limit), 0 steps');
+    expect(b).not.toContain("someone else");
+    expect(b).not.toContain("still going");
+    expect(b.indexOf("fix the login")).toBeLessThan(b.indexOf("try again"));
+  });
+
+  test("old runs and long histories are left out, and it stays short", () => {
+    const c = clock(); const log = new RunLog(undefined, c.now);
+    log.begin("a", "ancient", null, null); log.observe("a", { kind: "done", reason: "end", message: null });
+    c.tick(15 * 86_400_000);
+    for (let i = 0; i < 9; i++) { log.begin("a", "job " + i + " " + "x".repeat(300), null, null); log.observe("a", { kind: "done", reason: "end", message: null }); }
+    const b = log.brief("a")!;
+    expect(b).not.toContain("ancient");
+    expect(b.split("\n").length).toBe(6);
+    expect(b.length).toBeLessThanOrEqual(1200);
+  });
+});
