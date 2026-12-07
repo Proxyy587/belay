@@ -341,15 +341,43 @@ struct ConversationPanel: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            BuddyView(id: buddy.sprite, mood: .sleep, size: 72)
-            Text("Nothing yet").font(BC.text(14, .medium)).foregroundStyle(Tok.ink2)
-            Text("Ask \(buddy.name) something. It answers through the agent and model you pick under the box.")
-                .font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
-            SuggestionChips(items: ["Plan the change before editing", "Run the tests and fix what fails", "Explain what this branch changes", "Review my uncommitted changes"]) { store.drafts[threadKey] = $0 }
-                .padding(.top, 6).frame(maxWidth: 520)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Hi! I'm \(buddy.name). Hand me one real job and I'll get it done.")
+                .font(BC.text(15)).foregroundStyle(Tok.ink)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BC.card))
+            StarterCard(title: "What should we start with?", items: ["Plan the change before editing", "Run the tests and fix what fails", "Explain what this branch changes", "Review my uncommitted changes"]) { store.drafts[threadKey] = $0 }
         }
-        .frame(maxWidth: .infinity).padding(.top, 48)
+        .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity).padding(.top, 36).padding(.horizontal, 20)
+    }
+}
+
+/// A question with lettered answers, as dusk bot opens a first chat: A, B, C and so on. Pressing one puts it in the box.
+private struct StarterCard: View {
+    let title: String
+    let items: [String]
+    let pick: (String) -> Void
+    @State private var hover: Int?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(BC.text(15, .semibold)).foregroundStyle(Tok.ink).padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
+            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                Button { pick(item) } label: {
+                    HStack(spacing: 12) {
+                        Text(String(UnicodeScalar(65 + i)!)).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                            .frame(width: 24, height: 24).background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(BC.hover))
+                        Text(item).font(BC.text(14)).foregroundStyle(Tok.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10).frame(height: 38)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hover == i ? BC.selected : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h ? i : (hover == i ? nil : hover) } }
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BC.card))
     }
 }
 

@@ -28,20 +28,20 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .general: "gearshape"
-        case .aboutMe: "person.text.rectangle"
-        case .basecamp: "square.stack.3d.up"
+        case .general: "gearshape.fill"
+        case .aboutMe: "person.text.rectangle.fill"
+        case .basecamp: "square.stack.3d.up.fill"
         case .notch: "capsule.tophalf.filled"
-        case .widgets: "square.grid.2x2"
-        case .appearance: "paintbrush"
-        case .agents: "terminal"
-        case .models: "cpu"
-        case .connectors: "puzzlepiece.extension"
+        case .widgets: "square.grid.2x2.fill"
+        case .appearance: "paintbrush.fill"
+        case .agents: "terminal.fill"
+        case .models: "cpu.fill"
+        case .connectors: "puzzlepiece.extension.fill"
         case .skills: "wand.and.stars"
-        case .data: "externaldrive"
-        case .privacy: "hand.raised"
+        case .data: "externaldrive.fill"
+        case .privacy: "hand.raised.fill"
         case .keyboard: "command"
-        case .about: "info.circle"
+        case .about: "info.circle.fill"
         }
     }
 }
@@ -295,10 +295,9 @@ struct SettingsNav: View {
     /// Paradev groups its settings under small headings and has a search over them; so does this. Words beside each section are what the
     /// search also matches ("model" finds Agents).
     private static let groups: [(title: String, sections: [(SettingsSection, String)])] = [
-        ("Personal", [(.general, "startup login dock menu bar language"), (.aboutMe, "memory name city work diet people family preferences remember"), (.basecamp, "sidebar width comfortable text size diff chat")]),
-        ("Notch", [(.notch, "smart notch hover open close delay screen"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius")]),
-        ("Agents and workflow", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.models, "model models search all provider context price reasoning default"), (.connectors, "mcp server tool connector files web database"), (.skills, "skill skills instructions how-to template prompt playbook"), (.data, "vault login password backup export restore import memory memories buddy share file encrypted")]),
-        ("System", [(.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
+        ("You", [(.general, "startup login dock menu bar language notifications sound voice"), (.aboutMe, "memory name city work diet people family preferences remember"), (.basecamp, "sidebar width comfortable text size diff chat")]),
+        ("Your buddies", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.models, "model models search all provider context price reasoning default"), (.connectors, "mcp server tool connector files web database apps connect"), (.skills, "skill skills instructions how-to template prompt playbook"), (.data, "vault login password backup export restore import memory memories buddy share file encrypted")]),
+        ("This app", [(.notch, "smart notch hover open close delay screen island"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius"), (.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
     ]
 
     private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -306,7 +305,6 @@ struct SettingsNav: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Settings").font(BC.text(15, .semibold)).foregroundStyle(Tok.ink).padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 8)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
                 TextField("Search settings", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
@@ -314,7 +312,7 @@ struct SettingsNav: View {
                     .accessibilityLabel("Search settings")
             }
             .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
-            .padding(.horizontal, 8).padding(.bottom, 8)
+            .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 8)
             ForEach(Self.groups, id: \.title) { g in
                 let shown = g.sections.filter { matches($0.0, $0.1) }
                 if !shown.isEmpty {
@@ -326,14 +324,6 @@ struct SettingsNav: View {
                 Text("Nothing matches").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.top, 8)
             }
             Spacer(minLength: 0)
-            Button { withAnimation(Tok.hover) { nav.current = nav.tabs.last ?? .new } } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
-                    Text("Back to Belay").font(BC.text(12))
-                }
-                .foregroundStyle(Tok.ink2).padding(.horizontal, 16).frame(height: 36).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).padding(.bottom, 8)
         }
     }
 
@@ -362,20 +352,15 @@ struct SettingsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: nav.settingsSection.symbol).font(.system(size: 13)).foregroundStyle(Tok.ink2)
-                Text("Settings").font(BC.text(13)).foregroundStyle(Tok.ink3)
-                Text("/").font(BC.text(13)).foregroundStyle(Tok.ink3)
                 if nav.settingsSection == .agents, let id = nav.agentId, let name = accounts.engines.first(where: { $0.id == id })?.status.name {
                     Button { withAnimation(Tok.hover) { nav.agentId = nil } } label: { Text(nav.settingsSection.title).font(BC.text(13)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain)
                         .accessibilityLabel("Back to Agents")
                     Text("/").font(BC.text(13)).foregroundStyle(Tok.ink3)
                     Text(name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
-                } else {
-                    Text(nav.settingsSection.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16).frame(height: 44)
+            .padding(.horizontal, 28).frame(height: nav.settingsSection == .agents && nav.agentId != nil ? 40 : 0)
             Group {
                 switch nav.settingsSection {
                 case .general: GeneralPage()
@@ -849,5 +834,38 @@ private struct AboutPage: View {
                 SInfo(title: "Weather and places", value: "Open-Meteo.com, GeoNames (CC BY 4.0)")
             }
         }
+    }
+}
+
+
+// MARK: - The sheet
+
+/// Settings, drawn the way dusk bot draws it: a rounded sheet over a dimmed window, the sections down the left in three groups and one
+/// section's rows on the right, a close button in the corner. Escape or a click outside closes it.
+struct SettingsModal: View {
+    @ObservedObject var nav: CampNav
+    let accounts: AIAccounts
+
+    private func close() { withAnimation(Tok.open) { nav.current = nav.tabs.last ?? .new } }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea().onTapGesture { close() }
+            HStack(spacing: 0) {
+                ScrollView(.vertical, showsIndicators: false) { SettingsNav(nav: nav).padding(.top, 14) }
+                    .frame(width: 252)
+                SettingsScreen(nav: nav, accounts: accounts).frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: 1040, maxHeight: 760)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BC.sidebar))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+            .overlay(alignment: .topTrailing) {
+                BCIconButton(symbol: "xmark", label: "Close  esc", size: 30, round: true) { close() }.padding(16)
+            }
+            .shadow(color: .black.opacity(0.5), radius: 40, y: 12)
+            .padding(32)
+            Button("") { close() }.keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain).accessibilityLabel("Settings")
     }
 }

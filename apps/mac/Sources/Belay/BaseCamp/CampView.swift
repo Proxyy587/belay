@@ -80,6 +80,9 @@ struct CampView: View {
     var openWindow: (CampTarget) -> Void
     var settingsVisible: (Bool) -> Void
 
+    /// Settings is a sheet over the window, so the page under it stays the one you were on.
+    private var shownTarget: CampTarget { nav.current == .settings ? (nav.tabs.last ?? .new) : nav.current }
+
     private var frameView: some View {
         VStack(spacing: 0) {
             CampTitleBar(store: store, work: work, nav: nav, sidebar: $sidebar, sidebarWidth: CGFloat(settings.campSidebarWidth))
@@ -93,8 +96,8 @@ struct CampView: View {
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
                     BCResizeHandle(width: $settings.campSidebarWidth, range: 200...420, reset: 264).padding(.bottom, BC.inset)
                 }
-                TargetScreen(store: store, work: work, nav: nav, accounts: accounts, target: nav.current, standalone: false, openWindow: openWindow)
-                    .id(nav.current)
+                TargetScreen(store: store, work: work, nav: nav, accounts: accounts, target: shownTarget, standalone: false, openWindow: openWindow)
+                    .id(shownTarget)
                     .background(BC.content)
                     .clipShape(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
@@ -106,6 +109,11 @@ struct CampView: View {
     private var windowView: some View {
         frameView
         .overlay { PaletteView(model: palette) }
+        .overlay {
+            if nav.current == .settings {
+                SettingsModal(nav: nav, accounts: accounts).transition(.opacity)
+            }
+        }
         .overlay {
             if welcome {
                 ZStack {
@@ -340,17 +348,17 @@ struct CampRail: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            item(.workspaces, "square.stack.3d.up", "Workspaces", badge: false)
+            item(.workspaces, "square.stack.3d.up.fill", "Workspaces", badge: false)
             item(.buddies, "beepo", "Buddies", badge: false)
-            item(.rooms, "bubble.left.and.bubble.right", "Rooms", badge: false)
-            item(.tasks, "checklist", "Tasks", badge: store.needsYouCount > 0)
-            item(.routines, "clock.arrow.circlepath", "Routines", badge: false)
-            item(.automations, "bolt.horizontal", "Automations", badge: false)
-            item(.issues, "tray.full", "Issues", badge: false)
-            item(.pulls, "arrow.triangle.branch", "Pull requests", badge: false)
-            item(.library, "books.vertical", "Library", badge: false)
+            item(.rooms, "bubble.left.and.bubble.right.fill", "Rooms", badge: false)
+            item(.tasks, "list.bullet.rectangle.fill", "Tasks", badge: store.needsYouCount > 0)
+            item(.routines, "clock.fill", "Routines", badge: false)
+            item(.automations, "bolt.fill", "Automations", badge: false)
+            item(.issues, "tray.full.fill", "Issues", badge: false)
+            item(.pulls, "point.3.filled.connected.trianglepath.dotted", "Pull requests", badge: false)
+            item(.library, "books.vertical.fill", "Library", badge: false)
             Spacer(minLength: 0)
-            BCIconButton(symbol: "gearshape", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
+            BCIconButton(symbol: "gearshape.fill", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
         }
         .padding(.top, 4).padding(.bottom, Tok.s3)
         .frame(width: BC.railWidth)

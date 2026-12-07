@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Buddy and workspace chat no longer overflows its card: the side panel hides until the chat keeps 560 pt, and the composer's left controls scroll instead of widening the chat.
 
 ### Changed
+- Settings is now a sheet over the window (sections in three groups: You, Your buddies, This app; close button; Esc or a click outside closes). Every rail icon and settings section icon is solid. A new chat opens with a greeting and a lettered "What should we start with?" card.
 - Base camp polish toward dusk bot's feel (own code, from screenshots): the Buddies rail icon is a solid beepo; Settings rows carry a soft coloured icon, roomier rows, bigger cards and larger titles, and the Settings list has sentence-case group names; the composer is one rounded pill (plus for attach, Ask or Task and sessions; then the field, agent, mic and send).
 
 ### Added

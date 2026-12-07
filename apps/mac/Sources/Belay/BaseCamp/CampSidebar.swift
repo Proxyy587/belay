@@ -23,7 +23,7 @@ struct CampSidebar: View {
     private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
     var body: some View {
-        if nav.current == .settings { SettingsNav(nav: nav) } else { listBody }
+        listBody
     }
 
     private var listBody: some View {
