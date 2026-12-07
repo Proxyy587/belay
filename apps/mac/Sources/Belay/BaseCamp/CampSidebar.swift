@@ -63,8 +63,21 @@ struct CampSidebar: View {
     private var footer: some View {
         let n = store.buddies.count
         let working = store.buddies.filter { $0.state == .working }.count
-        return Text("\(n) \(n == 1 ? "buddy" : "buddies")" + (working > 0 ? " · \(working) working" : "") + (work.isDemo || store.isDemo ? " · demo" : ""))
-            .font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 14).padding(.vertical, 10)
+        let connected = AppEntry.all.filter { $0.linked(in: CampExtras.shared.connectors) != nil }.count
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 13)).foregroundStyle(Tok.ink2)
+                    Text("Connect apps").font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
+                    Spacer(minLength: 0)
+                    if connected > 0 { Text("\(connected)").font(BC.text(12)).foregroundStyle(Tok.ink3) }
+                }
+                .padding(.horizontal, 14).frame(height: 40).background(Capsule().fill(BC.card)).overlay(Capsule().strokeBorder(BC.line, lineWidth: 1)).contentShape(Capsule())
+            }.buttonStyle(.plain).accessibilityLabel("Connect apps")
+            Text("\(n) \(n == 1 ? "buddy" : "buddies")" + (working > 0 ? " · \(working) working" : "") + (work.isDemo || store.isDemo ? " · demo" : ""))
+                .font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 6)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 10)
     }
 
     private func label(_ s: String, count: Int? = nil) -> some View {

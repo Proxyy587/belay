@@ -43,6 +43,8 @@ final class CampNav: ObservableObject {
     @Published var automationId: String?
     /// Which Pull requests list is showing.
     @Published var pullsFilter = PullsFilter.mine
+    /// The Connect apps sheet is showing.
+    @Published var connectApps = false
 
     func open(_ t: CampTarget) {
         if !t.isPlace, !tabs.contains(t) { tabs.append(t) }
@@ -110,6 +112,9 @@ struct CampView: View {
         frameView
         .overlay { PaletteView(model: palette) }
         .overlay {
+            if nav.connectApps { ConnectAppsSheet(nav: nav).transition(.opacity) }
+        }
+        .overlay {
             if nav.current == .settings {
                 SettingsModal(nav: nav, accounts: accounts).transition(.opacity)
             }
@@ -153,6 +158,7 @@ struct CampView: View {
                 let text = i + 1 < CommandLine.arguments.count && !CommandLine.arguments[i + 1].hasPrefix("--") ? CommandLine.arguments[i + 1] : ""
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { palette.open(); palette.query = text }
             }
+            if CommandLine.arguments.contains("--connect-apps") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { nav.connectApps = true } }
             // `--demo-menu`: open a sample menu so the component can be looked at without clicking.
             if CommandLine.arguments.contains("--demo-menu") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
