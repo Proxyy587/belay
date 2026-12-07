@@ -104,6 +104,12 @@ final class BuddyStore: ObservableObject {
     @Published private(set) var approvals: [String: AgentApproval] = [:]
     @Published private(set) var queued: [String: Int] = [:]
     private var queue: [String: [AgentApproval]] = [:]
+    /// Messages typed while a buddy was still working, per chat, in the order they will go (MessageQueue.swift).
+    struct HeldMessage: Identifiable {
+        let id = UUID()
+        let buddyID: String, text: String, shown: [String], attachments: [[String: Any]], pick: AgentPick?
+    }
+    @Published private(set) var held: [String: [HeldMessage]] = [:]
     private func syncApprovals(_ key: String) {
         let q = queue[key] ?? []
         approvals[key] = q.first
@@ -246,6 +252,12 @@ final class BuddyStore: ObservableObject {
     func send(thread key: String, from buddyID: String, text raw: String, pick: AgentPick? = nil, attachments: [[String: Any]] = [], shown: [String] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, buddy(buddyID) != nil else { return }
+        // Still working on the last message: this one waits its turn, in view above the box, and goes when that turn ends normally.
+        if !isDemo, agentRunning.contains(key) {
+            guard MessageQueue.canQueue(waiting: held[key]?.count ?? 0) else { notice = "\(MessageQueue.limit) messages are already waiting."; return }
+            held[key, default: []].append(HeldMessage(buddyID: buddyID, text: text, shown: shown, attachments: attachments, pick: pick))
+            return
+        }
         threads[key, default: []].append(ChatLine(from: nil, text: shown.isEmpty ? text : text + "\n\n" + shown.map { "📎 \($0)" }.joined(separator: "\n")))
         openLine[key] = nil
         stopped.remove(key)
@@ -258,11 +270,22 @@ final class BuddyStore: ObservableObject {
         }
     }
 
+    /// Take a waiting message out of the line.
+    func unhold(_ key: String, id: UUID) { held[key]?.removeAll { $0.id == id }; if held[key]?.isEmpty == true { held[key] = nil } }
+
+    /// Send the first waiting message now (when the chat is idle: after Stop, or a failed turn).
+    func sendHeld(_ key: String) {
+        guard !agentRunning.contains(key), let first = held[key]?.first else { return }
+        unhold(key, id: first.id)
+        send(thread: key, from: first.buddyID, text: first.text, pick: first.pick, attachments: first.attachments, shown: first.shown)
+    }
+
     /// Start a fresh session in this thread, or go back to an earlier one. The words on screen are replaced by the ones belayd keeps for it.
     func useSession(_ key: String, id: String?) {
         guard !agentRunning.contains(key) else { notice = "It is still working: stop it first."; return }
         threads[key] = []
         openLine[key] = nil
+        held[key] = nil
         queue[key] = nil
         syncApprovals(key)
         CoreLink.shared.useSession(key, id: id)
@@ -390,6 +413,10 @@ final class BuddyStore: ObservableObject {
             openLine[key] = nil
             if e.reason == "error" {
                 threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I couldn't finish. " + (e.message ?? "The agent stopped."), failed: true))
+            }
+            // A normal end sends the next waiting message; Stop or a failure leaves them for you to send or remove.
+            if MessageQueue.afterTurn(reason: e.reason, waiting: held[key]?.count ?? 0) == .sendNext {
+                Task { @MainActor [weak self] in try? await Task.sleep(nanoseconds: 400_000_000); self?.sendHeld(key) }
             }
         case "plan":
             // The agent's plan is one row that updates in place; opening it lists every step.

@@ -765,6 +765,7 @@ struct Composer: View {
         let sessions = core.sessions[threadKey] ?? []
         VStack(alignment: .leading, spacing: 6) {
             if pickerOpen && isAgentThread { AgentPickerBar(thread: threadKey).padding(.horizontal, 8).transition(.opacity) }
+            if let waiting = store.held[threadKey], !waiting.isEmpty { QueuedChips(thread: threadKey, items: waiting, running: running, store: store).padding(.horizontal, 8) }
             VStack(alignment: .leading, spacing: 8) {
                 if !atts.isEmpty { AttachmentChips(items: atts) { extras.remove(threadKey, $0) } }
                 HStack(alignment: .bottom, spacing: 8) {
@@ -785,7 +786,7 @@ struct Composer: View {
                         TextField(task ? "Tell \(buddy.name) what to do" : "Message \(buddy.name)", text: draft, axis: .vertical)
                             .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
                             .lineLimit(1...8).focused($focused)
-                            .onSubmit { if !empty && !running { send(draft) } }
+                            .onSubmit { if !empty { send(draft) } }
                             .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + hits.count) }
                             .onKeyPress(.downArrow) { menuKey(1, slashItems.count + hits.count) }
                             .onKeyPress(.tab) { accept(draft, slashItems, hits) ? .handled : .ignored }
@@ -795,14 +796,14 @@ struct Composer: View {
                     }
                     .frame(minHeight: 32, alignment: .center)
                     if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }
-                    if empty && !running && !task && isAgentThread {
+                    if empty && !running && !task && isAgentThread && (store.held[threadKey] ?? []).isEmpty {
                         // Nothing typed: the round button starts a call instead (hands-free talk, read aloud).
                         Button { CallMode.shared.start(thread: threadKey, buddy: buddy) } label: {
                             WaveGlyph(color: BC.frame).frame(width: 32, height: 32).background(Circle().fill(Tok.ink))
                         }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
                     } else {
-                        // While the buddy works the button waits (grey); Stop lives beside "Working", where the work is.
-                        BCSendButton(size: 32, enabled: !empty && !running, label: running ? "Wait for the reply, or press Stop" : (task ? "Send task" : "Send")) { send(draft) }
+                        // While the buddy works a message waits its turn (shown above the box); Stop lives beside "Working", where the work is.
+                        BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
                     }
                 }
             }
@@ -941,4 +942,32 @@ private struct HoverReveal<Content: View>: View {
     @ViewBuilder var content: (Bool) -> Content
     @State private var pointing = false
     var body: some View { content(pointing).contentShape(Rectangle()).onHover { h in withAnimation(Tok.hover) { pointing = h } } }
+}
+
+
+/// Messages waiting for the buddy to finish: one chip each, with a way to take it back. After Stop or a failed turn, nothing is sent on its own:
+/// the first chip offers "Send now".
+struct QueuedChips: View {
+    let thread: String
+    let items: [BuddyStore.HeldMessage]
+    let running: Bool
+    @ObservedObject var store: BuddyStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
+                HStack(spacing: 8) {
+                    Text(MessageQueue.label(index: i)).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
+                    Text(MessageQueue.preview(m.text)).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
+                    Spacer(minLength: 6)
+                    if i == 0 && !running { Button { store.sendHeld(thread) } label: { Text("Send now").font(BC.text(11, .medium)).foregroundStyle(Tok.ink) }.buttonStyle(.plain) }
+                    Button { store.unhold(thread, id: m.id) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3) }
+                        .buttonStyle(.plain).accessibilityLabel("Remove waiting message")
+                }
+                .padding(.horizontal, 12).frame(height: 28)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
 }
