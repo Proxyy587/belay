@@ -1,0 +1,106 @@
+// The run inspector's record (DevTools for agents). One run per turn: the prompt, each step with its timing, how it ended, and the cost
+// line the agent's CLI reported. Built only from the events Belay already handles; it reads no agent files (ADR 0004) and estimates
+// nothing. Kept on disk, trimmed, 0600.
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { randomBytes } from "node:crypto";
+import type { AgentEvent, Run, RunStep } from "@belay/protocol";
+
+export const MAX_RUNS = 300;
+const MAX_STEPS = 200;
+
+export class RunLog {
+  private runs: Run[] = [];
+  /** The run in progress per thread, with the clock its steps are measured against. */
+  private live = new Map<string, { run: Run; t0: number; opened: Map<string, number> }>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private file?: string, private now: () => number = () => Date.now(), private onChange: () => void = () => {}) {
+    if (file && existsSync(file)) {
+      try {
+        const raw = JSON.parse(readFileSync(file, "utf8")) as Run[];
+        // A run that was still going when belayd stopped did not finish: say so rather than leave it "running".
+        this.runs = (Array.isArray(raw) ? raw : []).slice(-MAX_RUNS).map((r) => r.outcome === "running" ? { ...r, outcome: "error" as const, message: "Belay restarted before it finished", endedAt: r.endedAt ?? new Date(this.now()).toISOString() } : r);
+      } catch { this.runs = []; }
+    }
+  }
+
+  /** A turn begins. A run still open on the thread is closed first as cancelled. */
+  begin(thread: string, prompt: string, engine: string | null, model: string | null) {
+    this.finish(thread, "cancelled", null);
+    const t0 = this.now();
+    const run: Run = {
+      id: "run-" + randomBytes(5).toString("hex"), thread: thread.slice(0, 200), engine, model: model ?? null,
+      prompt: prompt.replace(/\s+/g, " ").trim().slice(0, 2000), startedAt: new Date(t0).toISOString(), endedAt: null,
+      outcome: "running", message: null, cost: null, words: 0, steps: [],
+    };
+    this.runs.push(run);
+    if (this.runs.length > MAX_RUNS) this.runs.splice(0, this.runs.length - MAX_RUNS);
+    this.live.set(thread, { run, t0, opened: new Map() });
+    this.changed();
+  }
+
+  /** An event of a turn. Only the ones that say what happened are used. */
+  observe(thread: string, e: AgentEvent) {
+    const l = this.live.get(thread);
+    if (!l) return;
+    const at = Math.max(0, this.now() - l.t0);
+    switch (e.kind) {
+      case "started": l.run.model = e.model ?? l.run.model; break;
+      case "text": l.run.words += e.text.length; break;
+      case "context": if (e.cost) l.run.cost = e.cost.slice(0, 400); break;
+      case "tool": {
+        const hit = l.run.steps.find((s) => s.id === e.id);
+        if (hit) {
+          if (e.title) hit.label = e.title.slice(0, 300);
+          if (e.detail) hit.detail = e.detail.slice(0, 1500);
+          if (e.status !== "running" && hit.ms === null) hit.ms = Math.max(0, at - hit.at);
+          hit.status = e.status;
+        } else if (e.title && l.run.steps.length < MAX_STEPS) {
+          const step: RunStep = { id: e.id, label: e.title.slice(0, 300), status: e.status, at, ms: e.status === "running" ? null : 0, ...(e.detail ? { detail: e.detail.slice(0, 1500) } : {}) };
+          l.run.steps.push(step);
+        }
+        break;
+      }
+      case "done": this.finish(thread, e.reason === "end" ? "done" : e.reason, e.message); return;
+      default: return;
+    }
+    this.changed(true);
+  }
+
+  private finish(thread: string, outcome: "done" | "cancelled" | "error", message: string | null) {
+    const l = this.live.get(thread);
+    if (!l) return;
+    const end = this.now();
+    l.run.outcome = outcome; l.run.endedAt = new Date(end).toISOString(); l.run.message = message ? message.slice(0, 400) : null;
+    // A step still open when the turn ended took until the end (it was cut short, not lost).
+    for (const s of l.run.steps) if (s.ms === null) { s.ms = Math.max(0, end - l.t0 - s.at); if (s.status === "running") s.status = outcome === "done" ? "done" : "failed"; }
+    this.live.delete(thread);
+    this.changed();
+  }
+
+  /** Newest first. */
+  list(thread?: string): Run[] { return this.runs.filter((r) => !thread || r.thread === thread).slice().reverse(); }
+
+  remove(id: string) { this.runs = this.runs.filter((r) => r.id !== id || r.outcome === "running"); this.changed(); }
+  clear(thread?: string) { this.runs = this.runs.filter((r) => r.outcome === "running" || (thread !== undefined && r.thread !== thread)); this.changed(); }
+
+  /** Save soon; a burst of steps is one write. `quiet` skips telling listeners (the screen refreshes when a run ends). */
+  private changed(quiet = false) {
+    if (!quiet) { try { this.onChange(); } catch { /* a listener must not break the log */ } }
+    if (!this.file || this.timer) return;
+    this.timer = setTimeout(() => { this.timer = null; this.save(); }, 500);
+    (this.timer as { unref?: () => void }).unref?.();
+  }
+
+  save() {
+    if (!this.file) return;
+    try {
+      mkdirSync(dirname(this.file), { recursive: true });
+      const tmp = this.file + ".tmp";
+      writeFileSync(tmp, JSON.stringify(this.runs), { mode: 0o600 });
+      renameSync(tmp, this.file);
+      chmodSync(this.file, 0o600);
+    } catch { /* losing the inspector's history must never hurt a chat */ }
+  }
+}

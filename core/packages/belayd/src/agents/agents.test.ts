@@ -10,6 +10,7 @@ import { CustomAgents, splitCommand, idFor } from "./custom";
 import { Transcripts } from "./transcript";
 import { Accounts } from "../accounts/accounts";
 import type { Proc, Spawn } from "./process";
+import { RunLog } from "../runs/runs";
 
 type Out = (o: object) => void;
 type Ctl = { end(code?: number): void };
@@ -336,7 +337,7 @@ describe("Claude adapter", () => {
 // ---------------------------------------------------------------- Manager
 
 const status = (over: Partial<EngineStatus> = {}): EngineStatus => ({ id: "claude", name: "Claude Code", installed: true, path: "/opt/bin/claude", version: "2", auth: "signed-in", method: "claude.ai", plan: "pro", verified: true, ...over });
-function manager(over: { engine?: (id: string) => EngineStatus; path?: string | null; max?: number; p?: ReturnType<typeof claudeAgent>; stateFile?: string; env?: Record<string, string> } = {}) {
+function manager(over: { runs?: RunLog; engine?: (id: string) => EngineStatus; path?: string | null; max?: number; p?: ReturnType<typeof claudeAgent>; stateFile?: string; env?: Record<string, string> } = {}) {
   const pushed: [string, AgentEvent][] = [];
   const spawns: { cmd: string[]; opts: any }[] = [];
   const p = over.p ?? claudeAgent();
@@ -345,7 +346,7 @@ function manager(over: { engine?: (id: string) => EngineStatus; path?: string | 
   const m = new AgentManager({
     workspacePath: (id) => (id === "ws-aaaaaa" ? (over.path === undefined ? dir : over.path) : null),
     engine: async (id) => (over.engine ? over.engine(id) : status({ id })),
-    push: (ws, e) => pushed.push([ws, e]), env: over.env ?? { PATH: "/usr/bin", USER: "u", ANTHROPIC_API_KEY: "sk-secret" }, home: "/h", spawn, maxRunning: over.max, stateFile: over.stateFile,
+    push: (ws, e) => pushed.push([ws, e]), env: over.env ?? { PATH: "/usr/bin", USER: "u", ANTHROPIC_API_KEY: "sk-secret" }, home: "/h", spawn, maxRunning: over.max, stateFile: over.stateFile, runs: over.runs,
   });
   return { m, pushed, spawns, p, dir };
 }
@@ -370,6 +371,17 @@ describe("agent manager", () => {
     expect(spawns[0]!.opts.env.PATH.startsWith("/opt/bin")).toBe(true);
     expect(pushed.every(([ws]) => ws === "ws-aaaaaa")).toBe(true);
     expect(p.sent.find((x) => x.type === "user").message.content[0].text).toBe("hi");
+    m.closeAll();
+  });
+
+  test("every turn is recorded for the run inspector: prompt, model and how it ended", async () => {
+    const runs = new RunLog();
+    const { m, pushed } = manager({ runs });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "hello there", model: "haiku" });
+    await until(() => pushed.some(([, e]) => e.kind === "done"));
+    const r = runs.list("ws-aaaaaa")[0]!;
+    expect(r).toMatchObject({ prompt: "hello there", engine: "claude", outcome: "done" });
+    expect(r.endedAt).not.toBeNull();
     m.closeAll();
   });
 

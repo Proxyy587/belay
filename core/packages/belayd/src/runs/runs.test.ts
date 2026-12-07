@@ -1,0 +1,70 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { RunLog } from "./runs";
+
+function clock() { let t = 1_000_000; return { now: () => t, tick: (ms: number) => { t += ms; } }; }
+
+describe("RunLog", () => {
+  test("records a turn's prompt, steps with timing, cost and outcome", () => {
+    const c = clock(); const log = new RunLog(undefined, c.now);
+    log.begin("ws1", "  fix the\n login bug ", "claude", "sonnet");
+    c.tick(500); log.observe("ws1", { kind: "tool", id: "t1", title: "Read auth.ts", status: "running" });
+    c.tick(1200); log.observe("ws1", { kind: "tool", id: "t1", title: "Read auth.ts", status: "done", detail: "ok" });
+    c.tick(100); log.observe("ws1", { kind: "tool", id: "t2", title: "Run tests", status: "running" });
+    c.tick(3000); log.observe("ws1", { kind: "tool", id: "t2", title: "Run tests", status: "failed" });
+    log.observe("ws1", { kind: "text", text: "hello" });
+    log.observe("ws1", { kind: "context", used: 1, max: 2, percent: 50, cost: "$0.04", autoCompactAt: null });
+    c.tick(50); log.observe("ws1", { kind: "done", reason: "end", message: null });
+    const [r] = log.list();
+    expect(r!.prompt).toBe("fix the login bug");
+    expect(r!.outcome).toBe("done");
+    expect(r!.steps.map((s) => [s.label, s.status, s.at, s.ms])).toEqual([["Read auth.ts", "done", 500, 1200], ["Run tests", "failed", 1800, 3000]]);
+    expect(r!.cost).toBe("$0.04");
+    expect(r!.words).toBe(5);
+    expect(r!.model).toBe("sonnet");
+  });
+
+  test("a step still open when the turn is cancelled takes until the end and counts as failed", () => {
+    const c = clock(); const log = new RunLog(undefined, c.now);
+    log.begin("a", "go", "claude", null);
+    log.observe("a", { kind: "tool", id: "x", title: "Slow", status: "running" });
+    c.tick(2000); log.observe("a", { kind: "done", reason: "cancelled", message: null });
+    const r = log.list()[0]!;
+    expect(r.outcome).toBe("cancelled");
+    expect(r.steps[0]).toMatchObject({ status: "failed", ms: 2000 });
+  });
+
+  test("events outside a run are ignored; a new turn closes an open one", () => {
+    const log = new RunLog();
+    log.observe("a", { kind: "text", text: "stray" });
+    expect(log.list()).toHaveLength(0);
+    log.begin("a", "one", "claude", null); log.begin("a", "two", "claude", null);
+    expect(log.list().map((r) => [r.prompt, r.outcome])).toEqual([["two", "running"], ["one", "cancelled"]]);
+  });
+
+  test("list narrows by thread, newest first; remove and clear spare running runs", () => {
+    const log = new RunLog();
+    log.begin("a", "1", null, null); log.observe("a", { kind: "done", reason: "end", message: null });
+    log.begin("b", "2", null, null); log.observe("b", { kind: "done", reason: "error", message: "boom" });
+    log.begin("a", "3", null, null);
+    expect(log.list("a").map((r) => r.prompt)).toEqual(["3", "1"]);
+    log.clear("a");
+    expect(log.list().map((r) => r.prompt)).toEqual(["3", "2"]);
+    log.clear();
+    expect(log.list().map((r) => r.prompt)).toEqual(["3"]);
+  });
+
+  test("survives a restart; a run left running is marked as not finished; file is 0600", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "runs-")), "runs.json");
+    const log = new RunLog(f);
+    log.begin("a", "done one", null, null); log.observe("a", { kind: "done", reason: "end", message: null });
+    log.begin("a", "open one", null, null);
+    log.save();
+    expect(statSync(f).mode & 0o777).toBe(0o600);
+    const back = new RunLog(f).list();
+    expect(back.map((r) => [r.prompt, r.outcome])).toEqual([["open one", "error"], ["done one", "done"]]);
+    expect(back[0]!.message).toContain("restarted");
+  });
+});

@@ -15,6 +15,7 @@ import type { Providers } from "../providers/providers";
 import type { CustomAgents } from "./custom";
 import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
+import type { RunLog } from "../runs/runs";
 import { AlwaysRules } from "./rules";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
@@ -37,6 +38,8 @@ export interface ManagerDeps {
   accounts?: Accounts;
   /** Where each conversation's words are kept, so they survive a restart. */
   transcriptFile?: string;
+  /** The run inspector's record: each turn, its steps and timing. */
+  runs?: RunLog;
   push(workspaceId: string, event: AgentEvent): void;
   /** A turn ended and its slot is free again (a race starts its next queued contender here). */
   onTurnEnd?(workspaceId: string): void;
@@ -205,6 +208,7 @@ export class AgentManager {
         if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
         this.transcripts.event(ws, e);
+        this.d.runs?.observe(ws, e);
         this.d.push(ws, e);
       };
       let mcp: McpSpec | undefined;
@@ -255,6 +259,7 @@ export class AgentManager {
     const ctx = this.d.context?.(ws) ?? null;
     const text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
     session.ctx = ctx;
+    this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null);
     session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {
