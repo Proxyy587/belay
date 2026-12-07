@@ -341,7 +341,7 @@ struct CampRail: View {
     var body: some View {
         VStack(spacing: 6) {
             item(.workspaces, "square.stack.3d.up", "Workspaces", badge: false)
-            item(.buddies, "person.2", "Buddies", badge: false)
+            item(.buddies, "beepo", "Buddies", badge: false)
             item(.rooms, "bubble.left.and.bubble.right", "Rooms", badge: false)
             item(.tasks, "checklist", "Tasks", badge: store.needsYouCount > 0)
             item(.routines, "clock.arrow.circlepath", "Routines", badge: false)
@@ -361,7 +361,14 @@ struct CampRail: View {
         let isPlace = nav.current == .automations || nav.current == .issues || nav.current == .pulls || nav.current == .library
         let on = section == s && nav.current != .settings && (place != nil ? nav.current == place! : !isPlace)
         return Button { withAnimation(Tok.hover) { section = s; if let place { nav.open(place) } else if isPlace || nav.current == .settings || nav.current.isProject { nav.current = nav.tabs.last ?? .new } } } label: {
-            Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
+            Group {
+                if symbol == "beepo" {
+                    // Buddies: beepo drawn solid in the rail's ink, eyes cut out of it.
+                    BuddyView(id: .beepo, style: .smooth, size: 22, eyeColor: BC.frame, tint: on ? Tok.ink : Tok.ink2)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
+                }
+            }
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? BC.selected : .clear))
                 .overlay(alignment: .topTrailing) { if badge { Circle().fill(Tok.warning).frame(width: 7, height: 7).offset(x: -4, y: 4) } }

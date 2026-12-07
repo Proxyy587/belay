@@ -318,7 +318,7 @@ struct SettingsNav: View {
             ForEach(Self.groups, id: \.title) { g in
                 let shown = g.sections.filter { matches($0.0, $0.1) }
                 if !shown.isEmpty {
-                    Text(g.title.uppercased()).font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 2)
+                    Text(g.title).font(BC.text(13)).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
                     ForEach(shown, id: \.0.id) { item in row(item.0) }
                 }
             }
@@ -341,12 +341,12 @@ struct SettingsNav: View {
         let on = nav.settingsSection == s
         return Button { withAnimation(Tok.hover) { nav.settingsSection = s } } label: {
             HStack(spacing: 10) {
-                Image(systemName: s.symbol).font(.system(size: 13)).foregroundStyle(on ? Tok.ink : Tok.ink2).frame(width: 18)
-                Text(s.title).font(BC.text(13, on ? .medium : .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
+                Image(systemName: s.symbol).font(.system(size: 14)).foregroundStyle(on ? Tok.ink : Tok.ink2).frame(width: 20)
+                Text(s.title).font(BC.text(14, on ? .medium : .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10).frame(height: BC.rowHeight)
-            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? BC.selected : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).padding(.horizontal, 6)
@@ -413,18 +413,18 @@ private struct GeneralPage: View {
     var body: some View {
         SPage(title: "General", subtitle: "How Belay starts and how hard it works.") {
             SGroup(title: "Reading aloud", footer: "The speaker button under a reply reads it with a voice installed on this Mac. Nothing is sent anywhere. Add better voices in System Settings, Accessibility, Spoken Content.") {
-                SChoice(title: "Voice", selection: Binding(get: { s.speechVoice ?? "" }, set: { s.speechVoice = $0.isEmpty ? nil : $0 }), options: [("", "System default")] + Speaker.voices().map { ($0.id, $0.name) }, width: 240)
+                SChoice(title: "Voice", symbol: "mic", selection: Binding(get: { s.speechVoice ?? "" }, set: { s.speechVoice = $0.isEmpty ? nil : $0 }), options: [("", "System default")] + Speaker.voices().map { ($0.id, $0.name) }, width: 240)
             }
             SGroup(title: "Notifications", footer: "Only when Belay is in the background. A notice names the buddy and what happened, never the conversation. If macOS notifications are off, the Dock icon bounces instead.") {
-                SToggle(title: "A buddy finishes", isOn: $s.notifyFinish)
-                SToggle(title: "A buddy needs me", detail: "A question, or a step that needs your yes.", isOn: $s.notifyAsk)
-                SChoice(title: "Sound", selection: $s.alertSound, options: [("", "None")] + AttentionNotifier.sounds.map { ($0, $0) }, width: 160)
+                SToggle(title: "A buddy finishes", symbol: "bell", isOn: $s.notifyFinish)
+                SToggle(title: "A buddy needs me", detail: "A question, or a step that needs your yes.", symbol: "exclamationmark.bubble", isOn: $s.notifyAsk)
+                SChoice(title: "Sound", symbol: "speaker.wave.2", selection: $s.alertSound, options: [("", "None")] + AttentionNotifier.sounds.map { ($0, $0) }, width: 160)
             }
             SGroup(title: "Startup") {
-                SToggle(title: "Open the main window when Belay starts", detail: "Turn off to start quietly, with just the notch.", isOn: $s.openCampAtLaunch)
-                SToggle(title: "Open Belay at login", detail: "It starts quietly; The main window opens from the Dock or the menu bar.",
+                SToggle(title: "Open the main window when Belay starts", detail: "Turn off to start quietly, with just the notch.", symbol: "macwindow", isOn: $s.openCampAtLaunch)
+                SToggle(title: "Open Belay at login", detail: "It starts quietly; The main window opens from the Dock or the menu bar.", symbol: "clock",
                         isOn: Binding(get: { login }, set: { want in loginError = LoginItem.set(want); login = LoginItem.isOn; approval = LoginItem.needsApproval }))
-                SButton(title: "Welcome screen", detail: "Shows once on first run. Opens again the next time Base camp opens.", label: "Show it again") { OnboardingState.done = false }
+                SButton(title: "Welcome screen", detail: "Shows once on first run. Opens again the next time Base camp opens.", symbol: "hand.wave", label: "Show it again") { OnboardingState.done = false }
                 if approval { SButton(title: "Needs your OK in System Settings", label: "Open Login Items…") { LoginItem.openSystemSettings() } }
                 if let loginError { SRow(title: loginError) { EmptyView() } }
             }
@@ -439,12 +439,12 @@ private struct GeneralPage: View {
                 if let cliError { SRow(title: cliError) { EmptyView() } }
             }
             SGroup(title: "Performance", footer: performanceFooter, onReset: { s.performanceMode = .auto }, isDefault: s.performanceMode == .auto) {
-                SSegment(title: "Mode", detail: "How much animation Belay allows itself.", selection: $s.performanceMode,
+                SSegment(title: "Mode", detail: "How much animation Belay allows itself.", symbol: "speedometer", selection: $s.performanceMode,
                          options: AppSettings.PerformanceMode.allCases.map { ($0, $0.name) })
                 LiveCost()
             }
             SGroup(title: "Screenshots", footer: "Works wherever macOS saves your screenshots. The file is kept.") {
-                SToggle(title: "Copy new screenshots to the clipboard", isOn: $s.screenshotAutoCopy)
+                SToggle(title: "Copy new screenshots to the clipboard", symbol: "camera.viewfinder", isOn: $s.screenshotAutoCopy)
             }
         }
         .onAppear { login = LoginItem.isOn; approval = LoginItem.needsApproval; cliState = CommandLineTool.state() }
@@ -470,16 +470,16 @@ private struct BaseCampPage: View {
         SPage(title: "Home", subtitle: "Belay's main window: lists, chat and workspaces.") {
             SGroup(title: "Look", onReset: { s.campComfortable = false; s.campSidebarWidth = 264; s.campPanelWidth = 332; s.campChatSize = 15; s.campShowDiffStats = true },
                    isDefault: !s.campComfortable && s.campSidebarWidth == 264 && s.campPanelWidth == 332 && s.campChatSize == 15 && s.campShowDiffStats) {
-                SToggle(title: "Roomy lists", detail: "Taller rows in the sidebar.", isOn: $s.campComfortable)
+                SToggle(title: "Roomy lists", detail: "Taller rows in the sidebar.", symbol: "list.bullet.indent", isOn: $s.campComfortable)
                 SSlider(title: "Sidebar width", detail: "Or drag its edge in the window.", value: $s.campSidebarWidth, range: 200...420, step: 4) { "\(Int($0)) pt" }
                 SSlider(title: "Side panel width", detail: "A workspace's details or a buddy's profile.", value: $s.campPanelWidth, range: 260...560, step: 4) { "\(Int($0)) pt" }
                 SSlider(title: "Chat text size", value: $s.campChatSize, range: 13...19, step: 1) { "\(Int($0)) pt" }
-                SToggle(title: "Show +N −N in the workspace list", detail: "What changed, beside each workspace.", isOn: $s.campShowDiffStats)
+                SToggle(title: "Show +N −N in the workspace list", detail: "What changed, beside each workspace.", symbol: "plusminus", isOn: $s.campShowDiffStats)
             }
             SGroup(title: "Workspaces", footer: "Each task a buddy takes gets its own git worktree and branch here, so nothing touches your checkout.") {
                 SInfo(title: "Worktrees folder", value: "~/.belay/worktrees")
                 SButton(title: "Show worktrees in Finder", label: "Show") { OpenIn.finder("~/.belay/worktrees") }
-                SChoice(title: "Open workspaces in", detail: "The editor the Open in… list puts first.", selection: $s.preferredEditor, options: editors)
+                SChoice(title: "Open workspaces in", detail: "The editor the Open in… list puts first.", symbol: "hammer", selection: $s.preferredEditor, options: editors)
             }
         }
     }
@@ -492,28 +492,28 @@ private struct NotchPage: View {
     var body: some View {
         SPage(title: "Notch", subtitle: "The glance beside your camera: what your buddies are doing, what needs you, music, a timer.") {
             SGroup(footer: "Turn it off and Belay is just its main window, with nothing on the notch. Hover polling and the audio tap stop too.") {
-                SToggle(title: "Smart notch", isOn: $s.smartNotch)
+                SToggle(title: "Smart notch", symbol: "capsule.tophalf.filled", isOn: $s.smartNotch)
             }
             Group {
                 SGroup(title: "Opening", footer: "The tick is felt on Force Touch trackpads when the notch opens under your finger. After you leave, the notch waits at least 0.3 s, and it stays open while you scroll, type or drag.",
                        onReset: { s.resetHover(); s.haptics = true }, isDefault: s.hoverIsDefault && s.haptics) {
-                    SSegment(title: "Open with", selection: $s.openOnClick, options: [(false, "Hover"), (true, "Click")])
+                    SSegment(title: "Open with", symbol: "cursorarrow.click", selection: $s.openOnClick, options: [(false, "Hover"), (true, "Click")])
                     if !s.openOnClick { SSlider(title: "Open after hovering", value: $s.openDelay, range: 0...1, step: 0.05, format: ms) }
                     SSlider(title: "Close after leaving", value: $s.closeDelay, range: 0...1, step: 0.05, format: ms)
-                    SToggle(title: "Haptic tick on open", isOn: $s.haptics)
+                    SToggle(title: "Haptic tick on open", symbol: "hand.tap", isOn: $s.haptics)
                 }
                 SGroup(title: "Live activities", footer: "Moments that grow out of the closed notch, then get out of the way.",
                        onReset: { s.resetLiveActivities() }, isDefault: s.liveActivitiesAreDefault) {
-                    SChoice(title: "While music plays", selection: $s.musicActivity, options: AppSettings.MusicActivity.allCases.map { ($0, $0.name) })
-                    SToggle(title: "Music bars follow the beat", isOn: $s.equalizerWhilePlaying)
-                    SToggle(title: "Low battery", isOn: $s.alertLowBattery)
-                    SToggle(title: "Internet lost or back", isOn: $s.alertWifi)
-                    SToggle(title: "Timer", isOn: $s.timerActivity)
-                    SToggle(title: "Stopwatch", isOn: $s.stopwatchActivity)
-                    SToggle(title: "Upcoming events", isOn: $s.upcomingActivity)
+                    SChoice(title: "While music plays", symbol: "music.note", selection: $s.musicActivity, options: AppSettings.MusicActivity.allCases.map { ($0, $0.name) })
+                    SToggle(title: "Music bars follow the beat", symbol: "waveform", isOn: $s.equalizerWhilePlaying)
+                    SToggle(title: "Low battery", symbol: "battery.25", isOn: $s.alertLowBattery)
+                    SToggle(title: "Internet lost or back", symbol: "wifi", isOn: $s.alertWifi)
+                    SToggle(title: "Timer", symbol: "timer", isOn: $s.timerActivity)
+                    SToggle(title: "Stopwatch", symbol: "stopwatch", isOn: $s.stopwatchActivity)
+                    SToggle(title: "Upcoming events", symbol: "calendar", isOn: $s.upcomingActivity)
                 }
                 SGroup(title: "Preview", footer: "An open notch covers the top of this window, so the preview is off unless you ask for it.") {
-                    SToggle(title: "Keep the notch open while Settings is showing", isOn: $s.previewWhileEditing)
+                    SToggle(title: "Keep the notch open while Settings is showing", symbol: "eye", isOn: $s.previewWhileEditing)
                 }
             }
             .disabled(!s.smartNotch).opacity(s.smartNotch ? 1 : 0.45)
@@ -551,7 +551,7 @@ private struct WidgetsPage: View {
                     }
                     .padding(12)
                 }
-                SToggle(title: "Show this page", detail: page.enabled ? nil : "Hidden from the notch.", isOn: Binding(get: { page.enabled }, set: { s.setPageEnabled(pageKind, $0) }))
+                SToggle(title: "Show this page", detail: page.enabled ? nil : "Hidden from the notch.", symbol: "eye", isOn: Binding(get: { page.enabled }, set: { s.setPageEnabled(pageKind, $0) }))
                 SRow(title: "Name") {
                     TextField(page.kind.name, text: $newName).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 180, height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
@@ -576,9 +576,9 @@ private struct WidgetsPage: View {
                     .padding(12)
                 }
                 if let w = current {
-                    SSegment(title: "Size", selection: Binding(get: { w.span }, set: { s.setSpan(w.kind, $0) }), options: w.kind.spans.map { ($0, $0.name) })
-                    SChoice(title: "Page", selection: Binding(get: { pageKind }, set: { s.moveWidget(w.kind, to: $0, enabled: w.enabled); pageKind = $0 }), options: shown.map { ($0.kind, $0.kind.name) }, width: 160)
-                    SToggle(title: "Show in the notch", isOn: Binding(get: { w.enabled }, set: { s.setEnabled(w.kind, $0) }))
+                    SSegment(title: "Size", symbol: "arrow.up.left.and.arrow.down.right", selection: Binding(get: { w.span }, set: { s.setSpan(w.kind, $0) }), options: w.kind.spans.map { ($0, $0.name) })
+                    SChoice(title: "Page", symbol: "square.on.square", selection: Binding(get: { pageKind }, set: { s.moveWidget(w.kind, to: $0, enabled: w.enabled); pageKind = $0 }), options: shown.map { ($0.kind, $0.kind.name) }, width: 160)
+                    SToggle(title: "Show in the notch", symbol: "capsule.tophalf.filled", isOn: Binding(get: { w.enabled }, set: { s.setEnabled(w.kind, $0) }))
                     if let i = page.widgets.firstIndex(where: { $0.kind == w.kind }) {
                         SRow(title: "Order") {
                             HStack(spacing: 6) {
@@ -592,7 +592,7 @@ private struct WidgetsPage: View {
             ClockZonesGroup()
             WeatherGroup()
             SGroup(title: "Notes", footer: "Opens the notch on Notes with the field ready. Needs no extra permission. Notes stay on this Mac.") {
-                SToggle(title: "Capture shortcut ⌃⌥N", detail: s.notesShortcut && s.notesShortcutTaken ? "⌃⌥N is taken by another app." : nil, isOn: $s.notesShortcut)
+                SToggle(title: "Capture shortcut ⌃⌥N", detail: s.notesShortcut && s.notesShortcutTaken ? "⌃⌥N is taken by another app." : nil, symbol: "note.text", isOn: $s.notesShortcut)
             }
         }
     }
@@ -664,7 +664,7 @@ private struct WeatherGroup: View {
             }
             if failed { SRow(title: "Couldn't reach Open-Meteo.") { EmptyView() } }
             ForEach(results, id: \.label) { c in SButton(title: c.label, label: "Use") { s.weatherCity = c; query = ""; results = [] } }
-            SChoice(title: "Units", selection: $s.weatherUnits, options: WeatherUnits.allCases.map { ($0, $0.name) }, width: 140)
+            SChoice(title: "Units", symbol: "thermometer.medium", selection: $s.weatherUnits, options: WeatherUnits.allCases.map { ($0, $0.name) }, width: 140)
         }
     }
 }
@@ -734,14 +734,14 @@ private struct AppearancePage: View {
                 }
             }
             SGroup(title: "Fonts", onReset: { s.resetTheme(.fonts) }, isDefault: s.themeIsDefault(.fonts)) {
-                SChoice(title: "Interface font", selection: bind(\.uiFont), options: InstalledFonts.all.map { ($0, $0 == "System" ? "System (SF Pro)" : $0) }, width: 220)
+                SChoice(title: "Interface font", symbol: "textformat", selection: bind(\.uiFont), options: InstalledFonts.all.map { ($0, $0 == "System" ? "System (SF Pro)" : $0) }, width: 220)
                 SRow(title: "Sample") { Text("Track title and labels").font(fontSample(s.theme.uiFont)).foregroundStyle(Tok.ink2) }
-                SChoice(title: "Status and numbers font", selection: bind(\.monoFont), options: InstalledFonts.mono.map { ($0, $0 == "System Mono" ? "System (SF Mono)" : $0) }, width: 220)
+                SChoice(title: "Status and numbers font", symbol: "textformat.123", selection: bind(\.monoFont), options: InstalledFonts.mono.map { ($0, $0 == "System Mono" ? "System (SF Mono)" : $0) }, width: 220)
                 SRow(title: "Sample") { Text("PLAYING · 12:45 · 80%").font(fontSample(s.theme.monoFont)).foregroundStyle(Tok.ink2) }
                 SSlider(title: "Text size", value: bind(\.textScale), range: 0.85...1.3, format: percent)
             }
             SGroup(title: "Status lines", onReset: { s.resetTheme(.statusLines) }, isDefault: s.themeIsDefault(.statusLines)) {
-                SToggle(title: "Uppercase", isOn: bind(\.statusUppercase))
+                SToggle(title: "Uppercase", symbol: "textformat.size", isOn: bind(\.statusUppercase))
                 SSlider(title: "Letter spacing", value: bind(\.statusTracking), range: 0...2, step: 0.1) { String(format: "%.1f pt", $0) }
             }
             SGroup(title: "Text colour", onReset: { s.resetTheme(.text) }, isDefault: s.themeIsDefault(.text)) {
@@ -756,7 +756,7 @@ private struct AppearancePage: View {
             }
             SGroup(title: "Surface", footer: "The closed notch always stays solid so it blends with the camera housing.",
                    onReset: { s.resetTheme(.surface) }, isDefault: s.themeIsDefault(.surface)) {
-                SSegment(title: "Open notch", selection: bind(\.background), options: Theme.Background.allCases.map { ($0, $0.name) })
+                SSegment(title: "Open notch", symbol: "rectangle.expand.vertical", selection: bind(\.background), options: Theme.Background.allCases.map { ($0, $0.name) })
                 SRow(title: "Colour") { ColorPicker("", selection: colour(\.backgroundColor), supportsOpacity: false).labelsHidden() }
                 if s.theme.background == .glass { SSlider(title: "Glass tint", value: bind(\.glassTint), range: 0...0.9, format: percent) }
                 SSlider(title: "Shadow", value: bind(\.shadow), range: 0...1, format: percent)
@@ -766,11 +766,11 @@ private struct AppearancePage: View {
             }
             SGroup(title: "Open notch", onReset: { s.resetTheme(.openNotch) }, isDefault: s.themeIsDefault(.openNotch)) {
                 SSlider(title: "Width", value: bind(\.width), range: 360...560, step: 10) { "\(Int($0)) pt" }
-                SSegment(title: "Density", selection: bind(\.density), options: Theme.Density.allCases.map { ($0, $0.name) })
+                SSegment(title: "Density", symbol: "rectangle.compress.vertical", selection: bind(\.density), options: Theme.Density.allCases.map { ($0, $0.name) })
             }
             SGroup(title: "Motion", footer: "Blur softens content as it appears and as text changes. Reduced motion turns blur and bounce off.",
                    onReset: { s.resetTheme(.motion) }, isDefault: s.themeIsDefault(.motion)) {
-                SChoice(title: "Motion", selection: bind(\.motion), options: Theme.MotionPreference.allCases.map { ($0, $0.name) }, width: 160)
+                SChoice(title: "Motion", symbol: "figure.walk.motion", selection: bind(\.motion), options: Theme.MotionPreference.allCases.map { ($0, $0.name) }, width: 160)
                 SSlider(title: "Speed", value: bind(\.speed), range: 0.6...1.6) { String(format: "%.1f×", $0) }
                 SSlider(title: "Blur", value: bind(\.blur), range: 0...16, step: 1) { "\(Int($0)) pt" }
                 SSlider(title: "Bounce", value: bind(\.bounce), range: 0...0.3, format: percent)
@@ -824,7 +824,7 @@ private struct KeyboardPage: View {
                 ForEach(rows, id: \.0) { r in SRow(title: r.0) { KeyChips(keys: r.1) } }
             }
             SGroup(title: "Notch", footer: "Opens the notch on Notes with the field ready. Needs no extra permission.") {
-                SToggle(title: "Capture a note", detail: s.notesShortcut && s.notesShortcutTaken ? "⌃⌥N is taken by another app." : nil, isOn: $s.notesShortcut)
+                SToggle(title: "Capture a note", detail: s.notesShortcut && s.notesShortcutTaken ? "⌃⌥N is taken by another app." : nil, symbol: "note.text", isOn: $s.notesShortcut)
             }
         }
     }

@@ -10,15 +10,15 @@ struct SPage<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(BC.text(22, .semibold)).foregroundStyle(Tok.ink)
-                    if let subtitle { Text(subtitle).font(BC.text(13)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true) }
+            VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).font(BC.text(26, .semibold)).foregroundStyle(Tok.ink)
+                    if let subtitle { Text(subtitle).font(BC.text(14)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
                 }
                 content
             }
-            .frame(maxWidth: 680, alignment: .leading)
-            .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 40)
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 48)
             .frame(maxWidth: .infinity)
         }
     }
@@ -35,7 +35,7 @@ struct SGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             if title != nil || onReset != nil {
                 HStack {
-                    if let title { Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink3) }
+                    if let title { Text(title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink2) }
                     Spacer(minLength: 0)
                     if let onReset, !isDefault {
                         Button("Reset", action: onReset).buttonStyle(.plain).font(BC.text(12)).foregroundStyle(Tok.ink2)
@@ -45,9 +45,9 @@ struct SGroup<Content: View>: View {
                 .padding(.horizontal, 4)
             }
             VStack(spacing: 0) { content }
-                .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
-                .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BC.card))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             if let footer { Text(footer).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4) }
         }
     }
@@ -58,18 +58,40 @@ struct SGroup<Content: View>: View {
 struct SRow<Trailing: View>: View {
     let title: String
     var detail: String? = nil
+    var symbol: String? = nil
     @ViewBuilder var trailing: Trailing
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 14) {
+            if let symbol { SIcon(symbol: symbol) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(BC.text(13)).foregroundStyle(Tok.ink)
-                if let detail { Text(detail).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
+                Text(title).font(BC.text(14)).foregroundStyle(Tok.ink)
+                if let detail { Text(detail).font(BC.text(12.5)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 12)
             trailing
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 48)
+        .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 56)
         .overlay(alignment: .top) { Rectangle().fill(BC.line).frame(height: 1) }
+    }
+}
+
+/// A row's icon: a glyph in a soft tile of its own colour, the way dusk bot's rows carry a little picture. The colour is picked from the
+/// symbol's name, so the same setting is always the same colour.
+struct SIcon: View {
+    let symbol: String
+    private static let palette: [Color] = [
+        Color(hex: "#b79cf0"), Color(hex: "#e58bb0"), Color(hex: "#6fb3f2"), Color(hex: "#7cc98f"),
+        Color(hex: "#f0b25e"), Color(hex: "#e57f6a"), Color(hex: "#6fd0c4"), Color(hex: "#c9a36b"),
+    ]
+    private var tint: Color {
+        let h = symbol.unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) }
+        return Self.palette[abs(h) % Self.palette.count]
+    }
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
+            .frame(width: 32, height: 32)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.opacity(0.14)))
+            .accessibilityHidden(true)
     }
 }
 
@@ -82,7 +104,7 @@ struct BCSwitch: View {
                 Capsule().fill(isOn ? Tok.accent : BC.selected)
                 Circle().fill(Color.white).padding(2).shadow(color: .black.opacity(0.25), radius: 1, y: 1)
             }
-            .frame(width: 38, height: 22).contentShape(Capsule())
+            .frame(width: 42, height: 24).contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isButton).accessibilityValue(isOn ? "On" : "Off")
@@ -130,8 +152,9 @@ struct BCSlider: View {
 struct SToggle: View {
     let title: String
     var detail: String? = nil
+    var symbol: String? = nil
     @Binding var isOn: Bool
-    var body: some View { SRow(title: title, detail: detail) { BCSwitch(isOn: $isOn) } }
+    var body: some View { SRow(title: title, detail: detail, symbol: symbol) { BCSwitch(isOn: $isOn) } }
 }
 
 struct SSlider: View {
@@ -147,28 +170,31 @@ struct SSlider: View {
 struct SChoice<T: Hashable>: View {
     let title: String
     var detail: String? = nil
+    var symbol: String? = nil
     @Binding var selection: T
     let options: [(value: T, title: String)]
     var width: CGFloat = 200
-    var body: some View { SRow(title: title, detail: detail) { BCDropdown(options: options, selection: $selection, width: width) } }
+    var body: some View { SRow(title: title, detail: detail, symbol: symbol) { BCDropdown(options: options, selection: $selection, width: width) } }
 }
 
 struct SSegment<T: Hashable>: View {
     let title: String
     var detail: String? = nil
+    var symbol: String? = nil
     @Binding var selection: T
     let options: [(T, String)]
-    var body: some View { SRow(title: title, detail: detail) { BCSegmented(items: options, selection: $selection) } }
+    var body: some View { SRow(title: title, detail: detail, symbol: symbol) { BCSegmented(items: options, selection: $selection) } }
 }
 
 struct SButton: View {
     let title: String
     var detail: String? = nil
+    var symbol: String? = nil
     let label: String
     var destructive = false
     let action: () -> Void
     var body: some View {
-        SRow(title: title, detail: detail) {
+        SRow(title: title, detail: detail, symbol: symbol) {
             Button(action: action) {
                 Text(label).font(BC.text(12, .medium)).foregroundStyle(destructive ? Tok.danger : Tok.ink)
                     .padding(.horizontal, 12).frame(height: 28)

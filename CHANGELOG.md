@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 - Buddy and workspace chat no longer overflows its card: the side panel hides until the chat keeps 560 pt, and the composer's left controls scroll instead of widening the chat.
 
+### Changed
+- Base camp polish toward dusk bot's feel (own code, from screenshots): the Buddies rail icon is a solid beepo; Settings rows carry a soft coloured icon, roomier rows, bigger cards and larger titles, and the Settings list has sentence-case group names; the composer is one rounded pill (plus for attach, Ask or Task and sessions; then the field, agent, mic and send).
+
 ### Added
 - Browser pane (N-13): a Browser tab in the workspace side panel shows the page an agent opened, refreshed every 1.5 s while the tab is open, with Back, Forward, Reload, an address box and Open in your own browser. Core: `browser.nav`.
 - Suggestions (N-07): an agent that hears a goal can offer one next step with `suggest_next_step`; you get a card with Do it, Not now (rests that goal 3 days) and Don't suggest this (mutes it). One open per buddy, one new per buddy per day. The chat now follows new content to the bottom.

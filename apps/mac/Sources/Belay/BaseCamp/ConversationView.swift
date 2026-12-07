@@ -657,6 +657,7 @@ struct Composer: View {
     @State private var resumeOpen = false
     @State private var dropping = false
     @State private var sessionsFrame: CGRect = .zero
+    @State private var plusFrame: CGRect = .zero
     @FocusState private var focused: Bool
 
     private var isAgentThread: Bool { threadKey.hasPrefix("ws-") || store.buddy(threadKey) != nil }
@@ -675,50 +676,42 @@ struct Composer: View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 8) {
                 if !atts.isEmpty { AttachmentChips(items: atts) { extras.remove(threadKey, $0) } }
-                TextField(task ? "Tell \(buddy.name) what to do" : "Reply to \(buddy.name)…  /  for commands, @ for files", text: draft, axis: .vertical)
-                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink)
-                    .lineLimit(1...8).focused($focused)
-                    .onSubmit { if !empty && !running { send(draft) } }
-                    .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + hits.count) }
-                    .onKeyPress(.downArrow) { menuKey(1, slashItems.count + hits.count) }
-                    .onKeyPress(.tab) { accept(draft, slashItems, hits) ? .handled : .ignored }
-                    .onKeyPress(.return) { (slash != nil || mention != nil) && accept(draft, slashItems, hits) ? .handled : .ignored }
-                    .onKeyPress(.escape) { if resumeOpen { resumeOpen = false; return .handled }; return .ignored }
-                    .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
-                HStack(spacing: 8) {
-                  ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) {
-                    if isAgentThread && !task {
-                        BCIconButton(symbol: "paperclip", label: "Attach files or pictures", size: 28) { extras.choose(threadKey) }
-                        MicButton(thread: threadKey, draft: draft)
-                    }
-                    BCPill(symbol: task ? "checklist" : "bubble.left", title: task ? "Task" : "Ask", items: [
-                        BCMenuItem(id: "ask", title: "Ask", symbol: "bubble.left", detail: "a message", checked: !task),
-                        BCMenuItem(id: "task", title: "Task", symbol: "checklist", detail: "plans, then asks you", checked: task),
-                    ]) { task = ($0 == "task") }
-                    if task {
-                        HStack(spacing: 4) {
-                            Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                            TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).foregroundStyle(Tok.ink).frame(width: 48)
+                HStack(alignment: .bottom, spacing: 8) {
+                    // One plus holds everything that is not typing: attach, Ask or Task, and earlier sessions.
+                    BCIconButton(symbol: "plus", label: "Attach, mode, sessions", size: 32, round: true, active: task) { plusMenu(sessions: sessions, draft: draft) }
+                        .bcAnchor($plusFrame)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if task {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checklist").font(.system(size: 10))
+                                Text("Task").font(BC.text(12, .medium))
+                                Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                                TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).frame(width: 40)
+                                Button { task = false } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }.buttonStyle(.plain).accessibilityLabel("Back to Ask")
+                            }
+                            .foregroundStyle(Tok.ink2).help("The most this task may spend. Leave empty if it spends nothing.")
                         }
-                        .padding(.horizontal, 10).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
-                        .help("The most this task may spend. Leave empty if it spends nothing.")
+                        TextField(task ? "Tell \(buddy.name) what to do" : "Message \(buddy.name)", text: draft, axis: .vertical)
+                            .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
+                            .lineLimit(1...8).focused($focused)
+                            .onSubmit { if !empty && !running { send(draft) } }
+                            .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + hits.count) }
+                            .onKeyPress(.downArrow) { menuKey(1, slashItems.count + hits.count) }
+                            .onKeyPress(.tab) { accept(draft, slashItems, hits) ? .handled : .ignored }
+                            .onKeyPress(.return) { (slash != nil || mention != nil) && accept(draft, slashItems, hits) ? .handled : .ignored }
+                            .onKeyPress(.escape) { if resumeOpen { resumeOpen = false; return .handled }; return .ignored }
+                            .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
                     }
-                    if !task && isAgentThread && !sessions.isEmpty {
-                        BCPill(symbol: "clock.arrow.circlepath", title: "Sessions", items: sessionItems(sessions)) { choice in
-                            store.useSession(threadKey, id: choice == "new" ? nil : choice)
-                        }
-                    }
-                  } }
-                  .frame(minWidth: 0).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    if !task, let c = core.contexts[threadKey] { ContextMeter(info: c) { if !running { compact() } } }
-                    if !task { AgentPickerBar(thread: threadKey) }
-                    BCSendButton(enabled: !empty, stop: running, label: task ? "Send task" : "Send") { if running { store.stopAgent(threadKey) } else { send(draft) } }
+                    .frame(minHeight: 32, alignment: .center)
+                    if !task, let c = core.contexts[threadKey] { ContextMeter(info: c) { if !running { compact() } }.frame(height: 32) }
+                    if !task { AgentPickerBar(thread: threadKey).frame(height: 32) }
+                    if isAgentThread && !task { MicButton(thread: threadKey, draft: draft) }
+                    BCSendButton(size: 32, enabled: !empty, stop: running, label: task ? "Send task" : "Send") { if running { store.stopAgent(threadKey) } else { send(draft) } }
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BC.card))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(BC.card))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
             .overlay(alignment: .top) {
                 popup(slash: slash, slashItems: slashItems, mention: mention, hits: hits, sessions: sessions, draft: draft)
                     .alignmentGuide(.top) { $0[.bottom] + 8 }
@@ -757,6 +750,22 @@ struct Composer: View {
                 ForEach(Array(hits.prefix(8).enumerated()), id: \.element.id) { i, h in
                     PopupRow(symbol: h.dir ? "folder" : "doc", title: (h.path as NSString).lastPathComponent.isEmpty ? h.path : (h.path as NSString).lastPathComponent, detail: (h.path as NSString).deletingLastPathComponent, selected: i == pick) { choose(h, draft) }
                 }
+            }
+        }
+    }
+
+    private func plusMenu(sessions: [SessionRowDTO], draft: Binding<String>) {
+        var items: [BCMenuItem] = []
+        if isAgentThread { items.append(BCMenuItem(id: "attach", title: "Attach files or pictures", symbol: "paperclip")) }
+        items.append(BCMenuItem(id: "ask", title: "Ask", symbol: "bubble.left", detail: "a message", checked: !task))
+        items.append(BCMenuItem(id: "task", title: "Task", symbol: "checklist", detail: "plans, then asks you", checked: task))
+        if !task && isAgentThread && !sessions.isEmpty { items.append(.line); items += sessionItems(sessions) }
+        host.show(anchor: plusFrame, items: items, minWidth: 240) { choice in
+            switch choice {
+            case "attach": extras.choose(threadKey)
+            case "ask": task = false
+            case "task": task = true
+            default: store.useSession(threadKey, id: choice == "new" ? nil : choice)
             }
         }
     }
