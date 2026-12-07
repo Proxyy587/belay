@@ -5,7 +5,7 @@ func check(_ ok: Bool, _ what: String) { if ok { print("ok    \(what)") } else {
 
 func step(_ id: String, _ label: String, _ status: String = "done", at: Int, ms: Int?) -> RunStepDTO { RunStepDTO(id: id, label: label, status: status, at: at, ms: ms, detail: nil) }
 func run(_ id: String, steps: [RunStepDTO], outcome: String = "done", seconds: Int = 10, cost: String? = nil, words: Int = 100) -> RunDTO {
-    RunDTO(id: id, thread: "ws-aaaaaa", engine: "claude", model: "sonnet", prompt: "fix login " + id, startedAt: "2026-12-07T10:00:00.000Z",
+    RunDTO(id: id, thread: "ws-aaaaaa", engine: "claude", model: "sonnet", prompt: "fix login " + id, route: nil, startedAt: "2026-12-07T10:00:00.000Z",
            endedAt: outcome == "running" ? nil : "2026-12-07T10:00:\(String(format: "%02d", seconds)).000Z", outcome: outcome, message: nil, cost: cost, words: words, steps: steps)
 }
 

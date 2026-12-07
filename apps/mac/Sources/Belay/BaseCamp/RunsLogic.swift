@@ -9,7 +9,7 @@ struct RunStepDTO: Decodable, Equatable, Identifiable {
 }
 
 struct RunDTO: Decodable, Equatable, Identifiable {
-    let id: String, thread: String, engine: String?, model: String?, prompt: String
+    let id: String, thread: String, engine: String?, model: String?, prompt: String, route: String?
     let startedAt: String, endedAt: String?, outcome: String, message: String?, cost: String?, words: Int, steps: [RunStepDTO]
 }
 

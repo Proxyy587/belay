@@ -160,7 +160,7 @@ private struct RunDetail: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(run.prompt).font(BC.text(15, .medium)).foregroundStyle(Tok.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Text([RunsLogic.outcomeText(run), name, run.model].compactMap { $0 }.joined(separator: " · ")).font(BC.text(12)).foregroundStyle(Tok.ink3)
+                Text([RunsLogic.outcomeText(run), name, run.model, run.route.map { "picked by routing: \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(BC.text(12)).foregroundStyle(Tok.ink3)
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {

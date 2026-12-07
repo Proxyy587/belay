@@ -96,6 +96,7 @@ Nothing here is built, and none of it can be without servers and accounts the ow
 | N-24 faces | Built: twelve moods (thinking, searching, working, listening, happy, excited, love, surprised, confused, annoyed, sad, asleep) as eye shapes, brows and hearts on our own art, with small slow motion; state picks the face |
 | Settings pages | Voice (voice, speed, read replies aloud, call pause), Artifacts (report count, open Library), General look (message colour, buddy order) |
 | N-25 run inspector (from the Grok-bot notes) | **Built**: Library → Runs. Core `runs.json`; steps, timing, reported cost, rerun with changes, compare two runs. Rewind to an earlier state is not possible with the agents' CLIs. Tried on screen with fixture runs; a live agent turn is UNVERIFIED |
+| N-26 model routing by task (from the Grok-bot notes) | **Built**: Settings → Models → Model routing; core `router.json`. Rules are plain keywords and length, not a model; a chat that began keeps its agent. Not tried with a live second agent (UNVERIFIED) |
 | N-23 phone and relay | **Not built** (needs B-024 spike and owner accounts B-030) |
 
 ## 3. Rules while building

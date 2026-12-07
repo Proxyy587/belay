@@ -223,6 +223,8 @@ private struct TemplatesReply: Decodable { let templates: [RoleTemplateDTO] }
 private struct PackDoneData: Decodable { let kind: String; let buddy: String; let name: String; let notes: Int; let skills: Int }
 private struct RemindersData: Decodable { let reminders: [ReminderDTO] }
 private struct ReminderFiredData: Decodable { let reminder: ReminderDTO }
+private struct RouterData: Decodable { let policy: RoutePolicyDTO }
+private struct RouterPreviewData: Decodable { let text: String; let preview: RoutePreviewDTO }
 private struct RunsData: Decodable { let runs: [RunDTO] }
 private struct ReportsData: Decodable { let reports: [ReportDTO]; let dir: String }
 private struct ReportReadData: Decodable { let name: String; let text: String; let truncated: Bool }
@@ -464,6 +466,9 @@ final class CoreLink: ObservableObject {
     @Published var libraryNotice: String?
     /// The run inspector's list, newest first (the core keeps it; N-25).
     @Published var runs: [RunDTO] = []
+    /// Model routing (N-26): the policy the core keeps, and what it said about the last message tried on the Models page.
+    @Published var routePolicy: RoutePolicyDTO?
+    @Published var routePreview: RoutePreviewDTO?
     /// Data settings: saved logins (never their values), and the last answer to a backup or import.
     @Published private(set) var vault: [VaultEntryDTO] = []
     @Published var vaultNotice: String?
@@ -731,6 +736,13 @@ final class CoreLink: ObservableObject {
 
     // MARK: library (the core keeps reports and reminders; these only ask)
     func libraryLoad() { request("reports.list"); request("reminders.list") }
+    func routerLoad() { request("router.get") }
+    func routerSet(enabled: Bool, rules: [String: RouteChoiceDTO?]) {
+        var r: [String: Any] = [:]
+        for (k, c) in rules { r[k] = c.map { ["engine": $0.engine, "model": $0.model as Any? ?? NSNull()] as [String: Any] } ?? NSNull() }
+        request("router.set", ["policy": ["enabled": enabled, "rules": r]])
+    }
+    func routerPreview(_ text: String) { request("router.preview", ["text": text]) }
     func runsLoad() { request("runs.list") }
     func runDelete(_ id: String) { request("runs.delete", ["id": id]) }
     func runsClear() { request("runs.clear") }
@@ -773,8 +785,9 @@ final class CoreLink: ObservableObject {
     func removeRule(_ thread: String, id: String) { request("agent.rule.remove", ["workspaceId": thread, "ruleId": id]) }
     func loadContext(_ thread: String) { request("agent.context", ["workspaceId": thread]) }
 
-    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil, attachments: [[String: Any]] = []) {
+    func agentSend(workspace: String, engine: String, text: String, model: String?, mode: String?, effort: String? = nil, account: String? = nil, attachments: [[String: Any]] = [], auto: Bool = false) {
         var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text]
+        if auto { d["auto"] = true }
         if !attachments.isEmpty { d["attachments"] = attachments }
         if let model { d["model"] = model }
         if let mode { d["mode"] = mode }
@@ -1099,6 +1112,10 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<ReminderFiredData>.self, from: data) { ReminderNotifier.fire(r.data.reminder) }
         case "reminders.refused", "reports.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { libraryNotice = r.data.why }
+        case "router.result":
+            if let r = try? dec.decode(Reply<RouterData>.self, from: data) { routePolicy = r.data.policy }
+        case "router.preview.result":
+            if let r = try? dec.decode(Reply<RouterPreviewData>.self, from: data) { routePreview = r.data.preview }
         case "runs.result":
             if let r = try? dec.decode(Reply<RunsData>.self, from: data) { runs = r.data.runs }
         case "reports.result":
