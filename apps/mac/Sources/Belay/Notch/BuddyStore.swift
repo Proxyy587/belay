@@ -272,6 +272,19 @@ final class BuddyStore: ObservableObject {
     /// Stop takes effect on screen at once: the box is free and the "working" row goes, even if the agent is slow to confirm the cancel.
     /// Whatever it still streams until it confirms is ignored; the next send starts clean.
     private var stopped = Set<String>()
+    #if DEBUG
+    /// `--demo-chat`: a few lines in a thread so bubbles can be looked at without an agent running.
+    func demoLines(_ key: String, buddy id: String) {
+        threads[key] = [
+            ChatLine(from: nil, text: "create a new bot which handles my gym routine"),
+            ChatLine(from: id, text: "I made a buddy called **gym**. You can open it from your buddy list."),
+            ChatLine(from: id, text: "It will ask for your goals and schedule the first time you talk to it.", steps: [ChatStep(label: "Used create_buddy", toolId: "x", status: "done", detail: nil)]),
+            ChatLine(from: nil, text: "nice"),
+            ChatLine(from: id, text: "🎉"),
+        ]
+    }
+    #endif
+
     func stopAgent(_ key: String) {
         stopped.insert(key)
         agentRunning.remove(key)

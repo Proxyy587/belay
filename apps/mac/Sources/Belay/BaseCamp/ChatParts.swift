@@ -115,10 +115,21 @@ struct ThinkingRow: View {
     let label: String
     var face: BuddyID? = nil
     var mood: BuddyMood = .thinking
+    var stop: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 8) {
             if let face { BuddyView(id: face, mood: mood, size: 22) } else { Circle().fill(Tok.live).frame(width: 6, height: 6) }
             Text(label).font(BC.text(13)).foregroundStyle(Tok.ink2)
+            if let stop {
+                Button(action: stop) {
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Tok.ink).frame(width: 8, height: 8)
+                        Text("Stop").font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
+                    }
+                    .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).keyboardShortcut(".", modifiers: .command).accessibilityLabel("Stop")
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)

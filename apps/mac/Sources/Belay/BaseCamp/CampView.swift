@@ -168,6 +168,7 @@ struct CampView: View {
                 let text = i + 1 < CommandLine.arguments.count && !CommandLine.arguments[i + 1].hasPrefix("--") ? CommandLine.arguments[i + 1] : ""
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { palette.open(); palette.query = text }
             }
+            if CommandLine.arguments.contains("--demo-chat") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { store.demoLines("beepo", buddy: "beepo") } }
             if CommandLine.arguments.contains("--new-buddy") { section = .buddies; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { nav.newBuddy = true } }
             if CommandLine.arguments.contains("--connect-apps") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { nav.connectApps = true } }
             // `--demo-menu`: open a sample menu so the component can be looked at without clicking.

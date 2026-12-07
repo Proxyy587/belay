@@ -283,7 +283,7 @@ struct ConversationPanel: View {
                 ForEach(helperKeys, id: \.self) { k in
                     if let a = store.approvals[k] { AgentApprovalCard(store: store, threadKey: k, approval: a, more: store.queued[k] ?? 0, from: WorkspaceStore.shared.workspace(k)?.title).transition(.opacity) }
                 }
-                if buddy.state == .working { ThinkingRow(label: (buddy.detail == nil ? "Thinking" : "Working") + (buddy.detail.map { " · \($0)" } ?? ""), face: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail)) }
+                if buddy.state == .working { ThinkingRow(label: (buddy.detail == nil ? "Thinking" : "Working") + (buddy.detail.map { " · \($0)" } ?? ""), face: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail), stop: { store.stopAgent(threadKey) }) }
                 Color.clear.frame(height: 1).id("bottom")
             }
             .animation(Tok.reveal, value: lines.count)
@@ -319,22 +319,43 @@ struct ConversationPanel: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
+    /// A buddy's words in bubbles, as a chat app draws them: each message its own rounded bubble, joined to the one above by a thin gap, and the
+    /// last of the group tightening its bottom corner on the buddy's side. Tool steps and reactions sit under their bubble, outside it. A run
+    /// from another buddy (a room) keeps its name above; a single chat does not repeat the name already in the header.
     private func buddyRun(_ run: Run, _ current: UUID?) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                BuddyView(id: store.sprite(of: run.from ?? buddy.id), size: 20)
-                Text(store.buddy(run.from ?? "")?.name ?? run.from ?? "").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+        let named = run.from != nil && run.from != buddy.id
+        return VStack(alignment: .leading, spacing: 4) {
+            if named {
+                HStack(spacing: 8) {
+                    BuddyView(id: store.sprite(of: run.from ?? buddy.id), size: 20)
+                    Text(store.buddy(run.from ?? "")?.name ?? run.from ?? "").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                }.padding(.bottom, 4)
             }
-            ForEach(run.lines) { line in
-                VStack(alignment: .leading, spacing: 8) {
-                    MessageText(text: line.text)
-                        .padding(current == line.id ? 6 : 0)
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Tok.warning, lineWidth: current == line.id ? 2 : 0))
-                    ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail) }
+            ForEach(Array(run.lines.enumerated()), id: \.element.id) { i, line in
+                let last = i == run.lines.count - 1
+                HoverReveal { pointing in
+                VStack(alignment: .leading, spacing: 6) {
+                    if ChatBubble.emojiOnly(line.text) {
+                        Text(line.text).font(.system(size: 40)).padding(.vertical, 2)
+                    } else if !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        MessageText(text: line.text)
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous).fill(Tok.ink.opacity(0.07)))
+                            .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)
+                                .strokeBorder(current == line.id ? Tok.warning : Tok.ink.opacity(0.05), lineWidth: current == line.id ? 2 : 1))
+                            .frame(maxWidth: 620, alignment: .leading)
+                    }
+                    ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) }
                     ReactionChips(thread: threadKey, text: line.text, marks: marks)
-                    MessageActions(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, at: line.at,
-                                   retry: line.failed ? { retry(line) } : nil) { store.drafts[threadKey] = ChatExport.quote(line.text) }
                 }
+                // The tools float under the message when you point at it, so they never push the next bubble away.
+                .overlay(alignment: .bottomLeading) {
+                    MessageActions(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, at: line.at,
+                                   retry: line.failed ? { retry(line) } : nil, visible: pointing) { store.drafts[threadKey] = ChatExport.quote(line.text) }
+                        .alignmentGuide(.bottom) { $0[.top] - 2 }
+                }
+                }
+                .padding(.bottom, last ? 0 : 2)
                 .id(line.id)
             }
         }
@@ -393,6 +414,7 @@ private struct MessageActions: View {
     @ObservedObject var marks: ChatMarks
     var at: Date?
     var retry: (() -> Void)?
+    var visible = false
     var quote: () -> Void
     @State private var hover = false
     @State private var picking = false
@@ -412,7 +434,7 @@ private struct MessageActions: View {
                 }
             }
         }
-        .opacity(hover || picking || retry != nil ? 1 : 0)
+        .opacity(visible || hover || picking || retry != nil ? 1 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
@@ -465,6 +487,8 @@ private struct YouBubble: View {
                 BCIconButton(symbol: marks.isPinned(thread, line.text) ? "pin.slash" : "pin", label: marks.isPinned(thread, line.text) ? "Unpin" : "Pin to the top of this chat", size: 22) { marks.togglePin(thread, line.text) }
             }
             .opacity(hover ? 1 : 0)
+            .frame(height: 0).fixedSize(horizontal: false, vertical: false)
+            .alignmentGuide(.bottom) { $0[.top] }
         }
         .contentShape(Rectangle())
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
@@ -738,7 +762,6 @@ struct Composer: View {
                             .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
                     }
                     .frame(minHeight: 32, alignment: .center)
-                    if !task, let c = core.contexts[threadKey] { ContextMeter(info: c) { if !running { compact() } }.frame(height: 32) }
                     if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }
                     if empty && !running && !task && isAgentThread {
                         // Nothing typed: the round button starts a call instead (hands-free talk, read aloud).
@@ -746,7 +769,8 @@ struct Composer: View {
                             WaveGlyph(color: BC.frame).frame(width: 32, height: 32).background(Circle().fill(Tok.ink))
                         }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
                     } else {
-                        BCSendButton(size: 32, enabled: !empty, stop: running, label: task ? "Send task" : "Send") { if running { store.stopAgent(threadKey) } else { send(draft) } }
+                        // While the buddy works the button waits (grey); Stop lives beside "Working", where the work is.
+                        BCSendButton(size: 32, enabled: !empty && !running, label: running ? "Wait for the reply, or press Stop" : (task ? "Send task" : "Send")) { send(draft) }
                     }
                 }
             }
@@ -878,4 +902,11 @@ struct WaveGlyph: View {
         }
         .accessibilityHidden(true)
     }
+}
+
+/// Tells its content whether the pointer is over it, so a toolbar can appear on hover without taking room when it is hidden.
+private struct HoverReveal<Content: View>: View {
+    @ViewBuilder var content: (Bool) -> Content
+    @State private var pointing = false
+    var body: some View { content(pointing).contentShape(Rectangle()).onHover { h in withAnimation(Tok.hover) { pointing = h } } }
 }

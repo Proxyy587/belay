@@ -14,6 +14,9 @@ final class Dictation: ObservableObject {
     @Published private(set) var state: State = .idle
     /// The thread whose box is listening (only one at a time).
     @Published private(set) var thread: String?
+    /// The last ~28 loudness readings (0 to 1), newest last, for the bars beside the box while it listens.
+    @Published private(set) var levels: [Float] = Array(repeating: 0, count: 28)
+    nonisolated(unsafe) private var tick = 0
 
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -42,7 +45,17 @@ final class Dictation: ObservableObject {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            req.append(buffer)
+            guard let self, let ch = buffer.floatChannelData?[0] else { return }
+            self.tick += 1
+            guard self.tick % 4 == 0 else { return }
+            var sum: Float = 0
+            let n = Int(buffer.frameLength)
+            for i in 0..<n { sum += ch[i] * ch[i] }
+            let level = min(1, (n > 0 ? (sum / Float(n)).squareRoot() : 0) * 9)
+            Task { @MainActor in self.levels.removeFirst(); self.levels.append(level) }
+        }
         engine.prepare()
         do { try engine.start() } catch { state = .failed("Couldn't start the microphone."); return }
         request = req
@@ -67,8 +80,12 @@ final class Dictation: ObservableObject {
         request?.endAudio()
         task?.finish()
         request = nil; task = nil; onText = nil; thread = nil
+        levels = Array(repeating: 0, count: 28)
         state = .idle
     }
+
+    /// Stop listening and throw away what was heard (the caller puts the box back as it was).
+    func discard() { stop() }
 
     func clearFailure() { if case .failed = state { state = .idle } }
 
@@ -87,23 +104,40 @@ final class Dictation: ObservableObject {
     }
 }
 
-/// The microphone button of the message box. While it listens, what you say replaces the words you had when you pressed it.
+/// The microphone beside the box, drawn the way a voice-first chat does it: a quiet filled mic, round; while it listens the mic becomes a tick
+/// (keep what was heard), a cross beside it throws it away, and bars beside the box move with your voice.
 struct MicButton: View {
     let thread: String
     @Binding var draft: String
     @ObservedObject private var dictation = Dictation.shared
     @State private var base = ""
+    @State private var hover = false
 
     var body: some View {
         let on = dictation.listening && dictation.thread == thread
-        VStack(spacing: 0) {
-            BCIconButton(symbol: on ? "mic.fill" : "mic", label: on ? "Stop listening" : "Speak your message", size: 28, active: on) {
+        HStack(spacing: 6) {
+            if on {
+                VoiceBars(levels: dictation.levels).frame(width: 74, height: 22).transition(.opacity)
+                Button { draft = base; dictation.discard() } label: {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tok.ink2).frame(width: 28, height: 28).contentShape(Circle())
+                }.buttonStyle(.plain).bcTip("Throw it away", edge: .bottom).accessibilityLabel("Discard what was heard")
+            }
+            Button {
                 dictation.clearFailure()
                 base = draft.isEmpty || draft.hasSuffix(" ") || draft.hasSuffix("\n") ? draft : draft + " "
                 dictation.toggle(thread: thread) { text in draft = base + text }
+            } label: {
+                Image(systemName: on ? "checkmark" : "mic.fill").font(.system(size: on ? 12 : 14, weight: on ? .bold : .regular))
+                    .foregroundStyle(on ? BC.frame : (hover ? Tok.ink : Tok.ink2))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(on ? Tok.ink : hover ? BC.hover : .clear))
+                    .contentShape(Circle())
             }
-            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .buttonStyle(.plain).keyboardShortcut("d", modifiers: [.command, .shift])
+            .onHover { h in withAnimation(Tok.hover) { hover = h } }
+            .bcTip(on ? "Keep what you said" : "Speak your message", edge: .bottom).accessibilityLabel(on ? "Stop listening" : "Speak your message")
         }
+        .animation(Tok.hover, value: on)
         .overlay(alignment: .top) {
             if case .failed(let why) = dictation.state {
                 Text(why).font(BC.text(11)).foregroundStyle(Tok.warning).padding(8).frame(width: 260, alignment: .leading)
@@ -115,5 +149,19 @@ struct MicButton: View {
             }
         }
         .onDisappear { if on { dictation.stop() } }
+    }
+}
+
+/// Bars that follow the loudness, newest on the right. Quiet shows as dots.
+struct VoiceBars: View {
+    let levels: [Float]
+    var body: some View {
+        HStack(alignment: .center, spacing: 2) {
+            ForEach(levels.indices, id: \.self) { i in
+                Capsule().fill(Tok.ink2).frame(width: 2, height: 3 + CGFloat(levels[i]) * 18)
+            }
+        }
+        .animation(.linear(duration: 0.08), value: levels)
+        .accessibilityHidden(true)
     }
 }
