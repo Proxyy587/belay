@@ -287,6 +287,7 @@ export class AgentManager {
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {
       session.running = false;
+      this.d.runs?.settle(ws);
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
       try { this.d.onTurnEnd?.(ws); } catch { /* a listener must not break the manager */ }
     });

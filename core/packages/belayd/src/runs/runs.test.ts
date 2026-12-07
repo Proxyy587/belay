@@ -129,3 +129,14 @@ describe("RunLog cost", () => {
     expect(log.list()[0]!.cost).toBe("Estimated cost: $0.10 (whole session)");
   });
 });
+
+test("a run whose agent vanished is closed as failed when the turn settles, and a finished one is left alone", () => {
+  const c = clock(); const log = new RunLog(undefined, c.now);
+  log.begin("a", "x", null, null);
+  log.observe("a", { kind: "tool", id: "1", title: "Slow", status: "running" });
+  c.tick(900); log.settle("a");
+  expect(log.list()[0]).toMatchObject({ outcome: "error", message: "The agent ended without saying how it finished" });
+  expect(log.list()[0]!.steps[0]).toMatchObject({ status: "failed", ms: 900 });
+  log.begin("b", "y", null, null); log.observe("b", { kind: "done", reason: "end", message: null }); log.settle("b");
+  expect(log.list("b")[0]!.outcome).toBe("done");
+});

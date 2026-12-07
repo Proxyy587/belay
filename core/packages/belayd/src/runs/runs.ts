@@ -80,6 +80,9 @@ export class RunLog {
     this.changed(true);
   }
 
+  /** The turn's promise settled. A run still open at this point never got its end event (the agent vanished): close it as failed. */
+  settle(thread: string) { this.finish(thread, "error", "The agent ended without saying how it finished"); }
+
   private finish(thread: string, outcome: "done" | "cancelled" | "error", message: string | null) {
     const l = this.live.get(thread);
     if (!l) return;
