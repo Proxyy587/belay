@@ -26,13 +26,13 @@ export class RunLog {
   }
 
   /** A turn begins. A run still open on the thread is closed first as cancelled. */
-  begin(thread: string, prompt: string, engine: string | null, model: string | null) {
+  begin(thread: string, prompt: string, engine: string | null, model: string | null, route: string | null = null) {
     this.finish(thread, "cancelled", null);
     const t0 = this.now();
     const run: Run = {
       id: "run-" + randomBytes(5).toString("hex"), thread: thread.slice(0, 200), engine, model: model ?? null,
       prompt: prompt.replace(/\s+/g, " ").trim().slice(0, 2000), startedAt: new Date(t0).toISOString(), endedAt: null,
-      outcome: "running", message: null, cost: null, words: 0, steps: [],
+      outcome: "running", message: null, cost: null, words: 0, steps: [], ...(route ? { route } : {}),
     };
     this.runs.push(run);
     if (this.runs.length > MAX_RUNS) this.runs.splice(0, this.runs.length - MAX_RUNS);

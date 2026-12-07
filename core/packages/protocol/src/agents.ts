@@ -87,6 +87,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
     /** Which login of that agent answers (accounts.list). Omitted: the agent's default account. */
     account: z.string().max(40).optional(),
     attachments: z.array(Attachment).max(10).optional(),
+    /** Let the routing policy (Settings, Model routing) pick the agent and model for this message. Ignored when a model is chosen. */
+    auto: z.boolean().optional(),
   }),
   /** The "/" menu: commands and skills the agent has in this thread's folder. */
   z.object({ type: z.literal("agent.commands"), workspaceId: ThreadKey }),

@@ -16,6 +16,7 @@ import type { CustomAgents } from "./custom";
 import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
 import type { RunLog } from "../runs/runs";
+import type { Router } from "../router/router";
 import { AlwaysRules } from "./rules";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
@@ -40,6 +41,8 @@ export interface ManagerDeps {
   transcriptFile?: string;
   /** The run inspector's record: each turn, its steps and timing. */
   runs?: RunLog;
+  /** Model routing by kind of task: applied to a message sent with `auto`. */
+  router?: Router;
   push(workspaceId: string, event: AgentEvent): void;
   /** A turn ended and its slot is free again (a race starts its next queued contender here). */
   onTurnEnd?(workspaceId: string): void;
@@ -162,8 +165,25 @@ export class AgentManager {
     } catch { /* a lost session id only costs the resume */ }
   }
 
-  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[] }): Promise<SendResult> {
+  /** Whether this agent could answer a chat now: installed and not signed out, or one the user added. */
+  private async canAnswer(engine: string): Promise<boolean> {
+    if (engine.startsWith("x-")) return !!this.d.custom?.get(engine);
+    if (engine.startsWith("p-")) { const p = this.d.providers?.get(engine); return !!p && !!p.models[0]; }
+    if (engine !== "claude" && engine !== "codex" && !ACP_ARGS[engine as EngineId]) return false;
+    const st = await this.d.engine(engine as EngineId);
+    return st.installed && !!st.path && st.auth !== "signed-out";
+  }
+
+  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean }): Promise<SendResult> {
     const ws = req.workspaceId;
+    // Routing by kind of task (Settings, Model routing): only when asked for, and only if the chosen agent can really answer.
+    let route: string | null = null;
+    if (req.auto && this.d.router) {
+      const cand = this.d.router.preview(req.text).choice;
+      const ok = cand ? await this.canAnswer(cand.engine) : false;
+      const r = this.d.router.apply(req.text, { engine: req.engine, model: req.model }, { hasConversation: this.engineFor(ws) !== null, usable: (e) => e !== cand?.engine || ok });
+      if (r) { req = { ...req, engine: r.engine as AgentId, model: r.model ?? req.model }; route = r.note; }
+    }
     const cwd = this.d.workspacePath(ws);
     if (!cwd || !existsSync(cwd)) return { ok: false, why: "that workspace is gone or archived" };
     let s = this.sessions.get(ws);
@@ -259,7 +279,7 @@ export class AgentManager {
     const ctx = this.d.context?.(ws) ?? null;
     const text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
     session.ctx = ctx;
-    this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null);
+    this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route);
     session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {

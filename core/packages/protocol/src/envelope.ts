@@ -12,6 +12,7 @@ import { ConnectorReply, ConnectorRequest } from "./connectors";
 import { IssueReply, IssueRequest } from "./issues";
 import { ToolkitReply, ToolkitRequest } from "./toolkit";
 import { RunsReply, RunsRequest } from "./runs";
+import { RouterReply, RouterRequest } from "./router";
 import { DataReply, DataRequest } from "./data";
 import { SkillsReply, SkillsRequest } from "./skills";
 import { ProvidersReply, ProvidersRequest } from "./providers";
@@ -44,6 +45,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...IssueRequest.options,
   ...ToolkitRequest.options,
   ...RunsRequest.options,
+  ...RouterRequest.options,
   ...DataRequest.options,
   ...SkillsRequest.options,
   ...ProvidersRequest.options,
@@ -79,6 +81,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...IssueReply.options,
   ...ToolkitReply.options,
   ...RunsReply.options,
+  ...RouterReply.options,
   ...DataReply.options,
   ...SkillsReply.options,
   ...ProvidersReply.options,

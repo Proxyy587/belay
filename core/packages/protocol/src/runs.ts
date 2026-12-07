@@ -24,6 +24,8 @@ export const Run = z.object({
   engine: z.string().max(80).nullable(),
   model: z.string().max(200).nullable(),
   prompt: z.string().max(2000),
+  /** Set when the routing policy picked the agent or model: "Code: gpt-5". */
+  route: z.string().max(200).nullable().optional(),
   startedAt: z.string().datetime(),
   endedAt: z.string().datetime().nullable(),
   outcome: z.enum(["running", "done", "cancelled", "error"]),

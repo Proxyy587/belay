@@ -17,6 +17,7 @@ export * from "./cli";
 export * from "./issues";
 export * from "./toolkit";
 export * from "./runs";
+export * from "./router";
 export * from "./data";
 export * from "./skills";
 export * from "./providers";
