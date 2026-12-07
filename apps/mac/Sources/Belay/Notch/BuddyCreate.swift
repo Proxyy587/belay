@@ -45,6 +45,8 @@ struct NewBuddyForm: View {
     var close: () -> Void
     /// The notch's strip needs its own title and cancel button; Base camp's panel has them already.
     var showsHeader = true
+    /// Called just before the buddy is made (Base camp notes who exists, to open the new one).
+    var beforeCreate: () -> Void = {}
     @State private var name = ""
     @State private var job = ""
     @State private var face: BuddyID?
@@ -112,6 +114,7 @@ struct NewBuddyForm: View {
 
     private func create() {
         guard valid else { return }
+        beforeCreate()
         store.create(name: name, job: job, character: chosen, reach: TierOrder.keys.filter { reach.contains($0) })
         close()
     }

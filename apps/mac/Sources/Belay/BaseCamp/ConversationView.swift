@@ -341,12 +341,16 @@ struct ConversationPanel: View {
     }
 
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Hi! I'm \(buddy.name). Hand me one real job and I'll get it done.")
+        let isHelper = store.buddies.first?.id == buddy.id
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(StarterLogic.greeting(name: buddy.name))
                 .font(BC.text(15)).foregroundStyle(Tok.ink)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(BC.card))
-            StarterCard(title: "What should we start with?", items: ["Plan the change before editing", "Run the tests and fix what fails", "Explain what this branch changes", "Review my uncommitted changes"]) { store.drafts[threadKey] = $0 }
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BC.card))
+            // Pressing an answer says it: it goes to the buddy as your message, it is not put in the box.
+            StarterCard(title: "What should we start with?", items: StarterLogic.asks(name: buddy.name, job: buddy.job, isHelper: isHelper)) { ask in
+                store.send(thread: threadKey, from: buddy.id, text: ask, pick: AgentPrefs.shared.resolved(thread: threadKey))
+            }
         }
         .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity).padding(.top, 36).padding(.horizontal, 20)
     }

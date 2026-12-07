@@ -206,6 +206,16 @@ struct CampSidebar: View {
     }
 
     @ViewBuilder private var buddies: some View {
+        Button { withAnimation(Tok.open) { nav.newBuddy = true } } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "plus").font(.system(size: 13, weight: .medium)).foregroundStyle(Tok.ink2).frame(width: 32, height: 32)
+                    .background(Circle().strokeBorder(Tok.ink3.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+                Text("New buddy").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel("New buddy")
         ForEach(buddyGroups) { g in
             VStack(alignment: .leading, spacing: 1) {
                 label(g.title, count: g.members.count)

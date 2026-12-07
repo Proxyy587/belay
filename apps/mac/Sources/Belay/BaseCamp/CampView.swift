@@ -45,6 +45,9 @@ final class CampNav: ObservableObject {
     @Published var pullsFilter = PullsFilter.mine
     /// The Connect apps sheet is showing.
     @Published var connectApps = false
+    /// The New buddy sheet is showing; `buddySnapshot` is who existed when Create was pressed, so the new buddy can be opened.
+    @Published var newBuddy = false
+    var buddySnapshot: Set<String>?
 
     func open(_ t: CampTarget) {
         if !t.isPlace, !tabs.contains(t) { tabs.append(t) }
@@ -113,6 +116,9 @@ struct CampView: View {
         .overlay { PaletteView(model: palette) }
         .overlay { CallOverlay() }
         .overlay {
+            if nav.newBuddy { NewBuddySheet(nav: nav).transition(.opacity) }
+        }
+        .overlay {
             if nav.connectApps { ConnectAppsSheet(nav: nav).transition(.opacity) }
         }
         .overlay {
@@ -148,7 +154,10 @@ struct CampView: View {
     var body: some View {
         windowView
         .onChange(of: nav.current) { _, t in settingsVisible(t == .settings); if t == .pulls { section = .pulls } else if t == .issues { section = .issues } else if t == .automations { section = .automations } else if t == .library { section = .library } }
-        .onChange(of: store.buddies.map(\.id)) { _, _ in prune() }
+        .onChange(of: store.buddies.map(\.id)) { _, ids in
+            if let snap = nav.buddySnapshot, let new = ids.first(where: { !snap.contains($0) }) { nav.buddySnapshot = nil; section = .buddies; withAnimation(Tok.open) { nav.open(.buddy(new)) } }
+            prune()
+        }
         .onChange(of: work.workspaces.map(\.id)) { _, _ in prune() }
 
         .onAppear { if nav.current == .pulls { section = .pulls } }
@@ -159,6 +168,7 @@ struct CampView: View {
                 let text = i + 1 < CommandLine.arguments.count && !CommandLine.arguments[i + 1].hasPrefix("--") ? CommandLine.arguments[i + 1] : ""
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { palette.open(); palette.query = text }
             }
+            if CommandLine.arguments.contains("--new-buddy") { section = .buddies; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { nav.newBuddy = true } }
             if CommandLine.arguments.contains("--connect-apps") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { nav.connectApps = true } }
             // `--demo-menu`: open a sample menu so the component can be looked at without clicking.
             if CommandLine.arguments.contains("--demo-menu") {
