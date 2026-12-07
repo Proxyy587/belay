@@ -54,5 +54,8 @@ check(dg?.topTool?.name == "Run" && dg?.topTool?.ms == 8_000, "digest finds the 
 check(RunsLogic.digestLine(dg!) == "2 runs this week · 1 had a problem · 15 s of work · most time in Run (8.0 s)", "digest sentence")
 check(RunsLogic.digest([a], now: RunsLogic.date("2026-12-20T00:00:00.000Z")!) == nil, "old runs make no digest")
 
+check(RunsLogic.costShort("Estimated cost: $0.0073 (whole session)") == "session $0.0073", "a whole-session line is cut down for a row")
+check(RunsLogic.costShort("$0.0003 (estimated)") == "$0.0003 (estimated)", "a run's own estimate stays")
+
 print(failed == 0 ? "runs self-test: PASS" : "runs self-test: \(failed) FAILED")
 exit(failed == 0 ? 0 : 1)

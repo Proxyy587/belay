@@ -56,8 +56,15 @@ enum RunsLogic {
     static func summary(_ r: RunDTO, now: Date = Date()) -> String {
         var parts = [r.steps.count == 1 ? "1 step" : "\(r.steps.count) steps"]
         if let t = totalMs(r, now: now) { parts.append(duration(t)) }
-        if let c = r.cost, !c.isEmpty { parts.append(c) }
+        if let c = r.cost, !c.isEmpty { parts.append(costShort(c)) }
         return parts.joined(separator: " · ")
+    }
+
+    /// A cost line for a list row: a run's own estimate as it is, the CLI's whole-session line cut down to "session $0.0073".
+    static func costShort(_ c: String) -> String {
+        guard c.hasSuffix("(whole session)") else { return c }
+        if let r = c.range(of: #"\$\s*[0-9]+(\.[0-9]+)?"#, options: .regularExpression) { return "session " + c[r].replacingOccurrences(of: " ", with: "") }
+        return "session total"
     }
 
     /// The first word of a step's label, which is the verb or tool it used ("Read", "Run", "Edit").
