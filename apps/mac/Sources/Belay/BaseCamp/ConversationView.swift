@@ -312,7 +312,7 @@ struct ConversationPanel: View {
     private func youRun(_ run: Run, _ current: UUID?) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
             ForEach(run.lines) { line in
-                YouBubble(line: line, found: current == line.id, marks: marks, thread: threadKey, tint: AppSettings.shared.messageColor == "buddy" ? BuddyArt.smooth(buddy.sprite).layers.first?.color : nil)
+                YouBubble(line: line, found: current == line.id, marks: marks, thread: threadKey, tint: AppSettings.shared.messageColor == "buddy" ? BuddyArt.smooth(buddy.sprite).layers.first?.color : nil) { store.drafts[threadKey] = ChatExport.quote(line.text) }
                     .id(line.id)
             }
         }
@@ -334,26 +334,25 @@ struct ConversationPanel: View {
             ForEach(Array(run.lines.enumerated()), id: \.element.id) { i, line in
                 let last = i == run.lines.count - 1
                 HoverReveal { pointing in
-                VStack(alignment: .leading, spacing: 6) {
-                    if ChatBubble.emojiOnly(line.text) {
-                        Text(line.text).font(.system(size: 40)).padding(.vertical, 2)
-                    } else if !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        MessageText(text: line.text)
-                            .padding(.horizontal, 14).padding(.vertical, 9)
-                            .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous).fill(Tok.ink.opacity(0.07)))
-                            .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)
-                                .strokeBorder(current == line.id ? Tok.warning : Tok.ink.opacity(0.05), lineWidth: current == line.id ? 2 : 1))
-                            .frame(maxWidth: 620, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .center, spacing: 6) {
+                            if ChatBubble.emojiOnly(line.text) {
+                                Text(line.text).font(.system(size: 40)).padding(.vertical, 2)
+                            } else if !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                MessageText(text: line.text)
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
+                                    .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous).fill(Tok.ink.opacity(0.07)))
+                                    .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)
+                                        .strokeBorder(current == line.id ? Tok.warning : Tok.ink.opacity(0.05), lineWidth: current == line.id ? 2 : 1))
+                                    .frame(maxWidth: 620, alignment: .leading)
+                            }
+                            MessageToolbar(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, retry: line.failed ? { retry(line) } : nil, visible: pointing) { store.drafts[threadKey] = ChatExport.quote(line.text) }
+                            Spacer(minLength: 0)
+                        }
+                        ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) }
+                        ReactionChips(thread: threadKey, text: line.text, marks: marks)
+                        if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain) }
                     }
-                    ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) }
-                    ReactionChips(thread: threadKey, text: line.text, marks: marks)
-                }
-                // The tools float under the message when you point at it, so they never push the next bubble away.
-                .overlay(alignment: .bottomLeading) {
-                    MessageActions(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, at: line.at,
-                                   retry: line.failed ? { retry(line) } : nil, visible: pointing) { store.drafts[threadKey] = ChatExport.quote(line.text) }
-                        .alignmentGuide(.bottom) { $0[.top] - 2 }
-                }
                 }
                 .padding(.bottom, last ? 0 : 2)
                 .id(line.id)
@@ -406,38 +405,78 @@ private struct StarterCard: View {
     }
 }
 
-/// Copy, under a message, shown on hover (chatcn's Message actions): the toolbar never takes room until you point at the message.
-private struct MessageActions: View {
+/// A message's tools, drawn the way a chat app does it: a small row BESIDE the bubble (on its inner side), 24 pt buttons, that fades in while the
+/// pointer is anywhere on the message's row, so you can always travel to it. Reply and copy are one press; the dots open a menu with the rest
+/// (read aloud, react, pin, retry). The row keeps its room when hidden, so nothing around it moves.
+private struct MessageToolbar: View {
     let text: String
     let key: String
     let thread: String
     @ObservedObject var marks: ChatMarks
-    var at: Date?
+    var mine = false
     var retry: (() -> Void)?
-    var visible = false
+    var visible: Bool
     var quote: () -> Void
-    @State private var hover = false
-    @State private var picking = false
+    @EnvironmentObject private var host: BCMenuHost
+    @ObservedObject private var speaker = Speaker.shared
+    @State private var dots: CGRect = .zero
+    @State private var copied = false
+    @State private var menuOpen = false
+
     var body: some View {
         HStack(spacing: 2) {
-            CopyButton(text: text, label: "Copy message")
-            BCIconButton(symbol: "arrowshape.turn.up.left", label: "Quote in reply", size: 24, action: quote)
-            SpeakButton(key: key, text: text)
-            BCIconButton(symbol: "face.smiling", label: "React", size: 24, active: picking) { withAnimation(Tok.hover) { picking.toggle() } }
-            BCIconButton(symbol: marks.isPinned(thread, text) ? "pin.slash" : "pin", label: marks.isPinned(thread, text) ? "Unpin" : "Pin to the top of this chat", size: 24) { withAnimation(Tok.hover) { marks.togglePin(thread, text) } }
-            if let retry { Button(action: retry) { Label("Retry", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain).padding(.leading, 6) }
-            if let at { Text(ChatDay.clock(at)).font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.leading, 6) }
-            if picking {
-                ForEach(ChatMarks.palette, id: \.self) { e in
-                    Button { marks.toggleReaction(thread, text, e); withAnimation(Tok.hover) { picking = false } } label: { Text(e).font(.system(size: 14)).frame(width: 24, height: 24) }
-                        .buttonStyle(.plain).accessibilityLabel("React with \(e)")
-                }
+            tool("arrowshape.turn.up.left", "Reply", quote)
+            tool(copied ? "checkmark" : "square.on.square", copied ? "Copied" : "Copy") {
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+                withAnimation(Tok.hover) { copied = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Tok.hover) { copied = false } }
+            }
+            tool("ellipsis", "More", active: menuOpen) { openMenu() }.bcAnchor($dots)
+        }
+        .opacity(visible || menuOpen ? 1 : 0)
+        .allowsHitTesting(visible || menuOpen)
+        .animation(.easeOut(duration: 0.18), value: visible)
+    }
+
+    private func tool(_ symbol: String, _ label: String, active: Bool = false, _ action: @escaping () -> Void) -> some View {
+        MessageToolButton(symbol: symbol, label: label, active: active, action: action)
+    }
+
+    private func openMenu() {
+        var items: [BCMenuItem] = []
+        if !mine { items.append(BCMenuItem(id: "speak", title: speaker.speaking == key ? "Stop reading" : "Read aloud", symbol: speaker.speaking == key ? "stop.fill" : "speaker.wave.2")) }
+        items.append(BCMenuItem(id: "pin", title: marks.isPinned(thread, text) ? "Unpin" : "Pin to the top", symbol: marks.isPinned(thread, text) ? "pin.slash" : "pin"))
+        if let retry { _ = retry; items.append(BCMenuItem(id: "retry", title: "Try again", symbol: "arrow.clockwise")) }
+        items.append(.line)
+        for e in ChatMarks.palette.prefix(4) { items.append(BCMenuItem(id: "react-\(e)", title: "React \(e)", symbol: "face.smiling")) }
+        menuOpen = true
+        host.show(anchor: dots, items: items, trailing: mine, minWidth: 180) { choice in
+            menuOpen = false
+            switch choice {
+            case "speak": Speaker.shared.toggle(key, text: text)
+            case "pin": marks.togglePin(thread, text)
+            case "retry": retry?()
+            default: if choice.hasPrefix("react-") { marks.toggleReaction(thread, text, String(choice.dropFirst(6))) }
             }
         }
-        .opacity(visible || hover || picking || retry != nil ? 1 : 0)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onHover { h in withAnimation(Tok.hover) { hover = h } }
+    }
+}
+
+/// One 24 pt tool: quiet grey, a 6% fill under the pointer, 8 pt corners.
+private struct MessageToolButton: View {
+    let symbol: String
+    let label: String
+    var active = false
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(hover || active ? Tok.ink : Tok.ink2)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover || active ? Tok.ink.opacity(0.07) : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { h in hover = h }.bcTip(label, edge: .bottom).accessibilityLabel(label)
     }
 }
 
@@ -461,37 +500,30 @@ private struct ReactionChips: View {
     }
 }
 
-/// Your message: a bubble whose corner points at you, with the time and the reaction tools when you hover.
+/// Your message: a bubble on the right whose corner points at you, with its tools on its left while the pointer is on the row.
 private struct YouBubble: View {
     let line: ChatLine
     let found: Bool
     @ObservedObject var marks: ChatMarks
     let thread: String
     var tint: Color? = nil
-    @State private var hover = false
+    var quote: () -> Void = {}
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
-                .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 5, topTrailingRadius: 18, style: .continuous).fill(tint.map { $0.opacity(0.32) } ?? BC.field))
-                .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 5, topTrailingRadius: 18, style: .continuous).strokeBorder(Tok.warning, lineWidth: found ? 2 : 0))
-                .frame(maxWidth: 520, alignment: .trailing)
-            ReactionChips(thread: thread, text: line.text, marks: marks)
-            HStack(spacing: 2) {
-                if let at = line.at { Text(ChatDay.clock(at)).font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.trailing, 4) }
-                CopyButton(text: line.text, label: "Copy message")
-                ForEach(ChatMarks.palette.prefix(3), id: \.self) { e in
-                    Button { marks.toggleReaction(thread, line.text, e) } label: { Text(e).font(.system(size: 13)).frame(width: 22, height: 22) }.buttonStyle(.plain).accessibilityLabel("React with \(e)")
+        HoverReveal { pointing in
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(alignment: .center, spacing: 6) {
+                    Spacer(minLength: 0)
+                    MessageToolbar(text: line.text, key: "\(line.id)", thread: thread, marks: marks, mine: true, retry: nil, visible: pointing, quote: quote)
+                    Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
+                        .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous).fill(tint.map { $0.opacity(0.32) } ?? BC.field))
+                        .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous).strokeBorder(Tok.warning, lineWidth: found ? 2 : 0))
+                        .frame(maxWidth: 520, alignment: .trailing)
                 }
-                BCIconButton(symbol: marks.isPinned(thread, line.text) ? "pin.slash" : "pin", label: marks.isPinned(thread, line.text) ? "Unpin" : "Pin to the top of this chat", size: 22) { marks.togglePin(thread, line.text) }
+                ReactionChips(thread: thread, text: line.text, marks: marks)
             }
-            .opacity(hover ? 1 : 0)
-            .frame(height: 0).fixedSize(horizontal: false, vertical: false)
-            .alignmentGuide(.bottom) { $0[.top] }
         }
-        .contentShape(Rectangle())
-        .onHover { h in withAnimation(Tok.hover) { hover = h } }
     }
 }
 
