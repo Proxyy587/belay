@@ -120,6 +120,30 @@ enum RunsLogic {
         return bits.isEmpty ? "The second run looks the same on these measures." : "The second run " + bits.joined(separator: ", ") + "."
     }
 
+    struct Digest: Equatable {
+        let runs: Int, failed: Int, totalMs: Int
+        /// The tool that took the most time across these runs, with its total.
+        let topTool: (name: String, ms: Int)?
+        static func == (a: Digest, b: Digest) -> Bool { a.runs == b.runs && a.failed == b.failed && a.totalMs == b.totalMs && a.topTool?.name == b.topTool?.name && a.topTool?.ms == b.topTool?.ms }
+    }
+
+    /// Where the last `days` days went: how many runs, how many had a problem, how long the agents worked and which tool took the longest.
+    static func digest(_ runs: [RunDTO], days: Int = 7, now: Date = Date()) -> Digest? {
+        let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
+        let recent = runs.filter { r in (date(r.startedAt) ?? .distantPast) >= cutoff && r.outcome != "running" }
+        guard !recent.isEmpty else { return nil }
+        var perTool: [String: Int] = [:]
+        for r in recent { for s in r.steps { perTool[toolName(s), default: 0] += s.ms ?? 0 } }
+        let top = perTool.filter { $0.value > 0 }.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }
+        return Digest(runs: recent.count, failed: recent.filter(problem).count, totalMs: recent.reduce(0) { $0 + (totalMs($1, now: now) ?? 0) }, topTool: top.map { (name: $0.key, ms: $0.value) })
+    }
+
+    static func digestLine(_ d: Digest) -> String {
+        var parts = ["\(d.runs) \(d.runs == 1 ? "run" : "runs") this week", d.failed == 0 ? "none had a problem" : "\(d.failed) had a problem", duration(d.totalMs) + " of work"]
+        if let t = d.topTool { parts.append("most time in \(t.name) (\(duration(t.ms)))") }
+        return parts.joined(separator: " · ")
+    }
+
     /// The run as text to copy or share: the prompt, then each step with its time.
     static func exportText(_ r: RunDTO, now: Date = Date()) -> String {
         var out = ["# \(r.prompt)", "", "\(outcomeText(r)) · \(summary(r, now: now))" + (r.model.map { " · \($0)" } ?? ""), ""]

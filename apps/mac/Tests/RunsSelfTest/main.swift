@@ -47,5 +47,12 @@ check(RunsLogic.filter([a, b], query: "nothing here", onlyProblems: false).isEmp
 
 check(RunsLogic.exportText(a).contains("2. Run tests [failed] at 2.0 s, took 6.0 s"), "export lists each step with its time")
 
+let dnow = RunsLogic.date("2026-12-07T12:00:00.000Z")!
+let dg = RunsLogic.digest([a, b, live], now: dnow)
+check(dg?.runs == 2 && dg?.failed == 1, "digest counts finished runs this week and those with a problem")
+check(dg?.topTool?.name == "Run" && dg?.topTool?.ms == 8_000, "digest finds the tool with the most time")
+check(RunsLogic.digestLine(dg!) == "2 runs this week · 1 had a problem · 15 s of work · most time in Run (8.0 s)", "digest sentence")
+check(RunsLogic.digest([a], now: RunsLogic.date("2026-12-20T00:00:00.000Z")!) == nil, "old runs make no digest")
+
 print(failed == 0 ? "runs self-test: PASS" : "runs self-test: \(failed) FAILED")
 exit(failed == 0 ? 0 : 1)

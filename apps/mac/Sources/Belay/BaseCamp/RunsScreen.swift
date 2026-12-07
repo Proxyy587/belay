@@ -87,6 +87,10 @@ struct RunsPane: View {
                 if confirmClear { libraryPill("Clear for good", symbol: "trash") { core.runsClear(); nav.run = nil; nav.compare = nil; confirmClear = false } }
                 else if !core.runs.isEmpty { BCIconButton(symbol: "trash", label: "Clear all runs", size: 26) { confirmClear = true } }
             }.padding(.horizontal, 10).padding(.vertical, 8)
+            if let d = RunsLogic.digest(core.runs) {
+                Text(RunsLogic.digestLine(d)).font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 6)
+            }
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(shown) { r in row(r) }
