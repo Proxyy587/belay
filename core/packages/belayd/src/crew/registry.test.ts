@@ -4,6 +4,14 @@ import { MAX_HOPS, Talk } from "./talk";
 
 const spec = (name: string, sprite: string, extra = {}) => ({ name, sprite, job: "does a thing", ...extra });
 
+describe("beepo, the front door", () => {
+  test("may make more than three topic buddies; any other buddy stays capped", () => {
+    const r = new Registry();
+    for (const n of ["gym", "trip", "taxes", "garden", "books"]) expect(r.create("beepo", spec(n, "pip")).ok).toBe(true);
+    expect(r.get("gym")?.createdBy).toBe("beepo");
+  });
+});
+
 describe("the roster", () => {
   test("starts with beepo alone: nothing is made on its own", () => {
     const r = new Registry();

@@ -2,7 +2,7 @@
 // makes one, and either way it is shown. Rules here are the whole policy, so the tests can pin them.
 import type { Autonomy, Buddy, BuddySpec, Tier } from "@belay/protocol";
 
-/** A buddy may make at most this many, and a buddy made by a buddy may not make any: no runaway spawning. */
+/** A buddy may make at most this many (beepo, the front door, has no cap: ADR 0027), and a buddy made by a buddy may not make any: no runaway spawning. */
 export const MAX_CHILDREN = 3;
 
 const TIERS: Tier[] = ["observe", "errands", "hands", "sandbox"];
@@ -34,7 +34,7 @@ export class Registry {
     if (by !== "you" && !maker) return { ok: false, why: `${by} is not on your crew` };
     if (maker) {
       if (maker.createdBy !== "you") return { ok: false, why: `${maker.name} was made by a buddy, so it can't make more` };
-      if (this.children(maker.id).length >= MAX_CHILDREN) return { ok: false, why: `${maker.name} has already made ${MAX_CHILDREN}` };
+      if (maker.id !== BEEPO.id && this.children(maker.id).length >= MAX_CHILDREN) return { ok: false, why: `${maker.name} has already made ${MAX_CHILDREN}` };
     }
     const id = slug(spec.name);
     if (id.length < 2) return { ok: false, why: "give the buddy a name" };

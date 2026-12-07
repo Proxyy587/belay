@@ -81,7 +81,7 @@ struct BuddyScreen: View {
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: b.id, crumb: (nil, b.name), changes: nil, showChanges: {},
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.buddy(b.id)) })
-                if panel && geo.size.width >= 760 {
+                if panel && geo.size.width - CGFloat(max(260, settings.campPanelWidth)) >= 560 {
                     BCResizeHandle(width: $settings.campPanelWidth, range: 260...max(260, min(560, Double(geo.size.width) - 420)), panelOnRight: true, reset: 332)
                     BCProfile(store: store, buddy: b) { withAnimation(Tok.open) { panel = false } }
                         .frame(width: CGFloat(min(max(260, min(560, Double(geo.size.width) - 420)), max(260, settings.campPanelWidth))))
@@ -158,7 +158,8 @@ struct ConversationPanel: View {
             thread
             Composer(store: store, buddy: buddy, threadKey: threadKey).padding(.horizontal, 20).padding(.bottom, 14).padding(.top, 6)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
         .animation(Tok.open, value: store.tasks.map(\.state))
         .animation(Tok.open, value: store.approvals[threadKey]?.id)
         .onAppear { store.loadHistory(threadKey) }
@@ -554,6 +555,7 @@ struct Composer: View {
                     .onKeyPress(.escape) { if resumeOpen { resumeOpen = false; return .handled }; return .ignored }
                     .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
                 HStack(spacing: 8) {
+                  ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) {
                     if isAgentThread && !task {
                         BCIconButton(symbol: "paperclip", label: "Attach files or pictures", size: 28) { extras.choose(threadKey) }
                         MicButton(thread: threadKey, draft: draft)
@@ -575,6 +577,8 @@ struct Composer: View {
                             store.useSession(threadKey, id: choice == "new" ? nil : choice)
                         }
                     }
+                  } }
+                  .frame(minWidth: 0).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     if !task, let c = core.contexts[threadKey] { ContextMeter(info: c) { if !running { compact() } } }
                     if !task { AgentPickerBar(thread: threadKey) }

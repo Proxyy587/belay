@@ -6,7 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Buddy and workspace chat no longer overflows its card: the side panel hides until the chat keeps 560 pt, and the composer's left controls scroll instead of widening the chat.
+
 ### Added
+- Topic buddies: ask beepo for something ongoing (a gym routine) and its agent can make a buddy named after the topic (`gym`), seeded with the context from the chat, after you say yes (`create_buddy`). beepo is no longer capped at three made buddies.
 - Custom approval allow-list (N-02): type one exact command in a thread's Activity tab and only that exact line skips the question. Kept per workspace, revocable.
 - Tool selection per buddy (N-04): Settings → Connectors → Tool selection. Allow list, exclude list (wins), `prefix*` selectors; only removes tools, stored 0600.
 - About me (N-03): Settings → About me, one shared notes list every buddy reads (400-token budget, own data, never permission). The name `about-me` is reserved.

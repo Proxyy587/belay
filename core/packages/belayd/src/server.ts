@@ -310,7 +310,20 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     ...vaultTools({ vault, browser }),
     ...skillTools({ skills, buddyOf: buddyOfThread }),
     ...toolkitTools({ web: new Web(), reports, reminders, wrote: () => push("reports.result", reportsNow()) }),
-    ...buddyTools({ notes, buddyOf: buddyOfThread, rooms, proposed: (proposal) => push("notes.proposal", { proposal }) }),
+    ...buddyTools({
+      notes, buddyOf: buddyOfThread, rooms, proposed: (proposal) => push("notes.proposal", { proposal }),
+      make: (by, name, job, context) => {
+        const taken = (n: string) => { const id = slug(n); return id.length < 2 || id.startsWith("ws-") || id === "about-me" || !!registry.get(id); };
+        // Characters cycle; a repeat only gets a new name (ADR 0027).
+        const sprite = SPRITES.filter((x) => x !== "beepo")[registry.buddies.length % (SPRITES.length - 1)]!;
+        const made = registry.create(by, { name: freeName(name, taken), sprite, job });
+        if (!made.ok) return made;
+        push("crew.created", { buddy: made.value, by });
+        push("crew.roster", roster());
+        for (const line of context) notes.add(made.value.id, "fact", line, true);
+        return { ok: true, name: made.value.name, id: made.value.id };
+      },
+    }),
     ...helperTools({ agents, workspaces, created: (workspace) => push("workspace.updated", { workspace }) }),
     ...terminalTools({ terminals, cwdOf, wake: (t, text) => agents.wake(t, text) }),
     ...browserTools({ browser }),
