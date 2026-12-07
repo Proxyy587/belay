@@ -100,7 +100,7 @@ struct RunsPane: View {
         let on = nav.run == r.id
         return Button { nav.run = r.id; nav.compare = nil; notice = nil } label: {
             HStack(alignment: .top, spacing: 8) {
-                RunDot(run: r).padding(.top, 4)
+                RunDotMark(run: r).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(r.prompt).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(2).multilineTextAlignment(.leading)
                     Text("\(RunsLogic.summary(r)) · \(IssueLogic.ago(r.startedAt.replacingOccurrences(of: #"\.\d+Z$"#, with: "Z", options: .regularExpression)))")
@@ -116,7 +116,7 @@ struct RunsPane: View {
 }
 
 /// A small status mark: a spinner while it works, green when it finished, red when it failed, amber when it was stopped.
-private struct RunDot: View {
+struct RunDotMark: View {
     let run: RunDTO
     var body: some View {
         if run.outcome == "running" {
@@ -129,7 +129,7 @@ private struct RunDot: View {
 
 // MARK: one run
 
-private struct RunDetail: View {
+struct RunDetail: View {
     let run: RunDTO
     let name: String
     let notice: String?
@@ -163,7 +163,7 @@ private struct RunDetail: View {
                 Text([RunsLogic.outcomeText(run), name, run.model, run.route.map { "picked by routing: \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(BC.text(12)).foregroundStyle(Tok.ink3)
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 8) {
                 if run.engine != nil && run.outcome != "running" {
                     libraryPill("Run again", symbol: "arrow.clockwise") { rerun(run.prompt) }
                     libraryPill("Change and run again", symbol: "pencil") { draft = run.prompt; editing.toggle() }
@@ -178,7 +178,7 @@ private struct RunDetail: View {
                 }
                 libraryPill("Copy", symbol: "doc.on.doc") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(RunsLogic.exportText(run), forType: .string) }
                 if confirmDelete { libraryPill("Delete for good", symbol: "trash") { delete() } } else { libraryPill("Delete", symbol: "trash") { confirmDelete = true } }
-            }
+            } }
         }
     }
 
@@ -315,5 +315,66 @@ private struct RunCompare: View {
             }
             if r.steps.isEmpty { Text("No steps.").font(BC.text(12)).foregroundStyle(Tok.ink3) }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+
+// MARK: in a workspace's side panel
+
+/// The runs of one chat, in the workspace side panel: a short list, and a run opens in place with its steps. The Library's Runs tab has
+/// everything across chats, with search and compare.
+struct ThreadRunsPane: View {
+    let thread: String
+    @ObservedObject private var core = CoreLink.shared
+    @State private var selected: String?
+    @State private var notice: String?
+    private let tick = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+
+    private var runs: [RunDTO] { core.runs.filter { $0.thread == thread } }
+
+    var body: some View {
+        Group {
+            if let r = runs.first(where: { $0.id == selected }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Button { selected = nil } label: {
+                        HStack(spacing: 4) { Image(systemName: "chevron.left").font(.system(size: 10, weight: .medium)); Text("All runs").font(BC.text(12)) }
+                            .foregroundStyle(Tok.ink2).padding(.horizontal, 16).padding(.vertical, 8)
+                    }.buttonStyle(.plain)
+                    RunDetail(run: r, name: "this chat", notice: notice,
+                              rerun: { text in
+                                  guard let e = r.engine else { return }
+                                  notice = "Started in this chat."
+                                  core.agentSend(workspace: thread, engine: e, text: text, model: r.model, mode: nil)
+                              },
+                              compareWith: { _ in }, others: [], delete: { core.runDelete(r.id); selected = nil })
+                        .id(r.id)
+                }
+            } else if runs.isEmpty {
+                VStack(spacing: 6) {
+                    Text("No runs yet.").font(BC.text(13)).foregroundStyle(Tok.ink2)
+                    Text("Each answer this buddy works on is recorded here, step by step.").font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(24)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        ForEach(runs) { r in
+                            Button { selected = r.id; notice = nil } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    RunDotMark(run: r).padding(.top, 4)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(r.prompt).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(2).multilineTextAlignment(.leading)
+                                        Text(RunsLogic.summary(r)).font(BC.text(11)).foregroundStyle(Tok.ink3).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                }.padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityLabel("\(r.prompt), \(RunsLogic.outcomeText(r)), \(RunsLogic.summary(r))")
+                        }
+                    }.padding(.horizontal, 6).padding(.vertical, 8)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear { core.runsLoad() }
+        .onReceive(tick) { _ in if runs.contains(where: { $0.outcome == "running" }) { core.runsLoad() } }
     }
 }

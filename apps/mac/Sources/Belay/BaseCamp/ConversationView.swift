@@ -13,7 +13,7 @@ struct WorkspaceScreen: View {
     @ObservedObject private var settings = AppSettings.shared
     @State private var panel = true
     #if DEBUG
-    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : CommandLine.arguments.contains("--browser") ? EnvTab.browser : EnvTab.overview   // screenshots
+    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--runs-tab") ? EnvTab.runs : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : CommandLine.arguments.contains("--browser") ? EnvTab.browser : EnvTab.overview   // screenshots
     #else
     @State private var tab = EnvTab.overview
     #endif
