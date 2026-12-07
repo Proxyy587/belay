@@ -15,7 +15,7 @@ import SwiftUI
         default: nil
         }
     }
-    var mood: BuddyMood { self == .paused ? .sleep : self == .done ? .happy : .idle }
+    var mood: BuddyMood { mood(detail: nil) }
 }
 
 /// The sprite with a state dot. Still at rest; working turns the eyes live green.
@@ -23,8 +23,7 @@ struct BuddyFace: View {
     let entry: BuddyEntry
     var size: CGFloat = 28
     var body: some View {
-        BuddyView(id: entry.sprite, style: .smooth, mood: entry.state.mood, size: size,
-                  eyeColor: entry.state == .working ? Tok.live : nil)
+        BuddyView(id: entry.sprite, style: .smooth, mood: entry.state.mood, size: size)
             .overlay(alignment: .topTrailing) {
                 if let dot = entry.state.dot { Circle().fill(dot).frame(width: 7, height: 7).offset(x: 2, y: -2) }
             }

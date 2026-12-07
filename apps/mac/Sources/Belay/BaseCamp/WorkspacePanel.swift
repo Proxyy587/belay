@@ -139,7 +139,7 @@ struct EnvironmentPanel: View {
             ForEach(children) { c in
                 Button { openBuddy(c.id) } label: {
                     HStack(spacing: 10) {
-                        BuddyView(id: c.sprite, mood: c.state == .paused ? .sleep : .idle, size: 22, eyeColor: c.state == .working ? Tok.live : nil).frame(width: 24, height: 24)
+                        BuddyView(id: c.sprite, mood: c.state.mood(detail: c.detail), size: 22).frame(width: 24, height: 24)
                         Text(c.name).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(1)
                         Spacer(minLength: 4)
                         Text(c.detail.map { bcSentence($0) } ?? c.state.label).font(BC.text(12)).foregroundStyle(c.state == .working ? Tok.live : Tok.ink3).lineLimit(1)

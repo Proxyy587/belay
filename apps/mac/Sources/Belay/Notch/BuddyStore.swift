@@ -248,6 +248,7 @@ final class BuddyStore: ObservableObject {
         guard !text.isEmpty, buddy(buddyID) != nil else { return }
         threads[key, default: []].append(ChatLine(from: nil, text: shown.isEmpty ? text : text + "\n\n" + shown.map { "📎 \($0)" }.joined(separator: "\n")))
         openLine[key] = nil
+        stopped.remove(key)
         guard !isDemo else { return }
         if let pick, pick.canChat, key.hasPrefix("ws-") || buddy(key) != nil {
             agentRunning.insert(key)
@@ -268,7 +269,15 @@ final class BuddyStore: ObservableObject {
     }
 
     /// Stop the agent in this conversation. A question it was waiting on is refused, never allowed.
-    func stopAgent(_ key: String) { CoreLink.shared.agentStop(workspace: key) }
+    /// Stop takes effect on screen at once: the box is free and the "working" row goes, even if the agent is slow to confirm the cancel.
+    /// Whatever it still streams until it confirms is ignored; the next send starts clean.
+    private var stopped = Set<String>()
+    func stopAgent(_ key: String) {
+        stopped.insert(key)
+        agentRunning.remove(key)
+        CoreLink.shared.agentStop(workspace: key)
+        if let i = openLine[key] { _ = i; openLine[key] = nil }
+    }
 
     func answer(_ key: String, option: String) {
         guard let a = approvals[key] else { return }
@@ -314,6 +323,11 @@ final class BuddyStore: ObservableObject {
 
     func agentEvent(_ key: String, _ e: AgentEventDTO) {
         // A helper started by another agent works without you sending anything: any sign of life marks it as working.
+        if stopped.contains(key) {
+            // After Stop, drop what the agent still streams; its own "done" ends the quiet.
+            if e.kind == "done" { stopped.remove(key) }
+            return
+        }
         if e.kind != "done" && e.kind != "approval.resolved" { agentRunning.insert(key) }
         switch e.kind {
         case "text":

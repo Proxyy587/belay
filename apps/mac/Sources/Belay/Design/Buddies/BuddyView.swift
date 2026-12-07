@@ -63,24 +63,36 @@ private struct SmoothBuddy: View {
                     ArtShape(path: layer.path, scale: k).fill(tint ?? layer.color)
                 }
             }
-            Group {
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !mood.animated || Tok.reduceMotion)) { tl in
+                let m = MoodMotion.at(tl.date.timeIntervalSinceReferenceDate, mood: mood)
                 let shape = mood.eyeShape
                 let anchor = UnitPoint(x: 0.5, y: art.eyeCenterY / art.size.height)
-                ArtShape(path: art.eyes, scale: k).fill(eyes)
-                    .scaleEffect(x: shape.sx, y: mood.eyesClosed ? 0.1 : shape.sy, anchor: anchor)
-                    .rotationEffect(.degrees(shape.tilt), anchor: anchor)
-                    .offset(y: shape.down * art.eyeWidth * k)
-                    .opacity(happy || mood.heartEyes ? 0 : 1)
-                // Love: a heart where each eye is.
                 let box = art.eyes.boundingRect
-                ForEach(0..<2, id: \.self) { i in
-                    let cx = (box.minX + box.width * (i == 0 ? 0.25 : 0.75)) * k, cy = box.midY * k
-                    Image(systemName: "heart.fill").resizable().scaledToFit().frame(width: art.eyeWidth * 1.9 * k)
-                        .foregroundStyle(Color(hex: "#ff6f9c")).position(x: cx, y: cy).opacity(mood.heartEyes ? 1 : 0)
+                ZStack {
+                    ArtShape(path: art.eyes, scale: k).fill(eyes)
+                        .scaleEffect(x: shape.sx * m.sx, y: mood.eyesClosed ? 0.1 : shape.sy * m.sy * m.blink, anchor: anchor)
+                        .rotationEffect(.degrees(shape.tilt), anchor: anchor)
+                        .offset(x: m.dx * art.eyeWidth * k, y: (shape.down + m.dy) * art.eyeWidth * k)
+                        .opacity(happy || mood.heartEyes ? 0 : 1)
+                    // Love: a heart where each eye is, beating.
+                    ForEach(0..<2, id: \.self) { i in
+                        let cx = (box.minX + box.width * (i == 0 ? 0.25 : 0.75)) * k, cy = box.midY * k
+                        Image(systemName: "heart.fill").resizable().scaledToFit().frame(width: art.eyeWidth * 1.9 * k)
+                            .scaleEffect(m.sx).foregroundStyle(Color(hex: "#ff6f9c")).position(x: cx, y: cy).opacity(mood.heartEyes ? 1 : 0)
+                    }
+                    // Brows: a short stroke above each eye, leaning with the mood.
+                    if let brow = mood.brow {
+                        ForEach(0..<2, id: \.self) { i in
+                            let cx = (box.minX + box.width * (i == 0 ? 0.2 : 0.8)) * k
+                            let cy = (box.minY - art.eyeWidth * brow.lift * 0.9) * k
+                            Capsule().fill(eyes).frame(width: art.eyeWidth * 2.1 * k, height: art.eyeWidth * 0.5 * k)
+                                .rotationEffect(.degrees(i == 0 ? brow.tilt : -brow.tilt)).position(x: cx, y: cy + m.dy * art.eyeWidth * k)
+                        }
+                    }
+                    ArtShape(path: art.happyEyes, scale: k)
+                        .stroke(eyes, style: StrokeStyle(lineWidth: art.eyeWidth * 0.78 * k, lineCap: .round))
+                        .opacity(happy ? 1 : 0)
                 }
-                ArtShape(path: art.happyEyes, scale: k)
-                    .stroke(eyes, style: StrokeStyle(lineWidth: art.eyeWidth * 0.78 * k, lineCap: .round))
-                    .opacity(happy ? 1 : 0)
             }
             .offset(x: mood.look * art.eyeWidth * 0.75 * k)
             .animation(Tok.blink, value: mood)

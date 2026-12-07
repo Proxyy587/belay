@@ -111,6 +111,7 @@ struct CampView: View {
     private var windowView: some View {
         frameView
         .overlay { PaletteView(model: palette) }
+        .overlay { CallOverlay() }
         .overlay {
             if nav.connectApps { ConnectAppsSheet(nav: nav).transition(.opacity) }
         }
@@ -354,17 +355,17 @@ struct CampRail: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            item(.workspaces, "square.stack.3d.up.fill", "Workspaces", badge: false)
+            item(.workspaces, "square.stack.3d.up", "Workspaces", badge: false)
             item(.buddies, "beepo", "Buddies", badge: false)
-            item(.rooms, "bubble.left.and.bubble.right.fill", "Rooms", badge: false)
-            item(.tasks, "list.bullet.rectangle.fill", "Tasks", badge: store.needsYouCount > 0)
-            item(.routines, "clock.fill", "Routines", badge: false)
-            item(.automations, "bolt.fill", "Automations", badge: false)
-            item(.issues, "tray.full.fill", "Issues", badge: false)
-            item(.pulls, "point.3.filled.connected.trianglepath.dotted", "Pull requests", badge: false)
-            item(.library, "books.vertical.fill", "Library", badge: false)
+            item(.rooms, "bubble.left.and.bubble.right", "Rooms", badge: false)
+            item(.tasks, "checklist", "Tasks", badge: store.needsYouCount > 0)
+            item(.routines, "clock.arrow.circlepath", "Routines", badge: false)
+            item(.automations, "bolt.horizontal", "Automations", badge: false)
+            item(.issues, "tray.full", "Issues", badge: false)
+            item(.pulls, "arrow.triangle.branch", "Pull requests", badge: false)
+            item(.library, "books.vertical", "Library", badge: false)
             Spacer(minLength: 0)
-            BCIconButton(symbol: "gearshape.fill", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
+            BCIconButton(symbol: "gearshape", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
         }
         .padding(.top, 4).padding(.bottom, Tok.s3)
         .frame(width: BC.railWidth)
@@ -377,8 +378,8 @@ struct CampRail: View {
         return Button { withAnimation(Tok.hover) { section = s; if let place { nav.open(place) } else if isPlace || nav.current == .settings || nav.current.isProject { nav.current = nav.tabs.last ?? .new } } } label: {
             Group {
                 if symbol == "beepo" {
-                    // Buddies: beepo drawn solid in the rail's ink, eyes cut out of it.
-                    BuddyView(id: .beepo, style: .smooth, size: 22, eyeColor: BC.frame, tint: on ? Tok.ink : Tok.ink2)
+                    // Buddies: beepo as a line drawing, like the other rail icons.
+                    BuddyOutline(id: .beepo, size: 22, color: on ? Tok.ink : Tok.ink2)
                 } else {
                     Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)
                 }

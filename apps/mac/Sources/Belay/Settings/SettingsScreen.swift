@@ -28,20 +28,20 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .general: "gearshape.fill"
-        case .aboutMe: "person.text.rectangle.fill"
-        case .basecamp: "square.stack.3d.up.fill"
+        case .general: "gearshape"
+        case .aboutMe: "person.text.rectangle"
+        case .basecamp: "square.stack.3d.up"
         case .notch: "capsule.tophalf.filled"
-        case .widgets: "square.grid.2x2.fill"
-        case .appearance: "paintbrush.fill"
-        case .agents: "terminal.fill"
-        case .models: "cpu.fill"
-        case .connectors: "puzzlepiece.extension.fill"
+        case .widgets: "square.grid.2x2"
+        case .appearance: "paintbrush"
+        case .agents: "terminal"
+        case .models: "cpu"
+        case .connectors: "puzzlepiece.extension"
         case .skills: "wand.and.stars"
-        case .data: "externaldrive.fill"
-        case .privacy: "hand.raised.fill"
+        case .data: "externaldrive"
+        case .privacy: "hand.raised"
         case .keyboard: "command"
-        case .about: "info.circle.fill"
+        case .about: "info.circle"
         }
     }
 }

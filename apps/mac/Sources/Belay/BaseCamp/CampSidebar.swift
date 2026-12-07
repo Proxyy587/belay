@@ -304,7 +304,7 @@ private struct WorkspaceRow: View {
         let st = work.status(workspace.id)
         return Button(action: action) {
             HStack(spacing: 8) {
-                BuddyView(id: b?.sprite ?? .beepo, mood: b?.state.mood(detail: b?.detail) ?? .idle, size: 18, eyeColor: b?.state == .working ? Tok.live : nil)
+                BuddyView(id: b?.sprite ?? .beepo, mood: b?.state.mood(detail: b?.detail) ?? .idle, size: 18)
                     .frame(width: 20, height: 20)
                 Text(workspace.title).font(BC.text(13)).foregroundStyle(selected ? Tok.ink : Tok.ink.opacity(0.82)).lineLimit(1).truncationMode(.tail)
                 if workspace.parent != nil {
@@ -346,8 +346,7 @@ private struct BuddyRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                BuddyView(id: entry.sprite, mood: entry.state.mood(detail: entry.detail), size: 30,
-                          eyeColor: entry.state == .working ? Tok.live : nil)
+                BuddyView(id: entry.sprite, mood: entry.state.mood(detail: entry.detail), size: 30)
                     .frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(1)

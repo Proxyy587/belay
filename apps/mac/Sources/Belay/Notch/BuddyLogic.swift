@@ -7,23 +7,6 @@ import Foundation
 enum BuddyRunState: String, Codable, CaseIterable, Sendable {
     case idle, working, waiting, done, error, paused
 
-    /// The face that goes with this state. A working buddy looks searching when its step reads or looks things up, thinking when it has not
-    /// said what it does yet, and plain working otherwise.
-    func mood(detail: String? = nil) -> BuddyMood {
-        switch self {
-        case .idle: return .idle
-        case .paused: return .sleep
-        case .done: return .happy
-        case .waiting: return .listening
-        case .error: return .sad
-        case .working:
-            let d = (detail ?? "").lowercased()
-            if d.isEmpty { return .thinking }
-            if ["search", "read", "look", "find", "fetch", "browse", "open"].contains(where: { d.contains($0) }) { return .searching }
-            return .working
-        }
-    }
-
     /// Lower sorts first: what needs you, then what is broken, then what is running.
     var urgency: Int {
         switch self {

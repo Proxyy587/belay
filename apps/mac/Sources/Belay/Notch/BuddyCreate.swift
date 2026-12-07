@@ -158,7 +158,7 @@ struct TaskRow: View {
             }
         }
         HStack(alignment: .top, spacing: Tok.s2) {
-            BuddyView(id: store.sprite(of: t.buddy), style: .smooth, mood: t.state == .done ? .happy : .idle, size: 22, eyeColor: t.state == .running ? Tok.live : nil).padding(.top, 2)
+            BuddyView(id: store.sprite(of: t.buddy), style: .smooth, mood: t.state == .done ? .happy : .idle, size: 22).padding(.top, 2)
             if compact {
                 VStack(alignment: .leading, spacing: Tok.s1) { text; TaskActions(store: store, task: t) }
             } else {

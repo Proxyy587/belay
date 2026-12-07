@@ -21,8 +21,7 @@ struct BCProfile: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: Tok.s4) {
-                BuddyView(id: buddy.sprite, mood: buddy.state == .paused ? .sleep : buddy.state == .done ? .happy : .idle, size: 84,
-                          eyeColor: buddy.state == .working ? Tok.live : nil)
+                BuddyView(id: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail), size: 84)
                     .padding(.top, 28)
                 VStack(spacing: 4) {
                     Text(buddy.name).font(BC.text(17, .semibold)).foregroundStyle(Tok.ink)

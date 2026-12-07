@@ -686,6 +686,7 @@ struct Composer: View {
     @State private var dropping = false
     @State private var sessionsFrame: CGRect = .zero
     @State private var plusFrame: CGRect = .zero
+    @State private var pickerOpen = false
     @FocusState private var focused: Bool
 
     private var isAgentThread: Bool { threadKey.hasPrefix("ws-") || store.buddy(threadKey) != nil }
@@ -702,6 +703,7 @@ struct Composer: View {
         let atts = extras.list(threadKey)
         let sessions = core.sessions[threadKey] ?? []
         VStack(alignment: .leading, spacing: 6) {
+            if pickerOpen && isAgentThread { AgentPickerBar(thread: threadKey).padding(.horizontal, 8).transition(.opacity) }
             VStack(alignment: .leading, spacing: 8) {
                 if !atts.isEmpty { AttachmentChips(items: atts) { extras.remove(threadKey, $0) } }
                 HStack(alignment: .bottom, spacing: 8) {
@@ -732,9 +734,15 @@ struct Composer: View {
                     }
                     .frame(minHeight: 32, alignment: .center)
                     if !task, let c = core.contexts[threadKey] { ContextMeter(info: c) { if !running { compact() } }.frame(height: 32) }
-                    if !task { AgentPickerBar(thread: threadKey).frame(height: 32) }
-                    if isAgentThread && !task { MicButton(thread: threadKey, draft: draft) }
-                    BCSendButton(size: 32, enabled: !empty, stop: running, label: task ? "Send task" : "Send") { if running { store.stopAgent(threadKey) } else { send(draft) } }
+                    if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }
+                    if empty && !running && !task && isAgentThread {
+                        // Nothing typed: the round button starts a call instead (hands-free talk, read aloud).
+                        Button { CallMode.shared.start(thread: threadKey, buddy: buddy) } label: {
+                            WaveGlyph(color: BC.frame).frame(width: 32, height: 32).background(Circle().fill(Tok.ink))
+                        }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
+                    } else {
+                        BCSendButton(size: 32, enabled: !empty, stop: running, label: task ? "Send task" : "Send") { if running { store.stopAgent(threadKey) } else { send(draft) } }
+                    }
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
@@ -788,9 +796,11 @@ struct Composer: View {
         items.append(BCMenuItem(id: "ask", title: "Ask", symbol: "bubble.left", detail: "a message", checked: !task))
         items.append(BCMenuItem(id: "task", title: "Task", symbol: "checklist", detail: "plans, then asks you", checked: task))
         if !task && isAgentThread && !sessions.isEmpty { items.append(.line); items += sessionItems(sessions) }
+        if isAgentThread { items.append(.line); items.append(BCMenuItem(id: "engine", title: "Agent and model", symbol: "cpu", checked: pickerOpen)) }
         host.show(anchor: plusFrame, items: items, minWidth: 240) { choice in
             switch choice {
             case "attach": extras.choose(threadKey)
+            case "engine": withAnimation(Tok.hover) { pickerOpen.toggle() }
             case "ask": task = false
             case "task": task = true
             default: store.useSession(threadKey, id: choice == "new" ? nil : choice)
@@ -850,5 +860,17 @@ struct Composer: View {
             extras.clear(threadKey)
         }
         draft.wrappedValue = ""
+    }
+}
+
+/// The voice button's picture: five bars, tallest in the middle, drawn to the pixel so it sits dead centre in its disc.
+struct WaveGlyph: View {
+    var color: Color
+    private let heights: [CGFloat] = [6, 11, 16, 11, 6]
+    var body: some View {
+        HStack(spacing: 2.5) {
+            ForEach(heights.indices, id: \.self) { i in Capsule().fill(color).frame(width: 2.5, height: heights[i]) }
+        }
+        .accessibilityHidden(true)
     }
 }
