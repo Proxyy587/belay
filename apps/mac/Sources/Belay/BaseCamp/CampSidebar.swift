@@ -146,6 +146,10 @@ struct CampSidebar: View {
                     Text("SESSIONS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
                     Text(runningSummary(working.count)).font(BC.text(11)).foregroundStyle(working.isEmpty ? Tok.ink3 : Tok.live)
                     Spacer(minLength: 0)
+                    if !working.isEmpty {
+                        Button { BuddyStore.shared.stopEverything() } label: { Text("Stop all").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(BC.field)) }
+                            .buttonStyle(.plain).bcTip("Stops every working buddy and refuses every waiting question").accessibilityLabel("Stop everything")
+                    }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 3)
                 ForEach(sessions) { row($0) }

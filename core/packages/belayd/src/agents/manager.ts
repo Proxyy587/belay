@@ -445,6 +445,17 @@ export class AgentManager {
     return true;
   }
 
+  /**
+   * Emergency stop. Every running turn is cancelled, every card Belay itself raised is refused (never allowed), and each thread's computer
+   * lease ends. Sessions stay, so a chat can carry on afterwards. Returns how many turns were running.
+   */
+  stopEverything(): number {
+    const running = [...this.sessions.entries()].filter(([, s]) => s.running).map(([ws]) => ws);
+    const threads = new Set([...running, ...[...this.brokered.values()].map((b) => b.thread)]);
+    for (const ws of threads) this.stop(ws);
+    return running.length;
+  }
+
   /** End a thread's session for good (its folder is about to go): cancels a running turn and closes the process. Resume ids are kept. */
   release(ws: string) {
     const s = this.sessions.get(ws);

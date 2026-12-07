@@ -442,6 +442,20 @@ describe("agent manager", () => {
     m.closeAll();
   });
 
+  test("emergency stop cancels every running turn and refuses waiting cards, and chats can carry on after", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => { out(init()); out({ type: "control_request", request_id: "r", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } } }); } });
+    const { m, pushed } = manager({ p });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" });
+    await until(() => pushed.some(([, e]) => e.kind === "approval"));
+    expect(m.stopEverything()).toBe(1);
+    expect(p.sent.some((x) => x.type === "control_request" && x.request.subtype === "interrupt")).toBe(true);
+    p.out(result({ subtype: "error_during_execution", is_error: true, result: "interrupted" }));
+    await until(() => pushed.some(([, e]) => e.kind === "done"));
+    expect(pushed.some(([, e]) => e.kind === "approval.resolved" && (e as any).allowed === true)).toBe(false);
+    expect(m.stopEverything()).toBe(0);
+    m.closeAll();
+  });
+
   test("stop and approve reach the right session, and unknown ones are refused", async () => {
     const p = claudeAgent({ onUser: (_m, out) => { out(init()); out({ type: "control_request", request_id: "r", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } } }); } });
     const { m, pushed } = manager({ p });

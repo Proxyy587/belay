@@ -292,6 +292,13 @@ final class BuddyStore: ObservableObject {
         if let i = openLine[key] { _ = i; openLine[key] = nil }
     }
 
+    /// Emergency stop: every working chat stops at once on screen, and the core cancels every turn, refuses waiting cards and ends computer leases.
+    func stopEverything() {
+        for key in agentRunning { stopped.insert(key); openLine[key] = nil }
+        agentRunning.removeAll()
+        CoreLink.shared.agentStopAll()
+    }
+
     func answer(_ key: String, option: String) {
         guard let a = approvals[key] else { return }
         CoreLink.shared.agentApprove(workspace: key, approval: a.id, option: option)

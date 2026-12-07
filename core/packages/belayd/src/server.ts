@@ -598,6 +598,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       }
       case "browser.view": return browserView(req.workspaceId, s, env.id);
       case "computer.revoke": computer.revoke(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
+      case "agent.stopAll": return push("agent.stopAll.result", { stopped: agents.stopEverything() });
       case "agent.stop": agents.stop(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.approve":
         if (!agents.approve(req.workspaceId, req.approvalId, req.optionId)) return push("agent.refused", { workspaceId: req.workspaceId, why: "that question is no longer waiting" });

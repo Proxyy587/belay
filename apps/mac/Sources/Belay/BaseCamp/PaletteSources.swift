@@ -26,6 +26,7 @@ enum PaletteSources {
             PaletteHandoff.shared.race = true
             go(nav, .new)
         }))
+        out.append(PaletteEntry(id: "act.stopall", title: "Stop everything", group: "Actions", keywords: ["emergency", "halt", "cancel", "kill", "all", "buddies"], symbol: "stop.circle", run: { BuddyStore.shared.stopEverything() }))
         out.append(PaletteEntry(id: "act.sidebar", title: "Show or hide the list", group: "Actions", keywords: ["sidebar", "toggle"], symbol: "sidebar.left", shortcut: "⌘\\", run: actions.toggleSidebar))
         if nav.tabs.contains(nav.current) {
             out.append(PaletteEntry(id: "act.close", title: "Close this tab", group: "Actions", symbol: "xmark", shortcut: "⌘⇧W", run: { withAnimation(Tok.hover) { nav.close(nav.current) } }))

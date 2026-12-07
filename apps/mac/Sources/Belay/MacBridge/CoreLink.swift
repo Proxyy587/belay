@@ -868,6 +868,7 @@ final class CoreLink: ObservableObject {
         if let thread { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
         else { request("computer.revoke"); macLeases = [] }
     }
+    func agentStopAll() { request("agent.stopAll") }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
 

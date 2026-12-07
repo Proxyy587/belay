@@ -104,6 +104,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.rule.add"), workspaceId: ThreadKey, command: z.string().min(1).max(500) }),
   z.object({ type: z.literal("agent.rule.remove"), workspaceId: ThreadKey, ruleId: z.string().max(20) }),
   z.object({ type: z.literal("agent.stop"), workspaceId: ThreadKey }),
+  /** Emergency stop: every turn that is running stops, every question Belay raised is refused (never allowed), computer leases end. */
+  z.object({ type: z.literal("agent.stopAll") }),
   z.object({ type: z.literal("agent.approve"), workspaceId: ThreadKey, approvalId: z.string().max(64), optionId: z.string().max(200) }),
   /** The saved conversation of a thread, so it is there after a restart. */
   z.object({ type: z.literal("agent.history"), workspaceId: ThreadKey }),
@@ -147,6 +149,7 @@ export const AgentRequest = z.discriminatedUnion("type", [
 export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.event"), workspaceId: z.string(), event: AgentEvent }),
   /** The request was not accepted, and why in words. */
+  z.object({ type: z.literal("agent.stopAll.result"), stopped: z.number().int().min(0) }),
   z.object({ type: z.literal("agent.refused"), workspaceId: z.string(), why: z.string().max(400) }),
   z.object({ type: z.literal("agent.commands.result"), workspaceId: z.string(), items: z.array(SlashCommand) }),
   z.object({ type: z.literal("agent.files.result"), workspaceId: z.string(), query: z.string(), items: z.array(z.object({ path: z.string().max(500), dir: z.boolean() })).max(60) }),
