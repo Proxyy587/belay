@@ -56,7 +56,7 @@ import { Skills, TEMPLATES } from "./skills/skills";
 import { Providers } from "./providers/providers";
 import { skillTools } from "./tools/skills";
 import { Reports } from "./reports/reports";
-import { RunLog } from "./runs/runs";
+import { RunLog, RUNS_SHOWN } from "./runs/runs";
 import { Router } from "./router/router";
 import { Reminders } from "./reminders/reminders";
 import { Web } from "./web/web";
@@ -278,7 +278,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const toolSocket = join(state, "tools.sock");
   const toolServer = new ToolServer(toolSocket, toolHost);
   toolServer.start();
-  const runs = new RunLog(join(state, "runs.json"), undefined, () => push("runs.result", { runs: runs.list().slice(0, 60) }));
+  const runs = new RunLog(join(state, "runs.json"), undefined, () => push("runs.result", { runs: runs.list().slice(0, RUNS_SHOWN) }));
   const router = new Router(join(state, "router.json"));
   const agents: AgentManager = new AgentManager({
     runs, router,
@@ -767,9 +767,9 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "router.get": return send(s, env.id, "router.result", { type: "router.result", policy: router.get() });
       case "router.set": router.set(req.policy); return push("router.result", { policy: router.get() });
       case "router.preview": return send(s, env.id, "router.preview.result", { type: "router.preview.result", text: req.text.slice(0, 200), preview: router.preview(req.text) });
-      case "runs.list": return send(s, env.id, "runs.result", { type: "runs.result", runs: runs.list(req.thread).slice(0, 300) });
-      case "runs.delete": runs.remove(req.id); return send(s, env.id, "runs.result", { type: "runs.result", runs: runs.list().slice(0, 300) });
-      case "runs.clear": runs.clear(req.thread); return send(s, env.id, "runs.result", { type: "runs.result", runs: runs.list().slice(0, 300) });
+      case "runs.list": return send(s, env.id, "runs.result", { type: "runs.result", runs: runs.list(req.thread).slice(0, RUNS_SHOWN) });
+      case "runs.delete": runs.remove(req.id); return send(s, env.id, "runs.result", { type: "runs.result", runs: runs.list().slice(0, RUNS_SHOWN) });
+      case "runs.clear": runs.clear(req.thread); return send(s, env.id, "runs.result", { type: "runs.result", runs: runs.list().slice(0, RUNS_SHOWN) });
       case "reports.list": return send(s, env.id, "reports.result", { type: "reports.result", ...reportsNow() });
       case "reports.read": { const r = reports.read(req.name); return r.ok ? send(s, env.id, "reports.read.result", { type: "reports.read.result", name: req.name, ...r.value }) : send(s, env.id, "reports.refused", { type: "reports.refused", why: r.why }); }
       case "reports.delete": reports.remove(req.name); return push("reports.result", reportsNow());

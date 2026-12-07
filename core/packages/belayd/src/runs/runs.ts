@@ -7,6 +7,8 @@ import { randomBytes } from "node:crypto";
 import type { AgentEvent, Run, RunStep } from "@belay/protocol";
 
 export const MAX_RUNS = 300;
+/** How many of the newest runs go to the screen at once (each can carry many steps). */
+export const RUNS_SHOWN = 100;
 const MAX_STEPS = 200;
 
 export class RunLog {
