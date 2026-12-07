@@ -106,10 +106,10 @@ private struct Run: Identifiable {
     var lines: [ChatLine]
 }
 
-private func runs(_ lines: [ChatLine]) -> [Run] {
+private func runs(_ lines: [ChatLine], breaks: Set<UUID> = []) -> [Run] {
     var out: [Run] = []
     for l in lines {
-        if let last = out.last, last.from == l.from { out[out.count - 1].lines.append(l) }
+        if let last = out.last, last.from == l.from, !breaks.contains(l.id) { out[out.count - 1].lines.append(l) }
         else { out.append(Run(id: l.id, from: l.from, lines: [l])) }
     }
     return out
@@ -155,6 +155,7 @@ struct ConversationPanel: View {
         VStack(spacing: 0) {
             header
             if finding { findBar }
+            if let pin = marks.pinned(threadKey) { pinBanner(pin) }
             thread
             Composer(store: store, buddy: buddy, threadKey: threadKey).padding(.horizontal, 20).padding(.bottom, 14).padding(.top, 6)
         }
@@ -162,7 +163,8 @@ struct ConversationPanel: View {
         .clipped()
         .animation(Tok.open, value: store.tasks.map(\.state))
         .animation(Tok.open, value: store.approvals[threadKey]?.id)
-        .onAppear { store.loadHistory(threadKey) }
+        .onAppear { store.loadHistory(threadKey); seen = ChatSeen.counts[threadKey] }
+        .onDisappear { ChatSeen.counts[threadKey] = store.thread(threadKey).count }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Conversation: \(crumb.title)")
     }
@@ -197,6 +199,22 @@ struct ConversationPanel: View {
         .padding(.leading, 16).padding(.trailing, 10).frame(height: 44)
     }
 
+    /// The pinned message, kept above the chat. Click to jump to it, the pin to let it go.
+    private func pinBanner(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Tok.warning)
+            Text(text.replacingOccurrences(of: "\n", with: " ")).font(BC.text(13)).foregroundStyle(Tok.ink2).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 4)
+            BCIconButton(symbol: "xmark", label: "Unpin", size: 22) { withAnimation(Tok.hover) { marks.togglePin(threadKey, text) } }
+        }
+        .padding(.horizontal, 12).frame(height: 32)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
+        .contentShape(Rectangle())
+        .onTapGesture { if let l = store.thread(threadKey).last(where: { $0.text == text }) { scrollTarget = l.id } }
+        .padding(.horizontal, 20).padding(.bottom, 4)
+        .accessibilityLabel("Pinned message: \(text)")
+    }
+
     private var findBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
@@ -225,6 +243,9 @@ struct ConversationPanel: View {
         scrollTarget = matches[hit].id
     }
     @State private var scrollTarget: UUID?
+    @ObservedObject private var marks = ChatMarks.shared
+    /// How many lines this chat had when you last looked, for the New messages divider.
+    @State private var seen: Int?
 
     /// The whole chat as Markdown, saved where you choose. Nothing leaves the Mac.
     private func exportChat() {
@@ -238,11 +259,19 @@ struct ConversationPanel: View {
     private var thread: some View {
         let lines = store.thread(threadKey)
         let current: UUID? = finding && !matches.isEmpty ? matches[min(hit, matches.count - 1)].id : nil
+        let heads = ChatDay.headings(lines.map { ($0.id, $0.at) })
+        let divider = ChatUnread.dividerIndex(seen: seen, count: lines.count).map { lines[$0].id }
         return ScrollViewReader { proxy in ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 18) {
                 if lines.isEmpty && waiting == nil { emptyState }
-                ForEach(runs(lines)) { run in
-                    Group { if run.from == nil { youRun(run, current) } else { buddyRun(run, current) } }
+                ForEach(runs(lines, breaks: heads.union(divider.map { [$0] } ?? []))) { run in
+                    VStack(spacing: 14) {
+                        if let first = run.lines.first {
+                            if heads.contains(first.id), let at = first.at { DayHeading(label: ChatDay.label(at)) }
+                            if first.id == divider { NewMessagesDivider() }
+                        }
+                        if run.from == nil { youRun(run, current) } else { buddyRun(run, current) }
+                    }
                         .transition(Tok.reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
                 }
                 if !children.isEmpty { LineageRow(children: children) }
@@ -266,15 +295,18 @@ struct ConversationPanel: View {
         } // ScrollViewReader
     }
 
+    /// Send the message again that this failure answered.
+    private func retry(_ line: ChatLine) {
+        let all = store.thread(threadKey)
+        guard let i = all.firstIndex(where: { $0.id == line.id }),
+              let text = ChatRetry.resend(all.map { (mine: $0.from == nil, text: $0.text) }, failedAt: i) else { return }
+        store.send(thread: threadKey, from: buddy.id, text: text, pick: AgentPrefs.shared.resolved(thread: threadKey))
+    }
+
     private func youRun(_ run: Run, _ current: UUID?) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .trailing, spacing: 4) {
             ForEach(run.lines) { line in
-                Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
-                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BC.field))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tok.warning, lineWidth: current == line.id ? 2 : 0))
-                    .frame(maxWidth: 540, alignment: .trailing)
+                YouBubble(line: line, found: current == line.id, marks: marks, thread: threadKey)
                     .id(line.id)
             }
         }
@@ -293,7 +325,9 @@ struct ConversationPanel: View {
                         .padding(current == line.id ? 6 : 0)
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Tok.warning, lineWidth: current == line.id ? 2 : 0))
                     ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail) }
-                    MessageActions(text: line.text, key: "\(line.id)") { store.drafts[threadKey] = ChatExport.quote(line.text) }
+                    ReactionChips(thread: threadKey, text: line.text, marks: marks)
+                    MessageActions(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, at: line.at,
+                                   retry: line.failed ? { retry(line) } : nil) { store.drafts[threadKey] = ChatExport.quote(line.text) }
                 }
                 .id(line.id)
             }
@@ -317,14 +351,105 @@ struct ConversationPanel: View {
 private struct MessageActions: View {
     let text: String
     let key: String
+    let thread: String
+    @ObservedObject var marks: ChatMarks
+    var at: Date?
+    var retry: (() -> Void)?
     var quote: () -> Void
     @State private var hover = false
+    @State private var picking = false
     var body: some View {
-        HStack(spacing: 2) { CopyButton(text: text, label: "Copy message"); BCIconButton(symbol: "arrowshape.turn.up.left", label: "Quote in reply", size: 24, action: quote); SpeakButton(key: key, text: text) }
+        HStack(spacing: 2) {
+            CopyButton(text: text, label: "Copy message")
+            BCIconButton(symbol: "arrowshape.turn.up.left", label: "Quote in reply", size: 24, action: quote)
+            SpeakButton(key: key, text: text)
+            BCIconButton(symbol: "face.smiling", label: "React", size: 24, active: picking) { withAnimation(Tok.hover) { picking.toggle() } }
+            BCIconButton(symbol: marks.isPinned(thread, text) ? "pin.slash" : "pin", label: marks.isPinned(thread, text) ? "Unpin" : "Pin to the top of this chat", size: 24) { withAnimation(Tok.hover) { marks.togglePin(thread, text) } }
+            if let retry { Button(action: retry) { Label("Retry", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain).padding(.leading, 6) }
+            if let at { Text(ChatDay.clock(at)).font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.leading, 6) }
+            if picking {
+                ForEach(ChatMarks.palette, id: \.self) { e in
+                    Button { marks.toggleReaction(thread, text, e); withAnimation(Tok.hover) { picking = false } } label: { Text(e).font(.system(size: 14)).frame(width: 24, height: 24) }
+                        .buttonStyle(.plain).accessibilityLabel("React with \(e)")
+                }
+            }
+        }
+        .opacity(hover || picking || retry != nil ? 1 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onHover { h in withAnimation(Tok.hover) { hover = h } }
+    }
+}
+
+/// The reactions on a message, as small chips you can click to take back.
+private struct ReactionChips: View {
+    let thread: String
+    let text: String
+    @ObservedObject var marks: ChatMarks
+    var body: some View {
+        let list = marks.reacted(thread, text)
+        if !list.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(list, id: \.self) { e in
+                    Button { withAnimation(Tok.hover) { marks.toggleReaction(thread, text, e) } } label: {
+                        Text(e).font(.system(size: 13)).padding(.horizontal, 7).frame(height: 24)
+                            .background(Capsule().fill(BC.hover)).overlay(Capsule().strokeBorder(BC.line, lineWidth: 1))
+                    }.buttonStyle(.plain).accessibilityLabel("Reaction \(e), click to remove")
+                }
+            }
+        }
+    }
+}
+
+/// Your message: a bubble whose corner points at you, with the time and the reaction tools when you hover.
+private struct YouBubble: View {
+    let line: ChatLine
+    let found: Bool
+    @ObservedObject var marks: ChatMarks
+    let thread: String
+    @State private var hover = false
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
+                .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 5, topTrailingRadius: 18, style: .continuous).fill(BC.field))
+                .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 5, topTrailingRadius: 18, style: .continuous).strokeBorder(Tok.warning, lineWidth: found ? 2 : 0))
+                .frame(maxWidth: 520, alignment: .trailing)
+            ReactionChips(thread: thread, text: line.text, marks: marks)
+            HStack(spacing: 2) {
+                if let at = line.at { Text(ChatDay.clock(at)).font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.trailing, 4) }
+                CopyButton(text: line.text, label: "Copy message")
+                ForEach(ChatMarks.palette.prefix(3), id: \.self) { e in
+                    Button { marks.toggleReaction(thread, line.text, e) } label: { Text(e).font(.system(size: 13)).frame(width: 22, height: 22) }.buttonStyle(.plain).accessibilityLabel("React with \(e)")
+                }
+                BCIconButton(symbol: marks.isPinned(thread, line.text) ? "pin.slash" : "pin", label: marks.isPinned(thread, line.text) ? "Unpin" : "Pin to the top of this chat", size: 22) { marks.togglePin(thread, line.text) }
+            }
             .opacity(hover ? 1 : 0)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onHover { h in withAnimation(Tok.hover) { hover = h } }
+        }
+        .contentShape(Rectangle())
+        .onHover { h in withAnimation(Tok.hover) { hover = h } }
+    }
+}
+
+private struct DayHeading: View {
+    let label: String
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(BC.line).frame(height: 1)
+            Text(label).font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
+            Rectangle().fill(BC.line).frame(height: 1)
+        }.accessibilityElement(children: .combine).accessibilityLabel(label)
+    }
+}
+
+private struct NewMessagesDivider: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Tok.warning.opacity(0.5)).frame(height: 1)
+            Text("New messages").font(BC.text(12, .medium)).foregroundStyle(Tok.warning)
+            Rectangle().fill(Tok.warning.opacity(0.5)).frame(height: 1)
+        }.accessibilityElement(children: .combine).accessibilityLabel("New messages")
     }
 }
 

@@ -44,6 +44,10 @@ struct ChatLine: Identifiable, Equatable {
     var from: String?
     var text: String
     var steps: [ChatStep] = []
+    /// When it was said; nil for history restored from disk, which carries no time.
+    var at: Date? = Date()
+    /// A line that says the agent could not finish: it offers a retry.
+    var failed = false
 }
 
 struct TaskStepEntry: Identifiable, Equatable {
@@ -304,7 +308,7 @@ final class BuddyStore: ObservableObject {
         guard threads[key]?.isEmpty ?? true, !lines.isEmpty else { return }
         let who = owner(of: key)
         threads[key] = lines.map { l in
-            ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status, detail: $0.detail) })
+            ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status, detail: $0.detail) }, at: nil)
         }
     }
 
@@ -348,7 +352,7 @@ final class BuddyStore: ObservableObject {
             syncApprovals(key)
             openLine[key] = nil
             if e.reason == "error" {
-                threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I couldn't finish. " + (e.message ?? "The agent stopped.")))
+                threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I couldn't finish. " + (e.message ?? "The agent stopped."), failed: true))
             }
         case "plan":
             // The agent's plan is one row that updates in place; opening it lists every step.
@@ -444,11 +448,13 @@ final class BuddyStore: ObservableObject {
         selected = "beepo"
         threads = [
             "beepo": [
-                ChatLine(from: nil, text: "willo, find the Bun docs for Unix sockets"),
-                ChatLine(from: "beepo", text: "Handing that to willo."),
+                ChatLine(from: nil, text: "willo, find the Bun docs for Unix sockets", at: Date().addingTimeInterval(-86_400 - 600)),
+                ChatLine(from: "beepo", text: "Handing that to willo.", at: Date().addingTimeInterval(-86_400 - 590)),
                 ChatLine(from: "willo", text: "Bun.listen takes a unix path. The docs list `unix` next to `hostname`.", steps: [ChatStep(label: "searched the web · 2 s"), ChatStep(label: "read bun.sh/docs · 1 s")]),
                 ChatLine(from: nil, text: "pip, open the PR in Safari when sprout is done"),
                 ChatLine(from: "beepo", text: "pip is waiting on sprout. It will ask before it opens the PR."),
+                ChatLine(from: nil, text: "make a gym routine for me, I train three days a week"),
+                ChatLine(from: "beepo", text: "I couldn't finish. The agent stopped.", failed: true),
             ],
             "ws-theme": [
                 ChatLine(from: nil, text: "Move the theme controls into their own tab, and keep the live preview working."),

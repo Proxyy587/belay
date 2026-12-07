@@ -89,7 +89,7 @@ Nothing here is built, and none of it can be without servers and accounts the ow
 | N-13 browser pane | **Not built** (agents already drive a browser; no pane yet, B-059) |
 | N-14 computer use | **Partial** (lease and tools exist; spike B-026 open) |
 | N-15 call mode | **Not built** (mic input and read-aloud exist) |
-| N-16 chat polish | Part: find, export, quote reply. Not yet: pinned banner, reactions, day separators, new-messages divider, failed-send retry |
+| N-16 chat polish | Built: find, export, quote reply, pinned banner, reactions, day headings, New messages divider (this run only), Retry on failure. Day headings skip history restored from disk (it carries no time); reactions and pins are tied to the chat plus a fingerprint of the text |
 | N-18 notifications | Built |
 | N-19 onboarding | Built |
 | N-23 phone and relay | **Not built** (needs B-024 spike and owner accounts B-030) |

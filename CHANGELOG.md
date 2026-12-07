@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Buddy and workspace chat no longer overflows its card: the side panel hides until the chat keeps 560 pt, and the composer's left controls scroll instead of widening the chat.
 
 ### Added
+- Chat polish (N-16): day headings (Today, Yesterday, weekday), a pinned message banner you can jump to, emoji reactions, a New messages divider, Retry on a failed reply, message times on hover, and a redone message bubble. Self-test: `apps/mac/scripts/chatpolish-selftest.sh`. `apps/mac/scripts/shot.sh` screenshots the running app.
 - Topic buddies: ask beepo for something ongoing (a gym routine) and its agent can make a buddy named after the topic (`gym`), seeded with the context from the chat, after you say yes (`create_buddy`). beepo is no longer capped at three made buddies.
 - Custom approval allow-list (N-02): type one exact command in a thread's Activity tab and only that exact line skips the question. Kept per workspace, revocable.
 - Tool selection per buddy (N-04): Settings → Connectors → Tool selection. Allow list, exclude list (wins), `prefix*` selectors; only removes tools, stored 0600.
