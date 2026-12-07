@@ -51,7 +51,7 @@ final class CallMode: ObservableObject {
         if case .failed(let why) = Dictation.shared.state { problem = why; end(); problem = why; return }
         let store = BuddyStore.shared
         let lines = store.thread(s.thread).map { (fromBuddy: $0.from != nil, text: $0.text) }
-        switch CallLogic.step(phase: phase, heard: heard, lastChange: lastChange, now: Date(), listening: Dictation.shared.listening,
+        switch CallLogic.step(phase: phase, heard: heard, lastChange: lastChange, now: Date(), quiet: AppSettings.shared.callPause, listening: Dictation.shared.listening,
                               agentBusy: store.agentRunning.contains(s.thread), speaking: Speaker.shared.speaking != nil,
                               lines: lines, known: known, since: since) {
         case .wait: break

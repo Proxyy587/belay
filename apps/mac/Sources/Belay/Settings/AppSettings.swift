@@ -42,6 +42,12 @@ final class AppSettings: ObservableObject {
     @Published var agentLimit: Int { didSet { save(agentLimit, "agentLimit"); CoreLink.shared.setAgentLimit(agentLimit) } }
     /// The voice used to read a reply aloud (an installed system voice id), or nil for the system default.
     @Published var speechVoice: String? { didSet { if let v = speechVoice { save(v, "speechVoice") } else { d.removeObject(forKey: "speechVoice") } } }
+    /// How fast replies are read aloud (AVSpeechUtterance rate, 0.3 slow to 0.65 quick; the system's default is 0.5).
+    @Published var speechRate: Double { didSet { save(speechRate, "speechRate") } }
+    /// Read every finished reply aloud without pressing the speaker button (not while a call is running: the call reads its own).
+    @Published var readRepliesAloud: Bool { didSet { save(readRepliesAloud, "readRepliesAloud") } }
+    /// In a call: how long you pause before your words are sent, in seconds.
+    @Published var callPause: Double { didSet { save(callPause, "callPause") } }
     /// Open Base camp when Belay starts (not when it starts at login).
     @Published var openCampAtLaunch: Bool { didSet { save(openCampAtLaunch, "openCampAtLaunch") } }
 
@@ -223,6 +229,9 @@ final class AppSettings: ObservableObject {
         alertSound = d.string(forKey: "alertSound") ?? "Glass"
         openCampAtLaunch = d.object(forKey: "openCampAtLaunch") as? Bool ?? true
         speechVoice = d.string(forKey: "speechVoice")
+        speechRate = min(0.65, max(0.3, d.object(forKey: "speechRate") as? Double ?? 0.5))
+        readRepliesAloud = d.object(forKey: "readRepliesAloud") as? Bool ?? false
+        callPause = min(3, max(0.8, d.object(forKey: "callPause") as? Double ?? 1.6))
         agentLimit = min(16, max(1, d.object(forKey: "agentLimit") as? Int ?? 6))
         // Instant by default; an older "hoverDelay" preference carries over as the open delay.
         openDelay = d.object(forKey: "openDelay") as? Double ?? d.object(forKey: "hoverDelay") as? Double ?? 0

@@ -15,7 +15,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let words = SpeechLogic.spoken(text)
         guard !words.isEmpty else { return }
         let u = AVSpeechUtterance(string: words)
-        u.rate = AVSpeechUtteranceDefaultSpeechRate
+        u.rate = Float(AppSettings.shared.speechRate)
         if let id = AppSettings.shared.speechVoice, let v = AVSpeechSynthesisVoice(identifier: id) { u.voice = v }
         speaking = key
         synth.speak(u)

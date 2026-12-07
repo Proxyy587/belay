@@ -360,7 +360,10 @@ final class BuddyStore: ObservableObject {
             queue[key]?.removeAll { $0.id == e.id }
             syncApprovals(key)
         case "done":
-            if agentRunning.contains(key) { AttentionNotifier.shared.finished(thread: key) }
+            if agentRunning.contains(key) {
+                AttentionNotifier.shared.finished(thread: key)
+                if AppSettings.shared.readRepliesAloud, CallMode.shared.session == nil, let last = threads[key]?.last(where: { $0.from != nil }) { Speaker.shared.toggle("auto-\(key)", text: last.text) }
+            }
             agentRunning.remove(key)
             queue[key] = nil
             syncApprovals(key)

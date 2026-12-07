@@ -160,11 +160,12 @@ struct SToggle: View {
 struct SSlider: View {
     let title: String
     var detail: String? = nil
+    var symbol: String? = nil
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step: Double = 0.01
     let format: (Double) -> String
-    var body: some View { SRow(title: title, detail: detail) { BCSlider(value: $value, range: range, step: step, format: format) } }
+    var body: some View { SRow(title: title, detail: detail, symbol: symbol) { BCSlider(value: $value, range: range, step: step, format: format) } }
 }
 
 struct SChoice<T: Hashable>: View {

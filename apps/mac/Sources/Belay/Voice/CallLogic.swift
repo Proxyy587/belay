@@ -21,11 +21,11 @@ enum CallLogic {
 
     /// What to do on each tick.
     enum Step: Equatable { case wait, send, speak(String), listenAgain, giveUp }
-    static func step(phase: Phase, heard: String, lastChange: Date, now: Date, listening: Bool, agentBusy: Bool, speaking: Bool,
+    static func step(phase: Phase, heard: String, lastChange: Date, now: Date, quiet: TimeInterval = 1.6, listening: Bool, agentBusy: Bool, speaking: Bool,
                      lines: [(fromBuddy: Bool, text: String)], known: Int, since: Date) -> Step {
         switch phase {
         case .listening:
-            if shouldSend(text: heard, lastChange: lastChange, now: now) { return .send }
+            if shouldSend(text: heard, lastChange: lastChange, now: now, quiet: quiet) { return .send }
             if !listening { return heard.trimmingCharacters(in: .whitespaces).isEmpty ? .listenAgain : .send }
             return .wait
         case .thinking:
