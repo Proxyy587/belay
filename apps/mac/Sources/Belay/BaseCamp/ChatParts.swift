@@ -113,9 +113,11 @@ struct CodeBlockView: View {
 /// re-lay-out the whole window every frame (measured at 22% CPU), and Belay's rule is no idle loops (docs/design.md §7).
 struct ThinkingRow: View {
     let label: String
+    var face: BuddyID? = nil
+    var mood: BuddyMood = .thinking
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(Tok.live).frame(width: 6, height: 6)
+            if let face { BuddyView(id: face, mood: mood, size: 22) } else { Circle().fill(Tok.live).frame(width: 6, height: 6) }
             Text(label).font(BC.text(13)).foregroundStyle(Tok.ink2)
         }
         .accessibilityElement(children: .combine)

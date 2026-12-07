@@ -59,6 +59,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         if let id = Self.argument("--buddy-window") { camp.open(.buddy(id)) }
         if let id = Self.argument("--workspace-window") { camp.open(.workspace(id)) }
         BuddyReviewWindow.showIfRequested()
+        MoodSheet.showIfRequested()
         #endif
         // Launch time from process start to here (docs/performance.md budget: < 300 ms). Counts only.
         DispatchQueue.main.async {

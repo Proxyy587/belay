@@ -283,7 +283,7 @@ struct ConversationPanel: View {
                 ForEach(helperKeys, id: \.self) { k in
                     if let a = store.approvals[k] { AgentApprovalCard(store: store, threadKey: k, approval: a, more: store.queued[k] ?? 0, from: WorkspaceStore.shared.workspace(k)?.title).transition(.opacity) }
                 }
-                if buddy.state == .working { ThinkingRow(label: "Working" + (buddy.detail.map { " · \($0)" } ?? "")) }
+                if buddy.state == .working { ThinkingRow(label: (buddy.detail == nil ? "Thinking" : "Working") + (buddy.detail.map { " · \($0)" } ?? ""), face: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail)) }
                 Color.clear.frame(height: 1).id("bottom")
             }
             .animation(Tok.reveal, value: lines.count)

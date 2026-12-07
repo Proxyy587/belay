@@ -16,15 +16,36 @@ enum BuddyStyle: String, CaseIterable, Sendable {
 /// What the buddy is doing. Eyes blink by scaling Y and look by moving the eye group; the body only ever translates.
 enum BuddyMood: String, CaseIterable, Sendable {
     case idle, blink, lookLeft, lookRight, hover, sleep, happy
+    /// The twelve faces dusk bot shows for what a bot is doing or feeling, done here as eye changes on our own art.
+    case thinking, searching, working, listening, excited, love, surprised, confused, annoyed, sad
 
     var eyesClosed: Bool { self == .blink || self == .sleep }
     var look: CGFloat {
         switch self {
-        case .lookLeft: -1
-        case .lookRight: 1
+        case .lookLeft, .thinking: -1
+        case .lookRight, .searching: 1
         default: 0
         }
     }
+
+    /// How the eyes are reshaped for this face: width and height scale, a tilt in degrees, and a nudge down as a fraction of eye height.
+    struct EyeShape: Equatable, Sendable { var sx: CGFloat = 1, sy: CGFloat = 1, tilt: Double = 0, down: CGFloat = 0 }
+    var eyeShape: EyeShape {
+        switch self {
+        case .thinking: EyeShape(sx: 0.85, sy: 0.85, down: -0.25)
+        case .searching: EyeShape(sx: 0.8, sy: 1.25)
+        case .working: EyeShape(sx: 1.1, sy: 0.5, down: 0.3)
+        case .listening: EyeShape(sx: 1.1, sy: 1.15)
+        case .excited: EyeShape(sx: 1.0, sy: 1.45)
+        case .surprised: EyeShape(sx: 1.35, sy: 1.6)
+        case .confused: EyeShape(sx: 0.9, sy: 0.9, tilt: -12)
+        case .annoyed: EyeShape(sx: 1.15, sy: 0.4, tilt: 10, down: 0.1)
+        case .sad: EyeShape(sx: 0.95, sy: 0.7, tilt: -8, down: 0.35)
+        default: EyeShape()
+        }
+    }
+    /// A face drawn with hearts for eyes.
+    var heartEyes: Bool { self == .love }
 }
 
 // MARK: - Art data
