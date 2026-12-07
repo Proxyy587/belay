@@ -2,7 +2,7 @@
 // how it ended and what the agent said it cost. Belay's own record, built from the events the shell already sees. Additive within v1.
 import { z } from "zod";
 
-export const RunId = z.string().regex(/^run-[a-z0-9]{6,12}$/);
+export const InspectorRunId = z.string().regex(/^run-[a-z0-9]{6,12}$/);
 
 export const RunStep = z.object({
   id: z.string().max(200),
@@ -18,7 +18,7 @@ export const RunStep = z.object({
 export type RunStep = z.infer<typeof RunStep>;
 
 export const Run = z.object({
-  id: RunId,
+  id: InspectorRunId,
   /** The chat it ran in (a workspace or buddy thread). */
   thread: z.string().max(200),
   engine: z.string().max(80).nullable(),
@@ -41,7 +41,7 @@ export type Run = z.infer<typeof Run>;
 export const RunsRequest = z.discriminatedUnion("type", [
   /** Newest first. `thread` narrows to one chat. */
   z.object({ type: z.literal("runs.list"), thread: z.string().max(200).optional() }),
-  z.object({ type: z.literal("runs.delete"), id: RunId }),
+  z.object({ type: z.literal("runs.delete"), id: InspectorRunId }),
   z.object({ type: z.literal("runs.clear"), thread: z.string().max(200).optional() }),
 ]);
 
