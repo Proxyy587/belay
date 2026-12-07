@@ -277,12 +277,14 @@ struct ConversationPanel: View {
                 if !children.isEmpty { LineageRow(children: children) }
                 if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 ForEach(extras.proposals(for: buddy.id)) { NoteProposalCard(proposal: $0) }
+                ForEach(extras.suggestions(for: buddy.id)) { SuggestionCard(suggestion: $0) }
                 if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a, more: store.queued[threadKey] ?? 0).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 // A helper this agent started may be waiting on you: its question is answered here, so it is never hidden in another window.
                 ForEach(helperKeys, id: \.self) { k in
                     if let a = store.approvals[k] { AgentApprovalCard(store: store, threadKey: k, approval: a, more: store.queued[k] ?? 0, from: WorkspaceStore.shared.workspace(k)?.title).transition(.opacity) }
                 }
                 if buddy.state == .working { ThinkingRow(label: "Working" + (buddy.detail.map { " · \($0)" } ?? "")) }
+                Color.clear.frame(height: 1).id("bottom")
             }
             .animation(Tok.reveal, value: lines.count)
             .frame(maxWidth: 720, alignment: .leading)
@@ -291,6 +293,10 @@ struct ConversationPanel: View {
         }
         .defaultScrollAnchor(.bottom)
         .frame(maxHeight: .infinity)
+        .onChange(of: lines.count) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        .onChange(of: extras.suggestions.count) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        .onChange(of: store.approvals[threadKey]?.id) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo("bottom", anchor: .bottom) } }
         .onChange(of: scrollTarget) { _, id in if let id { withAnimation(Tok.open) { proxy.scrollTo(id, anchor: .center) } } }
         } // ScrollViewReader
     }

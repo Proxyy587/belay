@@ -33,6 +33,7 @@ import { ROLE_TEMPLATES, templateList } from "./packs/templates";
 import { ABOUT_ME, DEFAULT_BUDGET_TOKENS, Notes } from "./notes/notes";
 import { CATALOG, Connectors } from "./connectors/connectors";
 import { buddyTools } from "./tools/buddy";
+import { Suggestions } from "./notes/suggestions";
 import { ToolSelections, offered } from "./tools/selection";
 import { ToolHost, REACHES, type Reach } from "./tools/host";
 import { ToolServer } from "./tools/socket";
@@ -223,6 +224,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   };
   const accounts = new Accounts({ file: join(state, "accounts.json"), home: deps.home });
   const notes = new Notes(join(state, "notes.json"));
+  const suggestions = new Suggestions(join(state, "suggestions.json"));
   const connectors = new Connectors({ file: join(state, "connectors.json"), envFile: join(state, "connectors-env.json"), env: deps.env, home: deps.home, probeDir: join(state, "probe", "connectors") });
   /** The buddy a conversation belongs to: the buddy's own chat, a room member's thread, or a workspace's buddy. */
   const buddyOfThread = (thread: string): string | null => {
@@ -312,6 +314,11 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     ...toolkitTools({ web: new Web(), reports, reminders, wrote: () => push("reports.result", reportsNow()) }),
     ...buddyTools({
       notes, buddyOf: buddyOfThread, rooms, proposed: (proposal) => push("notes.proposal", { proposal }),
+      suggest: (by, goal, step) => {
+        const r = suggestions.propose(by, goal, step);
+        if (r.ok) push("suggestion.result", { suggestions: suggestions.list() });
+        return r.ok ? { ok: true } : r;
+      },
       make: (by, name, job, context) => {
         const taken = (n: string) => { const id = slug(n); return id.length < 2 || id.startsWith("ws-") || id === "about-me" || !!registry.get(id); };
         // Characters cycle; a repeat only gets a new name (ADR 0027).
@@ -626,7 +633,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "crew.buddy.remove": {
         const r = registry.remove(req.by, req.id);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
-        for (const id of r.value) { rooms.forgetBuddy(id); notes.forget(id); skills.forgetBuddy(id); connectors.forgetBuddy(id); talk.forget(id); routines.removeFor(id); for (const t of tasks.values()) if (t.buddy === id) put(M.stop(t)); push("crew.removed", { id, by: req.by }); }
+        for (const id of r.value) { rooms.forgetBuddy(id); notes.forget(id); suggestions.forget(id); skills.forgetBuddy(id); connectors.forgetBuddy(id); talk.forget(id); routines.removeFor(id); for (const t of tasks.values()) if (t.buddy === id) put(M.stop(t)); push("crew.removed", { id, by: req.by }); }
         push("crew.routines", routineState());
         return push("crew.roster", roster());
       }
@@ -745,6 +752,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "reports.read": { const r = reports.read(req.name); return r.ok ? send(s, env.id, "reports.read.result", { type: "reports.read.result", name: req.name, ...r.value }) : send(s, env.id, "reports.refused", { type: "reports.refused", why: r.why }); }
       case "reports.delete": reports.remove(req.name); return push("reports.result", reportsNow());
       case "reports.path": { const r = reports.path(req.name); return r.ok ? send(s, env.id, "reports.path.result", { type: "reports.path.result", name: req.name, path: r.value }) : send(s, env.id, "reports.refused", { type: "reports.refused", why: r.why }); }
+      case "suggestion.list": return send(s, env.id, "suggestion.result", { type: "suggestion.result", suggestions: suggestions.list() });
+      case "suggestion.act": {
+        const r = suggestions.act(req.id, req.action);
+        if (!r.ok) return send(s, env.id, "suggestion.refused", { type: "suggestion.refused", why: r.why });
+        return push("suggestion.result", { suggestions: suggestions.list() });
+      }
       case "notes.list": return notesNow(req.buddy, s, env.id);
       case "notes.add": { const r = notes.add(req.buddy, req.kind, req.text, req.pinned); return r.ok ? notesNow(req.buddy) : noteNo(r.why); }
       case "notes.edit": { const r = notes.edit(req.buddy, req.id, { kind: req.kind, text: req.text }); return r.ok ? notesNow(req.buddy) : noteNo(r.why); }

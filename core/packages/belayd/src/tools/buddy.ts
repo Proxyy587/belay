@@ -8,6 +8,8 @@ import { ToolError, need, str, type ToolDef } from "./host";
 export function buddyTools(d: {
   notes: Notes; buddyOf(thread: string): string | null; proposed(p: import("@belay/protocol").NoteProposal): void; rooms: Rooms;
   /** Make a buddy for `by` with the context it starts from. The server applies the crew rules and tells the shell. */
+  /** Offer one next step. The server applies the rules (one open, three-day rest, muted goals, one a day). */
+  suggest(by: string, goal: string, step: string): { ok: true } | { ok: false; why: string };
   make(by: string, name: string, job: string, context: string[]): { ok: true; name: string; id: string } | { ok: false; why: string };
 }): ToolDef[] {
   return [
@@ -31,6 +33,22 @@ export function buddyTools(d: {
         const r = d.make(by, name, job, context);
         if (!r.ok) throw new ToolError(r.why);
         return { text: `Made a buddy called ${r.name}. Tell the user it is in the list and can be opened there; it already has the context.` };
+      },
+    },
+    {
+      name: "suggest_next_step", reach: "helpers",
+      description: "When the user has told you a goal they are working towards, offer ONE concrete next step you could do for them. The user sees it as a card with Do it, Not now and Don't suggest this, and nothing happens until they press Do it. Use it sparingly: only for a real goal, never to sell, and not more than once a day. Expect a refusal if one is already waiting or they declined this goal.",
+      props: {
+        goal: { type: "string", description: "The goal in a few words, e.g. get stronger. The same goal must always get the same words." },
+        step: { type: "string", description: "The one next step, written as a message the user would send you, e.g. Plan my first week of workouts." },
+      },
+      required: ["goal", "step"],
+      async run(a, ctx) {
+        const by = d.buddyOf(ctx.thread);
+        if (!by) throw new ToolError("No buddy is attached to this chat, so there is nobody to suggest as.");
+        const r = d.suggest(by, need(a, "goal", 120), need(a, "step", 600));
+        if (!r.ok) throw new ToolError(r.why);
+        return { text: "Offered to the user as a card. Do not mention it again; carry on with what they asked." };
       },
     },
     {

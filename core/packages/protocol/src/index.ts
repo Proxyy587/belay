@@ -11,6 +11,7 @@ export * from "./races";
 export * from "./automations";
 export * from "./rooms";
 export * from "./notes";
+export * from "./suggestions";
 export * from "./connectors";
 export * from "./cli";
 export * from "./issues";

@@ -17,6 +17,9 @@ struct RoomMessageDTO: Decodable, Equatable, Identifiable {
     let handoff: HandoffDTO?
 }
 struct NoteDTO: Decodable, Equatable, Identifiable { let id: String; let kind: String; let text: String; let pinned: Bool; let createdAt: String; let updatedAt: String }
+struct SuggestionDTO: Decodable, Equatable, Identifiable { let id: String; let buddy: String; let goal: String; let step: String; let at: String }
+private struct SuggestionsData: Decodable { let suggestions: [SuggestionDTO] }
+
 struct NoteProposalDTO: Decodable, Equatable, Identifiable { let id: String; let buddy: String; let kind: String; let text: String; let at: String }
 struct ConnectorDTO: Decodable, Equatable, Identifiable {
     let id: String
@@ -58,6 +61,14 @@ private struct ProbeData: Decodable { let probe: ProbeDTO }
 @MainActor
 final class CampExtras: ObservableObject {
     static let shared = CampExtras()
+    #if DEBUG
+    /// `--buddies-demo` shows a sample suggestion so its card can be looked at.
+    private init() {
+        if CommandLine.arguments.contains(where: { $0.hasPrefix("--buddies-demo") }) {
+            suggestions = [SuggestionDTO(id: "demo", buddy: "beepo", goal: "get stronger", step: "Plan my first week of workouts, three days, 45 minutes each", at: "")]
+        }
+    }
+    #endif
 
     // Rooms
     @Published private(set) var rooms: [RoomDTO] = []
@@ -68,6 +79,7 @@ final class CampExtras: ObservableObject {
     // Notes
     @Published private(set) var notes: [String: [NoteDTO]] = [:]
     @Published private(set) var proposals: [NoteProposalDTO] = []
+    @Published private(set) var suggestions: [SuggestionDTO] = []
     @Published private(set) var noteBudget = 800
     @Published var noteNotice: String?
     // Connectors
@@ -89,6 +101,7 @@ final class CampExtras: ObservableObject {
 
     func reload() {
         core.request("room.list")
+        core.request("suggestion.list")
         core.request("connectors.list")
         core.request("connectors.catalog")
     }
@@ -136,6 +149,13 @@ final class CampExtras: ObservableObject {
     func dismissProposal(_ id: String) {
         proposals.removeAll { $0.id == id }
         core.request("notes.proposal.dismiss", ["id": id])
+    }
+    func suggestions(for buddy: String) -> [SuggestionDTO] { suggestions.filter { $0.buddy == buddy } }
+    /// Do it sends the step to the buddy as if you had typed it; Not now and Don't suggest this only remember the choice.
+    func act(on s: SuggestionDTO, _ action: String) {
+        suggestions.removeAll { $0.id == s.id }
+        core.request("suggestion.act", ["id": s.id, "action": action])
+        if action == "do" { BuddyStore.shared.send(thread: s.buddy, from: s.buddy, text: s.step, pick: AgentPrefs.shared.resolved(thread: s.buddy)) }
     }
     func proposals(for buddy: String) -> [NoteProposalDTO] { proposals.filter { $0.buddy == buddy } }
 
@@ -192,6 +212,7 @@ final class CampExtras: ObservableObject {
             }
         case "notes.proposal":
             if let r = try? dec.decode(Env<ProposalData>.self, from: data), !proposals.contains(where: { $0.id == r.data.proposal.id }) { proposals.append(r.data.proposal) }
+        case "suggestion.result": if !BuddyStore.shared.isDemo, let r = try? dec.decode(Env<SuggestionsData>.self, from: data) { suggestions = r.data.suggestions }
         case "notes.refused": if let r = try? dec.decode(Env<Why>.self, from: data) { noteNotice = r.data.why }
 
         case "connectors.result": if let r = try? dec.decode(Env<ConnectorsData>.self, from: data) { connectors = r.data.connectors }

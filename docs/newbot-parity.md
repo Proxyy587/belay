@@ -82,7 +82,7 @@ Nothing here is built, and none of it can be without servers and accounts the ow
 | N-03 About me | Built |
 | N-04 tool selection | Built |
 | N-06 daily-brief card | Built (one card, one routine, only on a yes) |
-| N-07 suggestions | **Not built** (needs goal detection) |
+| N-07 suggestions | Built (the agent detects the goal and calls `suggest_next_step`; rules and rest live in `belayd/src/notes/suggestions.ts`) |
 | N-08 background jobs | Built as `terminal_watch` (wake on match or exit); no Telegram-style templates |
 | N-09 / N-10 connected apps | **Not built** (one-click sign-in, token guides) |
 | N-11 All models | Built (search + use; no price/context badges: agents do not report them) |

@@ -7,6 +7,7 @@ import { AgentReply, AgentRequest } from "./agents";
 import { AutomationReply, AutomationRequest } from "./automations";
 import { RoomReply, RoomRequest } from "./rooms";
 import { NotesReply, NotesRequest } from "./notes";
+import { SuggestionReply, SuggestionRequest } from "./suggestions";
 import { ConnectorReply, ConnectorRequest } from "./connectors";
 import { IssueReply, IssueRequest } from "./issues";
 import { ToolkitReply, ToolkitRequest } from "./toolkit";
@@ -37,6 +38,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...AutomationRequest.options,
   ...RoomRequest.options,
   ...NotesRequest.options,
+  ...SuggestionRequest.options,
   ...ConnectorRequest.options,
   ...IssueRequest.options,
   ...ToolkitRequest.options,
@@ -70,6 +72,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...AutomationReply.options,
   ...RoomReply.options,
   ...NotesReply.options,
+  ...SuggestionReply.options,
   ...ConnectorReply.options,
   ...IssueReply.options,
   ...ToolkitReply.options,
