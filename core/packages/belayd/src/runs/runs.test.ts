@@ -15,13 +15,13 @@ describe("RunLog", () => {
     c.tick(100); log.observe("ws1", { kind: "tool", id: "t2", title: "Run tests", status: "running" });
     c.tick(3000); log.observe("ws1", { kind: "tool", id: "t2", title: "Run tests", status: "failed" });
     log.observe("ws1", { kind: "text", text: "hello" });
-    log.observe("ws1", { kind: "context", used: 1, max: 2, percent: 50, cost: "$0.04", autoCompactAt: null });
+    log.observe("ws1", { kind: "context", used: 1, max: 2, percent: 50, cost: "Estimated cost: $0.04", autoCompactAt: null });
     c.tick(50); log.observe("ws1", { kind: "done", reason: "end", message: null });
     const [r] = log.list();
     expect(r!.prompt).toBe("fix the login bug");
     expect(r!.outcome).toBe("done");
     expect(r!.steps.map((s) => [s.label, s.status, s.at, s.ms])).toEqual([["Read auth.ts", "done", 500, 1200], ["Run tests", "failed", 1800, 3000]]);
-    expect(r!.cost).toBe("$0.04");
+    expect(r!.cost).toBe("Estimated cost: $0.04 (whole session)");
     expect(r!.words).toBe(5);
     expect(r!.model).toBe("sonnet");
   });
@@ -99,5 +99,33 @@ describe("RunLog.brief", () => {
     expect(b).not.toContain("ancient");
     expect(b.split("\n").length).toBe(6);
     expect(b.length).toBeLessThanOrEqual(1200);
+  });
+});
+
+describe("RunLog cost", () => {
+  const ctx = (cost: string) => ({ kind: "context" as const, used: 1, max: 2, percent: 1, cost, autoCompactAt: null });
+
+  test("a run's cost is the rise in the session's total, and the line may arrive after the turn ends", () => {
+    const c = clock(); const log = new RunLog(undefined, c.now);
+    log.begin("a", "one", "claude", null);
+    log.observe("a", { kind: "done", reason: "end", message: null });
+    log.observe("a", ctx("Estimated cost: $0.0040"));
+    expect(log.list()[0]!.cost).toBe("Estimated cost: $0.0040 (whole session)");
+    c.tick(1000);
+    log.begin("a", "two", "claude", null);
+    log.observe("a", { kind: "done", reason: "end", message: null });
+    log.observe("a", ctx("Estimated cost: $0.0100"));
+    expect(log.list()[0]!.cost).toBe("$0.0060 (estimated)");
+    expect(log.list()[1]!.cost).toBe("Estimated cost: $0.0040 (whole session)");
+  });
+
+  test("a late cost line is ignored after too long; a reset total is not a negative cost", () => {
+    const c = clock(); const log = new RunLog(undefined, c.now);
+    log.begin("a", "one", "claude", null); log.observe("a", { kind: "done", reason: "end", message: null });
+    c.tick(121_000); log.observe("a", ctx("Estimated cost: $0.5"));
+    expect(log.list()[0]!.cost).toBeNull();
+    log.begin("a", "two", "claude", null); log.observe("a", ctx("Estimated cost: $1.00")); log.observe("a", { kind: "done", reason: "end", message: null });
+    log.begin("a", "three", "claude", null); log.observe("a", ctx("Estimated cost: $0.10")); log.observe("a", { kind: "done", reason: "end", message: null });
+    expect(log.list()[0]!.cost).toBe("Estimated cost: $0.10 (whole session)");
   });
 });

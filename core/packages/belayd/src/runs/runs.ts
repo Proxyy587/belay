@@ -12,7 +12,11 @@ const MAX_STEPS = 200;
 export class RunLog {
   private runs: Run[] = [];
   /** The run in progress per thread, with the clock its steps are measured against. */
-  private live = new Map<string, { run: Run; t0: number; opened: Map<string, number> }>();
+  private live = new Map<string, { run: Run; t0: number; opened: Map<string, number>; base: number | null }>();
+  /** The run that just ended on each thread: the cost line can arrive a moment after the turn's own end. */
+  private lastDone = new Map<string, { run: Run; base: number | null }>();
+  /** The session's running cost total last seen per thread (the CLI reports a total, not a per-turn figure). */
+  private totals = new Map<string, number>();
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private file?: string, private now: () => number = () => Date.now(), private onChange: () => void = () => {}) {
@@ -36,19 +40,25 @@ export class RunLog {
     };
     this.runs.push(run);
     if (this.runs.length > MAX_RUNS) this.runs.splice(0, this.runs.length - MAX_RUNS);
-    this.live.set(thread, { run, t0, opened: new Map() });
+    this.lastDone.delete(thread);
+    this.live.set(thread, { run, t0, opened: new Map(), base: this.totals.get(thread) ?? null });
     this.changed();
   }
 
   /** An event of a turn. Only the ones that say what happened are used. */
   observe(thread: string, e: AgentEvent) {
     const l = this.live.get(thread);
-    if (!l) return;
+    if (!l) {
+      // The agent's cost line often follows its end-of-turn by a moment: it belongs to the run that just ended.
+      const d = this.lastDone.get(thread);
+      if (e.kind === "context" && e.cost && d && this.now() - Date.parse(d.run.endedAt ?? "") < 120_000) { this.cost(thread, d, e.cost); this.changed(); }
+      return;
+    }
     const at = Math.max(0, this.now() - l.t0);
     switch (e.kind) {
       case "started": l.run.model = e.model ?? l.run.model; break;
       case "text": l.run.words += e.text.length; break;
-      case "context": if (e.cost) l.run.cost = e.cost.slice(0, 400); break;
+      case "context": if (e.cost) this.cost(thread, l, e.cost); break;
       case "tool": {
         const hit = l.run.steps.find((s) => s.id === e.id);
         if (hit) {
@@ -76,7 +86,20 @@ export class RunLog {
     // A step still open when the turn ended took until the end (it was cut short, not lost).
     for (const s of l.run.steps) if (s.ms === null) { s.ms = Math.max(0, end - l.t0 - s.at); if (s.status === "running") s.status = outcome === "done" ? "done" : "failed"; }
     this.live.delete(thread);
+    this.lastDone.set(thread, { run: l.run, base: l.base });
     this.changed();
+  }
+
+  /**
+   * The agent's CLI reports what the whole session has cost so far ("Estimated cost: $0.0040"). A run's cost is the rise since the last total
+   * Belay saw on that thread. With no earlier total (first run since Belay started) the line is kept as it is and labelled as the session's.
+   */
+  private cost(thread: string, e: { run: Run; base: number | null }, line: string) {
+    const total = Number(/\$\s*([0-9]+(?:\.[0-9]+)?)/.exec(line)?.[1]);
+    if (!Number.isFinite(total)) { e.run.cost = line.slice(0, 400); return; }
+    this.totals.set(thread, total);
+    const d = e.base === null ? null : total - e.base;
+    e.run.cost = d !== null && d >= 0 ? `$${d.toFixed(d < 0.01 ? 4 : 2)} (estimated)` : `${line.slice(0, 300)} (whole session)`;
   }
 
   /**
