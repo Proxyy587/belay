@@ -8,17 +8,27 @@ struct MessageText: View {
     let text: String
 
     private enum Part: Identifiable {
-        case prose(String), code(lang: String, body: String)
+        case prose(String), code(lang: String, body: String), table(ChatTableLogic.Table)
         var id: String {
             switch self {
             case .prose(let s): "p\(s.hashValue)"
             case .code(let l, let b): "c\(l)\(b.hashValue)"
+            case .table(let t): "t\(t.markdown.hashValue)"
             }
         }
     }
 
     /// Splits on ``` fences. An unclosed fence (a message still being written) is shown as code until it closes.
     private var parts: [Part] {
+        fenced.flatMap { part -> [Part] in
+            guard case .prose(let s) = part else { return [part] }
+            return ChatTableLogic.split(s).map { seg in
+                switch seg { case .prose(let p): .prose(p); case .table(let t): .table(t) }
+            }
+        }
+    }
+
+    private var fenced: [Part] {
         var out: [Part] = []
         var prose: [Substring] = [], code: [Substring] = []
         var lang = "", inCode = false
@@ -47,6 +57,8 @@ struct MessageText: View {
                         .font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink).lineSpacing(CGFloat(AppSettings.shared.campChatSize) / 3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 case .code(let lang, let body):
                     CodeBlockView(language: lang, code: body)
+                case .table(let t):
+                    ChatTableView(table: t)
                 }
             }
         }
