@@ -100,7 +100,7 @@ struct BCIconButton: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: size * 0.5, weight: .regular)).foregroundStyle(active ? Tok.ink : Tok.ink2)
                 .frame(width: size, height: size)
-                .background(RoundedRectangle(cornerRadius: round ? size / 2 : 8, style: .continuous).fill(active ? BC.selected : hover ? BC.hover : .clear))
+                .background(RoundedRectangle(cornerRadius: round ? size / 2 : 8, style: .continuous).fill(active ? BC.selected : hover ? BC.selected : (round ? BC.field : .clear)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).pressable(pressed)

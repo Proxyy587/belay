@@ -172,6 +172,29 @@ struct ConversationPanel: View {
     }
 
     private var header: some View {
+        Group { devChat ? AnyView(devHeader) : AnyView(buddyHeader) }
+    }
+
+    /// A buddy's header, dusk bot's way: its name in a small floating pill at the centre; the few actions are round buttons at the right.
+    private var buddyHeader: some View {
+        ZStack {
+            HStack(spacing: 8) {
+                BuddyView(id: buddy.sprite, size: 22)
+                Text(buddy.name).font(BC.text(15, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
+            }
+            .padding(.leading, 8).padding(.trailing, 16).frame(height: 40)
+            .background(Capsule().fill(BC.field))
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                BCIconButton(symbol: "magnifyingglass", label: "Find in this chat", size: 36, round: true, active: finding) { toggleFind() }
+                BCIconButton(symbol: "square.and.arrow.up", label: "Export this chat as Markdown", size: 36, round: true) { exportChat() }
+                BCIconButton(symbol: "sidebar.right", label: panel ? "Hide the side panel" : "Show the side panel", size: 36, round: true, active: panel) { withAnimation(Tok.open) { panel.toggle() } }
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 56)
+    }
+
+    private var devHeader: some View {
         HStack(spacing: 8) {
             BuddyView(id: buddy.sprite, size: 18)
             if let p = crumb.project {
@@ -258,6 +281,9 @@ struct ConversationPanel: View {
         if panel.runModal() == .OK, let url = panel.url { try? md.write(to: url, atomically: true, encoding: .utf8) }
     }
 
+    /// A workspace chat is a developer chat; a buddy chat is personal and hides tool rows.
+    private var devChat: Bool { crumb.project != nil }
+
     private var thread: some View {
         let lines = store.thread(threadKey)
         let current: UUID? = finding && !matches.isEmpty ? matches[min(hit, matches.count - 1)].id : nil
@@ -285,7 +311,7 @@ struct ConversationPanel: View {
                 ForEach(helperKeys, id: \.self) { k in
                     if let a = store.approvals[k] { AgentApprovalCard(store: store, threadKey: k, approval: a, more: store.queued[k] ?? 0, from: WorkspaceStore.shared.workspace(k)?.title).transition(.opacity) }
                 }
-                if buddy.state == .working { ThinkingRow(label: (buddy.detail == nil ? "Thinking" : "Working") + (buddy.detail.map { " · \($0)" } ?? ""), face: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail), stop: { store.stopAgent(threadKey) }) }
+                if buddy.state == .working { ThinkingRow(label: devChat ? (buddy.detail == nil ? "Thinking" : "Working") + (buddy.detail.map { " · \($0)" } ?? "") : "Thinking", face: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail), stop: { store.stopAgent(threadKey) }) }
                 Color.clear.frame(height: 1).id("bottom")
             }
             .animation(Tok.reveal, value: lines.count)
@@ -351,7 +377,8 @@ struct ConversationPanel: View {
                             MessageToolbar(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, retry: line.failed ? { retry(line) } : nil, visible: pointing) { store.drafts[threadKey] = ChatExport.quote(line.text) }
                             Spacer(minLength: 0)
                         }
-                        ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) }
+                        // Command and file rows belong to developer chats (workspaces). A buddy is a personal agent: it just talks.
+                        if devChat { ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) } }
                         ReactionChips(thread: threadKey, text: line.text, marks: marks)
                         if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain) }
                     }
@@ -532,11 +559,8 @@ private struct YouBubble: View {
 private struct DayHeading: View {
     let label: String
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(BC.line).frame(height: 1)
-            Text(label).font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
-            Rectangle().fill(BC.line).frame(height: 1)
-        }.accessibilityElement(children: .combine).accessibilityLabel(label)
+        Text(label).font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine).accessibilityLabel(label)
     }
 }
 

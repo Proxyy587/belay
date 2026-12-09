@@ -90,7 +90,7 @@ struct CampView: View {
 
     private var frameView: some View {
         VStack(spacing: 0) {
-            CampTitleBar(store: store, work: work, nav: nav, sidebar: $sidebar, sidebarWidth: CGFloat(settings.campSidebarWidth))
+            CampTitleBar(store: store, work: work, nav: nav, sidebar: $sidebar, sidebarWidth: CGFloat(settings.campSidebarWidth), hideTabs: section == .buddies && { if case .buddy = nav.current { return true }; return false }())
             HStack(spacing: 0) {
                 CampRail(section: $section, store: store, nav: nav).zIndex(2)
                 if sidebar {
@@ -299,6 +299,8 @@ struct CampTitleBar: View {
     @ObservedObject var nav: CampNav
     @Binding var sidebar: Bool
     let sidebarWidth: CGFloat
+    /// Buddies are personal chats, not documents: dusk bot has no tab strip, so neither does this section.
+    var hideTabs = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -310,14 +312,14 @@ struct CampTitleBar: View {
             }
             .frame(width: max(116, BC.railWidth + (sidebar ? sidebarWidth + 8 : 0)), alignment: .leading)
             // The tabs scroll when there are many: the bar never asks the window for more width than it has.
-            ScrollView(.horizontal, showsIndicators: false) {
+            if hideTabs { Spacer(minLength: 0) } else { ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(nav.tabs, id: \.self) { tab($0) }
                     BCIconButton(symbol: "plus", label: "New workspace  ⌘N", size: 28, active: nav.current == .new) { withAnimation(Tok.hover) { nav.open(.new) } }
                 }
                 .padding(.trailing, 8)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading) }
         }
         .frame(height: BC.titleHeight)
         .background(WindowDragArea())

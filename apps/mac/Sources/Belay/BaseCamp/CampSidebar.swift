@@ -70,6 +70,13 @@ struct CampSidebar: View {
         let connected = AppEntry.all.filter { $0.linked(in: CampExtras.shared.connectors) != nil }.count
         _ = (n, working)
         return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+            if section == .buddies {
+                // The person, beside the apps: opens Settings (dusk bot keeps the profile at the foot of the list).
+                Button { withAnimation(Tok.hover) { nav.open(.settings) } } label: {
+                    Image(systemName: "person.fill").font(.system(size: 14)).foregroundStyle(Tok.ink2).frame(width: 36, height: 36).background(Circle().fill(BC.hover)).contentShape(Circle())
+                }.buttonStyle(.plain).bcTip("You and Settings", edge: .top).accessibilityLabel("You and Settings")
+            }
             Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 12)).foregroundStyle(Tok.ink2)
@@ -77,8 +84,9 @@ struct CampSidebar: View {
                     Spacer(minLength: 0)
                     if connected > 0 { Text("\(connected)").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(BC.field)) }
                 }
-                .padding(.horizontal, 12).frame(height: 32).background(Capsule().fill(BC.hover)).contentShape(Capsule())
+                .padding(.horizontal, 12).frame(height: section == .buddies ? 36 : 32).background(Capsule().fill(BC.hover)).contentShape(Capsule())
             }.buttonStyle(.plain).accessibilityLabel("Connect apps")
+            }
             if work.isDemo || store.isDemo { Text("demo data").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 6) }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -215,13 +223,11 @@ struct CampSidebar: View {
         }
     }
 
+    /// One flat, roomy list in dusk bot's order (needs you, then working, then the rest), with no group headings: the row says the rest.
     @ViewBuilder private var buddies: some View {
-        ForEach(buddyGroups) { g in
-            VStack(alignment: .leading, spacing: 1) {
-                label(g.title, count: g.members.count)
-                ForEach(g.members) { e in
-                    BuddyRow(entry: e, preview: store.preview(e), selected: nav.current == .buddy(e.id)) { withAnimation(Tok.hover) { nav.open(.buddy(e.id)) } }
-                }
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(buddyGroups.flatMap(\.members)) { e in
+                BuddyRow(entry: e, preview: store.preview(e), selected: nav.current == .buddy(e.id), main: e.id == "beepo") { withAnimation(Tok.hover) { nav.open(.buddy(e.id)) } }
             }
         }
         if buddyGroups.isEmpty { Text("No buddy called that").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
@@ -345,28 +351,32 @@ private struct WorkspaceRow: View {
     }
 }
 
-/// A buddy in the list, dusk bot's way: a face, the name, then what it last said (orange when it waits on you).
+/// A buddy in the list, dusk bot's way: a big face (a small star on the main one), the name, then what it last said (orange when it waits on you).
 private struct BuddyRow: View {
     let entry: BuddyEntry
     let preview: (text: String, waiting: Bool)
     let selected: Bool
+    var main = false
     let action: () -> Void
     @State private var hover = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                BuddyView(id: entry.sprite, mood: entry.state.mood(detail: entry.detail), size: 30)
-                    .frame(width: 32, height: 32)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
-                    Text(preview.text).font(BC.text(12)).foregroundStyle(preview.waiting ? Tok.warning : Tok.ink2).lineLimit(1).truncationMode(.tail)
+            HStack(spacing: 12) {
+                BuddyView(id: entry.sprite, mood: entry.state.mood(detail: entry.detail), size: 40)
+                    .frame(width: 44, height: 44)
+                    .overlay(alignment: .bottomTrailing) {
+                        if main { Image(systemName: "star.fill").font(.system(size: 7, weight: .bold)).foregroundStyle(Tok.notch).frame(width: 15, height: 15).background(Circle().fill(Tok.warning)).offset(x: 2, y: 2) }
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name).font(BC.text(15, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
+                    Text(preview.text).font(BC.text(13)).foregroundStyle(preview.waiting ? Tok.warning : Tok.ink2).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
-                if let dot = entry.state.bcDot { Circle().fill(dot).frame(width: 7, height: 7) }
+                if let dot = entry.state.bcDot { Circle().fill(dot).frame(width: 8, height: 8) }
             }
-            .padding(.horizontal, 8).padding(.vertical, AppSettings.shared.campComfortable ? 8 : 5)
-            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

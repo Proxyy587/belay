@@ -43,7 +43,7 @@ struct BCProfile: View {
             }
             .padding(.horizontal, Tok.s4).padding(.bottom, Tok.s5)
         }
-        .overlay(alignment: .topTrailing) { BCIconButton(symbol: "xmark", label: "Hide the side panel", size: 26, action: close).padding(10) }
+        .overlay(alignment: .topTrailing) { BCIconButton(symbol: "xmark", label: "Hide the side panel", size: 36, round: true, action: close).padding(10) }
         .frame(maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Profile of \(buddy.name)")
