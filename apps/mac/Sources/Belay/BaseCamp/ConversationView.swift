@@ -378,7 +378,9 @@ struct ConversationPanel: View {
                             Spacer(minLength: 0)
                         }
                         // Command and file rows belong to developer chats (workspaces). A buddy is a personal agent: it just talks.
-                        if devChat { ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) } }
+                        // A file the buddy saved is always shown as a card, in any chat.
+                        ForEach(line.steps.filter { $0.label.hasPrefix("Saved report ") }) { ReportFileCard(name: String($0.label.dropFirst("Saved report ".count))) }
+                        if devChat { ForEach(line.steps.filter { !$0.label.hasPrefix("Saved report ") }) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) } }
                         ReactionChips(thread: threadKey, text: line.text, marks: marks)
                         if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain) }
                     }

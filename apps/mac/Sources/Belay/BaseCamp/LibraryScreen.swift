@@ -195,6 +195,7 @@ private struct ReportsPane: View {
                     Text(t.name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     pill("Show in Finder", symbol: "folder") { core.reportReveal(t.name) }
+                    pill("Save as PDF", symbol: "arrow.down.doc") { ReportPDF.save(name: t.name, text: t.text) }
                     pill("Copy", symbol: "doc.on.doc") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t.text, forType: .string) }
                     if confirmDelete == t.name {
                         pill("Delete for good", symbol: "trash") { core.reportDelete(t.name); confirmDelete = nil; nav.report = nil }
