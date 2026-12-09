@@ -105,7 +105,6 @@ struct CampView: View {
                     .id(shownTarget)
                     .background(BC.content)
                     .clipShape(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
                     .padding(.leading, sidebar ? 0 : BC.inset).padding(.trailing, BC.inset).padding(.bottom, BC.inset)
             }
         }
@@ -283,7 +282,6 @@ struct CampWindowView: View {
         TargetScreen(store: store, work: work, nav: nav, target: target, standalone: true, openWindow: { _ in })
             .background(BC.content)
             .clipShape(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
             .padding(.horizontal, BC.inset).padding(.bottom, BC.inset).padding(.top, BC.titleHeight - 8)
             .overlay(alignment: .top) { WindowDragArea().frame(height: BC.titleHeight - 8) }
             .ignoresSafeArea(.container, edges: .top)

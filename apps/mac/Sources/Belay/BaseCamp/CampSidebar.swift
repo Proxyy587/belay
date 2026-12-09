@@ -68,25 +68,25 @@ struct CampSidebar: View {
         let n = store.buddies.count
         let working = store.buddies.filter { $0.state == .working }.count
         let connected = AppEntry.all.filter { $0.linked(in: CampExtras.shared.connectors) != nil }.count
-        return VStack(alignment: .leading, spacing: 8) {
+        _ = (n, working)
+        return VStack(alignment: .leading, spacing: 6) {
             Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 13)).foregroundStyle(Tok.ink2)
-                    Text("Connect apps").font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
+                    Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 12)).foregroundStyle(Tok.ink2)
+                    Text("Connect apps").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
                     Spacer(minLength: 0)
-                    if connected > 0 { Text("\(connected)").font(BC.text(12)).foregroundStyle(Tok.ink3) }
+                    if connected > 0 { Text("\(connected)").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(BC.field)) }
                 }
-                .padding(.horizontal, 14).frame(height: 40).background(Capsule().fill(BC.card)).overlay(Capsule().strokeBorder(BC.line, lineWidth: 1)).contentShape(Capsule())
+                .padding(.horizontal, 12).frame(height: 32).background(Capsule().fill(BC.hover)).contentShape(Capsule())
             }.buttonStyle(.plain).accessibilityLabel("Connect apps")
-            Text("\(n) \(n == 1 ? "buddy" : "buddies")" + (working > 0 ? " · \(working) working" : "") + (work.isDemo || store.isDemo ? " · demo" : ""))
-                .font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 6)
+            if work.isDemo || store.isDemo { Text("demo data").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 6) }
         }
-        .padding(.horizontal, 10).padding(.vertical, 10)
+        .padding(.horizontal, 10).padding(.vertical, 8)
     }
 
     private func label(_ s: String, count: Int? = nil) -> some View {
         HStack(spacing: 6) {
-            Text(s).font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
+            Text(s).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
             if let count { Text("\(count)").font(BC.text(12)).foregroundStyle(Tok.ink3) }
         }
         .padding(.horizontal, 8).padding(.bottom, 2)
@@ -118,7 +118,7 @@ struct CampSidebar: View {
         if !shownRaces.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text("RACES").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                    Text("Races").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 8).padding(.bottom, 3)
@@ -143,12 +143,13 @@ struct CampSidebar: View {
         if !sessions.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text("SESSIONS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
-                    Text(runningSummary(working.count)).font(BC.text(11)).foregroundStyle(working.isEmpty ? Tok.ink3 : Tok.live)
+                    Text("Sessions").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).lineLimit(1).fixedSize()
+                    Text(working.isEmpty ? "\(sessions.count)" : "\(working.count) working").font(BC.text(12)).foregroundStyle(working.isEmpty ? Tok.ink3 : Tok.live).lineLimit(1).fixedSize()
+                        .bcTip(runningSummary(working.count))
                     Spacer(minLength: 0)
                     if !working.isEmpty {
-                        Button { BuddyStore.shared.stopEverything() } label: { Text("Stop all").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(BC.field)) }
-                            .buttonStyle(.plain).bcTip("Stops every working buddy and refuses every waiting question").accessibilityLabel("Stop everything")
+                        Button { BuddyStore.shared.stopEverything() } label: { Text("Stop all").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).lineLimit(1).fixedSize().padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(BC.field)) }
+                            .buttonStyle(.plain).layoutPriority(1).bcTip("Stops every working buddy and refuses every waiting question").accessibilityLabel("Stop everything")
                     }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 3)
@@ -157,7 +158,7 @@ struct CampSidebar: View {
         }
         if !work.projects.isEmpty || !rest.isEmpty {
             HStack(spacing: 6) {
-                Text("PROJECTS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                Text("Projects").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                 Spacer(minLength: 0)
                 BCIconButton(symbol: "folder.badge.plus", label: "Add a project", size: 24) { nav.open(.new) }
             }
@@ -166,7 +167,7 @@ struct CampSidebar: View {
         ForEach(work.projects) { p in
             let mine = live.filter { $0.projectId == p.id }
             // Every project gets its header, even with nothing live in it: the header opens the project's page.
-            if q.isEmpty || !mine.isEmpty { projectGroup(p, mine) }
+            if q.isEmpty || !mine.isEmpty { projectGroup(p, mine, hiding: Set(sessions.map(\.id))) }
         }
         if !settled.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
@@ -187,10 +188,11 @@ struct CampSidebar: View {
     /// "2 working of 6", against the limit set in Settings → Agents.
     private func runningSummary(_ n: Int) -> String { n == 0 ? "none working" : "\(n) working of \(AppSettings.shared.agentLimit)" }
 
-    private func projectGroup(_ p: ProjectEntry, _ items: [WorkspaceEntry]) -> some View {
+    /// A session already listed above is not repeated under its project; the project's count still includes it.
+    private func projectGroup(_ p: ProjectEntry, _ items: [WorkspaceEntry], hiding shown: Set<String>) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             ProjectHeader(project: p, count: items.count, selected: nav.current == .project(p.id)) { withAnimation(Tok.hover) { nav.open(.project(p.id)) } }
-            ForEach(items) { row($0) }
+            ForEach(items.filter { !shown.contains($0.id) }) { row($0) }
         }
     }
 
@@ -322,7 +324,7 @@ private struct WorkspaceRow: View {
                 Spacer(minLength: 4)
                 if let dot = b?.state.bcDot, b?.state == .waiting || b?.state == .error {
                     Circle().fill(dot).frame(width: 7, height: 7)
-                } else if let st, st.additions + st.deletions > 0, AppSettings.shared.campShowDiffStats {
+                } else if let st, st.additions + st.deletions > 0, AppSettings.shared.campShowDiffStats, hover || selected {
                     HStack(spacing: 3) {
                         Text("+\(st.additions)").foregroundStyle(BC.add)
                         Text("−\(st.deletions)").foregroundStyle(BC.remove)

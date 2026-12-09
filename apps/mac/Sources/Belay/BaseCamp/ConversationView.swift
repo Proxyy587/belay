@@ -34,7 +34,7 @@ struct WorkspaceScreen: View {
                                   showChanges: { withAnimation(Tok.open) { tab = .changes; panel = true } },
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) })
                 if panel && room {
-                    BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 332)
+                    BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 372)
                     EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) }, openWorkspace: { openWindow(.workspace($0)) })
                         .frame(width: CGFloat(min(hi, max(lo, settings.campPanelWidth))))
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
@@ -82,7 +82,7 @@ struct BuddyScreen: View {
                 ConversationPanel(store: store, buddy: b, threadKey: b.id, crumb: (nil, b.name), changes: nil, showChanges: {},
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.buddy(b.id)) })
                 if panel && geo.size.width - CGFloat(max(260, settings.campPanelWidth)) >= 560 {
-                    BCResizeHandle(width: $settings.campPanelWidth, range: 260...max(260, min(560, Double(geo.size.width) - 420)), panelOnRight: true, reset: 332)
+                    BCResizeHandle(width: $settings.campPanelWidth, range: 260...max(260, min(560, Double(geo.size.width) - 420)), panelOnRight: true, reset: 372)
                     BCProfile(store: store, buddy: b) { withAnimation(Tok.open) { panel = false } }
                         .frame(width: CGFloat(min(max(260, min(560, Double(geo.size.width) - 420)), max(260, settings.campPanelWidth))))
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
@@ -364,7 +364,7 @@ struct ConversationPanel: View {
         let isHelper = store.buddies.first?.id == buddy.id
         return VStack(alignment: .leading, spacing: 14) {
             Text(StarterLogic.greeting(name: buddy.name))
-                .font(BC.text(15)).foregroundStyle(Tok.ink)
+                .font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BC.card))
             // Pressing an answer says it: it goes to the buddy as your message, it is not put in the box.
@@ -514,7 +514,7 @@ private struct YouBubble: View {
                 HStack(alignment: .center, spacing: 6) {
                     Spacer(minLength: 0)
                     MessageToolbar(text: line.text, key: "\(line.id)", thread: thread, marks: marks, mine: true, retry: nil, visible: pointing, quote: quote)
-                    Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
+                    Text(inline(line.text)).font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink).textSelection(.enabled)
                         .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous).fill(tint.map { $0.opacity(0.32) } ?? BC.field))

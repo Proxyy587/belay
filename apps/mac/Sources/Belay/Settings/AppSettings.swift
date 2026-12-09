@@ -224,8 +224,8 @@ final class AppSettings: ObservableObject {
         preferredEditor = d.string(forKey: "preferredEditor") ?? ""
         campComfortable = d.object(forKey: "campComfortable") as? Bool ?? false
         campSidebarWidth = d.object(forKey: "campSidebarWidth") as? Double ?? 264
-        campPanelWidth = d.object(forKey: "campPanelWidth") as? Double ?? 332
-        campChatSize = d.object(forKey: "campChatSize") as? Double ?? 15
+        campPanelWidth = d.object(forKey: "campPanelWidth") as? Double ?? 372
+        campChatSize = d.object(forKey: "campChatSize") as? Double ?? 14
         campShowDiffStats = d.object(forKey: "campShowDiffStats") as? Bool ?? true
         notifyFinish = d.object(forKey: "notifyFinish") as? Bool ?? true
         notifyAsk = d.object(forKey: "notifyAsk") as? Bool ?? true

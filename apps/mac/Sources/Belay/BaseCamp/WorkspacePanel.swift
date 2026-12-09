@@ -22,7 +22,7 @@ struct EnvironmentPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollViewReader { proxy in ScrollView(.horizontal, showsIndicators: false) {
-                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity"), (.runs, "Runs"), (.terminal, "Terminal"), (.browser, "Browser")], selection: $tab, pad: 9)
+                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity"), (.runs, "Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
             }
             .onChange(of: tab) { _, t in withAnimation(Tok.hover) { proxy.scrollTo(t) } }
             .onAppear { proxy.scrollTo(tab) } }

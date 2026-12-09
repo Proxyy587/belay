@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Base camp layout pass from a full UI audit against dusk bot: the Sessions header no longer wraps (name, "2 working", Stop all on one line); a session is not listed again under its project; diff stats show only on hover or selection so titles keep their room; the footer is one quiet pill instead of a bordered bar plus a count line; the chat card lost its outline (tone alone separates it); the side panel's Terminal and Browser tabs are icon-only so all six tabs fit; bubbles now follow the Chat text size setting (default 14, was fixed at 15); the side panel opens at 372 pt for new installs.
 - Run costs are now per run. The agent's CLI reports a running total for the whole session; a run shows the rise since the last total Belay saw (`$0.0003 (estimated)`), or the CLI's own line labelled "(whole session)" when there is no earlier total. The cost line can arrive just after a turn ends; it now still lands on that run. Checked with real Claude Haiku turns.
 - Stop in a chat takes effect on screen at once, even when the agent is slow to confirm; green working eyes are gone (faces show moods instead); the rail uses outline icons including an outlined beepo; the composer lost its model and mode pills (Agent and model is in the plus menu).
 - Buddy and workspace chat no longer overflows its card: the side panel hides until the chat keeps 560 pt, and the composer's left controls scroll instead of widening the chat.

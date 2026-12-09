@@ -137,6 +137,7 @@ nonisolated func bcSentence(_ s: String) -> String { s.prefix(1).uppercased() + 
 
 /// A capsule track whose chosen segment is a lifted pill (dusk's Details / Computer / Advanced; Paradev's pane tabs).
 struct BCSegmented<T: Hashable>: View {
+    static func name(_ s: String) -> String { s.hasPrefix("sf:") ? String(s.split(separator: "|").last ?? "") : s }
     let items: [(T, String)]
     @Binding var selection: T
     var pad: CGFloat = 12
@@ -145,11 +146,20 @@ struct BCSegmented<T: Hashable>: View {
             ForEach(items, id: \.0) { item in
                 let on = item.0 == selection
                 Button { withAnimation(Tok.hover) { selection = item.0 } } label: {
-                    Text(item.1).font(BC.text(12, .medium)).foregroundStyle(on ? Tok.ink : Tok.ink2).lineLimit(1).fixedSize()
-                        .padding(.horizontal, pad).frame(height: 26)
+                    Group {
+                        // "sf:symbol|Name" is an icon-only tab: the name is its tooltip and accessibility label.
+                        if item.1.hasPrefix("sf:") {
+                            Image(systemName: String(item.1.dropFirst(3).split(separator: "|").first ?? "circle")).font(.system(size: 12, weight: .medium))
+                        } else {
+                            Text(item.1).font(BC.text(12, .medium)).lineLimit(1).fixedSize()
+                        }
+                    }
+                    .foregroundStyle(on ? Tok.ink : Tok.ink2)
+                        .padding(.horizontal, item.1.hasPrefix("sf:") ? pad + 2 : pad).frame(height: 26)
                         .background(Capsule().fill(on ? BC.selected : .clear)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).accessibilityLabel(item.1).accessibilityAddTraits(on ? .isSelected : []).id(item.0)
+                .buttonStyle(.plain).accessibilityLabel(BCSegmented.name(item.1)).accessibilityAddTraits(on ? .isSelected : []).id(item.0)
+                .bcTip(BCSegmented.name(item.1))
             }
         }
     }
