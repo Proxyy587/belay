@@ -104,6 +104,23 @@ final class AgentPrefs: ObservableObject {
         revision += 1
     }
 
+    /// Only this chat takes the pick: the saved defaults for new chats stay as they are.
+    func setForChatOnly(_ pick: AgentPick, thread: String) {
+        threads[thread] = pick; trim(); persistThreads()
+        if let m = pick.model { remember(m, engine: pick.engine) }
+        revision += 1
+    }
+
+    /// This chat, every other buddy chat already on the same agent (their model and effort), and new chats.
+    func setForAllBuddies(_ pick: AgentPick, thread: String?, buddyKeys: [String]) {
+        set(pick, thread: thread)
+        for k in buddyKeys where k != thread {
+            if var t = threads[k], t.engine == pick.engine { t.model = pick.model; t.effort = pick.effort; threads[k] = t }
+        }
+        persistThreads()
+        revision += 1
+    }
+
     /// A new workspace starts on what the box showed.
     func adopt(_ pick: AgentPick, thread: String) { threads[thread] = pick; trim(); persistThreads() }
 

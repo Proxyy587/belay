@@ -126,6 +126,11 @@ private enum TierOrder { static let keys = ["observe", "errands", "hands", "sand
 struct TaskActions: View {
     @ObservedObject var store: BuddyStore
     let task: TaskEntry
+    /// In Base camp the stop button says so; on the notch an icon is enough.
+    var labeled = false
+    @ViewBuilder private func stop() -> some View {
+        if labeled { PillButton(title: "Stop") { store.act(task.id, "stop") } } else { IconButton(symbol: "stop.fill", label: "Stop task") { store.act(task.id, "stop") } }
+    }
 
     var body: some View {
         switch task.state {
@@ -133,12 +138,12 @@ struct TaskActions: View {
             HStack(spacing: Tok.s1) { PillButton(title: "Approve plan") { store.act(task.id, "approve") }; IconButton(symbol: "xmark", label: "Cancel task") { store.act(task.id, "deny") } }
         case .needsYou:
             if task.current?.kind == "payment" {
-                HStack(spacing: Tok.s1) { PillButton(title: "I paid") { store.act(task.id, "approve") }; IconButton(symbol: "stop.fill", label: "Stop task") { store.act(task.id, "stop") } }
+                HStack(spacing: Tok.s1) { PillButton(title: "I paid") { store.act(task.id, "approve") }; stop() }
             } else {
                 HStack(spacing: Tok.s1) { PillButton(title: "Allow") { store.act(task.id, "approve") }; IconButton(symbol: "xmark", label: "Skip this step") { store.act(task.id, "deny") } }
             }
         case .running, .planning, .paused:
-            IconButton(symbol: "stop.fill", label: "Stop task") { store.act(task.id, "stop") }
+            stop()
         default:
             EmptyView()
         }

@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import PDFKit
 import AppKit
 
 // A saved report as a PDF, made on this Mac: the report's own text becomes a plain page (HTML is used as it is, CSV becomes a table, anything
@@ -30,6 +31,9 @@ enum ReportPDFLogic {
         return out
     }
 
+    /// Nothing the report names is fetched: no images from the web, no styles from elsewhere.
+    static let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\">"
+
     static let style = """
     <style>
     body{font:13px -apple-system,Helvetica,Arial,sans-serif;color:#111;margin:0;line-height:1.5}
@@ -40,16 +44,16 @@ enum ReportPDFLogic {
 
     /// The page to print for a report's file name and text.
     static func html(name: String, text: String) -> String {
-        if name.hasSuffix(".html") { return text }
+        if name.hasSuffix(".html") { return csp + text }
         let title = escape(name.replacingOccurrences(of: #"\.[a-z]+$"#, with: "", options: .regularExpression))
         if name.hasSuffix(".csv") {
             let lines = text.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
             guard let head = lines.first else { return "<html><body></body></html>" }
             let th = csvRow(head).map { "<th>\(escape($0))</th>" }.joined()
             let rows = lines.dropFirst().map { "<tr>" + csvRow($0).map { "<td>\(escape($0))</td>" }.joined() + "</tr>" }.joined()
-            return "<html><head><meta charset=\"utf-8\">\(style)</head><body><h1>\(title)</h1><table><tr>\(th)</tr>\(rows)</table></body></html>"
+            return "<html><head><meta charset=\"utf-8\">\(csp)\(style)</head><body><h1>\(title)</h1><table><tr>\(th)</tr>\(rows)</table></body></html>"
         }
-        return "<html><head><meta charset=\"utf-8\">\(style)</head><body><h1>\(title)</h1><pre>\(escape(text))</pre></body></html>"
+        return "<html><head><meta charset=\"utf-8\">\(csp)\(style)</head><body><h1>\(title)</h1><pre>\(escape(text))</pre></body></html>"
     }
 }
 
@@ -77,18 +81,41 @@ enum ReportPDFLogic {
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         MainActor.assumeIsolated {
-            webView.createPDF(configuration: WKPDFConfiguration()) { [self] result in
+            // Lay the document out on pages: ask how tall it is, then cut it into Letter-sized slices and join them.
+            webView.evaluateJavaScript("Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)") { [self] value, _ in
                 MainActor.assumeIsolated {
-                    if case .success(let data) = result {
-                        let panel = NSSavePanel()
-                        panel.allowedContentTypes = [.pdf]
-                        panel.nameFieldStringValue = name.replacingOccurrences(of: #"\.[a-z]+$"#, with: "", options: .regularExpression) + ".pdf"
-                        if panel.runModal() == .OK, let url = panel.url { try? data.write(to: url) }
-                    }
-                    Self.live.removeAll { $0 === self }
+                    let total = (value as? Double) ?? 792
+                    renderPages(webView, total: total, y: 0, pdf: PDFDocument())
                 }
             }
         }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { MainActor.assumeIsolated { finish() } }
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { MainActor.assumeIsolated { finish() } }
+
+    private func finish() { Self.live.removeAll { $0 === self } }
+
+    private func renderPages(_ web: WKWebView, total: Double, y: Double, pdf: PDFDocument) {
+        guard y < total, pdf.pageCount < 200 else { return save(pdf) }
+        let cfg = WKPDFConfiguration()
+        cfg.rect = CGRect(x: 0, y: y, width: 612, height: 792)
+        web.createPDF(configuration: cfg) { [self] result in
+            MainActor.assumeIsolated {
+                guard case .success(let data) = result, let part = PDFDocument(data: data), let page = part.page(at: 0) else { return pdf.pageCount > 0 ? save(pdf) : finish() }
+                pdf.insert(page, at: pdf.pageCount)
+                renderPages(web, total: total, y: y + 792, pdf: pdf)
+            }
+        }
+    }
+
+    private func save(_ pdf: PDFDocument) {
+        defer { finish() }
+        guard pdf.pageCount > 0 else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.nameFieldStringValue = name.replacingOccurrences(of: #"\.[a-z]+$"#, with: "", options: .regularExpression) + ".pdf"
+        if panel.runModal() == .OK, let url = panel.url { pdf.write(to: url) }
     }
 }
 

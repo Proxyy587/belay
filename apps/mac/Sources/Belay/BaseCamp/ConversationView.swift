@@ -29,7 +29,7 @@ struct WorkspaceScreen: View {
             let hi = max(lo, min(620, Double(geo.size.width) - 420))
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: w.id,
-                                  crumb: (work.project(w.projectId)?.name, w.title),
+                                  crumb: (work.project(w.projectId)?.name, w.title), dev: true,
                                   changes: st.map { ($0.additions, $0.deletions) },
                                   showChanges: { withAnimation(Tok.open) { tab = .changes; panel = true } },
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) })
@@ -126,6 +126,8 @@ struct ConversationPanel: View {
     /// The workspace's id for a workspace conversation, the buddy's own for its chat.
     let threadKey: String
     let crumb: (project: String?, title: String)
+    /// A developer chat (a workspace): tool rows and the full header. A buddy chat is personal.
+    var dev = false
     let changes: (Int, Int)?
     var showChanges: () -> Void
     @Binding var panel: Bool
@@ -282,7 +284,7 @@ struct ConversationPanel: View {
     }
 
     /// A workspace chat is a developer chat; a buddy chat is personal and hides tool rows.
-    private var devChat: Bool { crumb.project != nil }
+    private var devChat: Bool { dev }
 
     private var thread: some View {
         let lines = store.thread(threadKey)

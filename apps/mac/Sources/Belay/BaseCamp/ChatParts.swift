@@ -50,7 +50,7 @@ struct MessageText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(parts) { part in
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                 switch part {
                 case .prose(let s):
                     Text((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s))

@@ -75,6 +75,12 @@ export function toolInput(name: string, input: Json): string {
 const resultText = (c: unknown): string =>
   typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => (b && typeof b === "object" && (b as Json).type === "text" ? String((b as Json).text ?? "") : (b && typeof b === "object" && (b as Json).type === "image" ? "[picture]" : ""))).join("\n") : "";
 
+/** The write_report tool says "Saved <file> (N bytes) in the Reports folder."; the chat shows the file as a card from "Saved report <file>". */
+export function savedReportTitle(resultText: string): string | null {
+  const m = /^Saved (\S+) \(\d+ bytes\)/.exec(resultText.trim());
+  return m ? `Saved report ${m[1]}` : null;
+}
+
 /** Belay's own tools read as sentences: "Started a helper: fix the tests", "Opened https://…". */
 export function belayToolTitle(name: string, input: Json): string | null {
   const m = /^mcp__belay__(.+)$/.exec(name);
@@ -144,6 +150,7 @@ export class ClaudeAdapter implements Adapter {
   private n = 0;
   /** What each tool call was given, kept until its result arrives so the row can show both. */
   private inputs = new Map<string, string>();
+  private toolNames = new Map<string, string>();
   private cmds: { name: string; description: string; hint: string | null }[] = [];
 
   constructor(private o: ClaudeOptions) {
@@ -233,6 +240,8 @@ export class ClaudeAdapter implements Adapter {
           if (b.type === "tool_use") {
             const detail = toolInput(cap(b.name, 80), b.input ?? {});
             this.inputs.set(cap(b.id, 200), detail);
+            this.toolNames.set(cap(b.id, 200), cap(b.name, 80));
+            if (this.toolNames.size > 400) this.toolNames.delete(this.toolNames.keys().next().value!);
             if (this.inputs.size > 400) this.inputs.delete(this.inputs.keys().next().value!);
             this.o.sink({ kind: "tool", id: cap(b.id, 200), title: toolTitle(cap(b.name, 80), b.input ?? {}, this.o.cwd), status: "running", ...(detail ? { detail } : {}) });
           }
@@ -249,8 +258,11 @@ export class ClaudeAdapter implements Adapter {
             const out = cap(resultText(b.content), 3500).trim();
             const input = this.inputs.get(id) ?? "";
             this.inputs.delete(id);
+            const wasReport = this.toolNames.get(id) === "mcp__belay__write_report";
+            this.toolNames.delete(id);
+            const saved = wasReport && !b.is_error ? savedReportTitle(out) : null;
             const detail = [input, out && (input ? "\n— result —\n" + out : out)].filter(Boolean).join("\n").slice(0, 8000);
-            this.o.sink({ kind: "tool", id, title: "", status: b.is_error ? "failed" : "done", ...(detail ? { detail } : {}) });
+            this.o.sink({ kind: "tool", id, title: saved ?? "", status: b.is_error ? "failed" : "done", ...(detail ? { detail } : {}) });
           }
         }
         break;

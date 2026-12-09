@@ -153,6 +153,7 @@ struct CampView: View {
     var body: some View {
         windowView
         .onAppear {
+            DispatchQueue.main.async { searching = false; NSApp.keyWindow?.makeFirstResponder(nil) }   // no caret in the search box at launch
             // `--runs`: open the Library on its Runs tab (screenshots).
             // `--automations`: open the Automations page (screenshots).
             if CommandLine.arguments.contains("--automations") { section = .automations; nav.open(.automations) }
@@ -199,6 +200,7 @@ struct CampView: View {
             else if nav.current == .new, !a.contains("--new-workspace"), !a.contains("--settings"), let first = work.workspaces.first(where: { !$0.archived }) { nav.open(.workspace(first.id)) }
             #endif
         }
+        .onChange(of: section) { _, _ in query = "" }   // the search box belongs to the list in front of you
         .modifier(OpenCreatedRace(nav: nav))
         .preferredColorScheme(AppSettings.shared.campColorScheme)
         .accessibilityElement(children: .contain)
@@ -312,7 +314,7 @@ struct CampTitleBar: View {
             }
             .frame(width: max(116, BC.railWidth + (sidebar ? sidebarWidth + 8 : 0)), alignment: .leading)
             // The tabs scroll when there are many: the bar never asks the window for more width than it has.
-            if hideTabs { Spacer(minLength: 0) } else { ScrollView(.horizontal, showsIndicators: false) {
+            if hideTabs { HStack(spacing: 4) { BCIconButton(symbol: "plus", label: "New workspace  ⌘N", size: 28, active: nav.current == .new) { withAnimation(Tok.hover) { nav.open(.new) } }; Spacer(minLength: 0) } } else { ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(nav.tabs, id: \.self) { tab($0) }
                     BCIconButton(symbol: "plus", label: "New workspace  ⌘N", size: 28, active: nav.current == .new) { withAnimation(Tok.hover) { nav.open(.new) } }

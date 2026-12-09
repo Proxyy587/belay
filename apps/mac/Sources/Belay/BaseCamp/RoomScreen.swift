@@ -239,7 +239,7 @@ struct RoomsList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
-                Text("ROOMS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                Text("Rooms").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                 Spacer(minLength: 0)
                 BCIconButton(symbol: making ? "minus" : "plus", label: making ? "Cancel" : "New room", size: 24) { withAnimation(Tok.open) { making.toggle() } }
             }.padding(.horizontal, 8).padding(.bottom, 3)

@@ -33,6 +33,8 @@ final class AppSettings: ObservableObject {
     /// The side panel (a workspace's details, a buddy's profile): drag its edge to change it.
     @Published var campPanelWidth: Double { didSet { save(campPanelWidth, "campPanelWidth") } }
     @Published var campChatSize: Double { didSet { save(campChatSize, "campChatSize") } }
+    /// Ask GitHub once a day whether a newer Belay is out (nothing about you is sent). Settings → About.
+    @Published var checkForUpdates: Bool { didSet { save(checkForUpdates, "checkForUpdates"); if checkForUpdates { UpdateChecker.shared.start() } else { UpdateChecker.shared.check() } } }
     /// Base camp's light or dark face: "system", "dark" or "light". The notch is always dark.
     @Published var campAppearance: String { didSet { save(campAppearance, "campAppearance"); applyCampAppearance() } }
     var campColorScheme: ColorScheme? { campAppearance == "light" ? .light : campAppearance == "dark" ? .dark : nil }
@@ -235,6 +237,7 @@ final class AppSettings: ObservableObject {
         campPanelWidth = d.object(forKey: "campPanelWidth") as? Double ?? 372
         campChatSize = d.object(forKey: "campChatSize") as? Double ?? 14
         campAppearance = d.string(forKey: "campAppearance") ?? "system"
+        checkForUpdates = d.object(forKey: "checkForUpdates") as? Bool ?? true
         campShowDiffStats = d.object(forKey: "campShowDiffStats") as? Bool ?? true
         notifyFinish = d.object(forKey: "notifyFinish") as? Bool ?? true
         notifyAsk = d.object(forKey: "notifyAsk") as? Bool ?? true

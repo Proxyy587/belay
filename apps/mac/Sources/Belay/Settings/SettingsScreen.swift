@@ -72,6 +72,7 @@ private struct NotchPreview: View {
 
     var body: some View {
         card.id(s.themeRevision)
+            .environment(\.colorScheme, .dark)   // a sample of the notch, which is black in every appearance
             .overlay(alignment: .bottomTrailing) {
                 if replayable {
                     Button("Replay") {
@@ -826,6 +827,7 @@ private struct KeyboardPage: View {
 // MARK: - About
 
 private struct AboutPage: View {
+    @ObservedObject var s = AppSettings.shared
     var body: some View {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
         let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
@@ -836,6 +838,9 @@ private struct AboutPage: View {
                 Text("Version \(v) (\(b))").font(BC.text(13)).foregroundStyle(Tok.ink3)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 16)
+            SGroup {
+                SToggle(title: "Tell me when a new version is out", detail: "Asks GitHub's public releases page once a day. Nothing about you is sent, and nothing installs by itself.", symbol: "arrow.down.circle", isOn: $s.checkForUpdates)
+            }
             SGroup {
                 SInfo(title: "Licence", value: "MIT")
                 SInfo(title: "Built on", value: "Perch, Clicky, Avo, OpenMausBot")
@@ -870,7 +875,7 @@ struct SettingsModal: View {
             .overlay(alignment: .topTrailing) {
                 BCIconButton(symbol: "xmark", label: "Close  esc", size: 30, round: true) { close() }.padding(16)
             }
-            .shadow(color: .black.opacity(0.5), radius: 40, y: 12)
+            .shadow(color: .black.opacity(0.22), radius: 36, y: 10)
             .padding(32)
             Button("") { close() }.keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false)
         }

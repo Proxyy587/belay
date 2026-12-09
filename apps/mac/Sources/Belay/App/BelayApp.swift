@@ -29,6 +29,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         #endif
         AppSettings.shared.observePowerState()
         installMainMenu()
+        UpdateChecker.shared.start()
         let camp = BaseCampController.shared
         let controller = NotchController()
         controller.onOpenSettings = { camp.showSettings() }

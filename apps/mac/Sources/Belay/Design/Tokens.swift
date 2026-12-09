@@ -29,7 +29,8 @@ enum Tok {
     private static var t: Theme { AppSettings.shared.theme }
 
     // MARK: Colour
-    static var notch: Color { Color(hex: t.backgroundColor) }
+    /// The notch's black. In a light Base camp window it is white instead, because it is mostly used as the text on an ink-coloured fill.
+    static var notch: Color { Dyn.color(dark: t.backgroundColor, light: "#FFFFFF") }
     static var ink: Color { Dyn.color(dark: t.ink, light: "#1C1B1A") }
     static var ink2: Color { ink.opacity(t.ink2Opacity) }
     static var ink3: Color { ink.opacity(t.ink3Opacity) }

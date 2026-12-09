@@ -69,7 +69,8 @@ struct CampSidebar: View {
         let working = store.buddies.filter { $0.state == .working }.count
         let connected = AppEntry.all.filter { $0.linked(in: CampExtras.shared.connectors) != nil }.count
         _ = (n, working)
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 8) {
+            UpdateCard()
             HStack(spacing: 8) {
             Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
                 HStack(spacing: 8) {

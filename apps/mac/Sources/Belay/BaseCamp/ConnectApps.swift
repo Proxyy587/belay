@@ -24,7 +24,7 @@ struct AppEntry: Identifiable, Equatable {
         AppEntry(id: "slack", name: "Slack", blurb: "Post updates and read channels", symbol: "number", tint: Color(hex: "#e58bb0"), category: "Communication",
                  kind: .token(command: "npx -y @modelcontextprotocol/server-slack", fields: [("SLACK_BOT_TOKEN", "Bot token (xoxb-…)"), ("SLACK_TEAM_ID", "Workspace ID (T…)")],
                               steps: ["Create an app at api.slack.com/apps for your workspace.", "Give it the channel read and chat write scopes, then install it.", "Paste the bot token and your workspace ID."], link: "https://api.slack.com/apps")),
-        AppEntry(id: "notion", name: "Notion", blurb: "Search, read and write pages and databases", symbol: "doc.text", tint: Color(hex: "#d8d4cc"), category: "Productivity",
+        AppEntry(id: "notion", name: "Notion", blurb: "Search, read and write pages and databases", symbol: "doc.text", tint: Dyn.color(dark: "#d8d4cc", light: "#7b766c"), category: "Productivity",
                  kind: .token(command: "npx -y @notionhq/notion-mcp-server", fields: [("NOTION_TOKEN", "Integration token")],
                               steps: ["Make an integration at notion.so/profile/integrations.", "Copy its secret.", "Share the pages you want with it from Notion, then paste the secret here."], link: "https://www.notion.so/profile/integrations")),
         AppEntry(id: "figma", name: "Figma", blurb: "Files and comments", symbol: "pencil.and.ruler", tint: Color(hex: "#e57f6a"), category: "Design",

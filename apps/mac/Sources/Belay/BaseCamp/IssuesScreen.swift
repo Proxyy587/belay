@@ -243,7 +243,7 @@ struct IssuesScreen: View {
         } else {
             VStack(spacing: 8) {
                 Spacer()
-                Text(core.issues.isEmpty ? "Pick a source on the left" : "Pick an issue").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
+                Text(core.issues.isEmpty ? (core.issuesLoading ? "Loading issues…" : "No issues to show") : "Pick an issue").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
                 Text("Starting one makes its own worktree and gives your agent the issue to work from.").font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).frame(maxWidth: 360)
                 Spacer(); Spacer()
             }.frame(maxWidth: .infinity)

@@ -128,7 +128,7 @@ struct BCProfile: View {
             HStack {
                 Text(title).font(BC.text(14)).foregroundStyle(Tok.ink)
                 Spacer(minLength: Tok.s3)
-                Text(value).font(BC.text(14)).foregroundStyle(Tok.ink2).lineLimit(1)
+                Text(value).font(BC.text(14)).foregroundStyle(Tok.ink2).lineLimit(3).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                 if action != nil { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tok.ink3) }
             }
             .contentShape(Rectangle())
@@ -185,7 +185,7 @@ struct BCProfile: View {
                 if let note = t.note, t.state.needsYou || t.state == .blocked || t.state == .stopped || t.state == .failed {
                     Text(note).font(BC.text(13)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
                 }
-                TaskActions(store: store, task: t)
+                TaskActions(store: store, task: t, labeled: true)
             }
         }
     }
