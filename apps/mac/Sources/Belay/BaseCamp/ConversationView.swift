@@ -157,6 +157,8 @@ struct ConversationPanel: View {
             if finding { findBar }
             if let pin = marks.pinned(threadKey) { pinBanner(pin) }
             thread
+                // Rows meet the header softly instead of being cut by it.
+                .mask(VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14); Rectangle() })
             Composer(store: store, buddy: buddy, threadKey: threadKey).padding(.horizontal, 20).padding(.bottom, 14).padding(.top, 6)
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
@@ -177,7 +179,7 @@ struct ConversationPanel: View {
                 Text("/").font(BC.text(13)).foregroundStyle(Tok.ink3)
             }
             Text(crumb.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
-            Text(buddy.name).font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.leading, 4)
+            if buddy.name != crumb.title { Text(buddy.name).font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.leading, 4).lineLimit(1) }
             Spacer(minLength: 8)
             if let c = changes, c.0 + c.1 > 0 {
                 Button(action: showChanges) {
