@@ -200,7 +200,7 @@ struct CampView: View {
             #endif
         }
         .modifier(OpenCreatedRace(nav: nav))
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(AppSettings.shared.campColorScheme)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Belay")
     }
@@ -287,7 +287,7 @@ struct CampWindowView: View {
             .ignoresSafeArea(.container, edges: .top)
             .background(BC.frame.ignoresSafeArea())
             .bcMenus(menus)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(AppSettings.shared.campColorScheme)
     }
 }
 

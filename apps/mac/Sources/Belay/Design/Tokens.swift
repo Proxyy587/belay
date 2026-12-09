@@ -4,23 +4,43 @@ import SwiftUI
 /// Every colour, size, radius, font and animation Belay's UI uses (docs/design.md), resolved from the active theme
 /// (ADR 0015). Views never hard-code these. Views that use them sit under `.id(settings.themeRevision)`, so any theme
 /// change re-reads every token.
+/// A colour that has a dark and a light face and picks by the appearance of the window it is drawn in. The notch is always dark
+/// (its panel is pinned to dark aqua), so it never sees the light face; Base camp follows Settings → Home → Appearance.
+enum Dyn {
+    nonisolated static func rgb(_ hex: String) -> NSColor {
+        var s = hex.trimmingCharacters(in: .whitespaces).uppercased()
+        if s.hasPrefix("#") { s.removeFirst() }
+        let v = UInt64(s, radix: 16) ?? 0xF5F5F3
+        return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+    nonisolated static func ns(dark: String, light: String) -> NSColor {
+        NSColor(name: nil) { ap in ap.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? rgb(light) : rgb(dark) }
+    }
+    nonisolated static func color(dark: String, light: String) -> Color { Color(nsColor: ns(dark: dark, light: light)) }
+    /// The same hue, darker: for a colour that reads on black but must also read on white.
+    nonisolated static func darker(_ hex: String, _ k: CGFloat = 0.62) -> String {
+        let c = rgb(hex)
+        return String(format: "#%02X%02X%02X", Int(c.redComponent * k * 255), Int(c.greenComponent * k * 255), Int(c.blueComponent * k * 255))
+    }
+}
+
 @MainActor
 enum Tok {
     private static var t: Theme { AppSettings.shared.theme }
 
     // MARK: Colour
     static var notch: Color { Color(hex: t.backgroundColor) }
-    static var ink: Color { Color(hex: t.ink) }
+    static var ink: Color { Dyn.color(dark: t.ink, light: "#1C1B1A") }
     static var ink2: Color { ink.opacity(t.ink2Opacity) }
     static var ink3: Color { ink.opacity(t.ink3Opacity) }
     static var raised: Color { ink.opacity(0.06) }
     static var hoverFill: Color { ink.opacity(0.08) }
     static var pressedFill: Color { ink.opacity(0.12) }
     static var hairline: Color { ink.opacity(0.10) }
-    static var live: Color { Color(hex: t.live) }
+    static var live: Color { Dyn.color(dark: t.live, light: Dyn.darker(t.live)) }
     static var accent: Color { Color(hex: t.accent) }
-    static let warning = Color(red: 1.0, green: 0.68, blue: 0.26)
-    static let danger = Color(red: 1.0, green: 0.36, blue: 0.40)
+    static var warning: Color { Dyn.color(dark: "#FFAD42", light: "#B86A00") }
+    static var danger: Color { Dyn.color(dark: "#FF5C66", light: "#D12B38") }
     static var shadow: Double { t.shadow }
     static var isGlass: Bool { t.background == .glass }
     static var glassTint: Double { t.glassTint }

@@ -33,6 +33,14 @@ final class AppSettings: ObservableObject {
     /// The side panel (a workspace's details, a buddy's profile): drag its edge to change it.
     @Published var campPanelWidth: Double { didSet { save(campPanelWidth, "campPanelWidth") } }
     @Published var campChatSize: Double { didSet { save(campChatSize, "campChatSize") } }
+    /// Base camp's light or dark face: "system", "dark" or "light". The notch is always dark.
+    @Published var campAppearance: String { didSet { save(campAppearance, "campAppearance"); applyCampAppearance() } }
+    var campColorScheme: ColorScheme? { campAppearance == "light" ? .light : campAppearance == "dark" ? .dark : nil }
+    var campNSAppearance: NSAppearance? { campAppearance == "light" ? NSAppearance(named: .aqua) : campAppearance == "dark" ? NSAppearance(named: .darkAqua) : nil }
+    /// Every window except the notch panel takes the new face at once.
+    func applyCampAppearance() {
+        for w in NSApp.windows where !(w is NotchPanel) { w.appearance = campNSAppearance }
+    }
     /// Tell me when a buddy finishes or needs me while Belay is in the background (Settings, Notifications). `alertSound` is a macOS system sound name, or "" for none.
     @Published var notifyFinish: Bool { didSet { save(notifyFinish, "notifyFinish") } }
     @Published var notifyAsk: Bool { didSet { save(notifyAsk, "notifyAsk") } }
@@ -226,6 +234,7 @@ final class AppSettings: ObservableObject {
         campSidebarWidth = d.object(forKey: "campSidebarWidth") as? Double ?? 264
         campPanelWidth = d.object(forKey: "campPanelWidth") as? Double ?? 372
         campChatSize = d.object(forKey: "campChatSize") as? Double ?? 14
+        campAppearance = d.string(forKey: "campAppearance") ?? "system"
         campShowDiffStats = d.object(forKey: "campShowDiffStats") as? Bool ?? true
         notifyFinish = d.object(forKey: "notifyFinish") as? Bool ?? true
         notifyAsk = d.object(forKey: "notifyAsk") as? Bool ?? true

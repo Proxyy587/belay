@@ -71,12 +71,6 @@ struct CampSidebar: View {
         _ = (n, working)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-            if section == .buddies {
-                // The person, beside the apps: opens Settings (dusk bot keeps the profile at the foot of the list).
-                Button { withAnimation(Tok.hover) { nav.open(.settings) } } label: {
-                    Image(systemName: "person.fill").font(.system(size: 14)).foregroundStyle(Tok.ink2).frame(width: 36, height: 36).background(Circle().fill(BC.hover)).contentShape(Circle())
-                }.buttonStyle(.plain).bcTip("You and Settings", edge: .top).accessibilityLabel("You and Settings")
-            }
             Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 12)).foregroundStyle(Tok.ink2)
@@ -84,10 +78,9 @@ struct CampSidebar: View {
                     Spacer(minLength: 0)
                     if connected > 0 { Text("\(connected)").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(BC.field)) }
                 }
-                .padding(.horizontal, 12).frame(height: section == .buddies ? 36 : 32).background(Capsule().fill(BC.hover)).contentShape(Capsule())
+                .padding(.horizontal, 12).frame(height: 34).background(Capsule().fill(BC.hover)).contentShape(Capsule())
             }.buttonStyle(.plain).accessibilityLabel("Connect apps")
             }
-            if work.isDemo || store.isDemo { Text("demo data").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 6) }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
     }

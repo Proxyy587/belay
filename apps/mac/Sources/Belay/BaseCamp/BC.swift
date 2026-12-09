@@ -7,11 +7,16 @@ import AppKit
 
 @MainActor enum BC {
     /// Outer frame: title bar and rail.
-    static var frame: Color { Color(hex: "#121110") }
-    static var sidebar: Color { Color(hex: "#161514") }
-    static var content: Color { Color(hex: "#191817") }
-    static var card: Color { Color(hex: "#211f1e") }
-    static var line: Color { Color(hex: "#2b2928") }
+    static var frame: Color { Dyn.color(dark: "#121110", light: "#E7E6E3") }
+    static var frameNS: NSColor { Dyn.ns(dark: "#121110", light: "#E7E6E3") }
+    static var sidebar: Color { Dyn.color(dark: "#161514", light: "#F1F0EE") }
+    static var sidebarNS: NSColor { Dyn.ns(dark: "#161514", light: "#F1F0EE") }
+    static var content: Color { Dyn.color(dark: "#191817", light: "#FCFBFA") }
+    static var contentNS: NSColor { Dyn.ns(dark: "#191817", light: "#FCFBFA") }
+    static var card: Color { Dyn.color(dark: "#211f1e", light: "#EFEEEB") }
+    static var cardNS: NSColor { Dyn.ns(dark: "#211f1e", light: "#EFEEEB") }
+    static var line: Color { Dyn.color(dark: "#2b2928", light: "#DEDCD8") }
+    static var lineNS: NSColor { Dyn.ns(dark: "#2b2928", light: "#DEDCD8") }
     static var hover: Color { Tok.ink.opacity(0.07) }
     static var selected: Color { Tok.ink.opacity(0.10) }
     static var field: Color { Tok.ink.opacity(0.08) }
@@ -30,8 +35,8 @@ import AppKit
     static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { Tok.font(size, weight) }
     static func mono(_ size: CGFloat) -> Font { Tok.font(size, .regular, mono: true) }
 
-    static var add: Color { Color(hex: "#5fb37f") }
-    static var remove: Color { Color(hex: "#e5736b") }
+    static var add: Color { Dyn.color(dark: "#5fb37f", light: "#237A48") }
+    static var remove: Color { Dyn.color(dark: "#e5736b", light: "#C23B33") }
 }
 
 /// A short label that appears beside a control after a moment of hovering (the system's own tooltip waits a second and a half).

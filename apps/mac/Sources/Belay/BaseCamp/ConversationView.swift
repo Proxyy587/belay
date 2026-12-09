@@ -602,7 +602,7 @@ private struct StepRow: View {
                     Text(d).font(BC.mono(11)).foregroundStyle(Tok.ink2).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 }
                 .frame(maxHeight: 220)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.22)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Tok.ink.opacity(0.07)))
                 .padding(.leading, 25)
             }
         }

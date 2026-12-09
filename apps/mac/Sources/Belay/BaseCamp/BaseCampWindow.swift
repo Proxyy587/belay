@@ -57,8 +57,8 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         // No toolbar: a window with one is rounded by about 26 pt on macOS 26, a plain titled window by less, and the cards inside follow
         // the window (BC.windowRadius). The buttons are placed by `alignButtons` so they still sit level with our tabs.
         w.isMovableByWindowBackground = false
-        w.appearance = NSAppearance(named: .darkAqua)
-        w.backgroundColor = NSColor(BC.frame)
+        w.appearance = AppSettings.shared.campNSAppearance
+        w.backgroundColor = BC.frameNS
         w.setContentSize(size)
         w.contentMinSize = minimum
         w.isReleasedWhenClosed = false

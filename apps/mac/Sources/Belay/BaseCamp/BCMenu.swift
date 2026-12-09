@@ -112,7 +112,7 @@ struct BCMenuLayer: View {
         let o = BCTipPlace.origin(anchor: t.anchor, size: CGSize(width: w, height: BCTipPlace.height), edge: t.edge, in: size)
         return Text(t.text).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
             .frame(width: w, height: BCTipPlace.height)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(hex: "#2e2c2b")))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Dyn.color(dark: "#2e2c2b", light: "#FFFFFF")))
             .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
             .offset(x: o.x, y: o.y)
             .transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
