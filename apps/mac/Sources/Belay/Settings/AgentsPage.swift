@@ -33,17 +33,23 @@ extension AgentsLogic {
 /// A usage bar: a capsule track and a fill that turns warning, then danger, as the window fills.
 struct BCMeter: View {
     let percent: Double?
-    var width: CGFloat = 140
+    /// nil: as wide as the space it is given.
+    var width: CGFloat? = 140
     private var tint: Color {
         switch AgentsLogic.level(percent) { case 2: Tok.danger; case 1: Tok.warning; default: Tok.accent }
     }
     var body: some View {
+        Group {
+            if let width { track(width) } else { GeometryReader { g in track(g.size.width) }.frame(height: 4) }
+        }
+        .accessibilityHidden(true)
+    }
+    private func track(_ w: CGFloat) -> some View {
         ZStack(alignment: .leading) {
             Capsule().fill(BC.selected)
-            if let p = percent { Capsule().fill(tint).frame(width: max(4, width * min(1, p / 100))) }
+            if let p = percent { Capsule().fill(tint).frame(width: max(4, w * min(1, p / 100))) }
         }
-        .frame(width: width, height: 4)
-        .accessibilityHidden(true)
+        .frame(width: w, height: 4)
     }
 }
 
