@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Docs
+- **Gap audit 2** (`docs/gap/AUDIT-2.md`): Belay on main against Paradev and T3 Code as of 2026-12-10, 30 new tickets B-084 to B-113 in six clusters (`docs/tickets/`), and a draft, not accepted, ADR 0042 for the free and paid line.
+
 ### Added (B-004, B-010: contrast and accessibility)
 - **Contrast is tested.** `widgets-selftest.sh` checks that text, secondary and tertiary text and the status colours reach 4.5:1 on every Base camp surface, light and dark. To pass, light secondary and tertiary text use more ink, the light status colours are darker, and tertiary text in dark never goes below 60% ink.
 - **Text size** (85% to 140%, Settings → Home → Look) scales every Base camp label; Roomy lists remains the density setting.
