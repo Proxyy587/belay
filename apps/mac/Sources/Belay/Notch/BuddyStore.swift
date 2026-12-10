@@ -212,6 +212,7 @@ final class BuddyStore: ObservableObject {
             return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers)
         }
         if let s = selected, !buddies.contains(where: { $0.id == s }) { selected = buddies.first?.id }
+        BuddyVoices.shared.ensure(buddies.map(\.id))
     }
 
     private func entry(_ t: TaskDTO) -> TaskEntry? {
@@ -442,7 +443,7 @@ final class BuddyStore: ObservableObject {
         case "done":
             if agentRunning.contains(key) {
                 AttentionNotifier.shared.finished(thread: key)
-                if AppSettings.shared.readRepliesAloud, CallMode.shared.session == nil, let last = threads[key]?.last(where: { $0.from != nil }) { Speaker.shared.toggle("auto-\(key)", text: last.text) }
+                if AppSettings.shared.readRepliesAloud, CallMode.shared.session == nil, let last = threads[key]?.last(where: { $0.from != nil }) { Speaker.shared.toggle("auto-\(key)", text: last.text, buddy: last.from) }
             }
             // belayd is about to send the next message: keep the working row up so the box does not flicker between turns.
             if !steerBusy.contains(key) { agentRunning.remove(key) }

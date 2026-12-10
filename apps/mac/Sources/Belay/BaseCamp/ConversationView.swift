@@ -504,7 +504,7 @@ private struct MessageToolbar: View {
         host.show(anchor: dots, items: items, trailing: mine, minWidth: 180) { choice in
             menuOpen = false
             switch choice {
-            case "speak": Speaker.shared.toggle(key, text: text)
+            case "speak": Speaker.shared.toggle(key, text: text, buddy: thread)
             case "pin": marks.togglePin(thread, text)
             case "retry": retry?()
             default: if choice.hasPrefix("react-") { marks.toggleReaction(thread, text, String(choice.dropFirst(6))) }

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Per-buddy voices (feat/buddy-voices)
+- Every buddy now has its own voice for read-aloud, auto-read and calls. Voices are handed out from the installed ones in your language (real voices before novelty ones, best quality first); when buddies outnumber voices, a voice repeats with a different pitch. Existing choices are kept when buddies are added; a voice that is uninstalled is replaced. Stored on this Mac only.
+- Buddy profile, Advanced: a Voice card with a voice picker, speed slider and a Hear it button. A buddy with no voice of its own still follows Settings. Pure logic in `Voice/BuddyVoiceLogic.swift`, self-test `apps/mac/scripts/buddyvoice-selftest.sh`. Hearing the voices on a real Mac is UNVERIFIED.
+
 ### Mic and call fix, Discord-style call screen (feat/ux-overhaul)
 - Fixed: pressing the call (or mic) button closed Belay. Speech permission, the audio tap and the recognition callback all ran as main-actor closures on background threads, so Swift 6 trapped (`EXC_BREAKPOINT`, `dispatch_assert_queue_fail`, seen in two crash reports on 2026-12-10). They now live in nonisolated helpers in `Voice/Dictation.swift`.
 - Call screen redrawn like a voice call: large face with a green ring while someone talks, "Calling…" rings for a beat, a timer, round mute/settings buttons and a coral hang-up. Live check of the mic itself is UNVERIFIED.

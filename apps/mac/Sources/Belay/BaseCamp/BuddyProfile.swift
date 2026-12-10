@@ -18,6 +18,7 @@ struct BCProfile: View {
     @State private var page: AdvancedPage?
     @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var prefs = AgentPrefs.shared
+    @ObservedObject private var voices = BuddyVoices.shared
 
     private var tasks: [TaskEntry] { store.tasks.filter { $0.buddy == buddy.id }.sorted { $0.state.urgency < $1.state.urgency } }
     private var routines: [RoutineEntry] { store.routines.filter { $0.buddy == buddy.id } }
@@ -152,7 +153,37 @@ struct BCProfile: View {
                 navRow("Made by", buddy.madeBy, action: nil)
                 navRow("Status", BuddyLogic.statusText(buddy.state, detail: buddy.detail).replacingOccurrences(of: " · ", with: ", "), action: nil)
             }
+            voiceCard
             removeBlock
+        }
+    }
+
+    // MARK: voice
+
+    /// How this buddy sounds when it reads aloud or talks in a call. Each buddy is given its own voice; change it here.
+    @ViewBuilder private var voiceCard: some View {
+        let mine = voices.voice(buddy.id)
+        let options: [(value: String, title: String)] = voices.choices().map { c in
+            let q = BuddyVoiceLogic.qualityLabel(c.quality)
+            return (c.id, q.isEmpty ? c.name : "\(c.name), \(q)")
+        }
+        Text("Voice").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card {
+            HStack {
+                Text("Sounds like").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                BCDropdown(options: options, selection: Binding(get: { mine?.voice ?? "" }, set: { id in voices.set(buddy.id) { $0.voice = id } }), width: 200, placeholder: "System default")
+            }
+            HStack {
+                Text("Speed").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                BCSlider(value: Binding(get: { mine?.rate ?? AppSettings.shared.speechRate }, set: { r in voices.set(buddy.id) { $0.rate = r } }),
+                         range: BuddyVoice.rateRange, step: 0.01, format: { String(format: "%.0f%%", $0 / 0.5 * 100) })
+            }
+            Button { Speaker.shared.toggle("hear-\(buddy.id)", text: "Hi, I'm \(buddy.name). This is how I sound.", buddy: buddy.id) } label: {
+                Text("Hear it").font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
+                    .frame(maxWidth: .infinity).frame(height: 36).background(Capsule().fill(BC.hover))
+            }.buttonStyle(.plain).accessibilityLabel("Hear \(buddy.name)'s voice")
         }
     }
 
