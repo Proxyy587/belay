@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { EnvAlias, PrCheck, PrInfo, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
+import { EnvAlias, GitFlowEvent, PrCheck, PrInfo, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -65,4 +65,8 @@ test("repo config and the notify/migrate reply wrappers match", () => {
 test("PR status DTOs match their zod schemas", () => {
   same(swiftFields(gitflow, "PrCheckEntry"), keys(PrCheck), { swiftOnly: ["id"] });
   same(swiftFields(gitflow, "PrEntry"), keys(PrInfo));
+  const ev = (t: string) => GitFlowEvent.options.find((o) => o.shape.type.value === t)!;
+  same(swiftFields(link, "CiResultData"), keys(ev("workspace.pr.ci.result")), { zodOnly: ["type"] });
+  same(swiftFields(link, "CiSentData"), keys(ev("workspace.pr.ci.sent")), { zodOnly: ["type"] });
+  same(swiftFields(gitflow, "CiLogEntry"), ["prNumber", "check", "text", "truncated"]);
 });

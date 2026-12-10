@@ -55,6 +55,14 @@ struct PrEntry: Decodable, Equatable {
     var baseBranch: String = ""
 }
 
+/// A failing check's log tail as belayd prepared it (already scrubbed and bounded). Shown to you before it is sent.
+struct CiLogEntry: Equatable {
+    let prNumber: Int
+    let check: String
+    let text: String
+    let truncated: Bool
+}
+
 struct GhStateEntry: Decodable, Equatable { let installed: Bool; let authed: Bool }
 
 struct PrStateEntry: Equatable {

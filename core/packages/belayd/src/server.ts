@@ -13,6 +13,7 @@ import { Workspaces } from "./workspaces/service";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
 import { Pulls } from "./workspaces/pulls";
+import { CiFix, ciPrompt } from "./workspaces/ci";
 import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
 import { gitRun } from "./workspaces/git";
@@ -225,6 +226,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const ghRun = makeGhRun(deps.env, deps.home, ghDirs);
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
   const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
+  const ci = new CiFix({ ws: workspaces, flow, gh: ghRun, redact: (t) => vault.redact(t) });
   const ports = new Ports({ ws: workspaces, flow });
   const linearKey = new LinearKey(join(state, "linear-key.json"));
   const issues = new Issues({
@@ -979,6 +981,18 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!prTimer) { prTimer = setInterval(prTick, prPollMs); prTimer.unref(); }
         await prPush(req.id, true);
         return;
+      }
+      case "workspace.pr.ci.prepare": {
+        const r = await ci.prepare(req.id, req.check);
+        return r.ok ? send(s, env.id, "workspace.pr.ci.result", { type: "workspace.pr.ci.result", ...r.value }) : refuse(r.why);
+      }
+      case "workspace.pr.ci.send": {
+        // Only this request sends, and only after your press. The log is read again here, so the shell cannot supply the text.
+        const r = await ci.prepare(req.id, req.check);
+        if (!r.ok) return refuse(r.why);
+        const a = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: ciPrompt(r.value.prNumber, r.value.check, r.value.text), model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
+        if (!a.ok) return refuse(a.why);
+        return send(s, env.id, "workspace.pr.ci.sent", { type: "workspace.pr.ci.sent", id: req.id, check: r.value.check });
       }
       case "pr.list": return send(s, env.id, "pr.list.result", { type: "pr.list.result", ...(await pulls.list()) });
       case "pr.review.open": {
