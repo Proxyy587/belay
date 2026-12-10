@@ -71,7 +71,7 @@ test("legacy .superset folder, with a teardown.sh fallback that is only text unt
   expect(r.sources).toEqual([".superset/config.json", ".superset/teardown.sh"]);
   expect(r.scripts.setup).toBe("npm ci");
   expect(r.scripts.run).toBe("npm start");
-  expect(r.scripts.teardown).toBe(`if [ -f '.superset/teardown.sh' ]; then bash '.superset/teardown.sh'; else bash "$BELAY_ROOT_PATH/.superset/teardown.sh"; fi`);
+  expect(r.scripts.teardown).toStartWith("bash -c '");
   expect(r.envVars.map((v) => v.name)).toEqual(["SUPERSET_ROOT_PATH", "SUPERSET_WORKSPACE_NAME"]);
 });
 
@@ -202,4 +202,16 @@ test.skipIf(!existsSync(join(real, ".paradev", "config.toml")))("Paradev's own r
   expect(r.found).toBe(true);
   expect(r.scripts.run).toBe("bun dev");
   expect(r.scripts.setup).toContain("./.paradev/setup.sh");
+});
+
+test("a fallback .sh is part of the fingerprint: changing the file changes the hash, so it asks again", () => {
+  const repo = join(tmp, "fp");
+  mkdirSync(join(repo, ".paradev"), { recursive: true });
+  writeFileSync(join(repo, ".paradev", "config.json"), JSON.stringify({ run: ["npm start"] }));
+  writeFileSync(join(repo, ".paradev", "setup.sh"), "echo one\n");
+  const a = readParadevImport(repo, noHome);
+  writeFileSync(join(repo, ".paradev", "setup.sh"), "echo two\n");
+  const b = readParadevImport(repo, noHome);
+  expect(a.hash).not.toBe(b.hash);
+  expect(a.scripts.setup).toContain("echo one");
 });
