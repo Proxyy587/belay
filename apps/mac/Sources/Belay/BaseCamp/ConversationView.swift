@@ -974,8 +974,13 @@ struct Composer: View {
         }
         if task { store.startTask(for: buddy.id, goal: draft.wrappedValue, limit: BuddyLogic.parseLimit(limit)); limit = ""; task = false }
         else {
-            let atts = extras.list(threadKey)
-            store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue, pick: AgentPrefs.shared.resolved(thread: threadKey), attachments: atts.map(\.wire), shown: atts.map(\.name), steer: steer)
+            var atts = extras.list(threadKey)
+            var body = draft.wrappedValue
+            if isAgentThread, atts.count < 10 {
+                let s = PasteLogic.split(body)
+                if let file = s.file { atts.append(PendingAttachment(name: "pasted-text.txt", data: file, mime: "text/plain")); body = s.text }
+            }
+            store.send(thread: threadKey, from: buddy.id, text: body, pick: AgentPrefs.shared.resolved(thread: threadKey), attachments: atts.map(\.wire), shown: atts.map(\.name), steer: steer)
             extras.clear(threadKey)
         }
         draft.wrappedValue = ""
