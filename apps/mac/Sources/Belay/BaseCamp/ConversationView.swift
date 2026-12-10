@@ -26,7 +26,7 @@ struct WorkspaceScreen: View {
             GeometryReader { geo in
             // A narrow window keeps the conversation and tucks the side panel away; the button in the header brings it back.
             let room = geo.size.width >= 860
-            let lo: Double = tab == .terminal ? 400 : (tab == .changes || tab == .files) ? 380 : 280
+            let lo: Double = tab == .terminal ? 400 : (tab == .changes || tab == .files || tab == .browser) ? 380 : 280
             let hi = max(lo, min(620, Double(geo.size.width) - 420))
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: w.id,
@@ -51,7 +51,7 @@ struct WorkspaceScreen: View {
             .onChange(of: tab) { _, t in
                 if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 }
                 if t == .terminal, settings.campPanelWidth < 520 { settings.campPanelWidth = 520 }
-                if t == .files, settings.campPanelWidth < 480 { settings.campPanelWidth = 480 }
+                if t == .files || t == .browser, settings.campPanelWidth < 480 { settings.campPanelWidth = 480 }
             }
             .overlay { if quickOpen { QuickOpenView(workspace: id, close: { quickOpen = false }, pick: { p in quickOpen = false; FilesStore.shared.open(id, p); withAnimation(Tok.open) { tab = .files; panel = true } }).transition(.opacity) } }
             .animation(Tok.hover, value: quickOpen)
@@ -71,6 +71,7 @@ extension WorkspaceScreen {
         if a.contains("--changes") { return .changes }
         if a.contains("--terminal") { return .terminal }
         if a.contains("--files") { return .files }
+        if a.contains("--browser") { return .browser }
         return .overview
     }
     #endif
