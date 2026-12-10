@@ -37,7 +37,7 @@ struct CampSidebar: View {
                 .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                 .accessibilityElement(children: .contain)
                 if section == .buddies {
-                    BCIconButton(symbol: "plus", label: "New buddy", size: 30) { withAnimation(Tok.open) { nav.newBuddy = true } }
+                    BCIconButton(symbol: "plus", label: "New Crew buddy", size: 30) { withAnimation(Tok.open) { nav.newBuddy = true } }
                 } else {
                     BCIconButton(symbol: "square.and.pencil", label: "New workspace  ⌘N", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
                 }
@@ -151,7 +151,7 @@ struct CampSidebar: View {
                     Spacer(minLength: 0)
                     if !working.isEmpty {
                         Button { BuddyStore.shared.stopEverything() } label: { Text("Stop all").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).lineLimit(1).fixedSize().padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(BC.field)) }
-                            .buttonStyle(.plain).layoutPriority(1).bcTip("Stops every working buddy and refuses every waiting question").accessibilityLabel("Stop everything")
+                            .buttonStyle(.plain).layoutPriority(1).bcTip("Stops every working Crew buddy and refuses every waiting question").accessibilityLabel("Stop everything")
                     }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 3)

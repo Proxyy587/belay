@@ -23,7 +23,7 @@ struct NewBuddySheet: View {
             Color.black.opacity(0.55).ignoresSafeArea().onTapGesture { close() }
             VStack(spacing: 0) {
                 HStack {
-                    Text("New buddy").font(BC.text(15, .semibold)).foregroundStyle(Tok.ink)
+                    Text("New Crew buddy").font(BC.text(15, .semibold)).foregroundStyle(Tok.ink)
                     Spacer()
                     BCIconButton(symbol: "xmark", label: "Close  esc", size: 28, round: true) { close() }
                 }
@@ -60,7 +60,7 @@ struct NewBuddySheet: View {
         }
         .onAppear { name = store.suggestedName(for: chosen); focused = true; store.notice = nil }
         .onChange(of: face) { _, _ in if !typed { name = store.suggestedName(for: chosen) }; hop += 1 }
-        .accessibilityElement(children: .contain).accessibilityLabel("New buddy")
+        .accessibilityElement(children: .contain).accessibilityLabel("New Crew buddy")
     }
 
     /// Five to a row, centred: every character, whatever the number of buddies (a repeat gets a new name).

@@ -23,14 +23,14 @@ enum HealthLogic {
         if f.agentsInstalled == 0 { out.append(Item(title: "Agents", level: .problem, detail: "No agent is installed. Install Claude Code or OpenCode, then see Settings, Agents.")) }
         else if f.agentsSignedIn == 0 { out.append(Item(title: "Agents", level: .problem, detail: "\(f.agentsInstalled) installed, none signed in. Sign in under Settings, Agents.")) }
         else { out.append(Item(title: "Agents", level: .ok, detail: "\(f.agentsSignedIn) of \(f.agentsInstalled) signed in.")) }
-        out.append(f.connectors == 0 ? Item(title: "Connected apps", level: .note, detail: "None yet. Connect apps lets buddies reach GitHub, Slack and more.")
+        out.append(f.connectors == 0 ? Item(title: "Connected apps", level: .note, detail: "None yet. Connect apps lets Crew buddies reach GitHub, Slack and more.")
                                      : Item(title: "Connected apps", level: .ok, detail: "\(f.connectors) connected."))
         if f.freeGB < 1 { out.append(Item(title: "Disk space", level: .problem, detail: String(format: "%.1f GB free. Worktrees and reports need room.", f.freeGB))) }
         else if f.freeGB < 5 { out.append(Item(title: "Disk space", level: .note, detail: String(format: "%.1f GB free. Getting low for worktrees.", f.freeGB))) }
         else { out.append(Item(title: "Disk space", level: .ok, detail: String(format: "%.0f GB free.", f.freeGB))) }
         out.append(permission("Microphone", f.micAllowed, why: "Needed for voice and calls."))
         out.append(permission("Speech recognition", f.speechAllowed, why: "Needed for voice and calls."))
-        out.append(permission("Notifications", f.notificationsAllowed, why: "Needed to hear when a buddy finishes."))
+        out.append(permission("Notifications", f.notificationsAllowed, why: "Needed to hear when a Crew buddy finishes."))
         return out
     }
 

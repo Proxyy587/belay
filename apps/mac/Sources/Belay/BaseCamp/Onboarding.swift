@@ -24,7 +24,7 @@ struct OnboardingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Welcome to Belay").font(BC.text(22, .semibold)).foregroundStyle(Tok.ink)
-            Text("Buddies work on your projects, each task in its own copy of the code. Anything risky stops at the rope and waits for your yes.")
+            Text("Crew buddies work on your projects, each task in its own copy of the code. Anything risky stops at the rope and waits for your yes.")
                 .font(BC.text(14)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 8) {
@@ -45,7 +45,7 @@ struct OnboardingCard: View {
             }
             .padding(14).background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BC.card))
 
-            Text("Every buddy starts on Ask: nothing is edited, run or sent outside the folder without a card for you to answer.")
+            Text("Every Crew buddy starts on Ask: nothing is edited, run or sent outside the folder without a card for you to answer.")
                 .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {

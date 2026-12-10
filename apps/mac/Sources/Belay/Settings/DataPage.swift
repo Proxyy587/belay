@@ -25,7 +25,7 @@ struct DataPage: View {
     @State private var packBuddy = ""
 
     var body: some View {
-        SPage(title: "Data", subtitle: "Logins your buddies can use without seeing, a backup you can move to another Mac, and memories from other assistants.") {
+        SPage(title: "Data", subtitle: "Logins your Crew buddies can use without seeing, a backup you can move to another Mac, and memories from other assistants.") {
             #if DEBUG
             if CommandLine.arguments.contains("--health") { HealthGroup(accounts: accounts) }
             #endif
@@ -47,7 +47,7 @@ struct DataPage: View {
 
     private var vault: some View {
         Group {
-            SGroup(title: "Vault", footer: core.vaultNotice ?? "A saved login is encrypted on this Mac. A buddy can ask Belay to type it into the matching website, and you are asked each time. The buddy never sees the value, and it is scrubbed from anything it reads back.") {
+            SGroup(title: "Vault", footer: core.vaultNotice ?? "A saved login is encrypted on this Mac. A Crew buddy can ask Belay to type it into the matching website, and you are asked each time. The Crew buddy never sees the value, and it is scrubbed from anything it reads back.") {
                 if core.vault.isEmpty { SRow(title: "No saved logins", detail: "Add one below.") { EmptyView() } }
                 ForEach(core.vault) { e in
                     SRow(title: e.name, detail: "\(e.site)\(e.username.isEmpty ? "" : " · \(e.username)")") {
@@ -59,7 +59,7 @@ struct DataPage: View {
                 }
             }
             SGroup(title: "Add a login") {
-                SRow(title: "Name", detail: "How a buddy refers to it.") { field("github", $name) }
+                SRow(title: "Name", detail: "How a Crew buddy refers to it.") { field("github", $name) }
                 SRow(title: "Website") { field("github.com", $site) }
                 SRow(title: "User name", detail: "Optional.") { field("you@example.com", $username) }
                 SRow(title: "Password or key") { secureField($secret) }
@@ -75,7 +75,7 @@ struct DataPage: View {
     // MARK: backups
 
     private var backups: some View {
-        SGroup(title: "Backups", footer: core.backupNotice ?? "One encrypted file with your buddies, notes, rooms, routines, reminders, reports, connectors and vault. Agent sign-ins are never in it. Use a password of at least 12 characters you will remember: it cannot be recovered.") {
+        SGroup(title: "Backups", footer: core.backupNotice ?? "One encrypted file with your Crew buddies, notes, Crew rooms, routines, reminders, reports, connectors and vault. Agent sign-ins are never in it. Use a password of at least 12 characters you will remember: it cannot be recovered.") {
             SRow(title: "Password") { secureField($backupPassword) }
             SButton(title: "Export a backup", detail: "Choose where to save it.", label: "Export…") {
                 let p = NSSavePanel()
@@ -94,7 +94,7 @@ struct DataPage: View {
     // MARK: starting roles
 
     private var roles: some View {
-        SGroup(title: "Starting roles", footer: core.packNotice ?? "Ready-made buddies. Each starts as careful as any new buddy: its notes wait for you to accept them and its skills start switched off. A role carries no tools, connectors or reach.") {
+        SGroup(title: "Starting roles", footer: core.packNotice ?? "Ready-made Crew buddies. Each starts as careful as any new Crew buddy: its notes wait for you to accept them and its skills start switched off. A role carries no tools, connectors or reach.") {
             ForEach(core.roleTemplates) { t in
                 SRow(title: t.name, detail: "\(t.blurb)") {
                     Button { core.packNotice = nil; core.request("buddy.template.use", ["id": t.id]) } label: {
@@ -109,11 +109,11 @@ struct DataPage: View {
     // MARK: buddy packs
 
     private var packs: some View {
-        SGroup(title: "Share a buddy", footer: core.packNotice ?? "A buddy as one file: its name, character, job, notes and the skills switched on for it. Never its tools, connectors, keys or logins. A buddy you add from a file starts as careful as any new buddy; its notes wait for you to accept them and its skills start switched off.") {
-            SRow(title: "Buddy") {
+        SGroup(title: "Share a Crew buddy", footer: core.packNotice ?? "A Crew buddy as one file: its name, character, job, notes and the skills switched on for it. Never its tools, connectors, keys or logins. A Crew buddy you add from a file starts as careful as any new Crew buddy; its notes wait for you to accept them and its skills start switched off.") {
+            SRow(title: "Crew buddy") {
                 BCSegmented(items: store.buddies.prefix(6).map { ($0.id, $0.name) }, selection: Binding(get: { packBuddy.isEmpty ? (store.buddies.first?.id ?? "") : packBuddy }, set: { packBuddy = $0 }))
             }
-            SButton(title: "Save a buddy as a file", label: "Export…") {
+            SButton(title: "Save a Crew buddy as a file", label: "Export…") {
                 let id = packBuddy.isEmpty ? (store.buddies.first?.id ?? "") : packBuddy
                 guard !id.isEmpty else { return }
                 let p = NSSavePanel()
@@ -121,7 +121,7 @@ struct DataPage: View {
                 p.allowedContentTypes = [UTType(filenameExtension: "belaybuddy") ?? .json]
                 if p.runModal() == .OK, let url = p.url { core.packNotice = nil; core.request("buddy.pack.export", ["buddy": id, "path": url.path]) }
             }
-            SButton(title: "Add a buddy from a file", detail: "Only add files from people you trust.", label: "Import…") {
+            SButton(title: "Add a Crew buddy from a file", detail: "Only add files from people you trust.", label: "Import…") {
                 let p = NSOpenPanel()
                 p.allowsMultipleSelection = false; p.canChooseDirectories = false
                 if p.runModal() == .OK, let url = p.url { core.packNotice = nil; core.request("buddy.pack.import", ["path": url.path]) }
@@ -132,8 +132,8 @@ struct DataPage: View {
     // MARK: memories
 
     private var memories: some View {
-        SGroup(title: "Bring memories in", footer: core.importNotice ?? "Paste what another assistant remembers about you, or a CLAUDE.md or AGENTS.md. Each line becomes a suggestion in the buddy's Notes tab; nothing is kept until you accept it, and nothing in the text is run or obeyed.") {
-            SRow(title: "For which buddy") {
+        SGroup(title: "Bring memories in", footer: core.importNotice ?? "Paste what another assistant remembers about you, or a CLAUDE.md or AGENTS.md. Each line becomes a suggestion in the Crew buddy's Notes tab; nothing is kept until you accept it, and nothing in the text is run or obeyed.") {
+            SRow(title: "For which Crew buddy") {
                 BCSegmented(items: store.buddies.prefix(6).map { ($0.id, $0.name) }, selection: Binding(get: { importBuddy.isEmpty ? (store.buddies.first?.id ?? "") : importBuddy }, set: { importBuddy = $0 }))
             }
             TextEditor(text: $importText).font(BC.text(12)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden)

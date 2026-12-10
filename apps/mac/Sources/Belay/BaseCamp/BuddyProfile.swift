@@ -144,7 +144,7 @@ struct BCProfile: View {
             }.buttonStyle(.plain)
             NotesTab(buddy: buddy)
         } else {
-            Text("This buddy").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+            Text("This Crew buddy").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
             card {
                 navRow("Role", buddy.job, action: nil)
                 navRow("What it remembers", "Notes", action: { withAnimation(Tok.hover) { page = .memory } })

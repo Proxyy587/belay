@@ -163,7 +163,7 @@ private struct ReportsPane: View {
                 if core.reports.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("No reports yet.").font(BC.text(13)).foregroundStyle(Tok.ink2)
-                        Text("Ask a buddy to research something and save it as a report. It lands here.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                        Text("Ask a Crew buddy to research something and save it as a report. It lands here.").font(BC.text(12)).foregroundStyle(Tok.ink3)
                     }.padding(14)
                 }
             }.padding(.horizontal, 6).padding(.vertical, 8)
@@ -239,7 +239,7 @@ private struct RemindersPane: View {
                 if let n = core.libraryNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning) }
                 let waiting = core.reminders.filter { $0.next != nil }
                 let done = core.reminders.filter { $0.next == nil }
-                if waiting.isEmpty { Text("Nothing is waiting. Add one above, or ask a buddy to remind you.").font(BC.text(13)).foregroundStyle(Tok.ink2) }
+                if waiting.isEmpty { Text("Nothing is waiting. Add one above, or ask a Crew buddy to remind you.").font(BC.text(13)).foregroundStyle(Tok.ink2) }
                 VStack(alignment: .leading, spacing: 1) { ForEach(waiting) { r in row(r) } }
                 if !done.isEmpty {
                     Text("Already fired").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)

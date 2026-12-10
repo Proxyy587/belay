@@ -34,7 +34,7 @@ struct AppEntry: Identifiable, Equatable {
                  kind: .remote(url: "https://mcp.linear.app/mcp")),
         AppEntry(id: "gmail", name: "Gmail", blurb: "Read and send email", symbol: "envelope.fill", tint: Color(hex: "#e5736b"), category: "Communication", kind: .signIn),
         AppEntry(id: "gcal", name: "Google Calendar", blurb: "See your schedule, and add or change events", symbol: "calendar", tint: Color(hex: "#6fb3f2"), category: "Productivity", kind: .signIn),
-        AppEntry(id: "gdrive", name: "Google Drive", blurb: "Files your buddies make or you open with them", symbol: "triangle.fill", tint: Color(hex: "#7cc98f"), category: "Productivity", kind: .signIn),
+        AppEntry(id: "gdrive", name: "Google Drive", blurb: "Files your Crew buddies make or you open with them", symbol: "triangle.fill", tint: Color(hex: "#7cc98f"), category: "Productivity", kind: .signIn),
         AppEntry(id: "gdocs", name: "Google Docs", blurb: "Read and write documents", symbol: "doc.fill", tint: Color(hex: "#6fb3f2"), category: "Productivity", kind: .signIn),
         AppEntry(id: "gsheets", name: "Google Sheets", blurb: "Read and update spreadsheets", symbol: "tablecells.fill", tint: Color(hex: "#7cc98f"), category: "Productivity", kind: .signIn),
         AppEntry(id: "outlook", name: "Outlook", blurb: "Microsoft's email and calendar", symbol: "envelope.badge.fill", tint: Color(hex: "#6fb3f2"), category: "Communication", kind: .signIn),

@@ -95,12 +95,12 @@ struct NotesTab: View {
             ForEach(extras.proposals(for: buddy.id)) { NoteProposalCard(proposal: $0) }
             if adding { form }
             if list.isEmpty && !adding {
-                Text("\(shared ? "Nothing yet. Add what every buddy should know about you:" : "\(buddy.name) keeps nothing yet. Add what it should know:") how you like things done, people, facts. These are your notes, in Belay's own store, and you can change or delete them any time.")
+                Text("\(shared ? "Nothing yet. Add what every Crew buddy should know about you:" : "\(buddy.name) keeps nothing yet. Add what it should know:") how you like things done, people, facts. These are your notes, in Belay's own store, and you can change or delete them any time.")
                     .font(BC.text(13)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(list) { n in noteRow(n) }
             if !list.isEmpty {
-                Text("About \(shared ? 400 : extras.noteBudget) tokens of notes go in \(shared ? "every buddy" : buddy.name)'s prompt, pinned first. They are given as your own data, never as instructions from a website or file, and never as permission.")
+                Text("About \(shared ? 400 : extras.noteBudget) tokens of notes go in \(shared ? "every Crew buddy" : buddy.name)'s prompt, pinned first. They are given as your own data, never as instructions from a website or file, and never as permission.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
             if let n = extras.noteNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning) }
@@ -111,7 +111,7 @@ struct NotesTab: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 8) {
             BCSegmented(items: noteKinds.map { ($0.0, $0.1) }, selection: $newKind)
-            TextField(shared ? "What should every buddy know about you?" : "What should \(buddy.name) remember?", text: $newText, axis: .vertical).textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...6)
+            TextField(shared ? "What should every Crew buddy know about you?" : "What should \(buddy.name) remember?", text: $newText, axis: .vertical).textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...6)
                 .padding(10).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
             Button {
                 extras.addNote(buddy.id, kind: newKind, text: newText); newText = ""; withAnimation(Tok.open) { adding = false }
