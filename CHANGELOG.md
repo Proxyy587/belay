@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### PR loop (feat/pr-watch, B-070 part 4)
+- PR status strip knows when the branch is behind its base or conflicts, and each check carries its details link. Merge is now blocked with one plain reason when checks fail, the branch is behind or conflicting, the PR is a draft, or changes were requested; the merge method defaults to one the repository allows (read through your own `gh repo view`), and a forbidden method is refused. Parsers ignore unknown fields and tolerate missing ones.
+
 ### Changed
 - Rename sweep (B-082, ADR 0039): the last user-visible "buddy" and "room" strings now read Crew buddy and Crew room, in Settings, Base camp, notifications, the palette, refusal messages from belayd and the product docs. Identifiers, protocol keys, CLI flags and file names are unchanged.
 ### UI gaps closed (feat/ui-gaps)

@@ -47,15 +47,16 @@ export function compareUrl(repo: string, base: string, head: string, title?: str
 
 type CheckState = "pass" | "fail" | "pending" | "skipped";
 /** Both check shapes gh may report (check runs, status contexts) into our small list. UNVERIFIED against a live GitHub. */
-export function parseChecks(rollup: unknown): { checks: { name: string; state: CheckState }[]; checksState: "pass" | "fail" | "pending" | "none" } {
+export function parseChecks(rollup: unknown): { checks: { name: string; state: CheckState; link?: string }[]; checksState: "pass" | "fail" | "pending" | "none" } {
   const checks = (Array.isArray(rollup) ? rollup : []).slice(0, 100).map((c: any) => {
+    const link = [c?.detailsUrl, c?.targetUrl].find((u) => typeof u === "string" && u.startsWith("https://"));
     const name = String(c?.name ?? c?.context ?? "check").slice(0, 200);
     const raw = String(c?.conclusion || c?.state || c?.status || "").toUpperCase();
     let state: CheckState = "pending";
     if (["SUCCESS", "NEUTRAL"].includes(raw)) state = "pass";
     else if (["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(raw)) state = "fail";
     else if (["SKIPPED", "STALE"].includes(raw)) state = "skipped";
-    return { name, state };
+    return { name, state, ...(link ? { link: String(link).slice(0, 1000) } : {}) };
   });
   const checksState = checks.length === 0 ? "none" : checks.some((c) => c.state === "fail") ? "fail" : checks.some((c) => c.state === "pending") ? "pending" : "pass";
   return { checks, checksState };
@@ -83,10 +84,14 @@ export function parsePr(json: string): PrInfo | null {
     review: reviewOf(j.reviewDecision),
     mergeable: mergeableOf(j.mergeable),
     checks, checksState,
+    behind: String(j.mergeStateStatus ?? "").toUpperCase() === "BEHIND",
+    baseBranch: typeof j.baseRefName === "string" ? j.baseRefName.slice(0, 300) : "",
   };
 }
 
-const PR_FIELDS = "number,url,title,state,isDraft,reviewDecision,mergeable,statusCheckRollup";
+const PR_FIELDS = "number,url,title,state,isDraft,reviewDecision,mergeable,mergeStateStatus,baseRefName,statusCheckRollup";
+type Method = "merge" | "squash" | "rebase";
+const METHOD_WORDS: Record<Method, string> = { merge: "merge commits", squash: "squash merges", rebase: "rebase merges" };
 
 interface Pending {
   action: PendingAction;
@@ -166,6 +171,19 @@ export class GitFlow {
     const up = await this.upstream(cwd);
     const r = up ? await this.o.git(["rev-list", "--count", `${up}..HEAD`], cwd) : await this.o.git(["rev-list", "--count", "HEAD", "--not", `--remotes=${remote}`], cwd);
     return r.code === 0 ? Number(r.stdout.trim()) || 0 : 0;
+  }
+
+  /** Which merge methods the repository allows, from `gh repo view`. Anything unreadable allows all (GitHub itself still refuses). UNVERIFIED shape. */
+  async mergeMethods(cwd: string): Promise<Record<Method, boolean>> {
+    const all = { merge: true, squash: true, rebase: true };
+    const r = await this.o.gh(["repo", "view", "--json", "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"], cwd);
+    if (r.code !== 0) return all;
+    try {
+      const j = JSON.parse(r.stdout);
+      if (!j || typeof j !== "object" || Array.isArray(j)) return all;
+      const out = { merge: j.mergeCommitAllowed !== false, squash: j.squashMergeAllowed !== false, rebase: j.rebaseMergeAllowed !== false };
+      return out.merge || out.squash || out.rebase ? out : all;
+    } catch { return all; }
   }
 
   /** The PR of this branch as `gh` sees it. null: none (or gh missing). */
@@ -274,13 +292,23 @@ export class GitFlow {
     if (req.action === "pr.close") {
       return ok(this.card(w.value, "pr.close", origin, `Close pull request #${n}`, [`gh pr close ${n}`, `Closes #${n} (${pr.value.title}) without merging.`], { head: null, tool: "gh", argv: ["pr", "close", String(n)], cwd }));
     }
-    const method = req.method ?? "merge";
-    const lines = [`gh pr merge ${n} --${method}`, `Merges #${n} (${pr.value.title}) into ${w.value.base} with a ${method === "merge" ? "merge commit" : method === "squash" ? "squash" : "rebase"}. The branch is kept.`];
-    if (pr.value.checksState === "fail") lines.push("Warning: some checks are failing.");
-    else if (pr.value.checksState === "pending") lines.push("Warning: checks are still running.");
-    if (pr.value.review === "changes-requested") lines.push("Warning: changes were requested.");
-    else if (pr.value.review === "review-required") lines.push("Note: it has not been approved yet.");
-    if (pr.value.draft) lines.push("Warning: it is a draft.");
+    const p = pr.value;
+    const base = p.baseBranch || w.value.base;
+    const failing = p.checks.filter((c) => c.state === "fail").map((c) => c.name);
+    if (p.checksState === "fail") return no(`Checks are failing${failing.length ? ` (${failing.slice(0, 3).join(", ")}${failing.length > 3 ? ", ..." : ""})` : ""}: fix them before merging.`);
+    if (p.mergeable === "no") return no(`This branch conflicts with ${base}: resolve the conflicts before merging.`);
+    if (p.behind) return no(`This branch is behind ${base}: update it from ${base} before merging.`);
+    if (p.draft) return no("This pull request is a draft: mark it ready before merging.");
+    if (p.review === "changes-requested") return no("Changes were requested: address them before merging.");
+    const allowed = await this.mergeMethods(cwd);
+    const method: Method = req.method ?? (["merge", "squash", "rebase"] as const).find((m) => allowed[m]) ?? "merge";
+    if (!allowed[method]) {
+      const others = (["merge", "squash", "rebase"] as const).filter((m) => allowed[m]);
+      return no(`This repository does not allow ${METHOD_WORDS[method]}${others.length ? `: use ${others.join(" or ")}` : ""}.`);
+    }
+    const lines = [`gh pr merge ${n} --${method}`, `Merges #${n} (${pr.value.title}) into ${base} with a ${method === "merge" ? "merge commit" : method === "squash" ? "squash" : "rebase"}. The branch is kept.`];
+    if (p.checksState === "pending") lines.push("Warning: checks are still running.");
+    if (p.review === "review-required") lines.push("Note: it has not been approved yet.");
     return ok(this.card(w.value, "pr.merge", origin, `Merge pull request #${n}`, lines, { head: null, tool: "gh", argv: ["pr", "merge", String(n), `--${method}`], cwd }));
   }
 

@@ -23,7 +23,11 @@ export type PendingAction = z.infer<typeof PendingAction>;
 export const GhState = z.object({ installed: z.boolean(), authed: z.boolean() });
 export type GhState = z.infer<typeof GhState>;
 
-export const PrCheck = z.object({ name: z.string().max(200), state: z.enum(["pass", "fail", "pending", "skipped"]) });
+export const PrCheck = z.object({
+  name: z.string().max(200), state: z.enum(["pass", "fail", "pending", "skipped"]),
+  /** The check's details page (a GitHub Actions job address, usually). Omitted when gh gave none. */
+  link: z.string().max(1000).optional(),
+});
 export const PrInfo = z.object({
   number: z.number().int(),
   url: z.string().max(1000),
@@ -34,6 +38,9 @@ export const PrInfo = z.object({
   mergeable: z.enum(["yes", "no", "unknown"]),
   checks: z.array(PrCheck).max(100),
   checksState: z.enum(["pass", "fail", "pending", "none"]),
+  /** The base branch has commits this branch lacks (GitHub's mergeStateStatus BEHIND). */
+  behind: z.boolean(),
+  baseBranch: z.string().max(300),
 });
 export type PrInfo = z.infer<typeof PrInfo>;
 
