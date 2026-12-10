@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fixed: the Activity tab no longer says "Nothing yet" beside a running port, and a refused `workspace.ports` look hides the old, stale port rows (B-083 leftovers).
 
 ### UI pass (fix/ui-pass)
+- Rows and pills on Files, Issues, Pull requests, Library, Runs, Automations and Usage now show hover and pressed states; the side panel tab strip fades where it overflows; the Browser tab's empty state is one calm line with Look again; an empty Usage page no longer shows a Plan limits heading over nothing; Automations' empty text is shorter.
 - Settings rows no longer carry rainbow icon tiles (every row shares one leading edge); Settings buttons have hover, pressed and disabled states; the Devices, Plugins and Connectors pages lost internal UNVERIFIED notes and a clipped placeholder; "Its own copys folder" now reads "Task copies folder".
 
 ### Added (B-004, B-010: contrast and accessibility)

@@ -26,7 +26,7 @@ struct PullsSidebarList: View {
                     .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("\(f.title), \(n)").accessibilityAddTraits(on ? .isSelected : [])
+                .buttonStyle(.bcRow).accessibilityLabel("\(f.title), \(n)").accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }
@@ -152,7 +152,7 @@ struct PullsScreen: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bcRow)
                 .accessibilityLabel("\(p.title), \(sub(p))\(PullsLogic.checksWords(p).map { ", " + $0 } ?? "")\(PullsLogic.reviewWords(p).map { ", " + $0 } ?? "")")
                 if let u = GitFlowLogic.safeURL(p.url) {
                     BCIconButton(symbol: "arrow.up.forward", label: "Open on GitHub") { NSWorkspace.shared.open(u) }

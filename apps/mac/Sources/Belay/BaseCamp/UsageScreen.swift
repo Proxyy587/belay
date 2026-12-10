@@ -71,10 +71,11 @@ struct UsageSidebarList: View {
                         .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
+                .buttonStyle(.bcRow).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
             }
-            Text("PLAN LIMITS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
             let rows = core.engines.filter { $0.status.installed && $0.status.auth == "signed-in" }
+            // No signed-in agent means nothing to list, so no heading hangs over empty space.
+            if !rows.isEmpty { Text("Plan limits").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4) }
             ForEach(rows, id: \.id) { e in
                 let u = core.insights[e.id]?.usage
                 VStack(alignment: .leading, spacing: 4) {

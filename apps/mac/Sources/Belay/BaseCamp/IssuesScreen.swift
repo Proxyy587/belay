@@ -63,7 +63,7 @@ struct IssuesSidebarList: View {
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.bcRow).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -203,7 +203,7 @@ struct IssuesScreen: View {
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel("\(i.title), \(IssueLogic.sourceName(i.source)) \(i.key), \(i.status)").accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.bcRow).accessibilityLabel("\(i.title), \(IssueLogic.sourceName(i.source)) \(i.key), \(i.status)").accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func dot(_ i: IssueDTO) -> Color {
@@ -344,7 +344,7 @@ struct IssuesScreen: View {
             }
             .foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.bcPill)
     }
 }
 
