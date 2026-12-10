@@ -32,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Base camp polish toward dusk bot's feel (own code, from screenshots): the Buddies rail icon is a solid beepo; Settings rows carry a soft coloured icon, roomier rows, bigger cards and larger titles, and the Settings list has sentence-case group names; the composer is one rounded pill (plus for attach, Ask or Task and sessions; then the field, agent, mic and send).
 
 ### Added
+- Drift guard (B-083): `core/packages/belayd/src/swiftdrift.test.ts` fails when a field of the Swift migrate/notify DTOs (and `RepoConfigDTO`) is missing from, or extra to, its zod schema.
 - Model picker: for a buddy chat, "Use this model for: This buddy / All buddies" (This buddy no longer changes the default for everyone), a "More providers or use an API key" row that opens Settings → Models, and provider headings when an agent lists several providers.
 - Call mode is now a pill at the bottom of the window (face, moving bars, settings, back to chat, mute, hang up) instead of a full-screen cover; the chat stays visible. Mute is new. Built and compiled, not run with a real microphone.
 - "A new Belay is out": a small card above Connect apps (Download, Later) when GitHub's public releases list a newer version; once a day, nothing about you is sent, nothing installs by itself. Off in Settings → About. Real in-app install needs Sparkle and your signing key (open). Self-test: `apps/mac/scripts/update-selftest.sh`. The repository has no release yet, so the card has not been seen.
