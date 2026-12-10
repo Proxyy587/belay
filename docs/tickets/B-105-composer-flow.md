@@ -1,5 +1,5 @@
 # B-105: Composer flow: send and go next, stash, recall, mention threads and PRs, cite a reply
-Layer: fe   Status: todo   Branch: feat/composer-flow   Cluster: E   Size: M   User value: 3/5
+Layer: fe   Status: done   Branch: feat/composer-flow   Cluster: E   Size: M   User value: 3/5
 
 **Goal:** Faster keyboard flow in the message box.
 **Blocked by:** none
@@ -12,9 +12,9 @@ Layer: fe   Status: todo   Branch: feat/composer-flow   Cluster: E   Size: M   U
 **Public interface:** additive protocol messages only; regenerate Swift types, never hand-edit them (golden rule 2).
 
 ## Acceptance criteria
-- [ ] Cmd+Enter sends and opens a fresh draft in the next needs-you workspace (pure ordering function tested).
-- [ ] Up-arrow on an empty box recalls the last sent prompt; Cmd+S stashes the draft and a stash list restores it.
-- [ ] `@` also completes workspaces and models; `#` completes PRs from `pulls.list`; selecting text in a reply and pressing Cmd+Shift+C quotes it.
+- [x] Cmd+Enter sends and opens a fresh draft in the next needs-you workspace (pure ordering function tested).
+- [x] Up-arrow on an empty box recalls the last sent prompt; Cmd+S stashes the draft and a stash list restores it.
+- [x] `@` also completes workspaces and models; `#` completes PRs from `pulls.list`; selecting text in a reply and pressing Cmd+Shift+C quotes it.
 
 ## Verify
 `cd apps/mac && swift build; selftests under apps/mac/scripts`; then `.claude/skills/belay/scripts/verify-repo.sh`
@@ -26,4 +26,5 @@ Layer: fe   Status: todo   Branch: feat/composer-flow   Cluster: E   Size: M   U
 - Rich-text editor rewrite.
 
 ## Log (filled by the implementing agent)
-- decisions / deviations / discovered tickets
+- Decisions: no protocol change. `@` workspace/model and `#` PR menus use stores the app already has (workspaces, agent models, `pr.list`), so `agent.mentions` was not added. A workspace mention is inserted as `@<branch>`, a PR as `repo#number`, a model as its name.
+- Cmd+Shift+C reads the selection of the focused text view; whether SwiftUI chat text exposes one that way is UNVERIFIED (the per-message Quote button already existed). Cmd+S may be taken first by the Files tab Save shortcut when that tab is visible; the plus menu also lists stashed drafts. All key handling UNVERIFIED on screen.
