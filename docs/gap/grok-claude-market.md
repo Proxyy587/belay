@@ -67,7 +67,7 @@ Source for all rows unless noted: https://code.claude.com/docs/en/desktop (first
 | C2 | Environments: local, cloud, SSH, WSL, saved environments | Local **Built**; SSH/cloud **Gap** | P1 SSH, P2 cloud | L |
 | C3 | Worktree per session, `.worktreeinclude`, configurable folder and branch prefix | **Built** (`belay/<title>`); `.worktreeinclude` equivalent **Gap** | P0 (env files) | S |
 | C4 | Diff review with inline line comments; Claude replies with a new diff | **Partial** (real diffs and commit; inline comments not confirmed) | P0 | M |
-| C5 | PR monitoring: CI status, auto-fix failing checks and review comments, auto-merge | **Partial** (B-023 push, PR, merge, review as cards); CI watch and auto-fix **Gap** | P0 | M |
+| C5 | PR monitoring: CI status, auto-fix failing checks and review comments, auto-merge | **Done in code** (feat/pr-watch): status strip (checks, review, mergeable, behind base), CI watch card that sends a scrubbed log tail only on your press, merge card blocked with a reason, PR watching with notices through the notification policy. Auto-fix and auto-merge stay off on purpose (ADR 0005). Live gh shapes UNVERIFIED (verify-live.md section C) | P0 | M |
 | C6 | Preview pane: dev server, screenshots, DOM inspect, click, `launch.json`, auto-verify | **Partial** (live picture of agent's browser window, N-13; no dev-server launcher) | P0 | L |
 | C7 | Permission modes: manual, accept edits, plan, auto (classifier), bypass | **Partial** (approvals + allow-list; no auto classifier) | P1 | M |
 | C8 | Side chat (`/btw`), `/code-review` card, `/compact`, `/context`, view modes | **Partial** (slash menu, context built; side chat and review card not confirmed) | P1 | M |
