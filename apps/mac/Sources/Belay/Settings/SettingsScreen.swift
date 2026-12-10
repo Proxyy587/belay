@@ -6,7 +6,7 @@ import SwiftUI
 // their existing settings, and Base camp gets its own.
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, voice, artifacts, aboutMe, basecamp, notifications, notch, widgets, appearance, agents, models, connectors, skills, data, privacy, keyboard, about
+    case general, voice, artifacts, aboutMe, basecamp, notifications, notch, widgets, appearance, agents, models, connectors, skills, plugins, devices, data, privacy, keyboard, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -24,6 +24,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .connectors: "Connectors"
         case .skills: "Skills"
         case .data: "Data"
+        case .plugins: "Plugins"
+        case .devices: "Devices"
         case .privacy: "Privacy"
         case .keyboard: "Keyboard"
         case .about: "About"
@@ -45,6 +47,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .connectors: "puzzlepiece.extension"
         case .skills: "wand.and.stars"
         case .data: "externaldrive"
+        case .plugins: "shippingbox"
+        case .devices: "iphone.and.arrow.forward"
         case .privacy: "hand.raised"
         case .keyboard: "command"
         case .about: "info.circle"
@@ -384,6 +388,8 @@ struct SettingsScreen: View {
                 case .connectors: ConnectorsPage()
                 case .skills: SkillsPage()
                 case .data: DataPage(accounts: accounts)
+                case .plugins: PluginsPage()
+                case .devices: DevicesPage()
                 case .privacy: PrivacyPage()
                 case .keyboard: KeyboardPage()
                 case .about: AboutPage()
