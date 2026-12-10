@@ -205,14 +205,17 @@ struct BCDropdown<T: Hashable>: View {
     @EnvironmentObject private var host: BCMenuHost
     @State private var frame: CGRect = .zero
     @State private var hover = false
+    @FocusState private var focused: Bool
 
     private var current: String { options.first { $0.value == selection }?.title ?? placeholder }
 
+    private func open() {
+        host.show(anchor: frame, items: options.enumerated().map { BCMenuItem(id: String($0.offset), title: $0.element.title, checked: $0.element.value == selection) },
+                  trailing: true, minWidth: width) { id in if let i = Int(id), options.indices.contains(i) { selection = options[i].value } }
+    }
+
     var body: some View {
-        Button {
-            host.show(anchor: frame, items: options.enumerated().map { BCMenuItem(id: String($0.offset), title: $0.element.title, checked: $0.element.value == selection) },
-                      trailing: true, minWidth: width) { id in if let i = Int(id), options.indices.contains(i) { selection = options[i].value } }
-        } label: {
+        Button { open() } label: {
             HStack(spacing: 8) {
                 Text(current).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(1)
                 Spacer(minLength: 4)
@@ -224,6 +227,11 @@ struct BCDropdown<T: Hashable>: View {
         }
         .buttonStyle(.plain)
         .bcAnchor($frame)
+        .bcFocusRing(focused)
+        .focusable().focused($focused)
+        .onKeyPress(.space) { open(); return .handled }
+        .onKeyPress(.return) { open(); return .handled }
+        .onKeyPress(.downArrow) { open(); return .handled }
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .accessibilityLabel(current).accessibilityHint("Opens a list of choices")
     }

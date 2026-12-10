@@ -1,5 +1,5 @@
 # B-113: Keyboard focus for switches and sliders, region cycling, VoiceOver status
-Layer: fe   Status: todo   Branch: feat/focus-a11y   Cluster: F   Size: M   User value: 3/5
+Layer: fe   Status: built (UNVERIFIED on screen)   Branch: feat/focus-a11y   Cluster: F   Size: M   User value: 3/5
 
 **Goal:** Everything in Settings and Base camp is reachable and operable from the keyboard, and VoiceOver hears status changes.
 **Blocked by:** none
@@ -13,9 +13,9 @@ Layer: fe   Status: todo   Branch: feat/focus-a11y   Cluster: F   Size: M   User
 **Public interface:** additive protocol messages only; regenerate Swift types, never hand-edit them (golden rule 2).
 
 ## Acceptance criteria
-- [ ] Custom switch, slider, dropdown and chips take focus with Tab, toggle with Space, adjust with arrows; a selftest drives each through accessibility actions.
-- [ ] F6 and Shift+F6 cycle sidebar, thread, side panel, composer.
-- [ ] Status changes (working, needs you, finished) post an AX announcement, rate-limited to one per 3 seconds; reduced-motion respected.
+- [x] (logic selftest; UNVERIFIED by hand) Custom switch, slider, dropdown and chips take focus with Tab, toggle with Space, adjust with arrows; a selftest drives each through accessibility actions.
+- [x] (UNVERIFIED by hand) F6 and Shift+F6 cycle sidebar, thread, side panel, composer.
+- [x] (UNVERIFIED with VoiceOver) Status changes (working, needs you, finished) post an AX announcement, rate-limited to one per 3 seconds; reduced-motion respected.
 - [ ] i18n scaffolding stays with B-080 and is not part of this ticket.
 
 ## Verify
@@ -29,3 +29,6 @@ Layer: fe   Status: todo   Branch: feat/focus-a11y   Cluster: F   Size: M   User
 
 ## Log (filled by the implementing agent)
 - decisions / deviations / discovered tickets
+- 2026-12-10, branch `feat/cluster-f-board-editor`. Pure rules in `Design/FocusLogic.swift` (slider keys, F6 region order, announcement gate, status wording), checked by `scripts/focus-selftest.sh`. `BCSwitch`, `BCSlider`, `BCDropdown` and `BCSegmented` are now focusable with an accent ring; Space or Return flips a switch, arrows adjust a slider (Shift ten steps, Home and End the ends), Space, Return or Down opens a dropdown, Left and Right move in a segmented track. F6 and Shift+F6 cycle sidebar, conversation, side panel and message box (`BaseCamp/RegionFocus.swift`), skipping regions not showing. Status changes go to `NSAccessibility.announcementRequested` through the gate (one per 3 s, the latest held and said by a single-shot timer, no polling).
+- Deviation: the selftest drives the pure rules that both the key handlers and the accessibility actions call; it does not drive the SwiftUI views (no UI test host with Command Line Tools only).
+- UNVERIFIED: that Tab reaches each control (the macOS "Keyboard navigation" setting affects `.focusable()`), the ring's look, F6 landing in each region, and what VoiceOver says. Chips (`BCPill`) were not made focusable.

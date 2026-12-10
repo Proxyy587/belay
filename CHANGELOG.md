@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Keyboard and VoiceOver (B-113)
+- Switches, sliders, dropdowns and segmented tracks take focus with Tab and show a ring; Space or Return flips a switch, arrows adjust a slider, Down opens a dropdown. F6 and Shift+F6 move between the sidebar, the conversation, the side panel and the message box. VoiceOver hears an agent start, need you, fail or finish, at most once every three seconds. The rules are selftested; not yet seen or heard on a real machine (UNVERIFIED).
+
 ### Docs
 - **Gap audit 2** (`docs/gap/AUDIT-2.md`): Belay on main against Paradev and T3 Code as of 2026-12-10, 30 new tickets B-084 to B-113 in six clusters (`docs/tickets/`), and a draft, not accepted, ADR 0042 for the free and paid line.
 ### Merge bug sweep (fix/merge-bug-sweep)
