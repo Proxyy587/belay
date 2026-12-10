@@ -33,9 +33,40 @@ final class AppSettings: ObservableObject {
     /// The side panel (a workspace's details, a buddy's profile): drag its edge to change it.
     @Published var campPanelWidth: Double { didSet { save(campPanelWidth, "campPanelWidth") } }
     @Published var campChatSize: Double { didSet { save(campChatSize, "campChatSize") } }
+    /// Scale for Base camp text (Settings → Home → Look); 1 is the designed size.
+    @Published var campTextScale: Double { didSet { save(campTextScale, "campTextScale"); themeRevision &+= 1 } }
+    /// Ask GitHub once a day whether a newer Belay is out (nothing about you is sent). Settings → About.
+    @Published var checkForUpdates: Bool { didSet { save(checkForUpdates, "checkForUpdates"); if checkForUpdates { UpdateChecker.shared.start() } else { UpdateChecker.shared.check() } } }
+    /// Base camp's light or dark face: "system", "dark" or "light". The notch is always dark.
+    @Published var campAppearance: String { didSet { save(campAppearance, "campAppearance"); applyCampAppearance() } }
+    var campColorScheme: ColorScheme? { campAppearance == "light" ? .light : campAppearance == "dark" ? .dark : nil }
+    var campNSAppearance: NSAppearance? { campAppearance == "light" ? NSAppearance(named: .aqua) : campAppearance == "dark" ? NSAppearance(named: .darkAqua) : nil }
+    /// Every window except the notch panel takes the new face at once.
+    func applyCampAppearance() {
+        for w in NSApp.windows where !(w is NotchPanel) { w.appearance = campNSAppearance }
+    }
+    /// Tell me when a buddy finishes or needs me while Belay is in the background (Settings, Notifications). `alertSound` is a macOS system sound name, or "" for none.
+    @Published var notifyFinish: Bool { didSet { save(notifyFinish, "notifyFinish") } }
+    @Published var notifyAsk: Bool { didSet { save(notifyAsk, "notifyAsk") } }
+    @Published var alertSound: String { didSet { save(alertSound, "alertSound") } }
+    /// Plain-language mode (B-011): off says "task" and "its own copy"; on shows worktree and branch.
+    @Published var gitWords: Bool { didSet { save(gitWords, PlainWords.key) } }
     @Published var campShowDiffStats: Bool { didSet { save(campShowDiffStats, "campShowDiffStats") } }
     /// How many agents may work at once (Settings → Agents). Each running turn uses your plan, so the engine caps them (default 6).
+    /// Pick an interrupted turn up again after belayd restarts (the core keeps the real setting; this sends it on connect).
+    @Published var autoResume: Bool { didSet { save(autoResume, "autoResume"); CoreLink.shared.setAutoResume(autoResume) } }
     @Published var agentLimit: Int { didSet { save(agentLimit, "agentLimit"); CoreLink.shared.setAgentLimit(agentLimit) } }
+    /// The voice used to read a reply aloud (an installed system voice id), or nil for the system default.
+    @Published var speechVoice: String? { didSet { if let v = speechVoice { save(v, "speechVoice") } else { d.removeObject(forKey: "speechVoice") } } }
+    /// Whether your own messages wear the buddy's colour ("buddy") or stay grey ("neutral"), and how the buddy list is ordered ("state" puts what needs you first, "name" is A to Z).
+    @Published var messageColor: String { didSet { save(messageColor, "messageColor") } }
+    @Published var buddyOrder: String { didSet { save(buddyOrder, "buddyOrder") } }
+    /// How fast replies are read aloud (AVSpeechUtterance rate, 0.3 slow to 0.65 quick; the system's default is 0.5).
+    @Published var speechRate: Double { didSet { save(speechRate, "speechRate") } }
+    /// Read every finished reply aloud without pressing the speaker button (not while a call is running: the call reads its own).
+    @Published var readRepliesAloud: Bool { didSet { save(readRepliesAloud, "readRepliesAloud") } }
+    /// In a call: how long you pause before your words are sent, in seconds.
+    @Published var callPause: Double { didSet { save(callPause, "callPause") } }
     /// Open Base camp when Belay starts (not when it starts at login).
     @Published var openCampAtLaunch: Bool { didSet { save(openCampAtLaunch, "openCampAtLaunch") } }
 
@@ -80,6 +111,12 @@ final class AppSettings: ObservableObject {
     @Published var upcomingActivity: Bool { didSet { save(upcomingActivity, "upcomingActivity") } }
     /// ⌃⌥N opens the notch on Notes with the field focused (docs/widget-hub.md §3.4).
     @Published var notesShortcut: Bool { didSet { save(notesShortcut, "notesShortcut") } }
+    /// Dock badge with the number of agents that need you (B-007).
+    @Published var attentionBadge: Bool { didSet { save(attentionBadge, "attentionBadge"); LiveSessions.shared.refreshBadge() } }
+    /// A system sound when an agent finishes; "" is off.
+    @Published var soundFinished: String { didSet { save(soundFinished, "soundFinished") } }
+    /// A system sound when an agent needs you (asks, or failed); "" is off.
+    @Published var soundNeedsYou: String { didSet { save(soundNeedsYou, "soundNeedsYou") } }
     /// Another app owns ⌃⌥N (set by the controller; not saved).
     @Published var notesShortcutTaken = false
     /// Hover the notch to open it (default), or click it. Click mode catches clicks only on the notch itself.
@@ -209,10 +246,24 @@ final class AppSettings: ObservableObject {
         preferredEditor = d.string(forKey: "preferredEditor") ?? ""
         campComfortable = d.object(forKey: "campComfortable") as? Bool ?? false
         campSidebarWidth = d.object(forKey: "campSidebarWidth") as? Double ?? 264
-        campPanelWidth = d.object(forKey: "campPanelWidth") as? Double ?? 332
-        campChatSize = d.object(forKey: "campChatSize") as? Double ?? 15
+        campPanelWidth = d.object(forKey: "campPanelWidth") as? Double ?? 372
+        campChatSize = d.object(forKey: "campChatSize") as? Double ?? 14
+        campTextScale = min(1.4, max(0.85, d.object(forKey: "campTextScale") as? Double ?? 1))
+        campAppearance = d.string(forKey: "campAppearance") ?? "system"
+        checkForUpdates = d.object(forKey: "checkForUpdates") as? Bool ?? true
+        gitWords = d.bool(forKey: PlainWords.key)
         campShowDiffStats = d.object(forKey: "campShowDiffStats") as? Bool ?? true
+        notifyFinish = d.object(forKey: "notifyFinish") as? Bool ?? true
+        notifyAsk = d.object(forKey: "notifyAsk") as? Bool ?? true
+        alertSound = d.string(forKey: "alertSound") ?? "Glass"
         openCampAtLaunch = d.object(forKey: "openCampAtLaunch") as? Bool ?? true
+        speechVoice = d.string(forKey: "speechVoice")
+        messageColor = d.string(forKey: "messageColor") ?? "buddy"
+        buddyOrder = d.string(forKey: "buddyOrder") ?? "state"
+        speechRate = min(0.65, max(0.3, d.object(forKey: "speechRate") as? Double ?? 0.5))
+        readRepliesAloud = d.object(forKey: "readRepliesAloud") as? Bool ?? false
+        callPause = min(3, max(0.8, d.object(forKey: "callPause") as? Double ?? 1.6))
+        autoResume = d.object(forKey: "autoResume") as? Bool ?? true
         agentLimit = min(16, max(1, d.object(forKey: "agentLimit") as? Int ?? 6))
         // Instant by default; an older "hoverDelay" preference carries over as the open delay.
         openDelay = d.object(forKey: "openDelay") as? Double ?? d.object(forKey: "hoverDelay") as? Double ?? 0
@@ -227,6 +278,9 @@ final class AppSettings: ObservableObject {
         weatherCity = d.data(forKey: "weatherCity").flatMap { try? JSONDecoder().decode(WeatherCity.self, from: $0) }
         weatherUnits = WeatherUnits(rawValue: d.string(forKey: "weatherUnits") ?? "") ?? .auto
         notesShortcut = d.object(forKey: "notesShortcut") as? Bool ?? true
+        attentionBadge = d.object(forKey: "attentionBadge") as? Bool ?? true
+        soundFinished = d.string(forKey: "soundFinished") ?? "Glass"
+        soundNeedsYou = d.string(forKey: "soundNeedsYou") ?? "Ping"
         let savedZones = ClockLogic.clean(d.stringArray(forKey: "clockZones") ?? [])
         clockZones = savedZones
         // Pages replace the single widget list (ADR 0021). Migrate once from `widgets` (or, older still, the theme's rows).

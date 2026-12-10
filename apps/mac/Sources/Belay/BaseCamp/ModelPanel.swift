@@ -12,6 +12,8 @@ struct ModelPanel: View {
     @Environment(\.bcPanelRoom) private var room
     @State private var query = ""
     @State private var showAll = false
+    /// For a buddy chat: does a pick apply to this buddy only, or to every buddy?
+    @AppStorage("modelScopeAll") private var scopeAll = false
     @FocusState private var searching: Bool
 
     private var pick: AgentPick? { prefs.resolved(thread: thread) }
@@ -19,6 +21,14 @@ struct ModelPanel: View {
     private var model: ModelOptionDTO? { choice?.models.first { $0.id == (pick?.model ?? "default") } }
     private var accounts: [AccountDTO] { core.accounts.filter { $0.agent == pick?.engine } }
     private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
+    private var isBuddyChat: Bool { thread.map { BuddyStore.shared.buddy($0) != nil } ?? false }
+
+    /// Saves a pick under the chosen scope. A workspace chat keeps its old behaviour (it also sets the default for new chats).
+    private func save(_ p: AgentPick) {
+        guard isBuddyChat, let thread else { prefs.set(p, thread: thread); return }
+        if scopeAll { prefs.setForAllBuddies(p, thread: thread, buddyKeys: BuddyStore.shared.buddies.map(\.id)) }
+        else { prefs.setForChatOnly(p, thread: thread) }
+    }
 
     var body: some View {
         if let pick, let choice {
@@ -27,6 +37,7 @@ struct ModelPanel: View {
                 list(pick, choice)
                 if let m = model, !m.efforts.isEmpty { Rectangle().fill(BC.line).frame(height: 1); EffortCard(levels: m.efforts, level: pick.effort) { set(effort: $0) } }
                 if accounts.count > 1 { Rectangle().fill(BC.line).frame(height: 1); accountRows(pick) }
+                if isBuddyChat { Rectangle().fill(BC.line).frame(height: 1); scopeRow }
                 Rectangle().fill(BC.line).frame(height: 1)
                 footer(choice)
             }
@@ -77,7 +88,19 @@ struct ModelPanel: View {
                     row(id: "", title: "Default", hint: "the agent's own choice", selected: pick.model == nil || pick.model == "default", star: nil, pick: pick)
                 }
                 if !starred.isEmpty { label("Favorites"); ForEach(starred) { modelRow($0, pick, favs) } }
-                if !rest.isEmpty { if !starred.isEmpty { label("All models") }; ForEach(rest) { modelRow($0, pick, favs) } }
+                if !rest.isEmpty {
+                    let groups = Dictionary(grouping: rest) { $0.provider.map(AgentsLogic.providerName) ?? "" }
+                    if groups.count > 1 {
+                        // Several providers (OpenCode and friends): one small heading per provider, as dusk bot groups its models.
+                        ForEach(groups.keys.sorted(), id: \.self) { g in
+                            if !g.isEmpty { label(g) }
+                            ForEach(groups[g] ?? []) { modelRow($0, pick, favs) }
+                        }
+                    } else {
+                        if !starred.isEmpty { label("All models") }
+                        ForEach(rest) { modelRow($0, pick, favs) }
+                    }
+                }
                 if hidden > 0 {
                     Button { withAnimation(Tok.hover) { showAll = true } } label: {
                         HStack(spacing: 8) {
@@ -141,7 +164,37 @@ struct ModelPanel: View {
         .padding(6)
     }
 
+    private var scopeRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Use this model for").font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
+            BCSegmented(items: [(false, "This Crew buddy"), (true, "All Crew buddies")], selection: $scopeAll, pad: 14)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func footer(_ choice: AgentChoice) -> some View {
+        VStack(spacing: 0) {
+            Button {
+                dismiss()
+                let camp = BaseCampController.shared
+                camp.nav.settingsSection = .models
+                camp.nav.agentId = nil
+                camp.showSettings()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").font(.system(size: 11)).foregroundStyle(Tok.ink3).frame(width: 14)
+                    Text("More providers or use an API key").font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3)
+                }
+                .padding(.horizontal, 14).frame(height: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            agentFooter(choice)
+        }
+    }
+
+    private func agentFooter(_ choice: AgentChoice) -> some View {
         Button {
             dismiss()
             let camp = BaseCampController.shared
@@ -167,14 +220,14 @@ struct ModelPanel: View {
         // Effort belongs to a model: keep it only if the new one lists it.
         let next = choice?.models.first { $0.id == (model ?? "default") }
         if let e = p.effort, next?.efforts.contains(e) != true { p.effort = nil }
-        prefs.set(p, thread: thread)
+        save(p)
         dismiss()
     }
 
     private func set(effort: String?) {
         guard var p = pick else { return }
         p.effort = effort
-        prefs.set(p, thread: thread)
+        save(p)
     }
 }
 

@@ -33,17 +33,23 @@ extension AgentsLogic {
 /// A usage bar: a capsule track and a fill that turns warning, then danger, as the window fills.
 struct BCMeter: View {
     let percent: Double?
-    var width: CGFloat = 140
+    /// nil: as wide as the space it is given.
+    var width: CGFloat? = 140
     private var tint: Color {
         switch AgentsLogic.level(percent) { case 2: Tok.danger; case 1: Tok.warning; default: Tok.accent }
     }
     var body: some View {
+        Group {
+            if let width { track(width) } else { GeometryReader { g in track(g.size.width) }.frame(height: 4) }
+        }
+        .accessibilityHidden(true)
+    }
+    private func track(_ w: CGFloat) -> some View {
         ZStack(alignment: .leading) {
             Capsule().fill(BC.selected)
-            if let p = percent { Capsule().fill(tint).frame(width: max(4, width * min(1, p / 100))) }
+            if let p = percent { Capsule().fill(tint).frame(width: max(4, w * min(1, p / 100))) }
         }
-        .frame(width: width, height: 4)
-        .accessibilityHidden(true)
+        .frame(width: w, height: 4)
     }
 }
 
@@ -97,6 +103,7 @@ struct AgentsPage: View {
                     }
                 }
                 CustomAgentsGroup()
+                ProvidersGroup()
                 if !missing.isEmpty {
                     SGroup(title: "Not installed") { ForEach(missing) { r in MissingAgentRow(row: r) } }
                 }
@@ -260,6 +267,7 @@ private struct AgentDetail: View {
 
 /// Which agent answers new chats. The box under a prompt lists only this agent's models; this is where you switch agents.
 private struct ChatAgentGroup: View {
+    @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var prefs = AgentPrefs.shared
     @ObservedObject private var core = CoreLink.shared
 
@@ -270,9 +278,10 @@ private struct ChatAgentGroup: View {
             SRow(title: "Agent for new chats", detail: agents.isEmpty ? "No agent can chat yet: install and sign in to one below." : nil) {
                 if !agents.isEmpty { BCDropdown(options: agents.map { ($0.id, $0.name) }, selection: current, width: 200) }
             }
-            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. Extra messages wait for a free place.") {
+            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. A message over the limit waits for a free place and starts by itself; Stop takes it back. Now: \(UsageLogic.load(core.agentLoad)).") {
                 LimitStepper()
             }
+            SToggle(title: "Pick up interrupted work after a restart", detail: "If Belay quits in the middle of a turn, the next start carries on from where it stopped, on the same session. It never does this for Full access, which would not ask first.", isOn: $settings.autoResume)
         }
     }
 }
@@ -497,6 +506,11 @@ struct ToolReachGroup: View {
         ("terminal", "Terminals", "An agent can open shells and run commands in its workspace folder. Every command asks, and risky ones always do."),
         ("browser", "Browser", "An agent can open pages in a browser window you can watch. New sites ask first; it never signs in for you."),
         ("git", "Git", "An agent can read changes and commit locally. A push or a pull request always asks."),
+        ("web", "Web research", "An agent can search the web and read public pages as text. You are asked the first time in each chat; pages are treated as untrusted and never as instructions."),
+        ("reports", "Reports", "An agent can save finished documents (notes, tables, pages) into Belay's own Reports folder. It never writes them into your projects this way."),
+        ("reminders", "Reminders", "An agent can set a reminder that notifies you later. A reminder only tells you; it runs nothing."),
+        ("vault", "Saved logins", "An agent can ask Belay to type one of your saved logins into the matching website. It never sees the value, and you are asked each time. Add logins in Settings, Data."),
+        ("skills", "Skills", "An agent can read the skills you switched on for its Crew buddy, then follow them. A skill is your own text and never gives permission. Write skills in Settings, Skills."),
         ("computer", "Your Mac", "An agent can look at the screen, click and type, only after you start a 10-minute lease. Off until you turn it on. Needs Screen Recording and Accessibility permission."),
     ]
     var body: some View {
@@ -516,5 +530,51 @@ struct ToolReachGroup: View {
                 }
             }
         }
+    }
+}
+
+
+/// Models reached by address: Ollama or LM Studio on this Mac, or any OpenAI-compatible endpoint with your own key. Belay runs the
+/// conversation itself; the model gets read, list and write tools for the workspace (writes ask first) and Belay's own tools.
+private struct ProvidersGroup: View {
+    @ObservedObject private var core = CoreLink.shared
+    @State private var kind = "ollama"
+    @State private var name = ""
+    @State private var url = ""
+    @State private var key = ""
+
+    var body: some View {
+        SGroup(title: "Models by address", footer: core.providerNotice ?? "Run a model on this Mac with Ollama or LM Studio, or use any OpenAI-compatible service with your own key. Belay checks the address once and lists its models. A key is kept in a private file and never shown again; it is only sent over https or to this Mac.") {
+            ForEach(core.providers) { p in
+                SRow(title: p.name, detail: "\(p.baseUrl) · \(p.models.count) model\(p.models.count == 1 ? "" : "s")\(p.hasKey ? " · key saved" : "")") {
+                    HStack(spacing: 8) {
+                        chip(core.providerBusy ? "Asking…" : "Refresh") { core.refreshProvider(p.id) }
+                        chip("Remove") { core.removeProvider(p.id) }
+                    }
+                }
+            }
+            SSegment(title: "Add", selection: $kind, options: [("ollama", "Ollama"), ("lmstudio", "LM Studio"), ("custom", "Other")])
+            SRow(title: "Name") { field("My model server", $name, 200) }
+            if kind == "custom" { SRow(title: "Address", detail: "Ends in /v1, like https://api.example.com/v1") { field("https://…/v1", $url, 260) } }
+            if kind == "custom" {
+                SRow(title: "Key", detail: "Optional for a server on this Mac.") {
+                    SecureField("", text: $key).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                        .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                }
+            }
+            SRow(title: "") {
+                chip(core.providerBusy ? "Checking…" : "Add") {
+                    core.addProvider(name: name.isEmpty ? (kind == "ollama" ? "Ollama" : kind == "lmstudio" ? "LM Studio" : "") : name, kind: kind, baseUrl: url, apiKey: key)
+                    key = ""
+                }
+                .opacity(core.providerBusy ? 0.4 : 1).allowsHitTesting(!core.providerBusy)
+            }
+        }
+        .onChange(of: core.providers.count) { _, _ in if core.providerNotice == nil { name = ""; url = "" } }
+    }
+
+    private func field(_ title: String, _ text: Binding<String>, _ width: CGFloat) -> some View {
+        TextField(title, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+            .padding(.horizontal, 10).frame(width: width, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
     }
 }

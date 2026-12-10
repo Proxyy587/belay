@@ -8,7 +8,9 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** The one command a terminal runs for a script: workspace facts as variables, stop on the first failing line. */
 export function scriptCommand(shell: string, script: string, ws: Workspace, rootPath: string): string[] {
-  const env = [["BELAY_WORKSPACE_PATH", ws.path], ["BELAY_ROOT_PATH", rootPath], ["BELAY_BRANCH", ws.branch], ["BELAY_WORKSPACE_ID", ws.id]];
+  const facts: [string, string][] = [["WORKSPACE_PATH", ws.path], ["ROOT_PATH", rootPath], ["WORKSPACE_NAME", ws.title], ["WORKSPACE_ID", ws.id]];
+  // The same facts under Paradev's names too, so scripts imported from Paradev (or Superset) keep working untouched.
+  const env: [string, string][] = [...facts.map(([k, v]): [string, string] => [`BELAY_${k}`, v]), ["BELAY_BRANCH", ws.branch], ...facts.flatMap(([k, v]): [string, string][] => [[`PARADEV_${k}`, v], [`SUPERSET_${k}`, v]])];
   return [shell, "-c", `${env.map(([k, v]) => `export ${k}=${sq(v!)}`).join("\n")}\nset -e\n${script}`];
 }
 

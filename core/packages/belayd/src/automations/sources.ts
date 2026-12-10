@@ -40,7 +40,7 @@ function make(id: TriggerSourceId, label: string, provider: boolean, events: str
 
 export const SOURCES: Record<TriggerSourceId, TriggerSource> = {
   webhook: make("webhook", "Webhook", false, ["webhook"], () => ({ event: "webhook", summary: "webhook" })),
-  github: make("github", "GitHub", true, ["pull_request.opened", "pull_request.synchronize", "pull_request.closed", "issues.opened", "push", "release.published"], (i) => {
+  github: make("github", "GitHub", true, ["pull_request.opened", "pull_request.review_requested", "pull_request.synchronize", "pull_request.closed", "issues.opened", "push", "release.published"], (i) => {
     const b = rec(i.body), kind = str(i.headers["x-github-event"], 60);
     if (!kind) return null;
     const pr = rec(b.pull_request), issue = rec(b.issue);

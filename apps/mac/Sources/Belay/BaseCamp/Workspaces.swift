@@ -28,6 +28,9 @@ struct RepoConfigEntry: Equatable {
     var ports: [Int] = []
     var hash = ""
     var approved = false
+    /// The scripts were imported (from Paradev), not read from `.belay/config.toml`.
+    var imported = false
+    var sources: [String] = []
 
     /// The scripts, in the order they matter, with what they are for.
     var scripts: [(name: String, text: String)] {

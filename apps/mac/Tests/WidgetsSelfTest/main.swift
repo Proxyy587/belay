@@ -651,6 +651,8 @@ MainActor.assumeIsolated {
     check(GitFlowLogic.chip(pr("open", draft: true, checks: "pending")) == "#12 draft · checks running", "pr chip: a draft with running checks")
     check(GitFlowLogic.chip(pr("open", review: "changes-requested", checks: "fail", failing: 2)) == "#12 open · 2 failing · changes requested", "pr chip: failing checks are counted")
     check(GitFlowLogic.chip(pr("merged")) == "#12 merged", "pr chip: merged says only that")
+    var behind = pr("open", review: "approved", checks: "pass"); behind.behind = true; behind.baseBranch = "main"
+    check(GitFlowLogic.chip(behind) == "#12 open · checks passing · approved · behind main", "pr chip: behind the base branch")
     let cs = [ReviewCommentEntry(id: "c1", path: "a.txt", line: 3, side: "new", text: "x", lineText: "", resolved: false, sentAt: nil),
               ReviewCommentEntry(id: "c2", path: "a.txt", line: 3, side: "old", text: "y", lineText: "", resolved: true, sentAt: nil)]
     check(GitFlowLogic.comments(cs, path: "a.txt", line: 3, side: "new").map(\.id) == ["c1"], "comments: found by file, line and side")
@@ -680,6 +682,72 @@ do {
     check(SessionsLogic.hookSummary(HookStateDTO(agent: "codex", path: "/p", fileExists: true, installed: false, needsRepair: false, foreignEntries: 0, blocked: "it is not plain JSON")).hasPrefix("Belay won't edit"), "hooks: a blocked file is named, not edited")
     let kinds = SessionsLogic.diffLines("--- a\n+++ a\n@@ -1,1 +1,2 @@\n x\n+y\n-z\n").map { String($0.kind) }.joined()
     check(kinds == "hh@ +-", "diff: header, hunk, context, added, removed lines are told apart")
+}
+
+MainActor.assumeIsolated {
+    let json = #"{"quiet":{"enabled":true,"range":{"start":"22:00","end":"07:00"},"days":{"5":null,"6":{"start":"23:00","end":"09:00"}}},"mutedBuddies":["porter"],"silenceWhenFocused":true,"tell":["deploy"],"never":[],"mutedRoutines":["au-abc123"]}"#
+    let d = try? JSONDecoder().decode(NotifySettingsDTO.self, from: Data(json.utf8))
+    check(d?.quietEnabled == true && d?.mutedBuddies == ["porter"] && d?.mutedRoutines == ["au-abc123"], "notify: the core's settings decode")
+    check(d?.quietDays["5"] != nil && d?.quietDays["5"]! == nil && d?.quietDays["6"]??.start == "23:00", "notify: a day can be off or have its own range")
+    let back = (d?.json["quiet"] as? [String: Any])?["days"] as? [String: Any]
+    check(back?["5"] is NSNull && (back?["6"] as? [String: Any])?["end"] as? String == "09:00", "notify: settings go back to the core as they came (null stays null)")
+    let tasks = ["t-1": "porter"]
+    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: "ws-a", taskId: "t-1", automationId: nil, runId: nil), taskBuddy: { tasks[$0] }) == .workspace("ws-a"), "notify: a click lands on the exact workspace")
+    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "t-1", automationId: nil, runId: nil), taskBuddy: { tasks[$0] }) == .buddy("porter"), "notify: a task's notice opens its buddy")
+    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "gone", automationId: "au-1", runId: "run-1"), taskBuddy: { tasks[$0] }) == .automation("au-1"), "notify: a gone task falls back to the routine")
+    check(NotifyWords.times.count == 48 && NotifyWords.times[1] == "00:30" && NotifyWords.times.last == "23:30", "notify: half-hour steps for quiet hours")
+}
+
+// Contrast (B-004, B-010): every text colour clears WCAG AA (4.5:1) on every surface it sits on, light and dark; status colours too.
+do {
+    check(abs(Contrast.ratio("#000000", "#FFFFFF") - 21) < 0.01, "contrast: black on white is 21:1")
+    func worst(ink: String, a2: Double, a3: Double, surfaces: [String]) -> (Double, Double, Double) {
+        var w = (99.0, 99.0, 99.0)
+        for s in surfaces {
+            for bg in [s, Contrast.blend(ink, alpha: 0.10, over: s)] {   // plain, and under a selected row
+                w.0 = min(w.0, Contrast.ratio(ink, bg))
+                w.1 = min(w.1, Contrast.ratio(Contrast.blend(ink, alpha: a2, over: bg), bg))
+                w.2 = min(w.2, Contrast.ratio(Contrast.blend(ink, alpha: a3, over: bg), bg))
+            }
+        }
+        return w
+    }
+    let lightSurfaces = [BCLight.frame.light, BCLight.sidebar.light, BCLight.content.light, BCLight.card.light, BCLight.menu.light]
+    let darkSurfaces = [BCLight.frame.dark, BCLight.sidebar.dark, BCLight.content.dark, BCLight.card.dark, BCLight.menu.dark]
+    let l = worst(ink: BCLight.ink, a2: BCLight.ink2Alpha, a3: BCLight.ink3Alpha, surfaces: lightSurfaces)
+    check(l.0 >= 4.5 && l.1 >= 4.5 && l.2 >= 4.5, "contrast light: ink, secondary and tertiary text >= 4.5:1 (worst \(String(format: "%.2f", l.2)))")
+    let d = worst(ink: "#F5F5F3", a2: 0.62, a3: BCLight.darkInk3Floor, surfaces: darkSurfaces)
+    check(d.0 >= 4.5 && d.1 >= 4.5 && d.2 >= 4.5, "contrast dark: ink, secondary and tertiary text >= 4.5:1 (worst \(String(format: "%.2f", d.2)))")
+    for (name, c) in [("live", Contrast.darker("#5BD08A", 0.5)), ("warning", BCLight.warning.light), ("danger", BCLight.danger.light), ("add", BCLight.add.light), ("remove", BCLight.remove.light)] {
+        check(lightSurfaces.allSatisfy { Contrast.ratio(c, $0) >= 4.5 }, "contrast light: \(name) >= 4.5:1 on every light surface")
+    }
+    for (name, c) in [("add", BCLight.add.dark), ("remove", BCLight.remove.dark), ("warning", BCLight.warning.dark), ("danger", BCLight.danger.dark), ("live", "#5BD08A")] {
+        check(darkSurfaces.allSatisfy { Contrast.ratio(c, $0) >= 4.5 }, "contrast dark: \(name) >= 4.5:1 on every dark surface")
+    }
+}
+
+// Usage and load: the words and scales the Usage page, rings and waiting row use (B-075, B-021).
+do {
+    check(UsageLogic.tokens(842) == "842" && UsageLogic.tokens(12_400) == "12k" && UsageLogic.tokens(1_250) == "1.2k" && UsageLogic.tokens(3_100_000) == "3.1M", "usage: token counts are short")
+    check(UsageLogic.cost(nil) == "not reported" && UsageLogic.cost(0.004) == "<$0.01" && UsageLogic.cost(3.214) == "$3.21" && UsageLogic.cost(0) == "$0.00", "usage: a missing cost is never $0")
+    check(UsageLogic.costLine(costUsd: 3.2, unreported: 2) == "$3.20, 2 without a cost" && UsageLogic.costLine(costUsd: nil, unreported: 4) == "not reported", "usage: a cost says what is left out of it")
+    check(UsageLogic.fill(nil) == 0 && UsageLogic.fill(250) == 1 && UsageLogic.fill(42) == 0.42, "usage: a ring fill is clamped")
+    check(UsageLogic.tone(nil) == "none" && UsageLogic.tone(69.9) == "ok" && UsageLogic.tone(70) == "warn" && UsageLogic.tone(95) == "danger", "usage: rings turn warm then red")
+    check(UsageLogic.load(AgentLoadDTO(running: 0, limit: 6, queued: [], autoResume: true)) == "none working" && UsageLogic.load(AgentLoadDTO(running: 2, limit: 2, queued: ["a", "b"], autoResume: true)) == "2 working of 2, 2 waiting", "usage: load summary")
+    check(UsageLogic.place(1) == "Waiting for a free place, next in line" && UsageLogic.place(3) == "Waiting for a free place, 3 in line", "usage: place in line")
+    check(UsageLogic.dayLabel("2026-12-07") == "Dec 7" && UsageLogic.dayLabel("nope") == "", "usage: day labels")
+    let json = """
+    {"days":2,"from":"a","to":"b","note":null,
+     "totals":{"runs":2,"inputTokens":10,"outputTokens":5,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":null,"costUnreported":2},
+     "byModel":[{"engine":"codex","model":null,"runs":2,"inputTokens":10,"outputTokens":5,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":null,"costUnreported":2}],
+     "byWorkspace":[],
+     "byDay":[{"day":"2026-12-09","runs":0,"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":null,"costUnreported":0},
+              {"day":"2026-12-10","runs":2,"inputTokens":10,"outputTokens":5,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":null,"costUnreported":2}]}
+    """
+    if let r = try? JSONDecoder().decode(UsageReportDTO.self, from: Data(json.utf8)) {
+        check(r.totals.costUsd == nil && r.byModel[0].model == nil && r.byModel[0].id == "codex/-", "usage: a report decodes with null costs and models")
+        check(!UsageLogic.canUseCost(r.byDay) && UsageLogic.peak(r.byDay, byCost: false) == 15 && UsageLogic.peak(r.byDay, byCost: true) == 1, "usage: bars fall back to tokens when no day has a cost")
+    } else { check(false, "usage: a report decodes") }
 }
 
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")

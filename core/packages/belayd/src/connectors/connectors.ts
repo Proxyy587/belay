@@ -121,7 +121,7 @@ export class Connectors {
     const c = this.get(id);
     const fail = (error: string): ProbeResult => ({ id: id as ProbeResult["id"], ok: false, serverName: null, tools: [], error });
     if (!c) return fail("That connector is gone.");
-    if (c.transport === "http") return fail("Checking a remote URL is not built yet (UNVERIFIED). It can still be switched on for a buddy.");
+    if (c.transport === "http") return fail("Checking a remote URL is not built yet (UNVERIFIED). It can still be switched on for a Crew buddy.");
     mkdirSync(this.d.probeDir, { recursive: true, mode: 0o700 });
     const env = { PATH: searchDirs(this.d.env, this.d.home).join(":"), HOME: this.d.home, ...(this.secrets[id] ?? {}) };
     const r = await probeStdio(c.command, env, this.d.probeDir, this.d.spawn ?? realSpawn, timeoutMs);
@@ -187,6 +187,20 @@ export function claudeMcpConfig(own: OwnMcp | null, servers: McpServerSpec[]): s
       : { command: s.command[0], args: s.command.slice(1), env: s.env };
   }
   return JSON.stringify({ mcpServers });
+}
+
+/** The `config` of Codex's `thread/start`: the same shape as `[mcp_servers.<name>]` in its config.toml, as JSON. Belay's own tools and the
+ * user's connectors are lent to this one thread and nothing is written to `~/.codex`. UNVERIFIED live (no Codex here): the nested shape
+ * and the `http_headers` key follow Codex's documented config.toml; the first live run must confirm `thread/start` accepts them. */
+export function codexMcpConfig(own: OwnMcp | null, servers: McpServerSpec[]): { mcp_servers: Record<string, object> } | null {
+  const mcp_servers: Record<string, object> = {};
+  if (own) mcp_servers[own.name] = { command: own.command, args: own.args, env: own.env };
+  for (const s of servers) {
+    mcp_servers[s.name] = s.transport === "http"
+      ? { url: s.url, ...(Object.keys(s.env).length ? { http_headers: s.env } : {}) }
+      : { command: s.command[0], args: s.command.slice(1), ...(Object.keys(s.env).length ? { env: s.env } : {}) };
+  }
+  return Object.keys(mcp_servers).length ? { mcp_servers } : null;
 }
 
 /** The `mcpServers` array of ACP's session/new. */

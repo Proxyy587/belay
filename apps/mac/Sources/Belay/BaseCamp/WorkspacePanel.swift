@@ -3,7 +3,7 @@ import SwiftUI
 // The side of a workspace (Paradev's right sidebar, T3's environment card): where it lives, how to open it, its branch,
 // a commit box, its changes with real diffs, and the lineage of buddies this one made. Git runs in belayd; this reads and asks.
 
-enum EnvTab: Hashable { case overview, changes, activity, terminal }
+enum EnvTab: Hashable { case overview, changes, files, activity, runs, terminal, browser }
 
 struct EnvironmentPanel: View {
     @ObservedObject var store: BuddyStore
@@ -21,18 +21,22 @@ struct EnvironmentPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity"), (.terminal, "Terminal")], selection: $tab, pad: 9)
-                Spacer(minLength: 0)
+            ScrollViewReader { proxy in ScrollView(.horizontal, showsIndicators: false) {
+                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.files, "Files"), (.activity, "Activity"), (.runs, "Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
             }
+            .onChange(of: tab) { _, t in withAnimation(Tok.hover) { proxy.scrollTo(t) } }
+            .onAppear { proxy.scrollTo(tab) } }
             .padding(.horizontal, 12).frame(height: 44)
             switch tab {
             case .overview: overview
             case .changes: ChangesPanel(work: work, workspace: workspace)
+            case .files: FilesPanel(workspace: workspace)
+            case .browser: BrowserPanel(workspace: workspace)
             case .activity: ActivityPanel(store: store, work: work, workspace: workspace, openWorkspace: openWorkspace, showTerminal: { id in
                 tab = .terminal
                 if let id { TerminalSpaces.shared.space(workspace.id).reveal(id) }
             })
+            case .runs: ThreadRunsPane(thread: workspace.id)
             case .terminal: TerminalSpaceView(workspace: workspace.id)
             }
         }
@@ -65,7 +69,7 @@ struct EnvironmentPanel: View {
                         BCMenuItem(id: "codex", title: "Codex", symbol: "terminal"),
                     ]) { OpenIn.terminal(workspace.path, command: $0) }
                     divider
-                    row("arrow.triangle.branch", workspace.branch, sub: "from \(workspace.base)") { EmptyView() }
+                    row("arrow.triangle.branch", PlainWords.git ? workspace.branch : "Its own copy", sub: PlainWords.git ? "from \(workspace.base)" : "started from \(workspace.base)") { EmptyView() }
                     divider
                     Button { withAnimation(Tok.hover) { committing.toggle() } } label: {
                         rowBody("smallcircle.filled.circle", "Commit", trailing: AnyView(Image(systemName: committing ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3)))
@@ -80,6 +84,11 @@ struct EnvironmentPanel: View {
                 }
                 .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
                 .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+
+                RunScriptRow(work: work, workspace: workspace) { id in
+                    tab = .terminal
+                    TerminalSpaces.shared.space(workspace.id).reveal(id)
+                }
 
                 lineage
             }
@@ -131,13 +140,13 @@ struct EnvironmentPanel: View {
             }
             .padding(.horizontal, 4)
             if children.isEmpty {
-                Text("Buddies that \(buddy.name) makes to help appear here, each with its own conversation.")
+                Text("Crew buddies that \(buddy.name) makes to help appear here, each with its own conversation.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 4).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(children) { c in
                 Button { openBuddy(c.id) } label: {
                     HStack(spacing: 10) {
-                        BuddyView(id: c.sprite, mood: c.state == .paused ? .sleep : .idle, size: 22, eyeColor: c.state == .working ? Tok.live : nil).frame(width: 24, height: 24)
+                        BuddyView(id: c.sprite, mood: c.state.mood(detail: c.detail), size: 22).frame(width: 24, height: 24)
                         Text(c.name).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(1)
                         Spacer(minLength: 4)
                         Text(c.detail.map { bcSentence($0) } ?? c.state.label).font(BC.text(12)).foregroundStyle(c.state == .working ? Tok.live : Tok.ink3).lineLimit(1)
@@ -203,7 +212,7 @@ struct ChangesPanel: View {
                 if Self.expandFirst, let f = status?.files.first { open.insert(f.path) }
                 #endif
                 // The pull request is polled only while this pane is on screen.
-                if !work.isDemo { core.watchPR(workspace.id, open: true); core.listReview(workspace.id) }
+                if !work.isDemo { core.watchPR(workspace.id, open: true); core.listReview(workspace.id); core.listPRWatches() }
             }
             .onDisappear { if !work.isDemo { core.watchPR(workspace.id, open: false) } }
     }
@@ -243,7 +252,7 @@ struct ChangesPanel: View {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("No changes").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                            Text("Work in this branch's worktree and what changed appears here, with the diff.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                            Text(PlainWords.t("Work in this branch's worktree and what changed appears here, with the diff.")).font(BC.text(12)).foregroundStyle(Tok.ink3)
                             Text(workspace.path).font(BC.mono(11)).foregroundStyle(Tok.ink3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         }
                         ReviewList(core: core, workspace: workspace)

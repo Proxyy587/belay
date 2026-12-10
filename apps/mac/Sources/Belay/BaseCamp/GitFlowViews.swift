@@ -37,7 +37,7 @@ struct ActionCard: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(action.lines.enumerated()), id: \.offset) { i, l in
-                    Text(l).font(i == 0 && action.kind != "pr.compare" ? BC.mono(11) : BC.text(12))
+                    Text(l).font(i == 0 && action.kind != "pr.compare" && action.kind != "checkpoint.restore" ? BC.mono(11) : BC.text(12))
                         .foregroundStyle(i == 0 ? Tok.ink : Tok.ink2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -76,7 +76,9 @@ struct GitActionsRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let pr { chip(pr) } else if let note = state?.note { Text(note).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
+            if let pr { chip(pr) }
+            if let pr, pr.state == "open", pr.checksState == "fail" { ciCard(pr) }
+            if pr == nil, let note = state?.note { Text(note).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 8) {
                 GitPill(title: ahead > 0 ? "Push \(ahead)" : "Push") { mode = .none; core.proposeAction(workspace.id, action: "push") }
                 GitPill(title: "Create PR", enabled: !open) {
@@ -114,6 +116,12 @@ struct GitActionsRow: View {
                         .buttonStyle(.plain).help("Open on GitHub").accessibilityLabel("Open the pull request on GitHub")
                 }
                 Spacer(minLength: 0)
+                if pr.state == "open" {
+                    let on = core.prWatching.contains(workspace.id)
+                    GitPill(title: on ? "Watching" : "Watch") { core.watchPRForNotices(workspace.id, on: !on) }
+                        .help(on ? "Stop telling me about this pull request" : "Tell me when checks fail, changes are requested or it is merged")
+                        .accessibilityLabel(on ? "Stop watching this pull request" : "Watch this pull request for notices")
+                }
             }
             if showChecks {
                 VStack(alignment: .leading, spacing: 3) {
@@ -128,6 +136,39 @@ struct GitActionsRow: View {
                 }
                 .padding(.leading, 4)
             }
+        }
+    }
+
+    /// CI watch: a failing check offers to show its log tail first; sending is a separate press, never automatic.
+    @State private var ciNotice: String?
+    private func ciCard(_ pr: PrEntry) -> some View {
+        let failing = pr.checks.first { $0.state == "fail" }?.name ?? "A check"
+        return VStack(alignment: .leading, spacing: 8) {
+            if let log = core.ciLogs[workspace.id] {
+                Text("End of the log for \(log.check)\(log.truncated ? " (shortened)" : "")").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                ScrollView { Text(log.text).font(.system(size: 11, design: .monospaced)).foregroundStyle(Tok.ink2).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(maxHeight: 140).padding(8)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+                Text("Secrets are hidden as far as Belay can tell. Nothing is sent until you press the button.").font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    GitPill(title: "Not now") { core.dismissCI(workspace.id) }
+                    GitPill(title: "Ask the Crew buddy to fix it", primary: true) {
+                        guard let pick = AgentPrefs.shared.resolved(thread: workspace.id), pick.canChat else { ciNotice = "Pick an agent under the box first."; return }
+                        ciNotice = nil
+                        core.sendCI(workspace.id, check: log.check, pick: pick)
+                    }
+                }
+            } else if core.ciSent[workspace.id] != nil {
+                Text("Sent the failing log to the agent. Look for its reply in the chat.").font(BC.text(12)).foregroundStyle(Tok.ink2)
+            } else {
+                HStack(spacing: 8) {
+                    Text("\(failing) is failing.").font(BC.text(12)).foregroundStyle(Tok.ink2)
+                    Spacer(minLength: 0)
+                    GitPill(title: "Show the log") { core.prepareCI(workspace.id, check: pr.checks.first { $0.state == "fail" }?.name) }
+                }
+            }
+            if let ciNotice { Text(ciNotice).font(BC.text(12)).foregroundStyle(Tok.warning) }
         }
     }
 

@@ -7,11 +7,16 @@ import AppKit
 
 @MainActor enum BC {
     /// Outer frame: title bar and rail.
-    static var frame: Color { Color(hex: "#121110") }
-    static var sidebar: Color { Color(hex: "#161514") }
-    static var content: Color { Color(hex: "#191817") }
-    static var card: Color { Color(hex: "#211f1e") }
-    static var line: Color { Color(hex: "#2b2928") }
+    static var frame: Color { Dyn.color(dark: BCLight.frame.dark, light: BCLight.frame.light) }
+    static var frameNS: NSColor { Dyn.ns(dark: BCLight.frame.dark, light: BCLight.frame.light) }
+    static var sidebar: Color { Dyn.color(dark: BCLight.sidebar.dark, light: BCLight.sidebar.light) }
+    static var sidebarNS: NSColor { Dyn.ns(dark: BCLight.sidebar.dark, light: BCLight.sidebar.light) }
+    static var content: Color { Dyn.color(dark: BCLight.content.dark, light: BCLight.content.light) }
+    static var contentNS: NSColor { Dyn.ns(dark: BCLight.content.dark, light: BCLight.content.light) }
+    static var card: Color { Dyn.color(dark: BCLight.card.dark, light: BCLight.card.light) }
+    static var cardNS: NSColor { Dyn.ns(dark: BCLight.card.dark, light: BCLight.card.light) }
+    static var line: Color { Dyn.color(dark: "#2b2928", light: "#DEDCD8") }
+    static var lineNS: NSColor { Dyn.ns(dark: "#2b2928", light: "#DEDCD8") }
     static var hover: Color { Tok.ink.opacity(0.07) }
     static var selected: Color { Tok.ink.opacity(0.10) }
     static var field: Color { Tok.ink.opacity(0.08) }
@@ -27,11 +32,11 @@ import AppKit
     static let railWidth: CGFloat = 52
     static let titleHeight: CGFloat = 52
 
-    static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { Tok.font(size, weight) }
-    static func mono(_ size: CGFloat) -> Font { Tok.font(size, .regular, mono: true) }
+    static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { Tok.font(size * CGFloat(AppSettings.shared.campTextScale), weight) }
+    static func mono(_ size: CGFloat) -> Font { Tok.font(size * CGFloat(AppSettings.shared.campTextScale), .regular, mono: true) }
 
-    static var add: Color { Color(hex: "#5fb37f") }
-    static var remove: Color { Color(hex: "#e5736b") }
+    static var add: Color { Dyn.color(dark: BCLight.add.dark, light: BCLight.add.light) }
+    static var remove: Color { Dyn.color(dark: BCLight.remove.dark, light: BCLight.remove.light) }
 }
 
 /// A short label that appears beside a control after a moment of hovering (the system's own tooltip waits a second and a half).
@@ -100,7 +105,7 @@ struct BCIconButton: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: size * 0.5, weight: .regular)).foregroundStyle(active ? Tok.ink : Tok.ink2)
                 .frame(width: size, height: size)
-                .background(RoundedRectangle(cornerRadius: round ? size / 2 : 8, style: .continuous).fill(active ? BC.selected : hover ? BC.hover : .clear))
+                .background(RoundedRectangle(cornerRadius: round ? size / 2 : 8, style: .continuous).fill(active ? BC.selected : hover ? BC.selected : (round ? BC.field : .clear)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).pressable(pressed)
@@ -137,6 +142,7 @@ nonisolated func bcSentence(_ s: String) -> String { s.prefix(1).uppercased() + 
 
 /// A capsule track whose chosen segment is a lifted pill (dusk's Details / Computer / Advanced; Paradev's pane tabs).
 struct BCSegmented<T: Hashable>: View {
+    static func name(_ s: String) -> String { s.hasPrefix("sf:") ? String(s.split(separator: "|").last ?? "") : s }
     let items: [(T, String)]
     @Binding var selection: T
     var pad: CGFloat = 12
@@ -145,11 +151,20 @@ struct BCSegmented<T: Hashable>: View {
             ForEach(items, id: \.0) { item in
                 let on = item.0 == selection
                 Button { withAnimation(Tok.hover) { selection = item.0 } } label: {
-                    Text(item.1).font(BC.text(12, .medium)).foregroundStyle(on ? Tok.ink : Tok.ink2)
-                        .padding(.horizontal, pad).frame(height: 26)
+                    Group {
+                        // "sf:symbol|Name" is an icon-only tab: the name is its tooltip and accessibility label.
+                        if item.1.hasPrefix("sf:") {
+                            Image(systemName: String(item.1.dropFirst(3).split(separator: "|").first ?? "circle")).font(.system(size: 12, weight: .medium))
+                        } else {
+                            Text(item.1).font(BC.text(12, .medium)).lineLimit(1).fixedSize()
+                        }
+                    }
+                    .foregroundStyle(on ? Tok.ink : Tok.ink2)
+                        .padding(.horizontal, item.1.hasPrefix("sf:") ? pad + 2 : pad).frame(height: 26)
                         .background(Capsule().fill(on ? BC.selected : .clear)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).accessibilityLabel(item.1).accessibilityAddTraits(on ? .isSelected : [])
+                .buttonStyle(.plain).accessibilityLabel(BCSegmented.name(item.1)).accessibilityAddTraits(on ? .isSelected : []).id(item.0)
+                .bcTip(BCSegmented.name(item.1))
             }
         }
     }

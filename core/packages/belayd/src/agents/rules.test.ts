@@ -33,6 +33,23 @@ describe("what may be remembered", () => {
   });
 });
 
+describe("custom exact commands", () => {
+  test("cover only the exact line, per workspace", () => {
+    const r = new AlwaysRules();
+    const rule = r.addExact("ws-a", "make deploy-staging")!;
+    expect(r.covered("ws-a", W, "Bash", { command: "make deploy-staging" })).toBe(true);
+    expect(r.covered("ws-a", W, "Bash", { command: "make deploy-staging && rm -rf /" })).toBe(false);
+    expect(r.covered("ws-a", W, "Bash", { command: "make deploy-prod" })).toBe(false);
+    expect(r.covered("ws-a", W, "Edit", { command: "make deploy-staging" })).toBe(false);
+    expect(r.covered("ws-b", W, "Bash", { command: "make deploy-staging" })).toBe(false);
+    expect(r.addExact("ws-a", "make deploy-staging")!.id).toBe(rule.id);
+    expect(r.addExact("ws-a", "a\nb")).toBeNull();
+    expect(r.addExact("ws-a", "   ")).toBeNull();
+    expect(r.remove("ws-a", rule.id)).toBe(true);
+    expect(r.covered("ws-a", W, "Bash", { command: "make deploy-staging" })).toBe(false);
+  });
+});
+
 describe("saved rules", () => {
   test("cover only what they were made for, per workspace, and can be taken back", () => {
     const r = new AlwaysRules();

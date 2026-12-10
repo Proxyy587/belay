@@ -21,22 +21,25 @@ enum PaletteSources {
         var out: [PaletteEntry] = []
 
         // Actions that always make sense.
-        out.append(PaletteEntry(id: "act.new", title: "New workspace", group: "Actions", keywords: ["create", "task", "start"], symbol: "square.and.pencil", shortcut: "⌘N", run: { go(nav, .new) }))
+        out.append(PaletteEntry(id: "act.new", title: "New workspace", group: "Actions", keywords: ["create", "task", "start"], symbol: "square.and.pencil", shortcut: ShortcutStore.shared.label(.newWorkspace), run: { go(nav, .new) }))
         out.append(PaletteEntry(id: "act.race", title: "Start a race", group: "Actions", keywords: ["compare", "agents", "versus"], symbol: "flag.2.crossed", run: {
             PaletteHandoff.shared.race = true
             go(nav, .new)
         }))
-        out.append(PaletteEntry(id: "act.sidebar", title: "Show or hide the list", group: "Actions", keywords: ["sidebar", "toggle"], symbol: "sidebar.left", shortcut: "⌘\\", run: actions.toggleSidebar))
+        out.append(PaletteEntry(id: "act.stopall", title: "Stop everything", group: "Actions", keywords: ["emergency", "halt", "cancel", "kill", "all", "buddies"], symbol: "stop.circle", run: { BuddyStore.shared.stopEverything() }))
+        out.append(PaletteEntry(id: "act.sidebar", title: "Show or hide the list", group: "Actions", keywords: ["sidebar", "toggle"], symbol: "sidebar.left", shortcut: ShortcutStore.shared.label(.toggleList), run: actions.toggleSidebar))
         if nav.tabs.contains(nav.current) {
-            out.append(PaletteEntry(id: "act.close", title: "Close this tab", group: "Actions", symbol: "xmark", shortcut: "⌘⇧W", run: { withAnimation(Tok.hover) { nav.close(nav.current) } }))
+            out.append(PaletteEntry(id: "act.close", title: "Close this tab", group: "Actions", symbol: "xmark", shortcut: ShortcutStore.shared.label(.closeTab), run: { withAnimation(Tok.hover) { nav.close(nav.current) } }))
         }
         out.append(PaletteEntry(id: "act.automations", title: "Open automations", group: "Actions", keywords: ["schedule", "routines"], symbol: "clock.arrow.circlepath", suggested: false, run: { go(nav, .automations) }))
+        out.append(PaletteEntry(id: "act.usage", title: "Open usage and cost", group: "Actions", keywords: ["tokens", "spend", "limits", "meter"], symbol: "chart.bar", run: { go(nav, .usage) }))
         out.append(PaletteEntry(id: "act.pulls", title: "Open pull requests", group: "Actions", keywords: ["github", "review", "checks", "pr"], symbol: "arrow.triangle.branch", run: { go(nav, .pulls) }))
-        out.append(PaletteEntry(id: "act.issues", title: "Open issues", group: "Actions", keywords: ["github", "linear", "tasks", "tickets"], symbol: "circle.dashed", run: { go(nav, .issues) }))
+        out.append(PaletteEntry(id: "act.library", title: "Open reports and reminders", group: "Actions", keywords: ["library", "reports", "reminders", "files", "notes"], symbol: "books.vertical", run: { go(nav, .library) }))
+    out.append(PaletteEntry(id: "act.issues", title: "Open issues", group: "Actions", keywords: ["github", "linear", "tasks", "tickets"], symbol: "circle.dashed", run: { go(nav, .issues) }))
         for p in work.projects {
             out.append(PaletteEntry(id: "project.\(p.id)", title: p.name, subtitle: "Project settings", group: "Actions", keywords: ["scripts", "branch", "project"], symbol: "folder", suggested: false, run: { go(nav, .project(p.id)) }))
         }
-        out.append(PaletteEntry(id: "act.settings", title: "Open settings", group: "Actions", symbol: "gearshape", suggested: false, shortcut: "⌘,", run: { go(nav, .settings) }))
+        out.append(PaletteEntry(id: "act.settings", title: "Open settings", group: "Actions", symbol: "gearshape", suggested: false, shortcut: ShortcutStore.shared.label(.settings), run: { go(nav, .settings) }))
 
         // What can be done to the workspace on screen.
         if case .workspace(let id) = nav.current, let w = work.workspace(id) {
@@ -51,10 +54,10 @@ enum PaletteSources {
         }
         for b in store.buddies {
             let s = store.shown(b)
-            out.append(PaletteEntry(id: "buddy.\(b.id)", title: b.name, subtitle: b.job, group: "Buddies", symbol: "person", face: s.sprite.rawValue, run: { go(nav, .buddy(b.id)) }))
+            out.append(PaletteEntry(id: "buddy.\(b.id)", title: b.name, subtitle: b.job, group: "Crew buddies", symbol: "person", face: s.sprite.rawValue, run: { go(nav, .buddy(b.id)) }))
         }
         for r in CampExtras.shared.rooms {
-            out.append(PaletteEntry(id: "room.\(r.id)", title: r.name, subtitle: r.members.count == 1 ? "1 buddy" : "\(r.members.count) buddies", group: "Rooms", symbol: "bubble.left.and.bubble.right", run: { go(nav, .room(r.id)) }))
+            out.append(PaletteEntry(id: "room.\(r.id)", title: r.name, subtitle: r.members.count == 1 ? "1 Crew buddy" : "\(r.members.count) Crew buddies", group: "Crew rooms", symbol: "bubble.left.and.bubble.right", run: { go(nav, .room(r.id)) }))
         }
         for r in core.races {
             out.append(PaletteEntry(id: "race.\(r.id)", title: r.title, subtitle: r.status == "picked" ? "Picked" : RaceLogic.summary(r), group: "Races", symbol: "flag.2.crossed", run: { go(nav, .race(r.id)) }))

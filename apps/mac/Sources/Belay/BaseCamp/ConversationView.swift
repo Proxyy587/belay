@@ -12,8 +12,9 @@ struct WorkspaceScreen: View {
     @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var panel = true
+    @State private var quickOpen = false
     #if DEBUG
-    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : EnvTab.overview   // screenshots
+    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--runs-tab") ? EnvTab.runs : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : CommandLine.arguments.contains("--files") ? EnvTab.files : CommandLine.arguments.contains("--browser") ? EnvTab.browser : EnvTab.overview   // screenshots
     #else
     @State private var tab = EnvTab.overview
     #endif
@@ -25,16 +26,16 @@ struct WorkspaceScreen: View {
             GeometryReader { geo in
             // A narrow window keeps the conversation and tucks the side panel away; the button in the header brings it back.
             let room = geo.size.width >= 860
-            let lo: Double = tab == .terminal ? 400 : tab == .changes ? 380 : 280
+            let lo: Double = tab == .terminal ? 400 : (tab == .changes || tab == .files || tab == .browser) ? 380 : 280
             let hi = max(lo, min(620, Double(geo.size.width) - 420))
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: w.id,
-                                  crumb: (work.project(w.projectId)?.name, w.title),
+                                  crumb: (work.project(w.projectId)?.name, w.title), dev: true,
                                   changes: st.map { ($0.additions, $0.deletions) },
                                   showChanges: { withAnimation(Tok.open) { tab = .changes; panel = true } },
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) })
                 if panel && room {
-                    BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 332)
+                    BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 372)
                     EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) }, openWorkspace: { openWindow(.workspace($0)) })
                         .frame(width: CGFloat(min(hi, max(lo, settings.campPanelWidth))))
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
@@ -50,7 +51,12 @@ struct WorkspaceScreen: View {
             .onChange(of: tab) { _, t in
                 if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 }
                 if t == .terminal, settings.campPanelWidth < 520 { settings.campPanelWidth = 520 }
+                if t == .files || t == .browser, settings.campPanelWidth < 480 { settings.campPanelWidth = 480 }
             }
+            .overlay { if quickOpen { QuickOpenView(workspace: id, close: { quickOpen = false }, pick: { p in quickOpen = false; FilesStore.shared.open(id, p); withAnimation(Tok.open) { tab = .files; panel = true } }).transition(.opacity) } }
+            .animation(Tok.hover, value: quickOpen)
+            .background { Button("") { quickOpen.toggle() }.keyboardShortcut("p", modifiers: .command).opacity(0).allowsHitTesting(false) }
+            .onReceive(FilesStore.shared.$wantsFiles) { w in if w == id { FilesStore.shared.wantsFiles = nil; withAnimation(Tok.open) { tab = .files; panel = true } } }
         } else {
             Text("This workspace is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -81,8 +87,8 @@ struct BuddyScreen: View {
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: b.id, crumb: (nil, b.name), changes: nil, showChanges: {},
                                   panel: $panel, standalone: standalone, openWindow: { openWindow(.buddy(b.id)) })
-                if panel && geo.size.width >= 760 {
-                    BCResizeHandle(width: $settings.campPanelWidth, range: 260...max(260, min(560, Double(geo.size.width) - 420)), panelOnRight: true, reset: 332)
+                if panel && geo.size.width - CGFloat(max(260, settings.campPanelWidth)) >= 560 {
+                    BCResizeHandle(width: $settings.campPanelWidth, range: 260...max(260, min(560, Double(geo.size.width) - 420)), panelOnRight: true, reset: 372)
                     BCProfile(store: store, buddy: b) { withAnimation(Tok.open) { panel = false } }
                         .frame(width: CGFloat(min(max(260, min(560, Double(geo.size.width) - 420)), max(260, settings.campPanelWidth))))
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
@@ -92,7 +98,7 @@ struct BuddyScreen: View {
             }
             .animation(Tok.open, value: panel)
         } else {
-            Text("This buddy is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("This Crew buddy is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -106,10 +112,10 @@ private struct Run: Identifiable {
     var lines: [ChatLine]
 }
 
-private func runs(_ lines: [ChatLine]) -> [Run] {
+private func runs(_ lines: [ChatLine], breaks: Set<UUID> = []) -> [Run] {
     var out: [Run] = []
     for l in lines {
-        if let last = out.last, last.from == l.from { out[out.count - 1].lines.append(l) }
+        if let last = out.last, last.from == l.from, !breaks.contains(l.id) { out[out.count - 1].lines.append(l) }
         else { out.append(Run(id: l.id, from: l.from, lines: [l])) }
     }
     return out
@@ -126,6 +132,8 @@ struct ConversationPanel: View {
     /// The workspace's id for a workspace conversation, the buddy's own for its chat.
     let threadKey: String
     let crumb: (project: String?, title: String)
+    /// A developer chat (a workspace): tool rows and the full header. A buddy chat is personal.
+    var dev = false
     let changes: (Int, Int)?
     var showChanges: () -> Void
     @Binding var panel: Bool
@@ -140,22 +148,71 @@ struct ConversationPanel: View {
 
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var extras = CampExtras.shared
+    @ObservedObject private var core = CoreLink.shared
+    /// The message whose Rewind sheet is open.
+    @State private var rewinding: ChatLine?
+    @State private var finding = false
+    @State private var query = ""
+    @State private var hit = 0
+    @FocusState private var findFocus: Bool
+
+    /// Lines whose text contains the query (case-insensitive), in order.
+    private var matches: [ChatLine] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? [] : store.thread(threadKey).filter { $0.text.localizedCaseInsensitiveContains(q) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             header
+            if finding { findBar }
+            if let pin = marks.pinned(threadKey) { pinBanner(pin) }
             thread
+                // Rows meet the header softly instead of being cut by it.
+                .mask(VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14); Rectangle() })
             Composer(store: store, buddy: buddy, threadKey: threadKey).padding(.horizontal, 20).padding(.bottom, 14).padding(.top, 6)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
         .animation(Tok.open, value: store.tasks.map(\.state))
         .animation(Tok.open, value: store.approvals[threadKey]?.id)
-        .onAppear { store.loadHistory(threadKey) }
+        .onAppear {
+            store.loadHistory(threadKey); seen = ChatSeen.counts[threadKey]
+            if devChat, threadKey.hasPrefix("ws-") { core.listTurnDiffs(threadKey) }
+            if devChat, WorkspaceStore.shared.workspace(threadKey)?.local == false { core.listCheckpoints(threadKey) }
+        }
+        .sheet(item: $rewinding) { line in
+            RewindSheet(thread: threadKey, line: line, core: core, pick: AgentPrefs.shared.resolved(thread: threadKey)) { rewinding = nil }
+        }
+        .onDisappear { ChatSeen.counts[threadKey] = store.thread(threadKey).count }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Conversation: \(crumb.title)")
     }
 
     private var header: some View {
+        Group { devChat ? AnyView(devHeader) : AnyView(buddyHeader) }
+    }
+
+    /// A buddy's header, dusk bot's way: its name in a small floating pill at the centre; the few actions are round buttons at the right.
+    private var buddyHeader: some View {
+        ZStack {
+            HStack(spacing: 8) {
+                BuddyView(id: buddy.sprite, size: 22)
+                Text(buddy.name).font(BC.text(15, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
+            }
+            .padding(.leading, 8).padding(.trailing, 16).frame(height: 40)
+            .background(Capsule().fill(BC.field))
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                BCIconButton(symbol: "magnifyingglass", label: "Find in this chat", size: 36, round: true, active: finding) { toggleFind() }
+                BCIconButton(symbol: "square.and.arrow.up", label: "Export this chat as Markdown", size: 36, round: true) { exportChat() }
+                BCIconButton(symbol: "sidebar.right", label: panel ? "Hide the side panel" : "Show the side panel", size: 36, round: true, active: panel) { withAnimation(Tok.open) { panel.toggle() } }
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 56)
+    }
+
+    private var devHeader: some View {
         HStack(spacing: 8) {
             BuddyView(id: buddy.sprite, size: 18)
             if let p = crumb.project {
@@ -163,7 +220,7 @@ struct ConversationPanel: View {
                 Text("/").font(BC.text(13)).foregroundStyle(Tok.ink3)
             }
             Text(crumb.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
-            Text(buddy.name).font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.leading, 4)
+            if buddy.name != crumb.title { Text(buddy.name).font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.leading, 4).lineLimit(1) }
             Spacer(minLength: 8)
             if let c = changes, c.0 + c.1 > 0 {
                 Button(action: showChanges) {
@@ -177,30 +234,109 @@ struct ConversationPanel: View {
                 }
                 .buttonStyle(.plain).help("Show changes").accessibilityLabel("Changes, \(c.0) added, \(c.1) removed")
             }
+            BCIconButton(symbol: "magnifyingglass", label: "Find in this chat", active: finding) { toggleFind() }
+            BCIconButton(symbol: "square.and.arrow.up", label: "Export this chat as Markdown") { exportChat() }
             if !standalone { BCIconButton(symbol: "arrow.up.forward.app", label: "Open in its own window", action: openWindow) }
             BCIconButton(symbol: "sidebar.right", label: panel ? "Hide the side panel" : "Show the side panel", active: panel) { withAnimation(Tok.open) { panel.toggle() } }
         }
         .padding(.leading, 16).padding(.trailing, 10).frame(height: 44)
     }
 
+    /// The pinned message, kept above the chat. Click to jump to it, the pin to let it go.
+    private func pinBanner(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Tok.warning)
+            Text(text.replacingOccurrences(of: "\n", with: " ")).font(BC.text(13)).foregroundStyle(Tok.ink2).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 4)
+            BCIconButton(symbol: "xmark", label: "Unpin", size: 22) { withAnimation(Tok.hover) { marks.togglePin(threadKey, text) } }
+        }
+        .padding(.horizontal, 12).frame(height: 32)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
+        .contentShape(Rectangle())
+        .onTapGesture { if let l = store.thread(threadKey).last(where: { $0.text == text }) { scrollTarget = l.id } }
+        .padding(.horizontal, 20).padding(.bottom, 4)
+        .accessibilityLabel("Pinned message: \(text)")
+    }
+
+    private var findBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
+            TextField("Find in this chat", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                .focused($findFocus).onSubmit { step(1) }
+                .onChange(of: query) { hit = 0 }
+            Text(matches.isEmpty ? (query.isEmpty ? "" : "No matches") : "\(min(hit, matches.count - 1) + 1) of \(matches.count)")
+                .font(BC.text(12)).foregroundStyle(Tok.ink3)
+            BCIconButton(symbol: "chevron.up", label: "Previous match", size: 24) { step(-1) }
+            BCIconButton(symbol: "chevron.down", label: "Next match", size: 24) { step(1) }
+            BCIconButton(symbol: "xmark", label: "Close find", size: 24) { toggleFind() }
+        }
+        .padding(.horizontal, 12).frame(height: 34)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
+        .padding(.horizontal, 20).padding(.bottom, 4)
+        .onKeyPress(.escape) { toggleFind(); return .handled }
+    }
+
+    private func toggleFind() {
+        withAnimation(Tok.hover) { finding.toggle() }
+        if finding { findFocus = true } else { query = "" }
+    }
+    private func step(_ d: Int) {
+        guard !matches.isEmpty else { return }
+        hit = (hit + d + matches.count) % matches.count
+        scrollTarget = matches[hit].id
+    }
+    @State private var scrollTarget: UUID?
+    @ObservedObject private var marks = ChatMarks.shared
+    /// How many lines this chat had when you last looked, for the New messages divider.
+    @State private var seen: Int?
+
+    /// The whole chat as Markdown, saved where you choose. Nothing leaves the Mac.
+    private func exportChat() {
+        let md = ChatExport.markdown(title: crumb.title, buddy: buddy.name, lines: store.thread(threadKey), nameOf: { store.buddy($0)?.name ?? $0 })
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = ChatExport.fileName(crumb.title)
+        panel.allowedContentTypes = [.plainText]
+        if panel.runModal() == .OK, let url = panel.url { try? md.write(to: url, atomically: true, encoding: .utf8) }
+    }
+
+    /// A workspace chat is a developer chat; a buddy chat is personal and hides tool rows.
+    private var devChat: Bool { dev }
+
     private var thread: some View {
         let lines = store.thread(threadKey)
-        return ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 24) {
+        let current: UUID? = finding && !matches.isEmpty ? matches[min(hit, matches.count - 1)].id : nil
+        let heads = ChatDay.headings(lines.map { ($0.id, $0.at) })
+        let divider = ChatUnread.dividerIndex(seen: seen, count: lines.count).map { lines[$0].id }
+        // Each agent turn that changed files gets a Changes row under its last line.
+        let turnRows: [UUID: TurnDiffEntry] = devChat ? Dictionary(uniqueKeysWithValues: TurnDiffLogic.attach(lines: lines.map { (mine: $0.from == nil, text: $0.text) }, turns: core.turnDiffs[threadKey] ?? []).map { (lines[$0.key].id, $0.value) }) : [:]
+        return ScrollViewReader { proxy in ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
                 if lines.isEmpty && waiting == nil { emptyState }
-                ForEach(runs(lines)) { run in
-                    Group { if run.from == nil { youRun(run) } else { buddyRun(run) } }
+                ForEach(runs(lines, breaks: heads.union(divider.map { [$0] } ?? []))) { run in
+                    VStack(spacing: 14) {
+                        if let first = run.lines.first {
+                            if heads.contains(first.id), let at = first.at { DayHeading(label: ChatDay.label(at)) }
+                            if first.id == divider { NewMessagesDivider() }
+                        }
+                        if run.from == nil { youRun(run, current) } else { buddyRun(run, current, turnRows) }
+                    }
                         .transition(Tok.reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
                 }
                 if !children.isEmpty { LineageRow(children: children) }
                 if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 ForEach(extras.proposals(for: buddy.id)) { NoteProposalCard(proposal: $0) }
+                ForEach(extras.suggestions(for: buddy.id)) { SuggestionCard(suggestion: $0) }
+                if devChat { RewindStatus(thread: threadKey, core: core) }
                 if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a, more: store.queued[threadKey] ?? 0).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 // A helper this agent started may be waiting on you: its question is answered here, so it is never hidden in another window.
                 ForEach(helperKeys, id: \.self) { k in
                     if let a = store.approvals[k] { AgentApprovalCard(store: store, threadKey: k, approval: a, more: store.queued[k] ?? 0, from: WorkspaceStore.shared.workspace(k)?.title).transition(.opacity) }
                 }
-                if buddy.state == .working { ThinkingRow(label: "Working" + (buddy.detail.map { " · \($0)" } ?? "")) }
+                if let place = store.queuePosition[threadKey] {
+                    // Over the limit on agents working at once: the message waits, and Stop takes it back.
+                    Text(UsageLogic.place(place)).font(BC.text(13)).foregroundStyle(Tok.ink3).accessibilityLabel(UsageLogic.place(place))
+                } else if buddy.state == .working { ThinkingRow(label: devChat ? (buddy.detail == nil ? "Thinking" : "Working") + (buddy.detail.map { " · \($0)" } ?? "") : "Thinking", face: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail), stop: { store.stopAgent(threadKey) }) }
+                Color.clear.frame(height: 1).id("bottom")
             }
             .animation(Tok.reveal, value: lines.count)
             .frame(maxWidth: 720, alignment: .leading)
@@ -209,60 +345,309 @@ struct ConversationPanel: View {
         }
         .defaultScrollAnchor(.bottom)
         .frame(maxHeight: .infinity)
+        .onChange(of: lines.count) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        .onChange(of: extras.suggestions.count) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        .onChange(of: store.approvals[threadKey]?.id) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        .onChange(of: scrollTarget) { _, id in if let id { withAnimation(Tok.open) { proxy.scrollTo(id, anchor: .center) } } }
+        } // ScrollViewReader
     }
 
-    private func youRun(_ run: Run) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
+    /// Send the message again that this failure answered.
+    private func retry(_ line: ChatLine) {
+        let all = store.thread(threadKey)
+        guard let i = all.firstIndex(where: { $0.id == line.id }),
+              let text = ChatRetry.resend(all.map { (mine: $0.from == nil, text: $0.text) }, failedAt: i) else { return }
+        store.send(thread: threadKey, from: buddy.id, text: text, pick: AgentPrefs.shared.resolved(thread: threadKey))
+    }
+
+    /// Which of your messages this is, counting from 0 (what `agent.fork` calls a turn). nil when the thread is not a workspace (a buddy's own chat).
+    private func turnIndex(of line: ChatLine) -> Int? {
+        guard WorkspaceStore.shared.workspace(threadKey) != nil else { return nil }
+        return store.thread(threadKey).filter { $0.from == nil }.firstIndex { $0.id == line.id }
+    }
+
+    private func youRun(_ run: Run, _ current: UUID?) -> some View {
+        VStack(alignment: .trailing, spacing: 4) {
             ForEach(run.lines) { line in
-                Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
-                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BC.field))
-                    .frame(maxWidth: 540, alignment: .trailing)
+                YouBubble(line: line, found: current == line.id, forkTurn: turnIndex(of: line), marks: marks, thread: threadKey, tint: AppSettings.shared.messageColor == "buddy" ? BuddyArt.smooth(buddy.sprite).layers.first?.color : nil,
+                          rewind: devChat && CheckpointLogic.canRewind(turnId: line.turnId, in: core.checkpoints[threadKey] ?? [], running: store.agentRunning.contains(threadKey)) ? { rewinding = line } : nil) { store.drafts[threadKey] = ChatExport.quote(line.text) }
+                    .id(line.id)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    private func buddyRun(_ run: Run) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                BuddyView(id: store.sprite(of: run.from ?? buddy.id), size: 20)
-                Text(store.buddy(run.from ?? "")?.name ?? run.from ?? "").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+    /// A buddy's words in bubbles, as a chat app draws them: each message its own rounded bubble, joined to the one above by a thin gap, and the
+    /// last of the group tightening its bottom corner on the buddy's side. Tool steps and reactions sit under their bubble, outside it. A run
+    /// from another buddy (a room) keeps its name above; a single chat does not repeat the name already in the header.
+    private func buddyRun(_ run: Run, _ current: UUID?, _ turnRows: [UUID: TurnDiffEntry] = [:]) -> some View {
+        let named = run.from != nil && run.from != buddy.id
+        return VStack(alignment: .leading, spacing: 4) {
+            if named {
+                HStack(spacing: 8) {
+                    BuddyView(id: store.sprite(of: run.from ?? buddy.id), size: 20)
+                    Text(store.buddy(run.from ?? "")?.name ?? run.from ?? "").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                }.padding(.bottom, 4)
             }
-            ForEach(run.lines) { line in
-                VStack(alignment: .leading, spacing: 8) {
-                    MessageText(text: line.text)
-                    ForEach(line.steps) { StepRow(label: $0.label, status: $0.status, detail: $0.detail) }
-                    MessageActions(text: line.text)
+            ForEach(Array(run.lines.enumerated()), id: \.element.id) { i, line in
+                let last = i == run.lines.count - 1
+                HoverReveal { pointing in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .center, spacing: 6) {
+                            if ChatBubble.emojiOnly(line.text) {
+                                Text(line.text).font(.system(size: 40)).padding(.vertical, 2)
+                            } else if !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                MessageText(text: line.text)
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
+                                    .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous).fill(Tok.ink.opacity(0.07)))
+                                    .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)
+                                        .strokeBorder(current == line.id ? Tok.warning : Tok.ink.opacity(0.05), lineWidth: current == line.id ? 2 : 1))
+                                    .frame(maxWidth: 620, alignment: .leading)
+                            }
+                            MessageToolbar(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, retry: line.failed ? { retry(line) } : nil, visible: pointing) { store.drafts[threadKey] = ChatExport.quote(line.text) }
+                            Spacer(minLength: 0)
+                        }
+                        // Command and file rows belong to developer chats (workspaces). A buddy is a personal agent: it just talks.
+                        // A file the buddy saved is always shown as a card, in any chat.
+                        ForEach(line.steps.filter { $0.label.hasPrefix("Saved report ") }) { ReportFileCard(name: String($0.label.dropFirst("Saved report ".count))) }
+                        if devChat { ForEach(line.steps.filter { !$0.label.hasPrefix("Saved report ") }) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) } }
+                        ReactionChips(thread: threadKey, text: line.text, marks: marks)
+                        if let t = turnRows[line.id] { TurnChangesRow(core: core, workspaceId: threadKey, turn: t, working: buddy.state == .working) }
+                        if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain) }
+                    }
                 }
+                .padding(.bottom, last ? 0 : 2)
+                .id(line.id)
             }
         }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            BuddyView(id: buddy.sprite, mood: .sleep, size: 72)
-            Text("Nothing yet").font(BC.text(14, .medium)).foregroundStyle(Tok.ink2)
-            Text("Ask \(buddy.name) something. It answers through the agent and model you pick under the box.")
-                .font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
-            SuggestionChips(items: ["Plan the change before editing", "Run the tests and fix what fails", "Explain what this branch changes", "Review my uncommitted changes"]) { store.drafts[threadKey] = $0 }
-                .padding(.top, 6).frame(maxWidth: 520)
+        let isHelper = store.buddies.first?.id == buddy.id
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(StarterLogic.greeting(name: buddy.name))
+                .font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BC.card))
+            // Pressing an answer says it: it goes to the buddy as your message, it is not put in the box.
+            StarterCard(title: "What should we start with?", items: StarterLogic.asks(name: buddy.name, job: buddy.job, isHelper: isHelper)) { ask in
+                store.send(thread: threadKey, from: buddy.id, text: ask, pick: AgentPrefs.shared.resolved(thread: threadKey))
+            }
         }
-        .frame(maxWidth: .infinity).padding(.top, 48)
+        .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity).padding(.top, 36).padding(.horizontal, 20)
     }
 }
 
-/// Copy, under a message, shown on hover (chatcn's Message actions): the toolbar never takes room until you point at the message.
-private struct MessageActions: View {
+/// A question with lettered answers, as dusk bot opens a first chat: A, B, C and so on. Pressing one puts it in the box.
+private struct StarterCard: View {
+    let title: String
+    let items: [String]
+    let pick: (String) -> Void
+    @State private var hover: Int?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(BC.text(15, .semibold)).foregroundStyle(Tok.ink).padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
+            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                Button { pick(item) } label: {
+                    HStack(spacing: 12) {
+                        Text(String(UnicodeScalar(65 + i)!)).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                            .frame(width: 24, height: 24).background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(BC.hover))
+                        Text(item).font(BC.text(14)).foregroundStyle(Tok.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10).frame(height: 38)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hover == i ? BC.selected : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h ? i : (hover == i ? nil : hover) } }
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BC.card))
+    }
+}
+
+/// A message's tools, drawn the way a chat app does it: a small row BESIDE the bubble (on its inner side), 24 pt buttons, that fades in while the
+/// pointer is anywhere on the message's row, so you can always travel to it. Reply and copy are one press; the dots open a menu with the rest
+/// (read aloud, react, pin, retry). The row keeps its room when hidden, so nothing around it moves.
+private struct MessageToolbar: View {
     let text: String
+    let key: String
+    let thread: String
+    @ObservedObject var marks: ChatMarks
+    var mine = false
+    var retry: (() -> Void)?
+    /// Your message only, and only when its checkpoint exists: opens the Rewind sheet.
+    var rewind: (() -> Void)? = nil
+    var visible: Bool
+    var quote: () -> Void
+    @EnvironmentObject private var host: BCMenuHost
+    @ObservedObject private var speaker = Speaker.shared
+    @State private var dots: CGRect = .zero
+    @State private var copied = false
+    @State private var menuOpen = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            tool("arrowshape.turn.up.left", "Reply", quote)
+            if let rewind { tool("arrow.uturn.backward", "Rewind", rewind) }
+            tool(copied ? "checkmark" : "square.on.square", copied ? "Copied" : "Copy") {
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+                withAnimation(Tok.hover) { copied = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Tok.hover) { copied = false } }
+            }
+            tool("ellipsis", "More", active: menuOpen) { openMenu() }.bcAnchor($dots)
+        }
+        .opacity(visible || menuOpen ? 1 : 0)
+        .allowsHitTesting(visible || menuOpen)
+        .animation(.easeOut(duration: 0.18), value: visible)
+    }
+
+    private func tool(_ symbol: String, _ label: String, active: Bool = false, _ action: @escaping () -> Void) -> some View {
+        MessageToolButton(symbol: symbol, label: label, active: active, action: action)
+    }
+
+    private func openMenu() {
+        var items: [BCMenuItem] = []
+        if !mine { items.append(BCMenuItem(id: "speak", title: speaker.speaking == key ? "Stop reading" : "Read aloud", symbol: speaker.speaking == key ? "stop.fill" : "speaker.wave.2")) }
+        items.append(BCMenuItem(id: "pin", title: marks.isPinned(thread, text) ? "Unpin" : "Pin to the top", symbol: marks.isPinned(thread, text) ? "pin.slash" : "pin"))
+        if let retry { _ = retry; items.append(BCMenuItem(id: "retry", title: "Try again", symbol: "arrow.clockwise")) }
+        items.append(.line)
+        for e in ChatMarks.palette.prefix(4) { items.append(BCMenuItem(id: "react-\(e)", title: "React \(e)", symbol: "face.smiling")) }
+        menuOpen = true
+        host.show(anchor: dots, items: items, trailing: mine, minWidth: 180) { choice in
+            menuOpen = false
+            switch choice {
+            case "speak": Speaker.shared.toggle(key, text: text, buddy: thread)
+            case "pin": marks.togglePin(thread, text)
+            case "retry": retry?()
+            default: if choice.hasPrefix("react-") { marks.toggleReaction(thread, text, String(choice.dropFirst(6))) }
+            }
+        }
+    }
+}
+
+/// One 24 pt tool: quiet grey, a 6% fill under the pointer, 8 pt corners.
+private struct MessageToolButton: View {
+    let symbol: String
+    let label: String
+    var active = false
+    let action: () -> Void
     @State private var hover = false
     var body: some View {
-        HStack(spacing: 2) { CopyButton(text: text, label: "Copy message") }
-            .opacity(hover ? 1 : 0)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onHover { h in withAnimation(Tok.hover) { hover = h } }
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(hover || active ? Tok.ink : Tok.ink2)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover || active ? Tok.ink.opacity(0.07) : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { h in hover = h }.bcTip(label, edge: .bottom).accessibilityLabel(label)
+    }
+}
+
+/// The reactions on a message, as small chips you can click to take back.
+private struct ReactionChips: View {
+    let thread: String
+    let text: String
+    @ObservedObject var marks: ChatMarks
+    var body: some View {
+        let list = marks.reacted(thread, text)
+        if !list.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(list, id: \.self) { e in
+                    Button { withAnimation(Tok.hover) { marks.toggleReaction(thread, text, e) } } label: {
+                        Text(e).font(.system(size: 13)).padding(.horizontal, 7).frame(height: 24)
+                            .background(Capsule().fill(BC.hover)).overlay(Capsule().strokeBorder(BC.line, lineWidth: 1))
+                    }.buttonStyle(.plain).accessibilityLabel("Reaction \(e), click to remove")
+                }
+            }
+        }
+    }
+}
+
+/// Your message: a bubble on the right whose corner points at you, with its tools on its left while the pointer is on the row.
+private struct YouBubble: View {
+    let line: ChatLine
+    let found: Bool
+    /// Which of your messages this is (a workspace thread only), for "Fork from here".
+    var forkTurn: Int? = nil
+    @ObservedObject var marks: ChatMarks
+    let thread: String
+    var tint: Color? = nil
+    var rewind: (() -> Void)? = nil
+    var quote: () -> Void = {}
+    var body: some View {
+        HoverReveal { pointing in
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(alignment: .center, spacing: 6) {
+                    Spacer(minLength: 0)
+                    MessageToolbar(text: line.text, key: "\(line.id)", thread: thread, marks: marks, mine: true, retry: nil, rewind: rewind, visible: pointing, quote: quote)
+                    Text(inline(line.text)).font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink).textSelection(.enabled)
+                        .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous).fill(tint.map { $0.opacity(0.32) } ?? BC.field))
+                        .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18, style: .continuous).strokeBorder(Tok.warning, lineWidth: found ? 2 : 0))
+                        .frame(maxWidth: 520, alignment: .trailing)
+                }
+                ReactionChips(thread: thread, text: line.text, marks: marks)
+                if let turn = forkTurn { ForkAction(workspace: thread, turn: turn, text: line.text, visible: pointing) }
+            }
+        }
+    }
+}
+
+/// "Fork from here", under one of your messages, shown while the pointer is on it: a new workspace that opens with the conversation up to this
+/// turn and carries a briefing of it, so the same agent or another one can carry on a different way. belayd does the work; this only asks.
+private struct ForkAction: View {
+    let workspace: String
+    let turn: Int
+    let text: String
+    let visible: Bool
+    @EnvironmentObject private var host: BCMenuHost
+    @ObservedObject private var prefs = AgentPrefs.shared
+    @State private var frame: CGRect = .zero
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.triangle.branch").font(.system(size: 11))
+                Text("Fork from here").font(BC.text(12))
+            }
+            .foregroundStyle(Tok.ink3).padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).bcAnchor($frame)
+        .opacity(visible ? 1 : 0)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityLabel("Fork from this message")
+    }
+
+    private func open() {
+        let current = prefs.resolved(thread: workspace)?.engine
+        var items: [BCMenuItem] = [BCMenuItem(id: "h", title: "Continue in a new workspace with", header: true)]
+        for a in prefs.usable { items.append(BCMenuItem(id: a.id, title: a.name, detail: a.id == current ? "same agent" : nil)) }
+        guard items.count > 1 else { return }
+        host.show(anchor: frame, items: items, trailing: true, minWidth: 220) { id in
+            CoreLink.shared.forkWorkspace(workspace, turn: turn, expect: String(text.prefix(80)), engine: id)
+        }
+    }
+}
+
+private struct DayHeading: View {
+    let label: String
+    var body: some View {
+        Text(label).font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine).accessibilityLabel(label)
+    }
+}
+
+private struct NewMessagesDivider: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Tok.warning.opacity(0.5)).frame(height: 1)
+            Text("New messages").font(BC.text(12, .medium)).foregroundStyle(Tok.warning)
+            Rectangle().fill(Tok.warning.opacity(0.5)).frame(height: 1)
+        }.accessibilityElement(children: .combine).accessibilityLabel("New messages")
     }
 }
 
@@ -292,7 +677,7 @@ private struct StepRow: View {
                     Text(d).font(BC.mono(11)).foregroundStyle(Tok.ink2).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10)
                 }
                 .frame(maxHeight: 220)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.22)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Tok.ink.opacity(0.07)))
                 .padding(.leading, 25)
             }
         }
@@ -314,7 +699,7 @@ private struct LineageRow: View {
                 }
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(children.count) \(children.count == 1 ? "buddy" : "buddies") made by this one").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                Text("\(children.count) \(children.count == 1 ? "Crew buddy" : "Crew buddies") made by this one").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
                 if working > 0 { Text("\(working) working").font(BC.text(12)).foregroundStyle(Tok.live) }
                 else { Text(children.map(\.name).joined(separator: ", ")).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(1) }
             }
@@ -464,6 +849,8 @@ struct Composer: View {
     @State private var resumeOpen = false
     @State private var dropping = false
     @State private var sessionsFrame: CGRect = .zero
+    @State private var plusFrame: CGRect = .zero
+    @State private var pickerOpen = false
     @FocusState private var focused: Bool
 
     private var isAgentThread: Bool { threadKey.hasPrefix("ws-") || store.buddy(threadKey) != nil }
@@ -480,49 +867,60 @@ struct Composer: View {
         let atts = extras.list(threadKey)
         let sessions = core.sessions[threadKey] ?? []
         VStack(alignment: .leading, spacing: 6) {
+            if pickerOpen && isAgentThread { AgentPickerBar(thread: threadKey).padding(.horizontal, 8).transition(.opacity) }
+            if let waiting = store.held[threadKey], !waiting.isEmpty { QueuedChips(thread: threadKey, items: waiting, running: running, store: store).padding(.horizontal, 8) }
             VStack(alignment: .leading, spacing: 8) {
                 if !atts.isEmpty { AttachmentChips(items: atts) { extras.remove(threadKey, $0) } }
-                TextField(task ? "Tell \(buddy.name) what to do" : "Reply to \(buddy.name)…  /  for commands, @ for files", text: draft, axis: .vertical)
-                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink)
-                    .lineLimit(1...8).focused($focused)
-                    .onSubmit { if !empty && !running { send(draft) } }
-                    .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + hits.count) }
-                    .onKeyPress(.downArrow) { menuKey(1, slashItems.count + hits.count) }
-                    .onKeyPress(.tab) { accept(draft, slashItems, hits) ? .handled : .ignored }
-                    .onKeyPress(.return) { (slash != nil || mention != nil) && accept(draft, slashItems, hits) ? .handled : .ignored }
-                    .onKeyPress(.escape) { if resumeOpen { resumeOpen = false; return .handled }; return .ignored }
-                    .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
-                HStack(spacing: 8) {
-                    if isAgentThread && !task {
-                        BCIconButton(symbol: "paperclip", label: "Attach files or pictures", size: 28) { extras.choose(threadKey) }
-                        MicButton(thread: threadKey, draft: draft)
-                    }
-                    BCPill(symbol: task ? "checklist" : "bubble.left", title: task ? "Task" : "Ask", items: [
-                        BCMenuItem(id: "ask", title: "Ask", symbol: "bubble.left", detail: "a message", checked: !task),
-                        BCMenuItem(id: "task", title: "Task", symbol: "checklist", detail: "plans, then asks you", checked: task),
-                    ]) { task = ($0 == "task") }
-                    if task {
-                        HStack(spacing: 4) {
-                            Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                            TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).foregroundStyle(Tok.ink).frame(width: 48)
+                HStack(alignment: .bottom, spacing: 8) {
+                    // One plus holds everything that is not typing: attach, Ask or Task, and earlier sessions.
+                    BCIconButton(symbol: "plus", label: "Attach, mode, sessions", size: 32, round: true, active: task) { plusMenu(sessions: sessions, draft: draft) }
+                        .bcAnchor($plusFrame)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if task {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checklist").font(.system(size: 10))
+                                Text("Task").font(BC.text(12, .medium))
+                                Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                                TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).frame(width: 40)
+                                Button { task = false } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }.buttonStyle(.plain).accessibilityLabel("Back to Ask")
+                            }
+                            .foregroundStyle(Tok.ink2).help("The most this task may spend. Leave empty if it spends nothing.")
                         }
-                        .padding(.horizontal, 10).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
-                        .help("The most this task may spend. Leave empty if it spends nothing.")
+                        TextField(task ? "Tell \(buddy.name) what to do" : "Message \(buddy.name)", text: draft, axis: .vertical)
+                            .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
+                            .lineLimit(1...8).focused($focused)
+                            .onSubmit { if !empty { send(draft) } }
+                            .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + hits.count) }
+                            .onKeyPress(.downArrow) { menuKey(1, slashItems.count + hits.count) }
+                            .onKeyPress(.tab) { accept(draft, slashItems, hits) ? .handled : .ignored }
+                            .onKeyPress(.return) { (slash != nil || mention != nil) && accept(draft, slashItems, hits) ? .handled : .ignored }
+                            .onKeyPress(.escape) { if resumeOpen { resumeOpen = false; return .handled }; return .ignored }
+                            .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
                     }
-                    if !task && isAgentThread && !sessions.isEmpty {
-                        BCPill(symbol: "clock.arrow.circlepath", title: "Sessions", items: sessionItems(sessions)) { choice in
-                            store.useSession(threadKey, id: choice == "new" ? nil : choice)
+                    .frame(minHeight: 32, alignment: .center)
+                    if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }
+                    if empty && !running && !task && isAgentThread && (store.held[threadKey] ?? []).isEmpty {
+                        // Nothing typed: the round button starts a call instead (hands-free talk, read aloud).
+                        Button { CallMode.shared.start(thread: threadKey, buddy: buddy) } label: {
+                            WaveGlyph(color: BC.frame).frame(width: 32, height: 32).background(Circle().fill(Tok.ink))
+                        }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
+                    } else {
+                        // While the buddy works a message waits its turn (shown above the box); Stop lives beside "Working", where the work is.
+                        if running && !empty && !task && isAgentThread {
+                            // Working: two calm choices. Queue (Return) waits for the turn to end; Send now cancels it and goes first.
+                            Button { send(draft, steer: .interrupt) } label: { Text("Send now").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.field)) }
+                                .buttonStyle(.plain).bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
+                            Button { send(draft) } label: { Text("Queue").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)) }
+                                .buttonStyle(.plain).accessibilityLabel("Queue: send this when it has finished")
+                        } else {
+                            BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
                         }
                     }
-                    Spacer(minLength: 0)
-                    if !task, let c = core.contexts[threadKey] { ContextMeter(info: c) { if !running { compact() } } }
-                    if !task { AgentPickerBar(thread: threadKey) }
-                    BCSendButton(enabled: !empty, stop: running, label: task ? "Send task" : "Send") { if running { store.stopAgent(threadKey) } else { send(draft) } }
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BC.card))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(BC.card))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
             .overlay(alignment: .top) {
                 popup(slash: slash, slashItems: slashItems, mention: mention, hits: hits, sessions: sessions, draft: draft)
                     .alignmentGuide(.top) { $0[.bottom] + 8 }
@@ -561,6 +959,24 @@ struct Composer: View {
                 ForEach(Array(hits.prefix(8).enumerated()), id: \.element.id) { i, h in
                     PopupRow(symbol: h.dir ? "folder" : "doc", title: (h.path as NSString).lastPathComponent.isEmpty ? h.path : (h.path as NSString).lastPathComponent, detail: (h.path as NSString).deletingLastPathComponent, selected: i == pick) { choose(h, draft) }
                 }
+            }
+        }
+    }
+
+    private func plusMenu(sessions: [SessionRowDTO], draft: Binding<String>) {
+        var items: [BCMenuItem] = []
+        if isAgentThread { items.append(BCMenuItem(id: "attach", title: "Attach files or pictures", symbol: "paperclip")) }
+        items.append(BCMenuItem(id: "ask", title: "Ask", symbol: "bubble.left", detail: "a message", checked: !task))
+        items.append(BCMenuItem(id: "task", title: "Task", symbol: "checklist", detail: "plans, then asks you", checked: task))
+        if !task && isAgentThread && !sessions.isEmpty { items.append(.line); items += sessionItems(sessions) }
+        if isAgentThread { items.append(.line); items.append(BCMenuItem(id: "engine", title: "Agent and model", symbol: "cpu", checked: pickerOpen)) }
+        host.show(anchor: plusFrame, items: items, minWidth: 240) { choice in
+            switch choice {
+            case "attach": extras.choose(threadKey)
+            case "engine": withAnimation(Tok.hover) { pickerOpen.toggle() }
+            case "ask": task = false
+            case "task": task = true
+            default: store.useSession(threadKey, id: choice == "new" ? nil : choice)
             }
         }
     }
@@ -604,7 +1020,7 @@ struct Composer: View {
     /// Ask the agent to summarise the conversation so far, so the window has room again.
     private func compact() { store.send(thread: threadKey, from: buddy.id, text: "/compact", pick: AgentPrefs.shared.resolved(thread: threadKey)) }
 
-    private func send(_ draft: Binding<String>) {
+    private func send(_ draft: Binding<String>, steer: BuddyStore.SteerMode = .queue) {
         let t = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         if !task, isAgentThread, t.hasPrefix("/") {
             let word = String(t.dropFirst().prefix { !$0.isWhitespace })
@@ -612,10 +1028,62 @@ struct Composer: View {
         }
         if task { store.startTask(for: buddy.id, goal: draft.wrappedValue, limit: BuddyLogic.parseLimit(limit)); limit = ""; task = false }
         else {
-            let atts = extras.list(threadKey)
-            store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue, pick: AgentPrefs.shared.resolved(thread: threadKey), attachments: atts.map(\.wire), shown: atts.map(\.name))
+            var atts = extras.list(threadKey)
+            var body = draft.wrappedValue
+            if isAgentThread, atts.count < 10 {
+                let s = PasteLogic.split(body)
+                if let file = s.file { atts.append(PendingAttachment(name: "pasted-text.txt", data: file, mime: "text/plain")); body = s.text }
+            }
+            store.send(thread: threadKey, from: buddy.id, text: body, pick: AgentPrefs.shared.resolved(thread: threadKey), attachments: atts.map(\.wire), shown: atts.map(\.name), steer: steer)
             extras.clear(threadKey)
         }
         draft.wrappedValue = ""
+    }
+}
+
+/// The voice button's picture: five bars, tallest in the middle, drawn to the pixel so it sits dead centre in its disc.
+struct WaveGlyph: View {
+    var color: Color
+    private let heights: [CGFloat] = [6, 11, 16, 11, 6]
+    var body: some View {
+        HStack(spacing: 2.5) {
+            ForEach(heights.indices, id: \.self) { i in Capsule().fill(color).frame(width: 2.5, height: heights[i]) }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Tells its content whether the pointer is over it, so a toolbar can appear on hover without taking room when it is hidden.
+private struct HoverReveal<Content: View>: View {
+    @ViewBuilder var content: (Bool) -> Content
+    @State private var pointing = false
+    var body: some View { content(pointing).contentShape(Rectangle()).onHover { h in withAnimation(Tok.hover) { pointing = h } } }
+}
+
+
+/// Messages waiting for the Crew buddy to finish: one chip each, with a way to take it back. belayd sends them; after Stop or a failed turn it hands
+/// them back instead, and the first such chip offers "Send now".
+struct QueuedChips: View {
+    let thread: String
+    let items: [BuddyStore.HeldMessage]
+    let running: Bool
+    @ObservedObject var store: BuddyStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
+                HStack(spacing: 8) {
+                    Text(MessageQueue.label(index: i, interrupting: m.cutsIn)).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
+                    Text(MessageQueue.preview(m.text)).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
+                    Spacer(minLength: 6)
+                    if m.coreID == nil && i == 0 && !running { Button { store.sendHeld(thread) } label: { Text("Send now").font(BC.text(11, .medium)).foregroundStyle(Tok.ink) }.buttonStyle(.plain) }
+                    Button { store.unhold(thread, id: m.id) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3) }
+                        .buttonStyle(.plain).accessibilityLabel("Remove waiting message")
+                }
+                .padding(.horizontal, 12).frame(height: 28)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }

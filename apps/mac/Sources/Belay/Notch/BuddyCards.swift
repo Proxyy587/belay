@@ -15,7 +15,7 @@ import SwiftUI
         default: nil
         }
     }
-    var mood: BuddyMood { self == .paused ? .sleep : self == .done ? .happy : .idle }
+    var mood: BuddyMood { mood(detail: nil) }
 }
 
 /// The sprite with a state dot. Still at rest; working turns the eyes live green.
@@ -23,8 +23,7 @@ struct BuddyFace: View {
     let entry: BuddyEntry
     var size: CGFloat = 28
     var body: some View {
-        BuddyView(id: entry.sprite, style: .smooth, mood: entry.state.mood, size: size,
-                  eyeColor: entry.state == .working ? Tok.live : nil)
+        BuddyView(id: entry.sprite, style: .smooth, mood: entry.state.mood, size: size)
             .overlay(alignment: .topTrailing) {
                 if let dot = entry.state.dot { Circle().fill(dot).frame(width: 7, height: 7).offset(x: 2, y: -2) }
             }
@@ -81,7 +80,7 @@ struct BuddiesCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(b.name), \(b.state.label)")
-        .accessibilityHint("Next buddy")
+        .accessibilityHint("Next Crew buddy")
     }
 
     private func next(after id: String) -> String {
@@ -148,7 +147,7 @@ struct BuddiesCard: View {
     }
 
     private var addButton: some View {
-        IconButton(symbol: "plus", label: "New buddy") { withAnimation(Tok.open) { creating = true } }
+        IconButton(symbol: "plus", label: "New Crew buddy") { withAnimation(Tok.open) { creating = true } }
     }
 
     /// A field you can see is a field: a tonal capsule with the send button always in place, dimmed until there's text.
@@ -217,12 +216,12 @@ struct BuddiesCard: View {
                 Button { withAnimation(Tok.open) { creating = true } } label: {
                     HStack(spacing: Tok.s2) {
                         Image(systemName: "plus").font(Tok.icon).foregroundStyle(Tok.ink2).frame(width: 24, height: 24)
-                        Text("New buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink2)
+                        Text("New Crew buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink2)
                         Spacer(minLength: 0)
                     }
                     .padding(.vertical, Tok.s1).padding(.horizontal, Tok.s2)
                 }
-                .buttonStyle(.plain).accessibilityLabel("New buddy")
+                .buttonStyle(.plain).accessibilityLabel("New Crew buddy")
             }
             .frame(width: 128, alignment: .leading)
             VStack(alignment: .leading, spacing: Tok.s3) {

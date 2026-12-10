@@ -45,6 +45,8 @@ struct NewBuddyForm: View {
     var close: () -> Void
     /// The notch's strip needs its own title and cancel button; Base camp's panel has them already.
     var showsHeader = true
+    /// Called just before the buddy is made (Base camp notes who exists, to open the new one).
+    var beforeCreate: () -> Void = {}
     @State private var name = ""
     @State private var job = ""
     @State private var face: BuddyID?
@@ -65,7 +67,7 @@ struct NewBuddyForm: View {
         VStack(alignment: .leading, spacing: Tok.s3) {
             if showsHeader {
                 HStack(spacing: Tok.s2) {
-                    Text("New buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink)
+                    Text("New Crew buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink)
                     StatusLine(text: "made by you")
                     Spacer(minLength: 0)
                     IconButton(symbol: "xmark", label: "Cancel", action: close)
@@ -112,6 +114,7 @@ struct NewBuddyForm: View {
 
     private func create() {
         guard valid else { return }
+        beforeCreate()
         store.create(name: name, job: job, character: chosen, reach: TierOrder.keys.filter { reach.contains($0) })
         close()
     }
@@ -123,6 +126,11 @@ private enum TierOrder { static let keys = ["observe", "errands", "hands", "sand
 struct TaskActions: View {
     @ObservedObject var store: BuddyStore
     let task: TaskEntry
+    /// In Base camp the stop button says so; on the notch an icon is enough.
+    var labeled = false
+    @ViewBuilder private func stop() -> some View {
+        if labeled { PillButton(title: "Stop") { store.act(task.id, "stop") } } else { IconButton(symbol: "stop.fill", label: "Stop task") { store.act(task.id, "stop") } }
+    }
 
     var body: some View {
         switch task.state {
@@ -130,12 +138,12 @@ struct TaskActions: View {
             HStack(spacing: Tok.s1) { PillButton(title: "Approve plan") { store.act(task.id, "approve") }; IconButton(symbol: "xmark", label: "Cancel task") { store.act(task.id, "deny") } }
         case .needsYou:
             if task.current?.kind == "payment" {
-                HStack(spacing: Tok.s1) { PillButton(title: "I paid") { store.act(task.id, "approve") }; IconButton(symbol: "stop.fill", label: "Stop task") { store.act(task.id, "stop") } }
+                HStack(spacing: Tok.s1) { PillButton(title: "I paid") { store.act(task.id, "approve") }; stop() }
             } else {
                 HStack(spacing: Tok.s1) { PillButton(title: "Allow") { store.act(task.id, "approve") }; IconButton(symbol: "xmark", label: "Skip this step") { store.act(task.id, "deny") } }
             }
         case .running, .planning, .paused:
-            IconButton(symbol: "stop.fill", label: "Stop task") { store.act(task.id, "stop") }
+            stop()
         default:
             EmptyView()
         }
@@ -158,7 +166,7 @@ struct TaskRow: View {
             }
         }
         HStack(alignment: .top, spacing: Tok.s2) {
-            BuddyView(id: store.sprite(of: t.buddy), style: .smooth, mood: t.state == .done ? .happy : .idle, size: 22, eyeColor: t.state == .running ? Tok.live : nil).padding(.top, 2)
+            BuddyView(id: store.sprite(of: t.buddy), style: .smooth, mood: t.state == .done ? .happy : .idle, size: 22).padding(.top, 2)
             if compact {
                 VStack(alignment: .leading, spacing: Tok.s1) { text; TaskActions(store: store, task: t) }
             } else {

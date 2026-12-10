@@ -19,6 +19,7 @@ const HELP = `belay: drive Belay from a terminal or another agent
   belay workspaces archive <workspace> [--remove-worktree]
   belay send <workspace> <text | ->         message the workspace's agent ("-" reads stdin)
   belay wait <workspace> --until settled|blocked [--timeout <seconds>]
+  belay mcp                                 serve these same commands to another agent over MCP (stdio)
 
 Options: --json (machine output), --socket <path> (default: BELAY_SOCKET, else Belay's own socket), --agent <id> (send), --help, --version
 A <workspace> is an id (ws-abc123) or an exact title. A <project> is an id, a name or a path.

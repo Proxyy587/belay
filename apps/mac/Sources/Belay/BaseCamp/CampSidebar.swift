@@ -23,7 +23,7 @@ struct CampSidebar: View {
     private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
     var body: some View {
-        if nav.current == .settings { SettingsNav(nav: nav) } else { listBody }
+        listBody
     }
 
     private var listBody: some View {
@@ -36,7 +36,11 @@ struct CampSidebar: View {
                 }
                 .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                 .accessibilityElement(children: .contain)
-                BCIconButton(symbol: "square.and.pencil", label: "New workspace  ⌘N", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
+                if section == .buddies {
+                    BCIconButton(symbol: "plus", label: "New Crew buddy", size: 30) { withAnimation(Tok.open) { nav.newBuddy = true } }
+                } else {
+                    BCIconButton(symbol: "square.and.pencil", label: "New workspace  \(ShortcutStore.shared.label(.newWorkspace))", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
+                }
             }
             .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 8)
 
@@ -51,6 +55,8 @@ struct CampSidebar: View {
                     case .automations: AutomationsSidebarList(nav: nav)
                     case .issues: IssuesSidebarList()
                     case .pulls: PullsSidebarList(nav: nav)
+                    case .library: LibrarySidebarList()
+                    case .usage: UsageSidebarList(nav: nav)
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 12)
@@ -62,13 +68,30 @@ struct CampSidebar: View {
     private var footer: some View {
         let n = store.buddies.count
         let working = store.buddies.filter { $0.state == .working }.count
-        return Text("\(n) \(n == 1 ? "buddy" : "buddies")" + (working > 0 ? " · \(working) working" : "") + (work.isDemo || store.isDemo ? " · demo" : ""))
-            .font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 14).padding(.vertical, 10)
+        let connected = AppEntry.all.filter { $0.linked(in: CampExtras.shared.connectors) != nil }.count
+        _ = (n, working)
+        return VStack(alignment: .leading, spacing: 8) {
+            UpdateCard()
+            // The plan windows the agent itself reports, as rings; nothing here when none is reported.
+            UsageRingsRow(nav: nav)
+            HStack(spacing: 8) {
+            Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 12)).foregroundStyle(Tok.ink2)
+                    Text("Connect apps").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                    Spacer(minLength: 0)
+                    if connected > 0 { Text("\(connected)").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(BC.field)) }
+                }
+                .padding(.horizontal, 12).frame(height: 34).background(Capsule().fill(BC.hover)).contentShape(Capsule())
+            }.buttonStyle(.plain).accessibilityLabel("Connect apps")
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
     }
 
     private func label(_ s: String, count: Int? = nil) -> some View {
         HStack(spacing: 6) {
-            Text(s).font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
+            Text(s).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
             if let count { Text("\(count)").font(BC.text(12)).foregroundStyle(Tok.ink3) }
         }
         .padding(.horizontal, 8).padding(.bottom, 2)
@@ -91,16 +114,16 @@ struct CampSidebar: View {
         let settled = work.workspaces.filter { $0.archived && matches($0) }
         if live.isEmpty && settled.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(work.projects.isEmpty ? "No projects yet" : "No workspaces yet").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                Text(work.projects.isEmpty ? "Add a project from the new workspace screen, then give a buddy a task." : "Press the pencil to give a buddy a task in its own worktree.")
-                    .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                let calm = work.projects.isEmpty ? CalmStates.noProject() : CalmStates.noTask()
+                Text(PlainWords.t(work.projects.isEmpty ? "No projects yet" : "No workspaces yet")).font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+                Text(PlainWords.t(calm.line)).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }.padding(.horizontal, 10).padding(.top, 6)
         }
         let shownRaces = core.races.filter { q.isEmpty || $0.title.lowercased().contains(q) }
         if !shownRaces.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text("RACES").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                    Text("Races").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 8).padding(.bottom, 3)
@@ -125,9 +148,14 @@ struct CampSidebar: View {
         if !sessions.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text("SESSIONS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
-                    Text(runningSummary(working.count)).font(BC.text(11)).foregroundStyle(working.isEmpty ? Tok.ink3 : Tok.live)
+                    Text("Sessions").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).lineLimit(1).fixedSize()
+                    Text(working.isEmpty ? "\(sessions.count)" : "\(working.count) working").font(BC.text(12)).foregroundStyle(working.isEmpty ? Tok.ink3 : Tok.live).lineLimit(1).fixedSize()
+                        .bcTip(runningSummary(working.count))
                     Spacer(minLength: 0)
+                    if !working.isEmpty {
+                        Button { BuddyStore.shared.stopEverything() } label: { Text("Stop all").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).lineLimit(1).fixedSize().padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(BC.field)) }
+                            .buttonStyle(.plain).layoutPriority(1).bcTip("Stops every working Crew buddy and refuses every waiting question").accessibilityLabel("Stop everything")
+                    }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 3)
                 ForEach(sessions) { row($0) }
@@ -135,7 +163,7 @@ struct CampSidebar: View {
         }
         if !work.projects.isEmpty || !rest.isEmpty {
             HStack(spacing: 6) {
-                Text("PROJECTS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                Text("Projects").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                 Spacer(minLength: 0)
                 BCIconButton(symbol: "folder.badge.plus", label: "Add a project", size: 24) { nav.open(.new) }
             }
@@ -144,7 +172,7 @@ struct CampSidebar: View {
         ForEach(work.projects) { p in
             let mine = live.filter { $0.projectId == p.id }
             // Every project gets its header, even with nothing live in it: the header opens the project's page.
-            if q.isEmpty || !mine.isEmpty { projectGroup(p, mine) }
+            if q.isEmpty || !mine.isEmpty { projectGroup(p, mine, hiding: Set(sessions.map(\.id))) }
         }
         if !settled.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
@@ -163,12 +191,14 @@ struct CampSidebar: View {
     }
 
     /// "2 working of 6", against the limit set in Settings → Agents.
-    private func runningSummary(_ n: Int) -> String { n == 0 ? "none working" : "\(n) working of \(AppSettings.shared.agentLimit)" }
+    /// The core's own count (turns running, and messages waiting for a place), not a guess from the list.
+    private func runningSummary(_ n: Int) -> String { core.agentLoad.queued.isEmpty && core.agentLoad.running == 0 ? "none working" : UsageLogic.load(core.agentLoad) }
 
-    private func projectGroup(_ p: ProjectEntry, _ items: [WorkspaceEntry]) -> some View {
+    /// A session already listed above is not repeated under its project; the project's count still includes it.
+    private func projectGroup(_ p: ProjectEntry, _ items: [WorkspaceEntry], hiding shown: Set<String>) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             ProjectHeader(project: p, count: items.count, selected: nav.current == .project(p.id)) { withAnimation(Tok.hover) { nav.open(.project(p.id)) } }
-            ForEach(items) { row($0) }
+            ForEach(items.filter { !shown.contains($0.id) }) { row($0) }
         }
     }
 
@@ -183,7 +213,7 @@ struct CampSidebar: View {
     private var buddyGroups: [BuddyGroup] {
         let shown = store.buddies.map { store.shown($0) }
         let all = q.isEmpty ? shown : shown.filter { $0.name.lowercased().contains(q) || $0.job.lowercased().contains(q) }
-        let ordered = BuddyLogic.ordered(all, state: \.state)
+        let ordered = AppSettings.shared.buddyOrder == "name" ? all.sorted { $0.name.lowercased() < $1.name.lowercased() } : BuddyLogic.ordered(all, state: \.state)
         let sets: [(String, Set<BuddyRunState>)] = [("Needs you", [.waiting, .error]), ("Working", [.working]), ("Ready", [.idle, .done]), ("Paused", [.paused])]
         return sets.compactMap { title, states in
             let m = ordered.filter { states.contains($0.state) }
@@ -191,23 +221,21 @@ struct CampSidebar: View {
         }
     }
 
+    /// One flat, roomy list in dusk bot's order (needs you, then working, then the rest), with no group headings: the row says the rest.
     @ViewBuilder private var buddies: some View {
-        ForEach(buddyGroups) { g in
-            VStack(alignment: .leading, spacing: 1) {
-                label(g.title, count: g.members.count)
-                ForEach(g.members) { e in
-                    BuddyRow(entry: e, preview: store.preview(e), selected: nav.current == .buddy(e.id)) { withAnimation(Tok.hover) { nav.open(.buddy(e.id)) } }
-                }
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(buddyGroups.flatMap(\.members)) { e in
+                BuddyRow(entry: e, preview: store.preview(e), selected: nav.current == .buddy(e.id), main: e.id == "beepo") { withAnimation(Tok.hover) { nav.open(.buddy(e.id)) } }
             }
         }
-        if buddyGroups.isEmpty { Text("No buddy called that").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        if buddyGroups.isEmpty { Text("No Crew buddy called that").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
     }
 
     // MARK: tasks, routines
 
     @ViewBuilder private var tasks: some View {
         let list = store.tasks.sorted { $0.state.urgency < $1.state.urgency }
-        if list.isEmpty { Text("No tasks. Switch a buddy's box to Task and give it a goal.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        if list.isEmpty { Text("No tasks. Switch a Crew buddy's box to Task and give it a goal.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
         ForEach(list) { t in
             Button { nav.open(.buddy(t.buddy)) } label: {
                 HStack(alignment: .top, spacing: 10) {
@@ -225,7 +253,7 @@ struct CampSidebar: View {
     }
 
     @ViewBuilder private var routines: some View {
-        if store.routines.isEmpty { Text("Nothing scheduled. Open a buddy, then Routines, then +.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        if store.routines.isEmpty { Text("Nothing scheduled. Open a Crew buddy, then Routines, then +.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
         TimelineView(.everyMinute) { ctx in
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(store.routines) { r in
@@ -290,7 +318,7 @@ private struct WorkspaceRow: View {
         let st = work.status(workspace.id)
         return Button(action: action) {
             HStack(spacing: 8) {
-                BuddyView(id: b?.sprite ?? .beepo, mood: b?.state == .paused ? .sleep : .idle, size: 18, eyeColor: b?.state == .working ? Tok.live : nil)
+                BuddyView(id: b?.sprite ?? .beepo, mood: b?.state.mood(detail: b?.detail) ?? .idle, size: 18)
                     .frame(width: 20, height: 20)
                 Text(workspace.title).font(BC.text(13)).foregroundStyle(selected ? Tok.ink : Tok.ink.opacity(0.82)).lineLimit(1).truncationMode(.tail)
                 if workspace.parent != nil {
@@ -300,7 +328,7 @@ private struct WorkspaceRow: View {
                 Spacer(minLength: 4)
                 if let dot = b?.state.bcDot, b?.state == .waiting || b?.state == .error {
                     Circle().fill(dot).frame(width: 7, height: 7)
-                } else if let st, st.additions + st.deletions > 0, AppSettings.shared.campShowDiffStats {
+                } else if let st, st.additions + st.deletions > 0, AppSettings.shared.campShowDiffStats, hover || selected {
                     HStack(spacing: 3) {
                         Text("+\(st.additions)").foregroundStyle(BC.add)
                         Text("−\(st.deletions)").foregroundStyle(BC.remove)
@@ -316,34 +344,37 @@ private struct WorkspaceRow: View {
         .buttonStyle(.plain)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .help("\(workspace.title)\n\(workspace.branch)")
-        .accessibilityLabel("\(workspace.title), \(b?.name ?? "no buddy"), \(b?.state.label ?? "")")
+        .accessibilityLabel("\(workspace.title), \(b?.name ?? "no Crew buddy"), \(b?.state.label ?? "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-/// A buddy in the list, dusk bot's way: a face, the name, then what it last said (orange when it waits on you).
+/// A buddy in the list, dusk bot's way: a big face (a small star on the main one), the name, then what it last said (orange when it waits on you).
 private struct BuddyRow: View {
     let entry: BuddyEntry
     let preview: (text: String, waiting: Bool)
     let selected: Bool
+    var main = false
     let action: () -> Void
     @State private var hover = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                BuddyView(id: entry.sprite, mood: entry.state == .paused ? .sleep : entry.state == .done ? .happy : .idle, size: 30,
-                          eyeColor: entry.state == .working ? Tok.live : nil)
-                    .frame(width: 32, height: 32)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
-                    Text(preview.text).font(BC.text(12)).foregroundStyle(preview.waiting ? Tok.warning : Tok.ink2).lineLimit(1).truncationMode(.tail)
+            HStack(spacing: 12) {
+                BuddyView(id: entry.sprite, mood: entry.state.mood(detail: entry.detail), size: 40)
+                    .frame(width: 44, height: 44)
+                    .overlay(alignment: .bottomTrailing) {
+                        if main { Image(systemName: "star.fill").font(.system(size: 7, weight: .bold)).foregroundStyle(Tok.notch).frame(width: 15, height: 15).background(Circle().fill(Tok.warning)).offset(x: 2, y: 2) }
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name).font(BC.text(15, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
+                    Text(preview.text).font(BC.text(13)).foregroundStyle(preview.waiting ? Tok.warning : Tok.ink2).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
-                if let dot = entry.state.bcDot { Circle().fill(dot).frame(width: 7, height: 7) }
+                if let dot = entry.state.bcDot { Circle().fill(dot).frame(width: 8, height: 8) }
             }
-            .padding(.horizontal, 8).padding(.vertical, AppSettings.shared.campComfortable ? 8 : 5)
-            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

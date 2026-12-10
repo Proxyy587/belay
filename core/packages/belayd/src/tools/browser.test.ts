@@ -49,3 +49,12 @@ live("browser tools (real headless Chromium, a local page)", () => {
     expect(browser.hasTab("ws-aaaaaa")).toBe(false);
   }, 60_000);
 });
+
+import { navScript } from "./browser";
+describe("the browser pane's buttons", () => {
+  test("each button runs one fixed script, nothing typed by the user", () => {
+    expect(navScript("back")).toBe("history.back()");
+    expect(navScript("forward")).toBe("history.forward()");
+    expect(navScript("reload")).toBe("location.reload()");
+  });
+});

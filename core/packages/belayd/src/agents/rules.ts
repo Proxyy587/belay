@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, chmodSy
 import { dirname, resolve, sep } from "node:path";
 
 type Json = Record<string, unknown>;
-export interface Rule { id: string; tool: string; /** Shell words a command must start with. */ prefix?: string[]; label: string }
+export interface Rule { id: string; tool: string; /** Shell words a command must start with. */ prefix?: string[]; /** A command the user typed in by hand (Custom level): only this exact line is covered. */ exact?: string; label: string }
 
 const EDIT_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 /** Commands that only read or report. The words after the first are free. */
@@ -64,6 +64,8 @@ export function ruleFor(tool: string, input: Json, cwd: string): Omit<Rule, "id"
 /** Whether a saved rule covers this tool use. A rule never covers more than `ruleFor` would offer now. */
 export function covers(rule: Rule, tool: string, input: Json, cwd: string): boolean {
   if (rule.tool !== tool) return false;
+  // A hand-typed command covers that exact line and nothing else. The user chose the whole line, so chaining inside it is theirs to own.
+  if (rule.exact !== undefined) return tool === "Bash" && typeof input.command === "string" && input.command === rule.exact;
   const fresh = ruleFor(tool, input, cwd);
   if (!fresh) return false;
   if (!rule.prefix) return !fresh.prefix;
@@ -95,6 +97,18 @@ export class AlwaysRules {
     const same = this.list(ws).find((x) => x.tool === r.tool && (x.prefix ?? []).join(" ") === (r.prefix ?? []).join(" "));
     if (same) return same;
     const rule = { ...r, id: `r${++this.n}` };
+    (this.rules[ws] ??= []).push(rule);
+    this.save();
+    return rule;
+  }
+
+  /** Custom level: allow one exact command line the user typed. Refused when empty, multi-line or oversized. */
+  addExact(ws: string, command: string): Rule | null {
+    const c = command.trim();
+    if (!c || c.length > 500 || /[\n\r\0]/.test(c)) return null;
+    const same = this.list(ws).find((x) => x.exact === c);
+    if (same) return same;
+    const rule: Rule = { id: `r${++this.n}`, tool: "Bash", exact: c, label: `Running exactly: ${c.length > 80 ? c.slice(0, 77) + "..." : c}` };
     (this.rules[ws] ??= []).push(rule);
     this.save();
     return rule;

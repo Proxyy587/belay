@@ -27,9 +27,9 @@ export class Talk {
   tell(from: "you" | string, to: string, text: string): Result<Message> {
     if (!this.reg.get(to)) return { ok: false, why: `${to} is not on your crew` };
     if (from !== "you" && !this.reg.get(from)) return { ok: false, why: `${from} is not on your crew` };
-    if (from === to) return { ok: false, why: "a buddy can't message itself" };
+    if (from === to) return { ok: false, why: "a Crew buddy can't message itself" };
     if (from === "you") this.hops = 0;
-    else if (++this.hops > MAX_HOPS) return { ok: false, why: `${MAX_HOPS} messages between buddies with no word from you: waiting for you` };
+    else if (++this.hops > MAX_HOPS) return { ok: false, why: `${MAX_HOPS} messages between Crew buddies with no word from you: waiting for you` };
     const thread = pairThread(from, to);
     const message: Message = { id: `m${++this.n}`, thread, from, text, at: this.now().toISOString(), steps: [], tainted: from !== "you" && this.tainted(from) };
     const list = this.log.get(thread) ?? [];

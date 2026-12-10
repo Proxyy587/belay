@@ -35,8 +35,8 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         switch target {
         case .workspace(let id): key = "ws-\(id)"; title = WorkspaceStore.shared.workspace(id)?.title ?? "Workspace"
         case .buddy(let id): key = "b-\(id)"; title = BuddyStore.shared.buddy(id)?.name ?? id
-        case .room(let id): key = "r-\(id)"; title = CampExtras.shared.rooms.first { $0.id == id }?.name ?? "Room"
-        case .new, .settings, .automations, .issues, .pulls, .race, .project: show(); nav.open(target); return
+        case .room(let id): key = "r-\(id)"; title = CampExtras.shared.rooms.first { $0.id == id }?.name ?? "Crew room"
+        case .new, .settings, .automations, .issues, .pulls, .library, .usage, .race, .project: show(); nav.open(target); return
         }
         if windows[key] == nil {
             windows[key] = makeWindow(title: title, size: NSSize(width: 1100, height: 720), minimum: NSSize(width: 640, height: 460),
@@ -57,8 +57,8 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         // No toolbar: a window with one is rounded by about 26 pt on macOS 26, a plain titled window by less, and the cards inside follow
         // the window (BC.windowRadius). The buttons are placed by `alignButtons` so they still sit level with our tabs.
         w.isMovableByWindowBackground = false
-        w.appearance = NSAppearance(named: .darkAqua)
-        w.backgroundColor = NSColor(BC.frame)
+        w.appearance = AppSettings.shared.campNSAppearance
+        w.backgroundColor = BC.frameNS
         w.setContentSize(size)
         w.contentMinSize = minimum
         w.isReleasedWhenClosed = false

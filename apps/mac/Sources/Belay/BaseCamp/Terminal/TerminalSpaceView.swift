@@ -111,6 +111,7 @@ private struct TabChip: View {
         .padding(.leading, 11).padding(.trailing, 6).frame(height: 26)
         .background(Capsule().fill(on ? BC.selected : hover ? BC.hover : .clear))
         .contentShape(Capsule())
+        .environment(\.colorScheme, .dark)   // a terminal pane is dark in every appearance
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .onTapGesture(perform: select)
         .accessibilityElement(children: .combine).accessibilityLabel(title).accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)

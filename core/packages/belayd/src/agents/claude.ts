@@ -3,7 +3,8 @@
 // only the user's answer settles. One process per workspace, kept between turns so the conversation continues.
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
-import { claudeMcpConfig, type McpServerSpec } from "../connectors/connectors";
+import { withResetNote } from "./usage-limit";
+import { claudeMcpConfig,type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -36,6 +37,29 @@ export interface ClaudeOptions {
 }
 
 /** "Read a.ts", "Ran bun test", "Edited a.ts": the verb first, so the row gets the right icon. */
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
+
+/** The usage event a Claude Code `result` message carries, or null when it carries nothing. Verified live on one real call: the result has
+ *  `model_usage_since_last_result` (this turn only, per model, with `costUSD`) next to a cumulative `modelUsage`. A CLI without the first falls back to
+ *  `modelUsage` as given (UNVERIFIED that it is per turn on such a CLI) and then to the top-level `usage` and `total_cost_usd`. */
+export function claudeUsage(m: Json, model: string | null): Extract<AgentEvent, { kind: "usage" }> | null {
+  const per = (m.model_usage_since_last_result ?? m.modelUsage) as Record<string, Json> | undefined;
+  const models = per && typeof per === "object" ? Object.entries(per).slice(0, 20).map(([name, u]) => ({
+    model: cap(name, 200), inputTokens: num(u?.inputTokens), outputTokens: num(u?.outputTokens),
+    cacheReadTokens: num(u?.cacheReadInputTokens), cacheWriteTokens: num(u?.cacheCreationInputTokens),
+    costUsd: typeof u?.costUSD === "number" && u.costUSD >= 0 ? u.costUSD : null,
+  })) : [];
+  if (models.length) {
+    const sum = (k: "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") => models.reduce((a, x) => a + x[k], 0);
+    const costs = models.filter((x) => x.costUsd !== null);
+    return { kind: "usage", model: models[0]!.model, inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"), cacheReadTokens: sum("cacheReadTokens"), cacheWriteTokens: sum("cacheWriteTokens"), costUsd: costs.length ? costs.reduce((a, x) => a + x.costUsd!, 0) : null, models };
+  }
+  const u = m.usage as Json | undefined;
+  if (!u || typeof u !== "object") return null;
+  const cost = typeof m.total_cost_usd === "number" && m.total_cost_usd >= 0 ? m.total_cost_usd : null;
+  return { kind: "usage", model, inputTokens: num(u.input_tokens), outputTokens: num(u.output_tokens), cacheReadTokens: num(u.cache_read_input_tokens), cacheWriteTokens: num(u.cache_creation_input_tokens), costUsd: cost, models: [] };
+}
+
 export function toolTitle(name: string, input: Json, cwd = ""): string {
   // Paths inside the workspace read relative to it: "Read src/a.ts", not the whole folder path.
   const rel = (v: string) => (cwd ? v.split(cwd.endsWith("/") ? cwd : cwd + "/").join("") : v);
@@ -74,6 +98,12 @@ export function toolInput(name: string, input: Json): string {
 }
 const resultText = (c: unknown): string =>
   typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => (b && typeof b === "object" && (b as Json).type === "text" ? String((b as Json).text ?? "") : (b && typeof b === "object" && (b as Json).type === "image" ? "[picture]" : ""))).join("\n") : "";
+
+/** The write_report tool says "Saved <file> (N bytes) in the Reports folder."; the chat shows the file as a card from "Saved report <file>". */
+export function savedReportTitle(resultText: string): string | null {
+  const m = /^Saved (\S+) \(\d+ bytes\)/.exec(resultText.trim());
+  return m ? `Saved report ${m[1]}` : null;
+}
 
 /** Belay's own tools read as sentences: "Started a helper: fix the tests", "Opened https://…". */
 export function belayToolTitle(name: string, input: Json): string | null {
@@ -144,6 +174,7 @@ export class ClaudeAdapter implements Adapter {
   private n = 0;
   /** What each tool call was given, kept until its result arrives so the row can show both. */
   private inputs = new Map<string, string>();
+  private toolNames = new Map<string, string>();
   private cmds: { name: string; description: string; hint: string | null }[] = [];
 
   constructor(private o: ClaudeOptions) {
@@ -233,6 +264,8 @@ export class ClaudeAdapter implements Adapter {
           if (b.type === "tool_use") {
             const detail = toolInput(cap(b.name, 80), b.input ?? {});
             this.inputs.set(cap(b.id, 200), detail);
+            this.toolNames.set(cap(b.id, 200), cap(b.name, 80));
+            if (this.toolNames.size > 400) this.toolNames.delete(this.toolNames.keys().next().value!);
             if (this.inputs.size > 400) this.inputs.delete(this.inputs.keys().next().value!);
             this.o.sink({ kind: "tool", id: cap(b.id, 200), title: toolTitle(cap(b.name, 80), b.input ?? {}, this.o.cwd), status: "running", ...(detail ? { detail } : {}) });
           }
@@ -249,8 +282,11 @@ export class ClaudeAdapter implements Adapter {
             const out = cap(resultText(b.content), 3500).trim();
             const input = this.inputs.get(id) ?? "";
             this.inputs.delete(id);
+            const wasReport = this.toolNames.get(id) === "mcp__belay__write_report";
+            this.toolNames.delete(id);
+            const saved = wasReport && !b.is_error ? savedReportTitle(out) : null;
             const detail = [input, out && (input ? "\n— result —\n" + out : out)].filter(Boolean).join("\n").slice(0, 8000);
-            this.o.sink({ kind: "tool", id, title: "", status: b.is_error ? "failed" : "done", ...(detail ? { detail } : {}) });
+            this.o.sink({ kind: "tool", id, title: saved ?? "", status: b.is_error ? "failed" : "done", ...(detail ? { detail } : {}) });
           }
         }
         break;
@@ -270,7 +306,9 @@ export class ClaudeAdapter implements Adapter {
       case "result": {
         const failed = m.is_error === true || (typeof m.subtype === "string" && m.subtype.startsWith("error"));
         const cancelled = this.stopped;
-        this.turn?.finish({ kind: "done", reason: cancelled ? "cancelled" : failed ? "error" : "end", message: failed && !cancelled ? cap(m.result, 1000) || "Claude Code could not finish." : null });
+        const used = claudeUsage(m, this.model);
+        if (used) this.o.sink(used);
+        this.turn?.finish({ kind: "done", reason: cancelled ? "cancelled" : failed ? "error" : "end", message: failed && !cancelled ? withResetNote(cap(m.result, 1000) || "Claude Code could not finish.") : null });
         break;
       }
       default: break;

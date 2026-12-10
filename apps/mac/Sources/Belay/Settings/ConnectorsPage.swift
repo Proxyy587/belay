@@ -12,18 +12,20 @@ struct ConnectorsPage: View {
     @State private var url = ""
     @State private var env = ""
     @State private var remote = false
+    @State private var pickBuddy = ""
+    @State private var only = false
+    @State private var allowText = ""
+    @State private var excludeText = ""
 
     var body: some View {
-        SPage(title: "Connectors", subtitle: "Tools from outside Belay, such as files, the web or a database, through MCP servers you add. They are off for every buddy until you switch them on.") {
+        SPage(title: "Connectors", subtitle: "Tools from outside Belay, such as files, the web or a database, through MCP servers you add. They are off for every Crew buddy until you switch them on.") {
             if extras.connectors.isEmpty {
                 SGroup { SRow(title: "No connectors yet", detail: "Add one below, or start from a template. Nothing is installed for you.") { EmptyView() } }
             }
             ForEach(extras.connectors) { c in card(c) }
             addGroup
             templates
-            SGroup(title: "Saved logins", footer: "Design note only, not built: a way to let a buddy use a website you are signed in to, with each login switched on per buddy and every use asking first. Belay would keep no passwords in its own files. See docs/rooms-notes-connectors.md.") {
-                SRow(title: "Not available yet") { EmptyView() }
-            }
+            toolSelectionGroup
         }
         .onAppear { CoreLink.shared.request("connectors.list"); CoreLink.shared.request("connectors.catalog") }
     }
@@ -44,7 +46,7 @@ struct ConnectorsPage: View {
             }
             ForEach(store.buddies) { b in
                 SRow(title: b.name, detail: c.buddies.contains(b.id) ? "On: it asks before each new chat uses it" : nil) {
-                    BCSwitch(isOn: Binding(get: { c.buddies.contains(b.id) }, set: { extras.enable(c.id, buddy: b.id, $0) }))
+                    BCSwitch(isOn: Binding(get: { c.buddies.contains(b.id) }, set: { extras.enable(c.id, buddy: b.id, $0) }), label: "\(b.name) can use this connector")
                 }
             }
             SButton(title: "Remove", label: "Remove connector", destructive: true) { extras.removeConnector(c.id) }
@@ -79,6 +81,37 @@ struct ConnectorsPage: View {
             }
         }
     }
+
+    /// Tool selection per buddy: narrow the tools Belay lends that buddy's agents. Exclude wins. It only ever removes tools.
+    private var toolSelectionGroup: some View {
+        let sel = extras.toolSelections[pickBuddy]
+        return SGroup(title: "Tool selection", footer: extras.toolNotice ?? "One name per line, or a prefix ending in *, such as browser_*. With the switch on, only the Allow list is offered (empty offers none). Otherwise every tool is offered except Exclude. Changes apply from the next turn.") {
+            SRow(title: "Crew buddy") {
+                BCDropdown(options: store.buddies.map { ($0.id, $0.name) }, selection: $pickBuddy, width: 180, placeholder: "Choose a Crew buddy")
+            }
+            SRow(title: "Only allow listed tools") { BCSwitch(isOn: $only, label: "Only allow listed tools") }
+            SRow(title: "Allow") { editor($allowText) }
+            SRow(title: "Exclude") { editor($excludeText) }
+            if let sel, !sel.tools.isEmpty {
+                SRow(title: "Tools Belay lends", detail: sel.tools.joined(separator: ", ")) { EmptyView() }
+            }
+            SButton(title: "Save tool selection", label: "Save tool selection") {
+                extras.saveToolSelection(pickBuddy, only: only, allow: Self.lines(allowText), exclude: Self.lines(excludeText))
+            }
+        }
+        .onAppear { if pickBuddy.isEmpty, let f = store.buddies.first { pickBuddy = f.id } ; if !pickBuddy.isEmpty { extras.loadToolSelection(pickBuddy) } }
+        .onChange(of: pickBuddy) { extras.loadToolSelection(pickBuddy) }
+        .onChange(of: extras.toolSelections[pickBuddy]) { _, v in
+            if let v { only = v.only; allowText = v.allow.joined(separator: "\n"); excludeText = v.exclude.joined(separator: "\n") }
+        }
+    }
+
+    private func editor(_ text: Binding<String>) -> some View {
+        TextEditor(text: text).font(BC.mono(12)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden)
+            .padding(4).frame(width: 260, height: 64).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+    }
+
+    static func lines(_ s: String) -> [String] { s.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
 
     private func field(_ prompt: String, _ text: Binding<String>) -> some View {
         TextField(prompt, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)

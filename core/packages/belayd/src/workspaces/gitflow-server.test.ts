@@ -23,7 +23,8 @@ echo "$*" >> "$D/calls.log"
 case "$1 $2" in
   "--version "*) exit 0;;
   "auth status") exit 0;;
-  "pr view") if [ -e "$D/nopr" ]; then echo "no pull requests found" >&2; exit 1; fi; echo '{"number":5,"url":"https://github.com/acme/widgets/pull/5","title":"T","state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","mergeable":"MERGEABLE","statusCheckRollup":[{"name":"ci","status":"COMPLETED","conclusion":"'$(cat "$D/ci" 2>/dev/null || echo SUCCESS)'"}]}'; exit 0;;
+  "pr view") if [ -e "$D/nopr" ]; then echo "no pull requests found" >&2; exit 1; fi; echo '{"number":5,"url":"https://github.com/acme/widgets/pull/5","title":"T","state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","mergeable":"MERGEABLE","statusCheckRollup":[{"name":"ci","status":"COMPLETED","conclusion":"'$(cat "$D/ci" 2>/dev/null || echo SUCCESS)'","detailsUrl":"https://github.com/acme/widgets/actions/runs/11/job/22"}]}'; exit 0;;
+  "run view") echo "ci	Run tests	FAIL a.test.ts"; echo "ci	Run tests	API_TOKEN=sekret123"; exit 0;;
 esac
 exit 2
 `;
@@ -182,4 +183,55 @@ test("review comments over the socket: add, resolve, list, send refuses with non
   c.send("workspace.review.list", { id: wsId });
   expect((await c.until((m) => m.type === "workspace.review.result")).data.comments[0].sentAt).toBeNull();
   c.close();
+});
+
+test("watching a PR: toggle, list, refuse unknown, and a failing check becomes a notice through the policy", async () => {
+  rmSync(join(fake, "nopr"), { force: true }); rmSync(join(fake, "ci"), { force: true });
+  const c = await Client.open();
+  c.send("workspace.pr.notify", { id: "ws-zzzzzz", on: true });
+  expect((await c.until((m) => m.type === "workspace.refused")).data.why).toBe("no such workspace");
+  c.send("workspace.pr.notify", { id: wsId, on: true });
+  expect((await c.until((m) => m.type === "workspace.pr.notify.state" && m.data.ids.includes(wsId))).data.ids).toEqual([wsId]);
+  c.msgs.length = 0;
+  c.send("workspace.pr.notify.list");
+  expect((await c.until((m) => m.type === "workspace.pr.notify.state")).data.ids).toEqual([wsId]);
+  // baseline look (passing), then the check fails
+  await Bun.sleep(1300);
+  writeFileSync(join(fake, "ci"), "FAILURE");
+  try {
+    const n = await c.until((m) => m.type === "notify.show", 6000);
+    expect(n.data.notice).toMatchObject({ kind: "failed", link: { workspaceId: wsId } });
+    expect(n.data.notice.title).toContain("#5");
+  } finally { rmSync(join(fake, "ci"), { force: true }); }
+  c.send("workspace.pr.notify", { id: wsId, on: false });
+  await c.until((m) => m.type === "workspace.pr.notify.state" && m.data.ids.length === 0);
+  c.close();
+}, 15_000);
+
+test("CI watch: prepare shows the scrubbed log tail and sends nothing; send needs its own request", async () => {
+  writeFileSync(join(fake, "ci"), "FAILURE");
+  try {
+    const c = await Client.open();
+    c.send("workspace.pr.ci.prepare", { id: wsId });
+    const r = (await c.until((m) => m.type === "workspace.pr.ci.result")).data;
+    expect(r).toMatchObject({ id: wsId, prNumber: 5, check: "ci", truncated: false });
+    expect(r.text).toContain("FAIL a.test.ts");
+    expect(r.text).not.toContain("sekret123");
+    // Watching a failing PR never sends anything by itself.
+    c.msgs.length = 0;
+    c.send("workspace.pr.watch", { id: wsId, open: true });
+    await c.until((m) => m.type === "workspace.pr.status.result");
+    await Bun.sleep(200);
+    expect(c.msgs.some((m) => m.type === "workspace.pr.ci.sent" || m.type.startsWith("agent."))).toBe(false);
+    c.send("workspace.pr.watch", { id: wsId, open: false });
+    // The press goes through the normal agent path (claude is not installed here, so it is refused there and nothing is marked sent).
+    c.msgs.length = 0;
+    c.send("workspace.pr.ci.send", { id: wsId, check: "ci", engine: "claude" });
+    expect((await c.until((m) => m.type === "workspace.refused")).data.why).toContain("not installed");
+    expect(c.msgs.some((m) => m.type === "workspace.pr.ci.sent")).toBe(false);
+    // A check that is not failing is refused before any agent is asked.
+    c.send("workspace.pr.ci.send", { id: wsId, check: "other", engine: "claude" });
+    expect((await c.until((m) => m.type === "workspace.refused" && m.data.why.includes("not failing"))).data.why).toBe("That check is not failing.");
+    c.close();
+  } finally { rmSync(join(fake, "ci"), { force: true }); }
 });

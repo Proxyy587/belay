@@ -10,17 +10,24 @@ import { realControl, type ControlRunner } from "../engines/insight";
 import { AcpAdapter } from "./acp";
 import { ClaudeAdapter } from "./claude";
 import { CodexAdapter } from "./codex";
+import { OpenAiAdapter } from "./openai";
+import type { Providers } from "../providers/providers";
 import type { CustomAgents } from "./custom";
 import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
+import type { RunLog } from "../runs/runs";
+import type { Router } from "../router/router";
 import { AlwaysRules } from "./rules";
+import { Steering, type SteerRequest, type SteerResult } from "./steer";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
+import { ENGINES } from "../engines/catalog";
 import type { McpServerSpec } from "../connectors/connectors";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
-import { TOOLS_PROMPT } from "../tools/prompt";
+import { newTurnId } from "../workspaces/checkpoints";
+import { PROVIDER_PROMPT, TOOLS_PROMPT } from "../tools/prompt";
 
 export interface ManagerDeps {
   /** The thread's folder: a workspace's, or a buddy's own for a chat with the buddy; null when it does not exist or is archived. */
@@ -29,13 +36,25 @@ export interface ManagerDeps {
   engine(id: EngineId): Promise<EngineStatus>;
   /** The agents the user added by command. */
   custom?: CustomAgents;
+  /** Models reached by address (Ollama, LM Studio, an OpenAI-compatible endpoint). */
+  providers?: Providers;
   /** The logins of each agent (CLAUDE_CONFIG_DIR, CODEX_HOME). */
   accounts?: Accounts;
   /** Where each conversation's words are kept, so they survive a restart. */
   transcriptFile?: string;
+  /** The run inspector's record: each turn, its steps and timing. */
+  runs?: RunLog;
+  /** Model routing by kind of task: applied to a message sent with `auto`. */
+  router?: Router;
   push(workspaceId: string, event: AgentEvent): void;
+  /** Called before each message reaches the agent (a checkpoint is saved here). A failure is ignored: your message still goes. */
+  beforeTurn?(workspaceId: string, turnId: string, text: string): Promise<void>;
   /** A turn ended and its slot is free again (a race starts its next queued contender here). */
-  onTurnEnd?(workspaceId: string): void;
+  onTurnEnd?(workspaceId: string, turnId: string | null): void | Promise<void>;
+  /** The turn is over and the slot is free: the place to send what was queued. */
+  afterTurn?(workspaceId: string): void;
+  /** A turn is about to run (its files are untouched so far): the place to snapshot the folder. Awaited, failures ignored. */
+  onTurnStart?(workspaceId: string, turnId: string, prompt: string): Promise<void>;
   env: Record<string, string | undefined>;
   home: string;
   spawn?: Spawn;
@@ -57,12 +76,18 @@ export interface ManagerDeps {
   control?: ControlRunner;
   /** How long a Belay card waits for you before it counts as "no" (default 10 minutes). Never "yes". */
   askTimeoutMs?: number;
+  /** How long an interrupt waits for the agent to confirm the cancel before the session is ended (default 8 s). */
+  steerTimeoutMs?: number;
+  /** Where small settings are kept (auto-resume). */
+  prefsFile?: string;
+  /** The load changed: a turn started or ended, or a message started or stopped waiting. */
+  onLoad?(): void;
 }
 
 /** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
 const NO_ASK_MODES = new Set(["bypassPermissions", "dontAsk", "full", "yolo"]);
 
-interface Session { engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
+interface Session { /** The turn's wrap-up (diff recorded, slot freed). A send that arrives meanwhile waits for it instead of being refused. */ settling?: Promise<void>; /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
 export type Settled = "idle" | "blocked" | "timeout";
 export interface ThreadState { state: "idle" | "working" | "blocked"; /** What it is waiting for you to answer, in words. */ waiting: string | null; engine: AgentId | null }
 export interface McpSpec { name: string; command: string; args: string[]; env: Record<string, string> }
@@ -84,10 +109,15 @@ export function fuzzyScore(path: string, query: string): number | null {
   return 3 + gap / 10 + p.length / 100;
 }
 
-export type SendResult = { ok: true } | { ok: false; why: string };
+export type SendResult = { ok: true } | { ok: false; why: string; full?: boolean };
+type SendReq = { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean; /** Put before the message for the agent only (the words you see are yours). */ preface?: string };
+/** A turn a restart cut short, kept until it ends so the next start can pick it up. */
+interface Inflight { engine: AgentId; account: string | null; text: string; model?: string; mode?: string; effort?: Effort; at: string }
+const RESUME_MAX_AGE_MS = 24 * 3_600_000;
+const RESUME_TEXT = "Belay was restarted while you were working on my last message. Carry on from where you stopped. Some steps may already be done, so check the files before repeating them.";
 
-/** Engines that speak ACP through a subcommand, and the subcommand. Verified: opencode. The others are UNVERIFIED and not offered yet. */
-const ACP_ARGS: Partial<Record<EngineId, string[]>> = { opencode: ["acp"] };
+/** Engines that speak ACP, and the arguments that start it (engines/catalog.ts). Verified live: opencode. The rest are UNVERIFIED (not installed here). */
+const ACP_ARGS: Partial<Record<EngineId, string[]>> = Object.fromEntries(ENGINES.filter((e) => e.acp).map((e) => [e.id, e.acp!]));
 
 export class AgentManager {
   private sessions = new Map<string, Session>();
@@ -105,15 +135,40 @@ export class AgentManager {
   private askN = 0;
   private log: Record<string, (SessionRow & { account: string | null })[]> = {};
   private lastUser = new Map<string, string>();
+  /** Messages waiting for a free place, first in line first (one per thread). */
+  private queue: SendReq[] = [];
+  private draining = false;
+  private inflight: Record<string, Inflight> = {};
+  private closing = false;
+  private autoResume = true;
+  /** A briefing waiting for the first message of a forked thread. */
+  private briefings: Record<string, string> = {};
   private fileCache = new Map<string, { at: number; files: string[] }>();
   private cmdCache = new Map<string, { at: number; items: SlashCommand[] }>();
   /** Called when a chat is stopped, so a tool can let go (a computer lease, a running command). */
   onStop: (thread: string) => void = () => {};
+  /** What happens to a message sent while a turn runs (queue, or interrupt and send first). */
+  readonly steering: Steering;
+  /** How each thread's last turn ended, so the steering state machine can tell a normal end from Stop or a failure. */
+  private lastDone = new Map<string, "end" | "cancelled" | "error">();
 
   constructor(private d: ManagerDeps) {
     this.spawn = d.spawn ?? realSpawn;
     this.max = d.maxRunning ?? 6;
     this.transcripts = new Transcripts(d.transcriptFile);
+    this.steering = new Steering({
+      running: (ws) => this.sessions.get(ws)?.running === true,
+      cancel: (ws) => this.cancelTurn(ws),
+      kill: (ws) => { const s = this.sessions.get(ws); if (s) this.drop(ws, s); },
+      send: (r) => this.send(r),
+      emit: (ws, e) => this.d.push(ws, e),
+    }, { timeoutMs: d.steerTimeoutMs });
+    if (d.stateFile) {
+      const base = d.stateFile.replace(/\.json$/, "");
+      try { this.inflight = JSON.parse(readFileSync(`${base}-inflight.json`, "utf8")); } catch { this.inflight = {}; }
+      try { this.briefings = JSON.parse(readFileSync(`${base}-forks.json`, "utf8")); } catch { this.briefings = {}; }
+    }
+    if (d.prefsFile) { try { this.autoResume = JSON.parse(readFileSync(d.prefsFile, "utf8")).autoResume !== false; } catch { /* default on */ } }
     if (d.rulesFile) this.rules = new AlwaysRules(d.rulesFile);
     if (d.stateFile) { try { this.log = JSON.parse(readFileSync(d.stateFile.replace(/\.json$/, "") + "-log.json", "utf8")); } catch { this.log = {}; } }
     if (d.stateFile && existsSync(d.stateFile)) {
@@ -122,8 +177,87 @@ export class AgentManager {
   }
 
   /** Change how many turns may run at once. Turns already running are never cut short. */
-  setMax(n: number) { this.max = Math.max(1, Math.min(16, Math.floor(n))); }
+  setMax(n: number) { this.max = Math.max(1, Math.min(16, Math.floor(n))); void this.drain(); this.d.onLoad?.(); }
   limit(): number { return this.max; }
+
+  /** Turns running, the limit, who waits (first in line first), and whether an interrupted turn is picked up again. */
+  load() { return { running: this.running(), limit: this.max, queued: this.queue.map((q) => q.workspaceId), autoResume: this.autoResume }; }
+
+  setAutoResume(on: boolean) {
+    this.autoResume = on;
+    if (this.d.prefsFile) { try { mkdirSync(dirname(this.d.prefsFile), { recursive: true, mode: 0o700 }); writeFileSync(this.d.prefsFile, JSON.stringify({ autoResume: on }), { mode: 0o600 }); } catch { /* a setting that did not save is back to default next time */ } }
+    this.d.onLoad?.();
+  }
+
+  private saveSide(name: "inflight" | "forks", data: object) {
+    if (!this.d.stateFile) return;
+    try {
+      const f = `${this.d.stateFile.replace(/\.json$/, "")}-${name}.json`;
+      mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
+      writeFileSync(`${f}.tmp`, JSON.stringify(data), { mode: 0o600 });
+      renameSync(`${f}.tmp`, f);
+    } catch { /* a lost note only costs the resume or the briefing */ }
+  }
+
+  /** A message that is over the limit waits here instead of being refused. */
+  private enqueue(req: SendReq, hidden = false): SendResult {
+    if (this.queue.some((q) => q.workspaceId === req.workspaceId)) return { ok: false, why: "a message is already waiting for a free place: stop it first" };
+    if (hidden) this.hiddenQueued.add(req.workspaceId);
+    this.queue.push(req);
+    this.d.push(req.workspaceId, { kind: "queued", position: this.queue.length });
+    this.d.onLoad?.();
+    return { ok: true };
+  }
+
+  /** Start waiting messages while there is room. One at a time, so two cannot take the same place. */
+  private async drain(): Promise<void> {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      while (this.queue.length && this.running() < this.max && !this.closing) {
+        const next = this.queue.shift()!;
+        const ws = next.workspaceId;
+        this.queue.forEach((q, i) => this.d.push(q.workspaceId, { kind: "queued", position: i + 1 }));
+        const r = await this.send(next, { noQueue: true, hidden: this.hiddenQueued.has(ws) });
+        if (!r.ok) {
+          if (r.full) { this.queue.unshift(next); break; }
+          this.hiddenQueued.delete(ws);
+          this.d.push(ws, { kind: "done", reason: "error", message: r.why });
+        } else { this.hiddenQueued.delete(ws); this.d.push(ws, { kind: "queued", position: 0 }); }
+        this.d.onLoad?.();
+      }
+    } finally { this.draining = false; this.d.onLoad?.(); }
+  }
+  /** Queued messages that are Belay's own (a resume) and so are not shown as something you said. */
+  private hiddenQueued = new Set<string>();
+
+  /** Pick up turns a restart cut short. Only when switched on, only recent ones, and never one that ran in a mode that skips every question
+   *  (resuming must not carry on unattended where nothing would ask). Returns the threads picked up. */
+  async resumeInterrupted(now = Date.now()): Promise<string[]> {
+    const picked: string[] = [];
+    const entries = Object.entries(this.inflight);
+    this.inflight = {};
+    this.saveSide("inflight", this.inflight);
+    if (!this.autoResume) return picked;
+    for (const [ws, i] of entries) {
+      if (now - Date.parse(i.at) > RESUME_MAX_AGE_MS) continue;
+      if (i.mode && NO_ASK_MODES.has(i.mode)) continue;
+      const hasSession = this.saved[ws]?.engine === i.engine && !!this.saved[ws]?.sessionId;
+      const text = hasSession ? RESUME_TEXT : i.text;
+      const r = await this.send({ workspaceId: ws, engine: i.engine, text, model: i.model, mode: i.mode, effort: i.effort, account: i.account ?? undefined }, { hidden: true });
+      if (!r.ok) continue;
+      picked.push(ws);
+      this.d.push(ws, { kind: "resumed", message: hasSession ? "Belay restarted while this was working. It carried on from where it stopped." : "Belay restarted while this was working. It started the last message again." });
+    }
+    return picked;
+  }
+
+  /** A forked thread: its words so far, and the briefing its first message will carry. */
+  seedFork(thread: string, lines: import("@belay/protocol").TranscriptLine[], briefing: string) {
+    this.transcripts.seed(thread, lines);
+    this.briefings[thread] = briefing;
+    this.saveSide("forks", this.briefings);
+  }
 
   running(): number { return [...this.sessions.values()].filter((s) => s.running).length; }
 
@@ -155,21 +289,47 @@ export class AgentManager {
     } catch { /* a lost session id only costs the resume */ }
   }
 
-  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[] }): Promise<SendResult> {
+  /** Whether this agent could answer a chat now: installed and not signed out, or one the user added. */
+  private async canAnswer(engine: string): Promise<boolean> {
+    if (engine.startsWith("x-")) return !!this.d.custom?.get(engine);
+    if (engine.startsWith("p-")) { const p = this.d.providers?.get(engine); return !!p && !!p.models[0]; }
+    if (engine !== "claude" && engine !== "codex" && !ACP_ARGS[engine as EngineId]) return false;
+    const st = await this.d.engine(engine as EngineId);
+    return st.installed && !!st.path && st.auth !== "signed-out";
+  }
+
+  /** `queue`: when every place is taken the message waits instead of being refused (the shell sets it; races, rooms and helpers keep the refusal).
+   *  `hidden`: it is Belay's own words (a resume), so it is not shown or kept as something you said. */
+  async send(req: SendReq, opts: { queue?: boolean; noQueue?: boolean; hidden?: boolean } = {}): Promise<SendResult> {
     const ws = req.workspaceId;
+    // Routing by kind of task (Settings, Model routing): only when asked for, and only if the chosen agent can really answer.
+    let route: string | null = null;
+    if (req.auto && this.d.router) {
+      const cand = this.d.router.preview(req.text).choice;
+      const ok = cand ? await this.canAnswer(cand.engine) : false;
+      const r = this.d.router.apply(req.text, { engine: req.engine, model: req.model }, { hasConversation: this.engineFor(ws) !== null, usable: (e) => e !== cand?.engine || ok });
+      if (r) { req = { ...req, engine: r.engine as AgentId, model: r.model ?? req.model }; route = r.note; }
+    }
     const cwd = this.d.workspacePath(ws);
     if (!cwd || !existsSync(cwd)) return { ok: false, why: "that workspace is gone or archived" };
     let s = this.sessions.get(ws);
+    // The last turn has ended but is still being wrapped up (its diff recorded): wait a moment rather than refuse a message sent right after "done".
+    if (s?.settling) { await s.settling; s = this.sessions.get(ws); }
     if (s?.running) return { ok: false, why: "it is still working on the last message: stop it or wait" };
-    if (this.running() >= this.max) return { ok: false, why: `${this.max} agents are already working: wait for one to finish` };
+    const full = (): SendResult => ({ ok: false, why: `${this.max} agents are already working: wait for one to finish`, full: true });
+    if (!opts.noQueue && this.queue.some((q) => q.workspaceId === ws)) return { ok: false, why: "a message is already waiting for a free place: stop it first" };
+    if (this.running() >= this.max) return opts.queue && !opts.noQueue ? this.enqueue(req, opts.hidden) : full();
 
     const custom = req.engine.startsWith("x-") ? this.d.custom?.get(req.engine) : undefined;
     if (req.engine.startsWith("x-") && !custom) return { ok: false, why: "that agent was removed: pick another" };
-    const status = custom ? undefined : await this.d.engine(req.engine as EngineId);
+    const provider = req.engine.startsWith("p-") ? this.d.providers?.get(req.engine) : undefined;
+    if (req.engine.startsWith("p-") && !provider) return { ok: false, why: "that provider was removed: pick another" };
+    if (provider && !(req.model || provider.models[0])) return { ok: false, why: `${provider.name} listed no models: check it in Settings, Agents, then pick one` };
+    const status = custom || provider ? undefined : await this.d.engine(req.engine as EngineId);
     if (status) {
       if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
       if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
-      if (req.engine !== "claude" && req.engine !== "codex" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet` };
+      if (req.engine !== "claude" && req.engine !== "codex" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet${ENGINES.find((e) => e.id === req.engine)?.noChat ? `: ${ENGINES.find((e) => e.id === req.engine)!.noChat}` : ""}` };
     }
 
     // Which login answers: the one asked for, else the agent's default. Only Claude Code and Codex have accounts.
@@ -185,7 +345,7 @@ export class AgentManager {
     // Connectors reach outside Belay: in a mode that never asks they are refused, not silently allowed (ADR 0005).
     const connectors = this.d.connectors?.(ws) ?? [];
     if (connectors.length && req.mode && NO_ASK_MODES.has(req.mode)) {
-      return { ok: false, why: "connectors are switched on for this buddy, and Full access would never ask before using them: pick another mode or switch them off" };
+      return { ok: false, why: "connectors are switched on for this Crew buddy, and Full access would never ask before using them: pick another mode or switch them off" };
     }
     const mcpKey = JSON.stringify(connectors.map((x) => [x.name, x.transport, x.command, x.url, Object.keys(x.env).sort()]));
     // A new login is a new session: its history is not the other account's (Claude Code keeps conversations per config folder).
@@ -197,7 +357,9 @@ export class AgentManager {
         if (e.kind === "approval") this.track(ws).set(e.id, e.title);
         if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
+        if (e.kind === "done") this.lastDone.set(ws, e.reason);
         this.transcripts.event(ws, e);
+        this.d.runs?.observe(ws, e);
         this.d.push(ws, e);
       };
       let mcp: McpSpec | undefined;
@@ -212,7 +374,12 @@ export class AgentManager {
       }
       const resume = this.saved[ws]?.engine === req.engine && (this.saved[ws]!.account ?? null) === account ? this.saved[ws]!.sessionId : null;
       let adapter: Adapter;
-      if (custom) {
+      if (provider) {
+        const model = (req.model || provider.models[0])!;
+        const t = this.d.tools;
+        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, system: PROVIDER_PROMPT,
+          tools: t && tokenOf ? { list: () => t.server.list(tokenOf!), invoke: (n, a) => t.server.invoke(tokenOf!, n, a) } : undefined });
+      } else if (custom) {
         adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors });
       } else {
         const path = status!.path!;
@@ -223,32 +390,63 @@ export class AgentManager {
           ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: mcp ? TOOLS_PROMPT : undefined,
             always: this.rules ? { covered: (t, i) => this.rules!.covered(ws, cwd, t, i), offer: (t, i) => this.rules!.offer(cwd, t, i), add: (t, i) => { this.rules!.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules!.list(ws).map(({ id, label }) => ({ id, label })) }); } } : undefined })
           : req.engine === "codex"
-            // Codex over its app-server RPC. Belay's own tools and connectors are not lent to it yet (B-052 follow-up).
-            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model })
+            // Codex over its app-server RPC. Belay's tools and the buddy's connectors are lent through the thread's `config` (UNVERIFIED live).
+            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: mcp ? TOOLS_PROMPT : undefined })
             : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors });
       }
-      s = { engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
+      s = { fresh: resume === null, briefed: false, engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
       this.sessions.set(ws, s);
     }
     const att = this.resolve(ws, req.attachments ?? []);
     if (!att.ok) return { ok: false, why: att.why };
     const shown = att.value.length ? `${req.text}\n\n${att.value.map((a) => `📎 ${a.name}`).join("\n")}` : req.text;
-    this.lastUser.set(ws, req.text.replace(/\s+/g, " ").trim().slice(0, 80));
-    this.transcripts.user(ws, shown);
+    const turnId = newTurnId();
     // The engine check above awaited: the room may have been taken meanwhile, so the limit is checked again where it counts.
-    if (this.running() >= this.max) return { ok: false, why: `${this.max} agents are already working: wait for one to finish` };
+    if (this.running() >= this.max) return opts.queue && !opts.noQueue ? this.enqueue(req, opts.hidden) : full();
+    if (!opts.hidden) { this.lastUser.set(ws, req.text.replace(/\s+/g, " ").trim().slice(0, 80)); this.transcripts.user(ws, shown, turnId); }
     const session = s;
+    // Hold the slot while the checkpoint is saved, so a second message cannot slip in between.
+    session.running = true;
+    try { if (!opts.hidden) await this.d.beforeTurn?.(ws, turnId, req.text); } catch { /* no checkpoint is better than no message */ }
     if (req.mode) session.mode = req.mode;
     // The buddy's notes go in front of the message when this session has not seen them (or they changed). The words you see are yours.
     const ctx = this.d.context?.(ws) ?? null;
-    const text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
+    let text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
+    if (req.preface) text = `${req.preface}\n\n---\n${text}`;
+    // A forked thread's first message carries the briefing of where it came from, once.
+    const brief = this.briefings[ws];
+    if (brief) { text = `${brief}\n\n---\n${text}`; delete this.briefings[ws]; this.saveSide("forks", this.briefings); }
     session.ctx = ctx;
+    // A new session knows nothing of this chat's earlier turns (a restart, a new login, another agent): once, give it Belay's own notes on them.
+    if (session.fresh && !session.briefed) { const b = this.d.runs?.brief(ws); if (b) text = `${b}\n\n---\n${text}`; }
+    session.briefed = true;
+    const runTurnId = this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route) ?? null;
     session.running = true;
+    // Kept until the turn ends, so a restart in the middle can pick it up again (resumeInterrupted).
+    this.inflight[ws] = { engine: req.engine, account, text: req.text, model: req.model, mode: req.mode ?? session.mode, effort: req.effort, at: new Date().toISOString() };
+    this.saveSide("inflight", this.inflight);
+    this.d.onLoad?.();
+    if (runTurnId && this.d.onTurnStart) { try { await this.d.onTurnStart(ws, runTurnId, req.text); } catch { /* no snapshot: this turn just has no diff */ } }
     // The turn runs on its own: the request is answered now, the events follow.
-    void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {
-      session.running = false;
+    void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(async () => {
+      this.d.runs?.settle(ws);
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
-      try { this.d.onTurnEnd?.(ws); } catch { /* a listener must not break the manager */ }
+      // The slot stays taken until the turn's diff is recorded, so a queued message never starts on a half-written record.
+      session.settling = (async () => {
+        try { await this.d.onTurnEnd?.(ws, runTurnId); } catch { /* a listener must not break the manager */ }
+        session.running = false;
+        try { this.d.afterTurn?.(ws); } catch { /* same */ }
+      })();
+      await session.settling;
+      session.settling = undefined;
+      // Only the live session's end counts: a session ended hard by a steer timeout has already been handled.
+      // belayd quitting is not the end of the work: the entry stays so the next start can resume it.
+      if (!this.closing) { delete this.inflight[ws]; this.saveSide("inflight", this.inflight); }
+      this.d.onLoad?.();
+      void this.drain();
+      const reason = this.lastDone.get(ws) ?? "cancelled";
+      this.lastDone.delete(ws);
+      if (this.sessions.get(ws) === session) void this.steering.turnEnded(ws, reason);
     });
     return { ok: true };
   }
@@ -375,21 +573,78 @@ export class AgentManager {
   }
 
   /** What the user said "always" to in this workspace, and taking one back. */
+  private wakes = new Map<string, number[]>();
+  /**
+   * A background job spoke: start a turn for this thread with its text. Only a thread that already has a saved session and is idle may be woken,
+   * at most 6 times an hour, in the permission mode it already had, so a wake never asks less than the chat did. Returns whether it went.
+   */
+  wake(ws: string, text: string): boolean {
+    const saved = this.saved[ws];
+    const s = this.sessions.get(ws);
+    if (!saved || s?.running) return false;
+    const now = Date.now();
+    const recent = (this.wakes.get(ws) ?? []).filter((t) => now - t < 3_600_000);
+    if (recent.length >= 6) return false;
+    this.wakes.set(ws, [...recent, now]);
+    void this.send({ workspaceId: ws, engine: saved.engine, text, mode: s?.mode }).catch(() => {});
+    return true;
+  }
   rulesOf(ws: string) { return (this.rules?.list(ws) ?? []).map(({ id, label }) => ({ id, label })); }
+  addExactRule(ws: string, command: string): boolean { return !!this.rules?.addExact(ws, command); }
   removeRule(ws: string, id: string): boolean { return this.rules?.remove(ws, id) ?? false; }
 
+  /** Say something to an agent that may be working (see steer.ts). */
+  steer(req: SteerRequest): Promise<SteerResult> { return this.steering.steer(req); }
+  /** Whether a turn is running in this thread right now. */
+  isRunning(ws: string): boolean { return this.sessions.get(ws)?.running === true; }
+  /** Resolves once the last turn is fully wrapped up (its diff recorded). Use before anything that reads or rewrites the worktree. */
+  async whenIdle(ws: string): Promise<void> { await this.sessions.get(ws)?.settling; }
+
   stop(ws: string): boolean {
+    // Whatever was waiting to be sent is handed back, never sent behind your back.
+    this.steering.stopped(ws);
+    return this.cancelTurn(ws);
+  }
+
+  /** Cancel the running turn: every card Belay raised and every card the agent asked is refused, never allowed. */
+  private cancelTurn(ws: string): boolean {
     // Every card Belay itself raised for this chat is refused first: stopping never leaves a tool hanging, and never allows one.
     for (const [id, b] of [...this.brokered]) if (b.thread === ws) { this.brokered.delete(id); b.resolve(false, "deny"); }
     this.onStop(ws);
+    // A message still waiting for a place is simply taken back.
+    const at = this.queue.findIndex((q) => q.workspaceId === ws);
+    if (at >= 0) {
+      this.queue.splice(at, 1);
+      this.hiddenQueued.delete(ws);
+      this.queue.forEach((q, i) => this.d.push(q.workspaceId, { kind: "queued", position: i + 1 }));
+      this.d.push(ws, { kind: "done", reason: "cancelled", message: null });
+      this.d.onLoad?.();
+      return true;
+    }
     const s = this.sessions.get(ws);
     if (!s?.running) return false;
     s.adapter.cancel();
     return true;
   }
 
+  /**
+   * Emergency stop. Every running turn is cancelled, every card Belay itself raised is refused (never allowed), and each thread's computer
+   * lease ends. Sessions stay, so a chat can carry on afterwards. Returns how many turns were running.
+   */
+  stopEverything(): number {
+    const running = [...this.sessions.entries()].filter(([, s]) => s.running).map(([ws]) => ws);
+    // Messages waiting for a place are taken back too: an emergency stop must not let them start as places free up.
+    const threads = new Set([...running, ...this.queue.map((q) => q.workspaceId), ...[...this.brokered.values()].map((b) => b.thread)]);
+    for (const ws of threads) this.stop(ws);
+    return running.length;
+  }
+
   /** End a thread's session for good (its folder is about to go): cancels a running turn and closes the process. Resume ids are kept. */
   release(ws: string) {
+    this.steering.close(ws);
+    this.queue = this.queue.filter((q) => q.workspaceId !== ws);
+    this.hiddenQueued.delete(ws);
+    delete this.inflight[ws];
     const s = this.sessions.get(ws);
     if (!s) return;
     try { if (s.running) s.adapter.cancel(); } catch { /* closing */ }
@@ -447,6 +702,23 @@ export class AgentManager {
   }
 
   /** The agent this thread last used (live session, else the saved one), or null if it never ran. */
+  /** A turn is running in this thread. */
+  isRunning(ws: string): boolean { return this.sessions.get(ws)?.running === true; }
+
+  /** Whether the agent of this thread can pick its conversation up again (it has a session id and is not a bare model endpoint). */
+  canResume(ws: string): boolean {
+    const engine = this.engineFor(ws);
+    return !!engine && !engine.startsWith("p-") && !!(this.sessions.get(ws)?.adapter.sessionId() ?? this.saved[ws]?.sessionId);
+  }
+
+  /** Forget the agent's side of this thread (the next message starts a new session). The words you see stay. */
+  startClean(ws: string) {
+    const s = this.sessions.get(ws);
+    if (s) this.drop(ws, s);
+    delete this.saved[ws];
+    if (this.d.stateFile) { try { writeFileSync(this.d.stateFile, JSON.stringify(this.saved), { mode: 0o600 }); } catch { /* resume is a convenience */ } }
+  }
+
   engineFor(ws: string): AgentId | null { return this.sessions.get(ws)?.engine ?? this.saved[ws]?.engine ?? null; }
 
   /** The agent's last answer in this thread (what a coordinator reads when a helper finishes). */
@@ -469,6 +741,9 @@ export class AgentManager {
 
   /** Close every session (belayd is quitting). A waiting approval is refused by the adapter. */
   closeAll() {
+    this.steering.close();
+    this.closing = true;
+    this.queue = [];
     for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
     for (const [ws, s] of [...this.sessions]) { try { s.adapter.cancel(); } catch { /* closing */ } this.drop(ws, s); }
   }

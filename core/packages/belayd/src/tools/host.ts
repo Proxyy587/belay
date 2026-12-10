@@ -15,8 +15,8 @@ export interface ToolCtx {
   note(kind: Reach, title: string, detail?: string): void;
 }
 
-export type Reach = "helpers" | "terminal" | "browser" | "computer" | "git";
-export const REACHES: Reach[] = ["helpers", "terminal", "browser", "computer", "git"];
+export type Reach = "helpers" | "terminal" | "browser" | "computer" | "git" | "web" | "reports" | "reminders" | "vault" | "skills";
+export const REACHES: Reach[] = ["helpers", "terminal", "browser", "computer", "git", "web", "reports", "reminders", "vault", "skills"];
 
 /** What a tool hands back: text, and optionally one picture (a screenshot). */
 export type ToolResult = { text: string; image?: { mime: string; data: string } };
@@ -54,18 +54,23 @@ export function clip(s: string, max = 12_000): string {
 
 export class ToolHost {
   private defs = new Map<string, ToolDef>();
+  /** Scrubs every tool result before it reaches an agent (the vault sets it: a saved secret never leaves in text). */
+  redact: (s: string) => string = (s) => s;
   /** Which reaches are switched on (Settings). Off means the tool is not even listed. */
   private on: Record<Reach, boolean>;
   constructor(enabled?: Partial<Record<Reach, boolean>>) {
-    this.on = { helpers: true, terminal: true, browser: true, git: true, computer: false, ...enabled };
+    this.on = { helpers: true, terminal: true, browser: true, git: true, web: true, reports: true, reminders: true, vault: true, skills: true, computer: false, ...enabled };
   }
 
   add(...defs: ToolDef[]) { for (const d of defs) this.defs.set(d.name, d); }
   enabled(): Record<Reach, boolean> { return { ...this.on }; }
   setEnabled(r: Reach, v: boolean) { this.on[r] = v; }
 
-  list(): { name: string; description: string; inputSchema: object }[] {
-    return [...this.defs.values()].filter((d) => this.on[d.reach]).map((d) => ({
+  /** Narrows what one thread sees (tool selection per buddy). Only ever removes tools. */
+  visible: (thread: string, name: string) => boolean = () => true;
+
+  list(thread?: string): { name: string; description: string; inputSchema: object }[] {
+    return [...this.defs.values()].filter((d) => this.on[d.reach] && (thread === undefined || this.visible(thread, d.name))).map((d) => ({
       name: d.name,
       description: d.description,
       inputSchema: {
@@ -79,12 +84,14 @@ export class ToolHost {
   async call(name: string, args: unknown, ctx: ToolCtx): Promise<{ result: ToolResult; error: boolean }> {
     const d = this.defs.get(name);
     if (!d) return { result: { text: `There is no tool called ${name}.` }, error: true };
+    if (!this.visible(ctx.thread, name)) return { result: { text: `${name} is not among the tools picked for this Crew buddy.` }, error: true };
     if (!this.on[d.reach]) return { result: { text: `The ${d.reach} reach is switched off in Belay's settings.` }, error: true };
     const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     try {
-      return { result: await d.run(a, ctx), error: false };
+      const r = await d.run(a, ctx);
+      return { result: { ...r, text: this.redact(r.text) }, error: false };
     } catch (e) {
-      return { result: { text: e instanceof ToolError ? e.message : `That failed: ${e instanceof Error ? e.message.slice(0, 300) : "unknown error"}` }, error: true };
+      return { result: { text: this.redact(e instanceof ToolError ? e.message : `That failed: ${e instanceof Error ? e.message.slice(0, 300) : "unknown error"}`) }, error: true };
     }
   }
 }

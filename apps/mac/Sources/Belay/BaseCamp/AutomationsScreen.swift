@@ -66,6 +66,12 @@ struct AutomationsScreen: View {
                     Image(systemName: "bolt.horizontal").font(.system(size: 13)).foregroundStyle(Tok.ink2)
                     Text("Automations").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
                     Spacer(minLength: 0)
+                    Menu {
+                        ForEach(AutoRecipe.all) { r in Button { var d = newDraft(); r.apply(&d); draft = d } label: { Label(r.title, systemImage: r.symbol) } }
+                    } label: {
+                        HStack(spacing: 6) { Image(systemName: "sparkles").font(.system(size: 11, weight: .medium)); Text("From a recipe").font(BC.text(12, .medium)) }
+                            .foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Start from a recipe")
                     pill("New automation", symbol: "plus") { draft = newDraft() }
                 }
                 .padding(.horizontal, 16).frame(height: 44)
@@ -74,7 +80,13 @@ struct AutomationsScreen: View {
                 } else if let a = current {
                     detail(a)
                 } else {
-                    empty("Nothing automatic yet", "Give an agent a standing job: \"every weekday at 8:30, review what changed\", or \"when a commit lands, run the tests\". Each run asks before it acts, like any other.")
+                    VStack(spacing: 14) {
+                        empty("Nothing automatic yet", "Give an agent a standing job: \"every weekday at 8:30, review what changed\", or \"when a commit lands, run the tests\". Each run asks before it acts, like any other. Or start from a recipe:")
+                            .frame(maxHeight: 150)
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 6) { ForEach(AutoRecipe.all) { r in recipeRow(r) } }.frame(maxWidth: 520).padding(.bottom, 24)
+                        }
+                    }
                 }
             }
             if let d = draft { editor(d) }
@@ -82,6 +94,21 @@ struct AutomationsScreen: View {
         .onAppear { if let a = current { core.automationLoadRuns(a.id) } }
         .onChange(of: nav.automationId) { _, id in if let id { core.automationLoadRuns(id) } }
         .onChange(of: core.automations.map(\.id)) { _, ids in if let d = draft, let id = d.id, !ids.contains(id) { draft = nil } }
+    }
+
+    private func recipeRow(_ r: AutoRecipe) -> some View {
+        Button { var d = newDraft(); r.apply(&d); draft = d } label: {
+            HStack(spacing: 12) {
+                SIcon(symbol: r.symbol)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                    Text(r.detail).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(Tok.ink3)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10).background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.card)).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("\(r.title). \(r.detail)")
     }
 
     private func newDraft() -> AutoDraft {
@@ -143,7 +170,7 @@ struct AutomationsScreen: View {
         return "Next: " + d.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
     private func targetWords(_ a: AutomationDTO) -> String {
-        if a.target.kind == "project" { return "A fresh worktree of \(work.project(a.target.projectId ?? "")?.name ?? a.target.projectId ?? "a project") each run" }
+        if a.target.kind == "project" { return PlainWords.t("A fresh worktree of \(work.project(a.target.projectId ?? "")?.name ?? a.target.projectId ?? "a project") each run") }
         return work.workspace(a.target.workspaceId ?? "")?.title ?? "an existing workspace"
     }
     private func agentWords(_ a: AutomationDTO) -> String {
@@ -235,7 +262,7 @@ private struct RunRow: View {
     }
     private var color: Color {
         switch run.status {
-        case "needs-you": Tok.warning
+        case "needs-you", "missed": Tok.warning
         case "running", "queued": Tok.live
         case "done": BC.add
         case "failed", "interrupted": Tok.danger
@@ -317,7 +344,7 @@ private struct AutomationEditor: View {
     private var targetSection: some View {
         field("Where it works") {
             VStack(alignment: .leading, spacing: 8) {
-                BCSegmented(items: [("project", "A fresh worktree each run"), ("workspace", "An existing workspace")], selection: $draft.targetKind)
+                BCSegmented(items: [("project", PlainWords.t("A fresh worktree each run")), ("workspace", PlainWords.t("An existing workspace"))], selection: $draft.targetKind)
                 if draft.targetKind == "project" {
                     BCDropdown(options: work.projects.map { ($0.id, $0.name) }, selection: $draft.projectId, width: 300, placeholder: "Choose a project")
                     if work.projects.isEmpty { Text("Add a project from the new workspace screen first.").font(BC.text(12)).foregroundStyle(Tok.ink3) }

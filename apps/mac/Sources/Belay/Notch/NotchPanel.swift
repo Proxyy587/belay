@@ -7,6 +7,7 @@ final class NotchPanel: NSPanel {
     init(rect: NSRect) {
         super.init(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
+        appearance = NSAppearance(named: .darkAqua)   // the notch is black in every system appearance
         backgroundColor = .clear
         hasShadow = false                 // SwiftUI draws the shadow, so it follows the shape
         level = .statusBar + 1            // above the menu bar

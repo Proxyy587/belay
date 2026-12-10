@@ -8,9 +8,11 @@
 // user's own CODEX_HOME, chosen by the manager.
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
+import { codexMcpConfig, type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
 
 /** The oldest Codex whose app-server frames were seen (Paradev's recorded run). Older ones are refused with a plain sentence. */
 export const MIN_CODEX_VERSION = "0.143.0";
@@ -41,6 +43,11 @@ export interface CodexOptions {
   resume?: string | null;
   mode?: string;
   model?: string;
+  /** Belay's own tools as an MCP server, and the user's connectors: lent to this thread through `thread/start`'s `config` (B-052). */
+  mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
+  connectors?: McpServerSpec[];
+  /** Short instructions about Belay's tools, sent as `developerInstructions` when tools are lent. */
+  instructions?: string;
 }
 
 const verb = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -85,6 +92,8 @@ export class CodexAdapter implements Adapter {
   private approvals = new Map<string, { rpcId: number | string; options: { id: string; allow: boolean; value: unknown }[] }>();
   private thread: string | null;
   private turnId: string | null = null;
+  private totals = { input: 0, output: 0, cached: 0 };
+  private turnStart = { input: 0, output: 0, cached: 0 };
   private turn: { finish(e: Extract<AgentEvent, { kind: "done" }>): void } | null = null;
   private cancelAsked = false;
   private startingTurn = false;
@@ -161,7 +170,7 @@ export class CodexAdapter implements Adapter {
       case "item/reasoning/textDelta":
         if (p.delta) this.o.sink({ kind: "thought", text: cap(p.delta, 100_000) });
         break;
-      case "turn/started": this.turnId = cap(p.turn?.id, 200) || this.turnId; break;
+      case "turn/started": this.turnId = cap(p.turn?.id, 200) || this.turnId; this.turnStart = { ...this.totals }; break;
       case "turn/plan/updated": {
         const entries = (Array.isArray(p.plan) ? p.plan : []).slice(0, 50).map((s: Json) => ({
           text: cap(s.step, 300),
@@ -173,6 +182,9 @@ export class CodexAdapter implements Adapter {
       case "thread/tokenUsage/updated": {
         const u = p.tokenUsage ?? {};
         const used = Number(u.total?.totalTokens), max = Number(u.modelContextWindow);
+        // The thread's running totals: kept so a turn's own use is the difference between its end and its start. Field names UNVERIFIED live.
+        const t = u.total ?? {};
+        this.totals = { input: num(t.inputTokens), output: num(t.outputTokens), cached: num(t.cachedInputTokens) };
         if (Number.isFinite(used) && Number.isFinite(max) && max > 0) {
           this.o.sink({ kind: "context", used: Math.round(used), max: Math.round(max), percent: Math.min(100, Math.round((used / max) * 100)), cost: null, autoCompactAt: null });
         }
@@ -191,6 +203,10 @@ export class CodexAdapter implements Adapter {
         for (const [id] of this.approvals) this.o.sink({ kind: "approval.resolved", id, allowed: false });
         this.approvals.clear();
         this.turnId = null;
+        // Codex reports tokens, never a cost: the cost stays null (not reported) rather than being worked out here.
+        const di = Math.max(0, this.totals.input - this.turnStart.input), dout = Math.max(0, this.totals.output - this.turnStart.output), dc = Math.max(0, this.totals.cached - this.turnStart.cached);
+        if (di || dout) this.o.sink({ kind: "usage", model: this.model, inputTokens: Math.max(0, di - dc), outputTokens: dout, cacheReadTokens: dc, cacheWriteTokens: 0, costUsd: null, models: [] });
+        this.turnStart = { ...this.totals };
         this.turn?.finish({ kind: "done", reason, message: reason === "error" ? cap(t.error?.message, 1000) || this.lastError || "Codex could not finish." : null });
         break;
       }
@@ -243,7 +259,9 @@ export class CodexAdapter implements Adapter {
       const version = parseCodexVersion(cap(init.userAgent, 300));
       if (!atLeast(version, MIN_CODEX_VERSION)) throw new Error(`Codex ${version ?? "of an unknown version"} is too old for chat: update it to ${MIN_CODEX_VERSION} or newer.`);
       const policy = CODEX_POLICY[this.mode]!;
-      const params = { cwd: this.o.cwd, ...policy };
+      const config = codexMcpConfig(this.o.mcp ?? null, this.o.connectors ?? []);
+      // `config` and `developerInstructions` are set when a thread opens; a resumed thread is given the same ones so tools survive a restart.
+      const params = { cwd: this.o.cwd, ...policy, ...(config ? { config, ...(this.o.instructions ? { developerInstructions: this.o.instructions } : {}) } : {}) };
       let res: Json | null = null;
       if (this.thread) { try { res = await this.request("thread/resume", { threadId: this.thread, ...params }); } catch { res = null; } }
       if (!res) res = await this.request("thread/start", { ...params, ...(this.model ? { model: this.model } : {}) });

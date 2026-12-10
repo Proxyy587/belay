@@ -16,15 +16,52 @@ enum BuddyStyle: String, CaseIterable, Sendable {
 /// What the buddy is doing. Eyes blink by scaling Y and look by moving the eye group; the body only ever translates.
 enum BuddyMood: String, CaseIterable, Sendable {
     case idle, blink, lookLeft, lookRight, hover, sleep, happy
+    /// The twelve faces dusk bot shows for what a bot is doing or feeling, done here as eye changes on our own art.
+    case thinking, searching, working, listening, excited, love, surprised, confused, annoyed, sad
 
     var eyesClosed: Bool { self == .blink || self == .sleep }
     var look: CGFloat {
         switch self {
-        case .lookLeft: -1
-        case .lookRight: 1
+        case .lookLeft, .thinking: -1
+        case .lookRight, .searching: 1
         default: 0
         }
     }
+
+    /// How the eyes are reshaped for this face: width and height scale, a tilt in degrees, and a nudge down as a fraction of eye height.
+    struct EyeShape: Equatable, Sendable { var sx: CGFloat = 1, sy: CGFloat = 1, tilt: Double = 0, down: CGFloat = 0 }
+    var eyeShape: EyeShape {
+        switch self {
+        case .thinking: EyeShape(sx: 0.85, sy: 0.85, down: -0.25)
+        case .searching: EyeShape(sx: 0.8, sy: 1.25)
+        case .working: EyeShape(sx: 1.1, sy: 0.5, down: 0.3)
+        case .listening: EyeShape(sx: 1.1, sy: 1.15)
+        case .excited: EyeShape(sx: 1.0, sy: 1.45)
+        case .surprised: EyeShape(sx: 1.35, sy: 1.6)
+        case .confused: EyeShape(sx: 0.9, sy: 0.9, tilt: -12)
+        case .annoyed: EyeShape(sx: 1.15, sy: 0.4, tilt: 10, down: 0.1)
+        case .sad: EyeShape(sx: 0.95, sy: 0.7, tilt: -8, down: 0.35)
+        default: EyeShape()
+        }
+    }
+    /// Brows for the cross and the sad faces: a tilt in degrees (positive leans the inner end down) and how far above the eyes.
+    var brow: (tilt: Double, lift: CGFloat)? {
+        switch self {
+        case .annoyed: (18, 0.9)
+        case .sad: (-16, 1.0)
+        case .confused: (-8, 1.1)
+        default: nil
+        }
+    }
+    /// Faces that keep a gentle motion going. Everything else is still, as the notch rules ask (nothing animates at rest).
+    var animated: Bool {
+        switch self {
+        case .thinking, .searching, .working, .listening, .excited, .love, .surprised, .confused, .annoyed, .sad: true
+        default: false
+        }
+    }
+    /// A face drawn with hearts for eyes.
+    var heartEyes: Bool { self == .love }
 }
 
 // MARK: - Art data
@@ -208,6 +245,52 @@ final class BuddyAnimator {
             try? await Task.sleep(for: .milliseconds(900))
             guard !Task.isCancelled, let self else { return }
             self.mood = self.resting
+        }
+    }
+}
+
+/// The small, slow motion each face keeps going, as a pure function of time so it can be tested: eye scale, a sideways and a vertical
+/// drift in eye widths, and a blink factor (1 open, near 0 shut). Every number is small on purpose; this is a face, not a cartoon.
+enum MoodMotion {
+    struct Pose: Equatable { var sx: CGFloat = 1, sy: CGFloat = 1, dx: CGFloat = 0, dy: CGFloat = 0, blink: CGFloat = 1 }
+
+    static func at(_ t: Double, mood: BuddyMood) -> Pose {
+        var p = Pose()
+        // A blink every ~4.6 s that takes 140 ms, for faces that are awake and looking.
+        let cycle = t.truncatingRemainder(dividingBy: 4.6)
+        if cycle < 0.14, mood != .sleep, mood != .happy, mood != .love { p.blink = CGFloat(0.12 + 0.88 * abs(cycle - 0.07) / 0.07) }
+        switch mood {
+        case .thinking: p.dx = CGFloat(sin(t * 0.9)) * 0.55; p.dy = -0.1
+        case .searching: p.dx = CGFloat(sin(t * 2.2)) * 0.95
+        case .working: p.dy = CGFloat(sin(t * 6)) * 0.06; p.sx = 1 + CGFloat(sin(t * 3)) * 0.04
+        case .listening: p.sx = 1 + CGFloat(sin(t * 2.4)) * 0.05; p.sy = 1 + CGFloat(sin(t * 2.4)) * 0.05
+        case .excited: p.dy = -abs(CGFloat(sin(t * 5))) * 0.22
+        case .love: let b = CGFloat(1 + 0.12 * max(0, sin(t * 4.2))); p.sx = b
+        case .surprised: p.sx = 1 + CGFloat(sin(t * 8)) * 0.02
+        case .confused: p.dx = CGFloat(sin(t * 1.3)) * 0.25
+        case .annoyed: p.dy = CGFloat(sin(t * 0.8)) * 0.03
+        case .sad: p.dy = 0.05 + CGFloat(sin(t * 0.7)) * 0.05
+        default: break
+        }
+        return p
+    }
+}
+
+extension BuddyRunState {
+    /// The face that goes with this state. A working buddy looks searching when its step reads or looks things up, thinking when it has not
+    /// said what it does yet, and plain working otherwise.
+    func mood(detail: String? = nil) -> BuddyMood {
+        switch self {
+        case .idle: return .idle
+        case .paused: return .sleep
+        case .done: return .happy
+        case .waiting: return .listening
+        case .error: return .sad
+        case .working:
+            let d = (detail ?? "").lowercased()
+            if d.isEmpty { return .thinking }
+            if ["search", "read", "look", "find", "fetch", "browse", "open"].contains(where: { d.contains($0) }) { return .searching }
+            return .working
         }
     }
 }

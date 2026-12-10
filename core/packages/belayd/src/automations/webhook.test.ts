@@ -126,3 +126,9 @@ test("a very long payload is cut inside the block", () => {
   expect(t.length).toBeLessThan(13_500);
   expect(t).toContain("more characters not shown");
 });
+
+test("a GitHub review request is its own event, and a filter can pick the reviewer's repo", () => {
+  const r = SOURCES.github.normalize({ headers: { "x-github-event": "pull_request" }, declared: null, body: { action: "review_requested", pull_request: { number: 12, title: "Add search" }, requested_reviewer: { login: "me" } }, raw: "" });
+  expect(r).toEqual({ ok: true, value: { event: "pull_request.review_requested", summary: "pull_request.review_requested: PR #12 Add search" } });
+  expect(SOURCES.github.events).toContain("pull_request.review_requested");
+});

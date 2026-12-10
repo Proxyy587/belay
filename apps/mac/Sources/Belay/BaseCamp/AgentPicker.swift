@@ -14,9 +14,10 @@ struct AgentPick: Equatable, Codable {
     /// Which login of the agent answers (an `accounts` id). nil: the agent's default account.
     var account: String? = nil
 
-    /// Agents Belay can hold a conversation with: Claude Code (its own stream protocol), Codex (its app-server RPC), OpenCode (ACP), and any ACP agent you added.
-    static let chatEngines = ["claude", "codex", "opencode"]
-    var canChat: Bool { Self.chatEngines.contains(engine) || engine.hasPrefix("x-") }
+    /// Agents Belay can hold a conversation with: Claude Code (its own stream protocol), Codex (its app-server RPC), the agents that speak ACP
+    /// (OpenCode, Gemini CLI, Cursor, Copilot, Grok Build, Antigravity), and any ACP agent you added. Amp has no ACP mode, so it is not here.
+    static let chatEngines = ["claude", "codex", "opencode", "gemini", "cursor", "copilot", "grok", "antigravity"]
+    var canChat: Bool { Self.chatEngines.contains(engine) || engine.hasPrefix("x-") || engine.hasPrefix("p-") }
 }
 
 /// One agent you can chat with, with what it offers.
@@ -53,7 +54,15 @@ final class AgentPrefs: ObservableObject {
                         models: a.models.map { ModelOptionDTO(id: $0.id, name: $0.name, provider: nil, efforts: []) },
                         modes: a.modes.map { ModeOptionDTO(id: $0.id, name: $0.name, detail: "", flag: nil, verified: false) }, custom: true)
         }
-        return builtin + mine
+        // Models reached by address: Belay runs the conversation itself, with its own file tools and Belay's tools.
+        let byAddress: [AgentChoice] = core.providers.filter { !$0.models.isEmpty }.map { p in
+            AgentChoice(id: p.id, name: p.name, plan: nil,
+                        models: p.models.map { ModelOptionDTO(id: $0, name: $0, provider: nil, efforts: []) },
+                        modes: [ModeOptionDTO(id: "ask", name: "Ask first", detail: "Asks before writing a file.", flag: nil, verified: true),
+                                ModeOptionDTO(id: "auto-edit", name: "Auto-accept edits", detail: "Writes files in the workspace without asking. Tools that reach outside still ask.", flag: nil, verified: true),
+                                ModeOptionDTO(id: "read", name: "Read only", detail: "Reads and answers; writes nothing.", flag: nil, verified: true)], custom: true)
+        }
+        return builtin + mine + byAddress
     }
 
     /// The agent new chats use (Settings → Agents). Threads already started keep theirs.
@@ -93,6 +102,23 @@ final class AgentPrefs: ObservableObject {
         store.set(pick.mode, forKey: "agent.mode.\(pick.engine)")
         store.set(pick.effort, forKey: "agent.effort.\(pick.engine)")
         if let m = pick.model { remember(m, engine: pick.engine) }
+        revision += 1
+    }
+
+    /// Only this chat takes the pick: the saved defaults for new chats stay as they are.
+    func setForChatOnly(_ pick: AgentPick, thread: String) {
+        threads[thread] = pick; trim(); persistThreads()
+        if let m = pick.model { remember(m, engine: pick.engine) }
+        revision += 1
+    }
+
+    /// This chat, every other buddy chat already on the same agent (their model and effort), and new chats.
+    func setForAllBuddies(_ pick: AgentPick, thread: String?, buddyKeys: [String]) {
+        set(pick, thread: thread)
+        for k in buddyKeys where k != thread {
+            if var t = threads[k], t.engine == pick.engine { t.model = pick.model; t.effort = pick.effort; threads[k] = t }
+        }
+        persistThreads()
         revision += 1
     }
 

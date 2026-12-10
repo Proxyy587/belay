@@ -7,7 +7,7 @@ import Foundation
 struct PendingActionEntry: Decodable, Identifiable, Equatable {
     let id: String
     let workspaceId: String
-    /// push, pr.create, pr.compare, pr.merge, pr.close
+    /// push, pr.create, pr.compare, pr.merge, pr.close, port.kill, checkpoint.restore
     let kind: String
     /// "you" (a button) or "agent" (its git tool asked): either way only your answer runs it.
     let origin: String
@@ -21,6 +21,8 @@ struct PendingActionEntry: Decodable, Identifiable, Equatable {
         case "pr.create": "Create pull request"
         case "pr.compare": "Open the page"
         case "pr.merge": "Merge"
+        case "port.kill": "Stop it"
+        case "checkpoint.restore": "Rewind files"
         default: "Close pull request"
         }
     }
@@ -31,6 +33,8 @@ struct PrCheckEntry: Decodable, Equatable, Identifiable {
     let name: String
     /// pass, fail, pending, skipped
     let state: String
+    /// The check's details page when gh gave one.
+    var link: String? = nil
 }
 
 struct PrEntry: Decodable, Equatable {
@@ -47,6 +51,17 @@ struct PrEntry: Decodable, Equatable {
     let checks: [PrCheckEntry]
     /// pass, fail, pending, none
     let checksState: String
+    /// The base branch has commits this branch lacks.
+    var behind: Bool = false
+    var baseBranch: String = ""
+}
+
+/// A failing check's log tail as belayd prepared it (already scrubbed and bounded). Shown to you before it is sent.
+struct CiLogEntry: Equatable {
+    let prNumber: Int
+    let check: String
+    let text: String
+    let truncated: Bool
 }
 
 struct GhStateEntry: Decodable, Equatable { let installed: Bool; let authed: Bool }
@@ -62,6 +77,10 @@ struct ReviewCommentEntry: Decodable, Identifiable, Equatable {
     let id: String
     let path: String
     let line: Int
+    /// Last line of a range comment.
+    var endLine: Int? = nil
+    /// The agent turn whose diff it was written on.
+    var turnId: String? = nil
     /// "new" (the added or unchanged side) or "old" (a deleted line)
     let side: String
     let text: String
@@ -94,6 +113,10 @@ enum GitFlowLogic {
         case "changes-requested": parts.append("changes requested")
         case "review-required": parts.append("needs review")
         default: break
+        }
+        if pr.state == "open" {
+            if pr.mergeable == "no" { parts.append("conflicts") }
+            if pr.behind { parts.append("behind \(pr.baseBranch.isEmpty ? "base" : pr.baseBranch)") }
         }
         return parts.joined(separator: " · ")
     }

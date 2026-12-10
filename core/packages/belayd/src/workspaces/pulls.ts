@@ -3,6 +3,7 @@
 import type { PrListItem, PrListProblem } from "@belay/protocol";
 import type { Run } from "./git";
 import { githubRepo, mergeableOf, parseChecks, reviewOf, type GitFlow } from "./gitflow";
+import { parsePrRef } from "./parse";
 import type { Result, Workspaces } from "./service";
 
 const ok = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -88,6 +89,26 @@ export class Pulls {
     if (items.length === 0 && offline) return done([], "offline");
     if (items.length === 0 && failed) return done([], "failed", failed);
     return done(items, "none", offline ? "Some projects could not be reached." : failed);
+  }
+
+  /** A pull request given as "42", "#42" or a GitHub address. An address finds its own project; a number needs one. Reads only. */
+  async openRef(ref: string, projectId?: string): Promise<Result<{ workspaceId: string; created: boolean }>> {
+    const parsed = parsePrRef(ref);
+    if (!parsed) return no("give a pull request number or a github.com pull request address");
+    let id = projectId;
+    if (parsed.repo) {
+      const want = parsed.repo.toLowerCase();
+      const hits: string[] = [];
+      for (const p of this.o.ws.list().projects) {
+        if (projectId && p.id !== projectId) continue;
+        const r = await this.repoOf(p.path);
+        if (r && r.repo.toLowerCase() === want) hits.push(p.id);
+      }
+      if (hits.length === 0) return no(`${parsed.repo} is not one of your projects: add its folder first`);
+      id = hits[0];
+    }
+    if (!id) return no("say which project that pull request number belongs to");
+    return this.open(id, parsed.number);
   }
 
   /** The workspace that already holds this PR, or a new one made from it. Only reads from GitHub. */

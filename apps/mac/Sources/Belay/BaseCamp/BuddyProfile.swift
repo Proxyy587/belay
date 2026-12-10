@@ -4,7 +4,8 @@ import SwiftUI
 
 // MARK: - Profile
 
-private enum ProfileTab: Hashable { case details, notes, tasks, routines }
+private enum ProfileTab: Hashable { case details, computer, advanced }
+private enum AdvancedPage: Hashable { case memory }
 
 /// The buddy's profile, as dusk bot lays it out: a big face, a name, three tabs, and cards.
 struct BCProfile: View {
@@ -14,6 +15,10 @@ struct BCProfile: View {
     @State private var tab = ProfileTab.details
     @State private var scheduling = false
     @State private var confirmRemove = false
+    @State private var page: AdvancedPage?
+    @ObservedObject private var core = CoreLink.shared
+    @ObservedObject private var prefs = AgentPrefs.shared
+    @ObservedObject private var voices = BuddyVoices.shared
 
     private var tasks: [TaskEntry] { store.tasks.filter { $0.buddy == buddy.id }.sorted { $0.state.urgency < $1.state.urgency } }
     private var routines: [RoutineEntry] { store.routines.filter { $0.buddy == buddy.id } }
@@ -21,27 +26,25 @@ struct BCProfile: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: Tok.s4) {
-                BuddyView(id: buddy.sprite, mood: buddy.state == .paused ? .sleep : buddy.state == .done ? .happy : .idle, size: 84,
-                          eyeColor: buddy.state == .working ? Tok.live : nil)
+                BuddyView(id: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail), size: 84)
                     .padding(.top, 28)
                 VStack(spacing: 4) {
                     Text(buddy.name).font(BC.text(17, .semibold)).foregroundStyle(Tok.ink)
                     Text(buddy.job).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
-                BCSegmented(items: [(.details, "Details"), (.notes, "Notes"), (.tasks, tasks.isEmpty ? "Tasks" : "Tasks \(tasks.count)"), (.routines, "Routines")], selection: $tab)
+                BCSegmented(items: [(.details, "Details"), (.computer, "Computer"), (.advanced, "Advanced")], selection: $tab)
                 VStack(alignment: .leading, spacing: Tok.s3) {
                     switch tab {
                     case .details: details
-                    case .notes: NotesTab(buddy: buddy)
-                    case .tasks: tasksTab
-                    case .routines: routinesTab
+                    case .computer: computer
+                    case .advanced: advanced
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, Tok.s4).padding(.bottom, Tok.s5)
         }
-        .overlay(alignment: .topTrailing) { BCIconButton(symbol: "xmark", label: "Hide the side panel", size: 26, action: close).padding(10) }
+        .overlay(alignment: .topTrailing) { BCIconButton(symbol: "xmark", label: "Hide the side panel", size: 36, round: true, action: close).padding(10) }
         .frame(maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Profile of \(buddy.name)")
@@ -51,7 +54,6 @@ struct BCProfile: View {
         VStack(alignment: .leading, spacing: Tok.s3) { content() }
             .padding(Tok.s4).frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
-            .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
     }
 
     private func row(_ key: String, _ value: String) -> some View {
@@ -63,11 +65,129 @@ struct BCProfile: View {
     }
 
     @ViewBuilder private var details: some View {
-        card {
-            row("Status", BuddyLogic.statusText(buddy.state, detail: buddy.detail).replacingOccurrences(of: " · ", with: ", "))
-            row("Made by", buddy.madeBy)
-            row("Can", Self.reach(buddy.tiers))
+        if !tasks.isEmpty { tasksTab }
+        routinesTab
+        modelCard
+    }
+
+    // MARK: model and usage
+
+    /// The agent this buddy's chat runs on, its model, and how much of the plan's windows are used (asked of the agent's own CLI).
+    @ViewBuilder private var modelCard: some View {
+        if let pick = prefs.resolved(thread: buddy.id), prefs.choice(pick.engine) != nil {
+            card {
+                HStack {
+                    Text("Model").font(BC.text(14)).foregroundStyle(Tok.ink)
+                    Spacer(minLength: Tok.s3)
+                    ModelPill(thread: buddy.id, pick: pick)
+                }
+                if let u = core.insights[pick.engine]?.usage, u.state == "ok" {
+                    ForEach(u.windows) { w in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(w.label).font(BC.text(14)).foregroundStyle(Tok.ink)
+                                    if let r = AgentsLogic.resets(w.resetsAt) { Text(r).font(BC.text(12)).foregroundStyle(Tok.ink2) }
+                                }
+                                Spacer(minLength: Tok.s3)
+                                Text(AgentsLogic.percent(w.percent) + " used").font(BC.text(13)).foregroundStyle(Tok.ink2)
+                            }
+                            BCMeter(percent: w.percent, width: nil)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                } else if core.insightLoading.contains(pick.engine) {
+                    Text("Asking the agent for its usage…").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                } else if let u = core.insights[pick.engine]?.usage, let note = u.note {
+                    Text(note).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .onAppear { if core.insights[pick.engine] == nil { core.loadInsight(pick.engine) } }
         }
+    }
+
+    // MARK: computer
+
+    @ViewBuilder private var computer: some View {
+        HStack(spacing: 8) {
+            BuddyView(id: buddy.sprite, mood: .idle, size: 20)
+            Text("\(buddy.name)'s screen").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+            Spacer(minLength: 0)
+        }
+        BrowserPane(workspace: buddy.id)
+            .frame(height: 420)
+            .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
+            .clipShape(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous))
+        Text("When \(buddy.name) opens a page for you it shows here. You can go back, forward or reload; Belay never types a sign-in for you.")
+            .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: advanced
+
+    private func navRow(_ title: String, _ value: String, action: (() -> Void)?) -> some View {
+        Button { action?() } label: {
+            HStack {
+                Text(title).font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                Text(value).font(BC.text(14)).foregroundStyle(Tok.ink2).lineLimit(3).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                if action != nil { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tok.ink3) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(action == nil)
+    }
+
+    @ViewBuilder private var advanced: some View {
+        if page == .memory {
+            Button { withAnimation(Tok.hover) { page = nil } } label: {
+                HStack(spacing: 6) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold)); Text("Advanced").font(BC.text(13, .medium)) }
+                    .foregroundStyle(Tok.ink2).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            NotesTab(buddy: buddy)
+        } else {
+            Text("This Crew buddy").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+            card {
+                navRow("Role", buddy.job, action: nil)
+                navRow("What it remembers", "Notes", action: { withAnimation(Tok.hover) { page = .memory } })
+                navRow("Can", Self.reach(buddy.tiers), action: nil)
+                navRow("Made by", buddy.madeBy, action: nil)
+                navRow("Status", BuddyLogic.statusText(buddy.state, detail: buddy.detail).replacingOccurrences(of: " · ", with: ", "), action: nil)
+            }
+            voiceCard
+            removeBlock
+        }
+    }
+
+    // MARK: voice
+
+    /// How this buddy sounds when it reads aloud or talks in a call. Each buddy is given its own voice; change it here.
+    @ViewBuilder private var voiceCard: some View {
+        let mine = voices.voice(buddy.id)
+        let options: [(value: String, title: String)] = voices.choices().map { c in
+            let q = BuddyVoiceLogic.qualityLabel(c.quality)
+            return (c.id, q.isEmpty ? c.name : "\(c.name), \(q)")
+        }
+        Text("Voice").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card {
+            HStack {
+                Text("Sounds like").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                BCDropdown(options: options, selection: Binding(get: { mine?.voice ?? "" }, set: { id in voices.set(buddy.id) { $0.voice = id } }), width: 200, placeholder: "System default")
+            }
+            HStack {
+                Text("Speed").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                BCSlider(value: Binding(get: { mine?.rate ?? AppSettings.shared.speechRate }, set: { r in voices.set(buddy.id) { $0.rate = r } }),
+                         range: BuddyVoice.rateRange, step: 0.01, label: "Speech speed", format: { String(format: "%.0f%%", $0 / 0.5 * 100) })
+            }
+            Button { Speaker.shared.toggle("hear-\(buddy.id)", text: "Hi, I'm \(buddy.name). This is how I sound.", buddy: buddy.id) } label: {
+                Text("Hear it").font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
+                    .frame(maxWidth: .infinity).frame(height: 36).background(Capsule().fill(BC.hover))
+            }.buttonStyle(.plain).accessibilityLabel("Hear \(buddy.name)'s voice")
+        }
+    }
+
+    @ViewBuilder private var removeBlock: some View {
         if buddy.id != "beepo" {
             if confirmRemove {
                 Button { withAnimation(Tok.open) { store.remove(buddy.id) } } label: {
@@ -76,11 +196,11 @@ struct BCProfile: View {
                 }.buttonStyle(.plain)
             } else {
                 Button { withAnimation(Tok.hover) { confirmRemove = true } } label: {
-                    Text("Remove buddy").font(BC.text(14, .medium)).foregroundStyle(Tok.danger)
+                    Text("Remove Crew buddy").font(BC.text(14, .medium)).foregroundStyle(Tok.danger)
                         .frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(BC.hover))
                 }.buttonStyle(.plain).accessibilityLabel("Remove \(buddy.name)")
             }
-            Text("Removing a buddy also removes the tasks it is running and any buddy it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+            Text("Removing a Crew buddy also removes the tasks it is running and any Crew buddy it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
         }
     }
 
@@ -96,7 +216,7 @@ struct BCProfile: View {
                 if let note = t.note, t.state.needsYou || t.state == .blocked || t.state == .stopped || t.state == .failed {
                     Text(note).font(BC.text(13)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
                 }
-                TaskActions(store: store, task: t)
+                TaskActions(store: store, task: t, labeled: true)
             }
         }
     }

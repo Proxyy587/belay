@@ -4,6 +4,9 @@
 import { mkdirSync } from "node:fs";
 import type { EngineInsight, EngineStatus, ModeOption, ModelOption, Reported, UsageWindow } from "@belay/protocol";
 import { subscriptionEnv, searchDirs, type Deps } from "./detect";
+import { ENGINES, acpArgs } from "./catalog";
+import { AcpAdapter } from "../agents/acp";
+import { realSpawn } from "../agents/process";
 
 /** Sends control requests to a CLI that speaks the stream-json control protocol and returns each answer by request id. */
 export type ControlRunner = (
@@ -16,6 +19,10 @@ export interface InsightDeps extends Deps {
   control: ControlRunner;
   /** Lists Codex's models (default: really starts `codex app-server`). */
   codexModels?: CodexModels;
+  /** Reads Codex's rate limits (default: really starts `codex app-server`). */
+  codexUsage?: CodexUsage;
+  /** Asks an ACP agent for its models and modes (default: really starts it). */
+  acpProbe?: AcpProbe;
   /** A folder with nothing in it, so the probe never loads a project's own settings or CLAUDE.md. */
   probeDir: string;
   now(): Date;
@@ -54,12 +61,26 @@ const OPENCODE_MODES: ModeOption[] = [
   { id: "plan", name: "Plan", detail: "Plans without changing files.", flag: null, verified: true },
 ];
 
+/** UNVERIFIED: from the Antigravity CLI docs (`--mode default|auto`). `auto` approves everything, so it is not offered. */
 const ANTIGRAVITY_MODES: ModeOption[] = [
-  { id: "ask", name: "Ask first", detail: "Asks before commands and edits.", flag: null, verified: false },
+  { id: "default", name: "Ask first", detail: "Asks before commands and edits.", flag: "--mode default", verified: false },
+];
+
+/** UNVERIFIED: Gemini CLI's documented approval modes, from its docs. `yolo` approves everything and is not offered. */
+const GEMINI_MODES: ModeOption[] = [
+  { id: "default", name: "Ask first", detail: "Asks before commands and edits.", flag: "--approval-mode default", verified: false },
+  { id: "auto_edit", name: "Auto-accept edits", detail: "Edits files without asking; other actions still ask.", flag: "--approval-mode auto_edit", verified: false },
+  { id: "plan", name: "Plan", detail: "Reads and plans, changes nothing.", flag: "--approval-mode plan", verified: false },
+];
+
+/** UNVERIFIED: the agent's own default, which asks. Once the agent answers over ACP, the modes it really lists replace these. */
+const ASK_ONLY: ModeOption[] = [
+  { id: "default", name: "Ask first", detail: "The agent's own default: it asks before commands and edits.", flag: null, verified: false },
 ];
 
 export const MODES: Record<EngineStatus["id"], ModeOption[]> = {
   claude: CLAUDE_MODES, codex: CODEX_MODES, cursor: CURSOR_MODES, opencode: OPENCODE_MODES, antigravity: ANTIGRAVITY_MODES,
+  gemini: GEMINI_MODES, copilot: ASK_ONLY, grok: ASK_ONLY, amp: ASK_ONLY,
 };
 
 // ---- Claude ----
@@ -254,13 +275,110 @@ export const realCodexModels: CodexModels = async (cmd, { cwd, env, timeoutMs })
   } catch { return null; }
 };
 
-async function codexInsight(s: EngineStatus, deps: InsightDeps): Promise<Pick<EngineInsight, "models">> {
+/** Starts `codex app-server`, makes one request that needs no thread and no model call, and stops it: the result, or null. */
+export type CodexUsage = (cmd: string[], opts: { cwd: string; env: Record<string, string | undefined>; timeoutMs: number }) => Promise<unknown | null>;
+
+export const realCodexUsage: CodexUsage = async (cmd, { cwd, env, timeoutMs }) => {
+  try {
+    const proc = Bun.spawn(cmd, { cwd, env: env as Record<string, string>, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+    const send = (o: object) => { proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n"); proc.stdin.flush(); };
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "belay", title: null, version: "0.1.0" }, capabilities: { experimentalApi: true, requestAttestation: false } } });
+    const timer = setTimeout(() => proc.kill(), timeoutMs);
+    const dec = new TextDecoder();
+    let buf = "";
+    let result: unknown | null = null;
+    outer: for await (const chunk of proc.stdout) {
+      buf += dec.decode(chunk);
+      if (buf.length > 4_000_000) break;
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        let d: any;
+        try { d = JSON.parse(line); } catch { continue; }
+        if (d.id === 1) {
+          if (d.error) break outer;
+          send({ method: "initialized" });
+          send({ id: 2, method: "account/rateLimits/read" });
+        } else if (d.id === 2) {
+          if (!d.error) result = d.result ?? null;
+          break outer;
+        }
+      }
+    }
+    clearTimeout(timer);
+    try { proc.stdin.end(); } catch { /* closed */ }
+    proc.kill();
+    return result;
+  } catch { return null; }
+};
+
+async function codexInsight(s: EngineStatus, deps: InsightDeps): Promise<Pick<EngineInsight, "models" | "usage">> {
   mkdirSync(deps.probeDir, { recursive: true });
   const dir = s.path!.slice(0, s.path!.lastIndexOf("/"));
   const env = { ...subscriptionEnv(deps.env), PATH: [dir, ...searchDirs(deps.env, deps.home)].join(":") };
-  const pages = await (deps.codexModels ?? realCodexModels)([s.path!, "app-server"], { cwd: deps.probeDir, env, timeoutMs: 15_000 });
+  const opts = { cwd: deps.probeDir, env, timeoutMs: 15_000 };
+  const [pages, rate] = await Promise.all([
+    (deps.codexModels ?? realCodexModels)([s.path!, "app-server"], opts),
+    (deps.codexUsage ?? realCodexUsage)([s.path!, "app-server"], opts),
+  ]);
   const items = (pages ?? []).flatMap((p) => parseCodexModels(p));
-  return { models: items.length ? { state: "ok", items, note: null } : { state: "failed", items: [], note: "Codex listed no models. Try Refresh." } };
+  return {
+    models: items.length ? { state: "ok", items, note: null } : { state: "failed", items: [], note: "Codex listed no models. Try Refresh." },
+    usage: rate ? parseCodexUsage(rate) : { state: "failed", windows: [], note: "Codex did not report its limits. Try Refresh." },
+  };
+}
+
+// ---- Agents that speak ACP (Cursor, Antigravity, Gemini CLI, Copilot, Grok Build): models and modes come from the agent itself ----
+
+/** Starts the agent over ACP, opens a session so it lists what it has, and stops it. Injected so tests need no agent. */
+export type AcpProbe = (command: string[], opts: { cwd: string; env: Record<string, string | undefined> }) => Promise<{ models: { id: string; name: string }[]; modes: { id: string; name: string }[] } | null>;
+
+export const realAcpProbe: AcpProbe = async (command, { cwd, env }) => {
+  try {
+    const a = new AcpAdapter({ engine: "x-probe", command, cwd, env, spawn: realSpawn, sink: () => {} });
+    return await a.probe();
+  } catch { return null; }
+};
+
+async function acpInsight(s: EngineStatus, deps: InsightDeps, fallback: ModeOption[]): Promise<Pick<EngineInsight, "models" | "modes" | "usage">> {
+  mkdirSync(deps.probeDir, { recursive: true });
+  const dir = s.path!.slice(0, s.path!.lastIndexOf("/"));
+  const env = { ...subscriptionEnv(deps.env), PATH: [dir, ...searchDirs(deps.env, deps.home)].join(":") };
+  const got = await (deps.acpProbe ?? realAcpProbe)([s.path!, ...acpArgs(s.id)!], { cwd: deps.probeDir, env });
+  // ACP has no usage request, so no plan limit is shown for these agents (nothing is read from their files).
+  const usage = { state: "not-reported" as Reported, windows: [], note: `${s.name} doesn't say how much of its plan is used over ACP.` };
+  if (!got) {
+    const why = `${s.name} did not answer over ACP. Check that it is signed in and up to date, then Refresh.`;
+    return { usage, models: { state: "failed", items: [], note: why }, modes: fallback };
+  }
+  const items: ModelOption[] = got.models.map((m) => ({ id: m.id, name: m.name, provider: null, efforts: [] }));
+  // Modes the agent itself listed are real for this install; they replace the documented ones.
+  const modes: ModeOption[] = got.modes.length ? got.modes.map((m) => ({ id: m.id, name: m.name, detail: "Listed by the agent.", flag: null, verified: true })) : fallback;
+  return {
+    usage,
+    models: items.length ? { state: "ok", items, note: null } : { state: "not-reported", items: [], note: `${s.name} didn't list its models over ACP.` },
+    modes,
+  };
+}
+
+// ---- Codex usage: `account/rateLimits/read` over the app-server (shape from the app-server's generated schema; UNVERIFIED live) ----
+
+const codexWindowLabel = (mins: number | null): string => (mins === 300 ? "5-hour" : mins === 10080 ? "Weekly" : mins && mins % 1440 === 0 ? `${mins / 1440}-day` : mins && mins % 60 === 0 ? `${mins / 60}-hour` : mins ? `${mins}-minute` : "Limit");
+
+export function parseCodexUsage(resp: unknown): EngineInsight["usage"] {
+  const r = rec(rec(resp).rateLimits);
+  const windows: UsageWindow[] = [];
+  for (const id of ["primary", "secondary"]) {
+    const w = r[id];
+    if (!w) continue;
+    const o = rec(w);
+    const mins = typeof o.windowDurationMins === "number" ? o.windowDurationMins : null;
+    // `resetsAt` is a Unix time; seconds are assumed and milliseconds are told apart by size (UNVERIFIED which Codex sends).
+    const at = typeof o.resetsAt === "number" && o.resetsAt > 0 ? new Date(o.resetsAt > 1e12 ? o.resetsAt : o.resetsAt * 1000) : null;
+    windows.push({ id, label: codexWindowLabel(mins), percent: num(o.usedPercent), resetsAt: at && !Number.isNaN(at.getTime()) ? at.toISOString() : null });
+  }
+  return windows.length ? { state: "ok", windows, note: null } : { state: "not-reported", windows: [], note: "Codex reported no limits for this sign-in." };
 }
 
 // ---- One answer per agent ----
@@ -283,6 +401,11 @@ export async function insightFor(s: EngineStatus, deps: InsightDeps): Promise<En
   if (s.id === "claude") return { ...base, ...(await claudeInsight(s, deps)) };
   if (s.id === "codex" && s.auth !== "signed-out") return { ...base, ...(await codexInsight(s, deps)) };
   if (s.id === "opencode") return { ...base, ...(await openCodeInsight(s, deps)) };
+  if (acpArgs(s.id) && s.auth !== "signed-out") return { ...base, ...(await acpInsight(s, deps, base.modes)) };
+  if (!acpArgs(s.id)) {
+    const why = ENGINES.find((e) => e.id === s.id)?.noChat;
+    if (why) return { ...base, models: { ...none(why), items: [] } };
+  }
   return base;
 }
 

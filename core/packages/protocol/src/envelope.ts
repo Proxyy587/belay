@@ -7,13 +7,27 @@ import { AgentReply, AgentRequest } from "./agents";
 import { AutomationReply, AutomationRequest } from "./automations";
 import { RoomReply, RoomRequest } from "./rooms";
 import { NotesReply, NotesRequest } from "./notes";
+import { SuggestionReply, SuggestionRequest } from "./suggestions";
 import { ConnectorReply, ConnectorRequest } from "./connectors";
 import { IssueReply, IssueRequest } from "./issues";
+import { ToolkitReply, ToolkitRequest } from "./toolkit";
+import { RunsReply, RunsRequest } from "./runs";
+import { RouterReply, RouterRequest } from "./router";
+import { DataReply, DataRequest } from "./data";
+import { SkillsReply, SkillsRequest } from "./skills";
+import { ProvidersReply, ProvidersRequest } from "./providers";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
-import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest } from "./gitflow";
+import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest, TurnDiffEvent, TurnDiffRequest } from "./gitflow";
+import { CheckpointEvent, CheckpointRequest } from "./checkpoints";
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
+import { NotifyReply, NotifyRequest } from "./notify";
+import { MigrateEvent, MigrateRequest } from "./migrate";
+import { FilesReply, FilesRequest } from "./files";
+import { RemoteReply, RemoteRequest } from "./remote";
+import { PluginReply, PluginRequest } from "./plugins";
+import { UsageReply, UsageRequest } from "./usage";
 import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
@@ -33,15 +47,30 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...AutomationRequest.options,
   ...RoomRequest.options,
   ...NotesRequest.options,
+  ...SuggestionRequest.options,
   ...ConnectorRequest.options,
   ...IssueRequest.options,
+  ...ToolkitRequest.options,
+  ...RunsRequest.options,
+  ...RouterRequest.options,
+  ...DataRequest.options,
+  ...SkillsRequest.options,
+  ...ProvidersRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
+  ...MigrateRequest.options,
   ...CliRequest.options,
   ...RaceRequest.options,
   ...GitFlowRequest.options,
+  ...TurnDiffRequest.options,
+  ...CheckpointRequest.options,
   ...PullsRequest.options,
   ...SessionRequest.options,
+  ...NotifyRequest.options,
+  ...FilesRequest.options,
+  ...RemoteRequest.options,
+  ...PluginRequest.options,
+  ...UsageRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -62,13 +91,28 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...AutomationReply.options,
   ...RoomReply.options,
   ...NotesReply.options,
+  ...SuggestionReply.options,
   ...ConnectorReply.options,
   ...IssueReply.options,
+  ...ToolkitReply.options,
+  ...RunsReply.options,
+  ...RouterReply.options,
+  ...DataReply.options,
+  ...SkillsReply.options,
+  ...ProvidersReply.options,
   ...WorkspaceEvent.options,
+  ...MigrateEvent.options,
   ...CliReply.options,
   ...RaceEvent.options,
   ...GitFlowEvent.options,
+  ...TurnDiffEvent.options,
+  ...CheckpointEvent.options,
   ...PullsEvent.options,
   ...SessionEvent.options,
+  ...NotifyReply.options,
+  ...FilesReply.options,
+  ...RemoteReply.options,
+  ...PluginReply.options,
+  ...UsageReply.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

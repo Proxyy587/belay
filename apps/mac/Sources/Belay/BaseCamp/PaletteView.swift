@@ -100,7 +100,7 @@ struct PaletteView: View {
                         case .hit(let i, let h):
                             PaletteRow(hit: h, selected: i == model.selection, showGroup: !model.query.isEmpty, act: { model.run(i) })
                                 .id(h.id)
-                                .onTapGesture { model.run(i) }
+                                .onTapGesture { model.run(i) }.accessibilityAddTraits(.isButton)
                                 .onContinuousHover { phase in if case .active = phase, model.selection != i { model.selection = i } }
                         }
                     }

@@ -54,6 +54,19 @@ test("ping answers pong; garbage and unknown requests get an error, not a crash"
   expect((await ask("engines.signin", { id: "bogus" }))[0].type).toBe("error");
 });
 
+test("notify.get answers the policy and notify.set keeps it", async () => {
+  const [g] = await ask("notify.get");
+  expect(g.type).toBe("notify.settings");
+  expect(g.data.settings.silenceWhenFocused).toBe(true);
+  expect(g.data.settings.quiet.enabled).toBe(false);
+  const next = { ...g.data.settings, quiet: { ...g.data.settings.quiet, enabled: true }, mutedBuddies: ["porter"] };
+  await ask("notify.set", { settings: next });
+  const [h] = await ask("notify.get");
+  expect(h.data.settings.quiet.enabled).toBe(true);
+  expect(h.data.settings.mutedBuddies).toEqual(["porter"]);
+  expect((await ask("notify.set", { settings: { quiet: { range: { start: "99:00", end: "x" } } } }))[0].type).toBe("error");
+});
+
 test("engines.list reports each engine with its status and next step", async () => {
   const [m] = await ask("engines.list");
   expect(m.type).toBe("engines.list.result");
@@ -160,4 +173,20 @@ test("agent.send validates its input like every request", async () => {
 test("agent.approve for a question that is not waiting is refused", async () => {
   const r = await ask("agent.approve", { workspaceId: "ws-nope00", approvalId: "ap-1", optionId: "allow" }, (m) => m.type === "agent.refused");
   expect(r.at(-1).data.why).toContain("no longer waiting");
+});
+
+test("plugin.*: the list starts empty and a preview of a missing folder is refused in words (nothing written)", async () => {
+  expect((await ask("plugin.list", {}, (m) => m.type === "plugin.state")).at(-1).data.plugins).toEqual([]);
+  const r = (await ask("plugin.preview", { source: "/definitely/not/here", agents: ["claude"] }, (m) => m.type === "plugin.refused")).at(-1);
+  expect(r.data.why).toContain("does not exist");
+});
+
+test("remote.*: off by default; a pairing code and a revoke come back as remote.state on the local socket", async () => {
+  const st = (await ask("remote.state.get", {}, (m) => m.type === "remote.state")).at(-1).data;
+  expect(st.enabled).toBe(false);
+  expect(st.listening).toBeNull();
+  expect(st.pairing).toBeNull();
+  const p = (await ask("remote.pair.start", {}, (m) => m.type === "remote.state")).at(-1).data;
+  expect(p.pairing.code).toMatch(/^\d{8}$/);
+  expect((await ask("remote.device.revoke", { id: "nope" }, (m) => m.type === "remote.state")).at(-1).data.devices).toEqual([]);
 });

@@ -8,17 +8,27 @@ struct MessageText: View {
     let text: String
 
     private enum Part: Identifiable {
-        case prose(String), code(lang: String, body: String)
+        case prose(String), code(lang: String, body: String), table(ChatTableLogic.Table)
         var id: String {
             switch self {
             case .prose(let s): "p\(s.hashValue)"
             case .code(let l, let b): "c\(l)\(b.hashValue)"
+            case .table(let t): "t\(t.markdown.hashValue)"
             }
         }
     }
 
     /// Splits on ``` fences. An unclosed fence (a message still being written) is shown as code until it closes.
     private var parts: [Part] {
+        fenced.flatMap { part -> [Part] in
+            guard case .prose(let s) = part else { return [part] }
+            return ChatTableLogic.split(s).map { seg in
+                switch seg { case .prose(let p): .prose(p); case .table(let t): .table(t) }
+            }
+        }
+    }
+
+    private var fenced: [Part] {
         var out: [Part] = []
         var prose: [Substring] = [], code: [Substring] = []
         var lang = "", inCode = false
@@ -40,13 +50,15 @@ struct MessageText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(parts) { part in
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                 switch part {
                 case .prose(let s):
                     Text((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s))
                         .font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink).lineSpacing(CGFloat(AppSettings.shared.campChatSize) / 3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 case .code(let lang, let body):
                     CodeBlockView(language: lang, code: body)
+                case .table(let t):
+                    ChatTableView(table: t)
                 }
             }
         }
@@ -113,10 +125,23 @@ struct CodeBlockView: View {
 /// re-lay-out the whole window every frame (measured at 22% CPU), and Belay's rule is no idle loops (docs/design.md §7).
 struct ThinkingRow: View {
     let label: String
+    var face: BuddyID? = nil
+    var mood: BuddyMood = .thinking
+    var stop: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(Tok.live).frame(width: 6, height: 6)
+            if let face { BuddyView(id: face, mood: mood, size: 22) } else { Circle().fill(Tok.live).frame(width: 6, height: 6) }
             Text(label).font(BC.text(13)).foregroundStyle(Tok.ink2)
+            if let stop {
+                Button(action: stop) {
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Tok.ink).frame(width: 8, height: 8)
+                        Text("Stop").font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
+                    }
+                    .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).keyboardShortcut(".", modifiers: .command).accessibilityLabel("Stop")
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)

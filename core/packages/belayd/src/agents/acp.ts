@@ -24,6 +24,14 @@ export interface AcpOptions {
 
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
 
+/** Which `authMethods` entry to use when an agent asks for `authenticate`: the cached or interactive login, never an API-key method. */
+export function chooseAuthMethod(methods: unknown): string | null {
+  if (!Array.isArray(methods)) return null;
+  const ids = methods.map((m) => cap((m as Json)?.id, 100)).filter(Boolean);
+  const keyed = (id: string) => /api[_.-]?key|secret/i.test(id);
+  return ids.find((id) => /cached|login|oauth|browser/i.test(id) && !keyed(id)) ?? ids.find((id) => !keyed(id)) ?? null;
+}
+
 export class AcpAdapter implements Adapter {
   private proc: Proc | null = null;
   private starting: Promise<void> | null = null;
@@ -138,7 +146,16 @@ export class AcpAdapter implements Adapter {
         try { res = await this.request("session/resume", { sessionId: this.session, ...params }); } catch { res = null; }
       }
       if (!res) {
-        res = await this.request("session/new", params);
+        try {
+          res = await this.request("session/new", params);
+        } catch (e) {
+          // Some agents (Cursor, Grok Build) want `authenticate` first. It uses the login the user already made with the agent's own CLI:
+          // Belay passes no key and reads no credential file. Only a "log in again" style method is tried, never an API-key one.
+          const method = chooseAuthMethod(init.authMethods);
+          if (!method) throw e;
+          await this.request("authenticate", { methodId: method });
+          res = await this.request("session/new", params);
+        }
         this.session = cap(res.sessionId, 200) || null;
       }
       if (Array.isArray(res.configOptions)) this.config = res.configOptions;
