@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Review loop, part 1 (B-070, feat/turn-diffs)
 - belayd records what each agent turn changed in a workspace: a snapshot of the folder at turn start and end (through a throwaway git index, so your index, HEAD and files are untouched; ignored files and symlink targets are never read), the diff between them kept per turn (last 40 turns, 400 KB each, cut and marked when larger). New requests `turn.diff.list` and `turn.diff.get` (whole turn or one file), and a `turn.diff.updated` push. Tests: `turndiffs.test.ts`, `turndiffs-server.test.ts`.
+- Each agent turn in a workspace chat that changed files gets a quiet "Changed 3 files +12 −4" row under its last message. It opens the turn's diff; click a line's number to leave a comment; "Send 2 comments to the Crew buddy" sends them as one message (while the Crew buddy is working it says "when it is done" and queues). Self-test: `apps/mac/scripts/turndiff-selftest.sh`; DTOs guarded by `swiftdrift.test.ts`. On-screen look UNVERIFIED.
 - Review comments (B-023) can now cover a line range and remember the turn they were made on (`endLine`, `turnId`). "Send to agent" while the agent is working no longer fails: it is queued and goes out as the next message when the turn ends (`workspace.review.sent` carries `queued`); Stop clears the queue.
 
 ### Changed

@@ -4,10 +4,11 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
+import { ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
+const turnModels = readFileSync(join(mac, "../BaseCamp/TurnDiffModels.swift"), "utf8"), flowModels = readFileSync(join(mac, "../BaseCamp/GitFlowModels.swift"), "utf8");
 const migrate = readFileSync(join(mac, "../BaseCamp/MigrateModels.swift"), "utf8"), notify = src("NotifyModels.swift"), link = src("CoreLink.swift");
 
 /** The stored properties of `struct <name>`: `let`/`var` lines at depth 1, minus computed (`{`) and static ones. */
@@ -59,4 +60,15 @@ test("repo config and the notify/migrate reply wrappers match", () => {
   same(swiftFields(link, "NotifyShowData"), ["notice"]);
   same(swiftFields(link, "ImportPreviewData"), ["projectId", "preview"]);
   same(swiftFields(link, "PortsData"), ["id", "ports"]);
+});
+
+test("turn diff and review comment DTOs match their zod schemas", () => {
+  same(swiftFields(turnModels, "TurnDiffFileEntry"), keys(TurnDiffFile));
+  same(swiftFields(turnModels, "TurnDiffEntry"), keys(TurnDiff));
+  same(swiftFields(flowModels, "ReviewCommentEntry"), keys(ReviewComment), { zodOnly: ["createdAt"] });
+  // The reply wrappers in CoreLink carry the fields the schema's events do.
+  const ev = (t: string) => Object.keys((TurnDiffEvent.options.find((o) => o.shape.type.value === t)!).shape).filter((k) => k !== "type");
+  same(swiftFields(link, "TurnListData"), ev("turn.diff.list.result"));
+  same(swiftFields(link, "TurnGetData"), ev("turn.diff.get.result"));
+  same(swiftFields(link, "TurnUpdatedData"), ev("turn.diff.updated"));
 });
