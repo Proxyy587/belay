@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-021, B-075, B-076: usage, waiting turns, fork, resume; engine side)
+- **Usage records (`runs.json`).** Every finished turn is filed with what the agent itself reported: Claude Code's result message (`model_usage_since_last_result`, per model, with its own `costUSD`; verified on one real call), Codex's token counters (tokens only, field names UNVERIFIED live). A cost an agent did not give stays `null` and is counted as unreported, never estimated. New `usage.report` (90 days at most: totals, per model, per workspace, per day; each set adds up to the totals, tested) and an `AgentEvent` `usage` sent before `done`.
+- **Agents working at once now queues.** Over the limit, a message from the shell waits (`queued` events with its place, `agent.load` with running, limit and who waits), starts by itself when a place frees or the limit is raised, and Stop takes it back. Races, rooms and helpers keep the plain refusal.
+- **Fork from a turn** (`agent.fork`): a new workspace from the source's branch, opening with the conversation up to that turn; the first message carries a plain-words briefing (capped, newest turns kept) so another agent can carry on. Built only from Belay's own transcript.
+- **Auto-resume after a restart** (`agent.resume.set`, default on): a turn cut short by quitting is picked up again on the same session within 24 hours, never for a mode that skips every question, and shown as a note rather than as words you said.
+
 ### Added (B-052: Codex chat)
 - **Codex in chat mode.** belayd drives the user's own `codex app-server` (JSON-RPC over stdio) behind the same `agent.send/stop/approve` surface as Claude Code: streamed words and thoughts, command/edit/tool rows with diffs, the plan, a context meter, resume by thread id, Stop (refuses a waiting card, then interrupts), and every command or file-change request as an approval card that only your answer settles. Modes are Ask first, Auto-accept edits and Read only; "never ask" and full access are not offered and no bypass flag is used. Models and their effort levels are read from Codex's own `model/list`. Protocol: new `plan` agent event. Mac: Codex joins the agents that can chat (Settings, Agents), and a plan shows as one updating row. UNVERIFIED live: tested against a fake process using frames Paradev recorded (MIT, read-only reference); Codex is not installed on the dev Mac.
 
