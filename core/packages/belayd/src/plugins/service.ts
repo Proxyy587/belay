@@ -2,7 +2,7 @@
 // write into an agent's skills folder, shows that plan as a diff, and writes only when the person confirms that same plan. Nothing in a plugin is run.
 // Removal deletes only folders carrying Belay's marker. Never reads an agent's credentials: it lists and writes inside the skills folders only.
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { InstalledPlugin, PluginAgent, PluginPlan } from "@belay/protocol";
 
@@ -77,6 +77,8 @@ function readPackage(root: string, fallbackName: string): Result<Pkg> {
     if (!NAME.test(d.name)) return no(`"${d.name}" is not a valid skill name (lowercase letters, digits, . _ -)`);
     if (skills.some((s) => s.name === d.name)) return no(`two skills are called ${d.name}`);
     const abs = join(root, d.rel);
+    // A folder reached through a symbolic link (or itself one) could pull in files from outside the plugin.
+    try { const rr = realpathSync(root), ra = realpathSync(abs); if (ra !== rr && !ra.startsWith(rr + sep)) return no(`skill ${d.name} is outside the plugin folder (symbolic link)`); } catch { return no(`skill ${d.name} is not readable`); }
     if (!existsSync(join(abs, "SKILL.md"))) return no(`skill ${d.name} has no SKILL.md`);
     const files = walk(abs);
     if (!files.ok) return files;
