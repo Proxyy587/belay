@@ -68,5 +68,6 @@ test("PR status DTOs match their zod schemas", () => {
   const ev = (t: string) => GitFlowEvent.options.find((o) => o.shape.type.value === t)!;
   same(swiftFields(link, "CiResultData"), keys(ev("workspace.pr.ci.result")), { zodOnly: ["type"] });
   same(swiftFields(link, "CiSentData"), keys(ev("workspace.pr.ci.sent")), { zodOnly: ["type"] });
+  same(swiftFields(link, "PrNotifyData"), keys(ev("workspace.pr.notify.state")), { zodOnly: ["type"] });
   same(swiftFields(gitflow, "CiLogEntry"), ["prNumber", "check", "text", "truncated"]);
 });

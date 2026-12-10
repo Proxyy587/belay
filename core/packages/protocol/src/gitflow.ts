@@ -82,6 +82,9 @@ export const GitFlowRequest = z.discriminatedUnion("type", [
     type: z.literal("workspace.pr.ci.send"), id: Id, check: z.string().max(200), engine: z.string().max(48),
     model: z.string().max(200).optional(), mode: z.string().max(64).optional(), effort: z.string().max(16).optional(), account: z.string().max(40).optional(),
   }),
+  /** Watch this workspace's pull request and get a notice (through your notification settings) on failed checks, requested changes and merge. */
+  z.object({ type: z.literal("workspace.pr.notify"), id: Id, on: z.boolean() }),
+  z.object({ type: z.literal("workspace.pr.notify.list") }),
   z.object({ type: z.literal("workspace.review.list"), id: Id }),
   z.object({
     type: z.literal("workspace.review.add"), id: Id, path: z.string().max(4096), line: z.number().int().min(1).max(1_000_000),
@@ -102,6 +105,8 @@ export const GitFlowEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.action.done"), actionId: z.string(), workspaceId: z.string(), kind: PendingKind, ok: z.boolean(), message: z.string().max(1200), url: z.string().max(2000).optional() }),
   z.object({ type: z.literal("workspace.pr.status.result"), id: z.string(), gh: GhState, pr: PrInfo.nullable(), compareUrl: z.string().max(2000).nullable(), note: z.string().max(400).nullable() }),
   z.object({ type: z.literal("workspace.pr.ci.result"), id: z.string(), prNumber: z.number().int(), check: z.string().max(200), text: z.string().max(8000), truncated: z.boolean() }),
+  /** The workspaces whose pull request is being watched. */
+  z.object({ type: z.literal("workspace.pr.notify.state"), ids: z.array(z.string().max(16)).max(100) }),
   z.object({ type: z.literal("workspace.pr.ci.sent"), id: z.string(), check: z.string().max(200) }),
   z.object({ type: z.literal("workspace.review.result"), id: z.string(), comments: z.array(ReviewComment) }),
   z.object({ type: z.literal("workspace.review.sent"), id: z.string(), count: z.number().int() }),

@@ -14,6 +14,7 @@ import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
 import { Pulls } from "./workspaces/pulls";
 import { CiFix, ciPrompt } from "./workspaces/ci";
+import { PrWatcher } from "./workspaces/prwatch";
 import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
 import { gitRun } from "./workspaces/git";
@@ -248,7 +249,18 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     prLast.set(id, key);
     for (const c of prWatch.get(id) ?? []) send(c, "", "workspace.pr.status.result", { type: "workspace.pr.status.result", ...body });
   };
-  const prTick = () => { for (const id of prWatch.keys()) void prPush(id, false).catch(() => {}); };
+  // The open pane polls at prPollMs, and four times slower while the shell says Belay is not in front.
+  let prBeat = 0;
+  const prTick = () => { if (notifyPolicy.appBackground && ++prBeat % 4 !== 0) return; for (const id of prWatch.keys()) void prPush(id, false).catch(() => {}); };
+  // "Watch this PR": polled even with no pane open, slower in the background and when nothing changes; notices go through the policy.
+  const prWatcher = new PrWatcher({
+    file: join(state, "pr-watch.json"), baseMs: Math.max(prPollMs, 1000), background: () => notifyPolicy.appBackground,
+    status: async (id) => { const r = await flow.prStatus(id); return r.ok ? { ok: true as const, value: { pr: r.value.pr } } : r; },
+    workspace: (id) => { const w = workspaces.workspace(id); return w && !w.archived ? { id: w.id, title: w.title, buddy: w.buddy } : null; },
+    notify,
+  });
+  prWatcher.onChange = () => push("workspace.pr.notify.state", { ids: prWatcher.list() });
+  prWatcher.start();
   const prUnwatch = (s: import("bun").Socket<Conn>, id?: string) => {
     for (const [wid, set] of prWatch) if (!id || wid === id) { set.delete(s); if (set.size === 0) { prWatch.delete(wid); prLast.delete(wid); } }
     if (prWatch.size === 0 && prTimer) { clearInterval(prTimer); prTimer = null; }
@@ -982,6 +994,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         await prPush(req.id, true);
         return;
       }
+      case "workspace.pr.notify": {
+        if (req.on && !workspaces.live(req.id).ok) return refuse("no such workspace");
+        if (!prWatcher.set(req.id, req.on)) return refuse("too many pull requests are watched: stop watching one first");
+        return;
+      }
+      case "workspace.pr.notify.list": return send(s, env.id, "workspace.pr.notify.state", { type: "workspace.pr.notify.state", ids: prWatcher.list() });
       case "workspace.pr.ci.prepare": {
         const r = await ci.prepare(req.id, req.check);
         return r.ok ? send(s, env.id, "workspace.pr.ci.result", { type: "workspace.pr.ci.result", ...r.value }) : refuse(r.why);
@@ -1096,6 +1114,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socketPath,
     /** For tests and the agent runtime: its git tools only ever make cards. */
     agentGit,
-    stop() { clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

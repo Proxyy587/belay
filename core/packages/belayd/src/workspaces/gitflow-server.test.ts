@@ -185,6 +185,29 @@ test("review comments over the socket: add, resolve, list, send refuses with non
   c.close();
 });
 
+test("watching a PR: toggle, list, refuse unknown, and a failing check becomes a notice through the policy", async () => {
+  rmSync(join(fake, "nopr"), { force: true }); rmSync(join(fake, "ci"), { force: true });
+  const c = await Client.open();
+  c.send("workspace.pr.notify", { id: "ws-zzzzzz", on: true });
+  expect((await c.until((m) => m.type === "workspace.refused")).data.why).toBe("no such workspace");
+  c.send("workspace.pr.notify", { id: wsId, on: true });
+  expect((await c.until((m) => m.type === "workspace.pr.notify.state" && m.data.ids.includes(wsId))).data.ids).toEqual([wsId]);
+  c.msgs.length = 0;
+  c.send("workspace.pr.notify.list");
+  expect((await c.until((m) => m.type === "workspace.pr.notify.state")).data.ids).toEqual([wsId]);
+  // baseline look (passing), then the check fails
+  await Bun.sleep(1300);
+  writeFileSync(join(fake, "ci"), "FAILURE");
+  try {
+    const n = await c.until((m) => m.type === "notify.show", 6000);
+    expect(n.data.notice).toMatchObject({ kind: "failed", link: { workspaceId: wsId } });
+    expect(n.data.notice.title).toContain("#5");
+  } finally { rmSync(join(fake, "ci"), { force: true }); }
+  c.send("workspace.pr.notify", { id: wsId, on: false });
+  await c.until((m) => m.type === "workspace.pr.notify.state" && m.data.ids.length === 0);
+  c.close();
+}, 15_000);
+
 test("CI watch: prepare shows the scrubbed log tail and sends nothing; send needs its own request", async () => {
   writeFileSync(join(fake, "ci"), "FAILURE");
   try {

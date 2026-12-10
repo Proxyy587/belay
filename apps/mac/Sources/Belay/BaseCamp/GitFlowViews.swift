@@ -116,6 +116,12 @@ struct GitActionsRow: View {
                         .buttonStyle(.plain).help("Open on GitHub").accessibilityLabel("Open the pull request on GitHub")
                 }
                 Spacer(minLength: 0)
+                if pr.state == "open" {
+                    let on = core.prWatching.contains(workspace.id)
+                    GitPill(title: on ? "Watching" : "Watch") { core.watchPRForNotices(workspace.id, on: !on) }
+                        .help(on ? "Stop telling me about this pull request" : "Tell me when checks fail, changes are requested or it is merged")
+                        .accessibilityLabel(on ? "Stop watching this pull request" : "Watch this pull request for notices")
+                }
             }
             if showChecks {
                 VStack(alignment: .leading, spacing: 3) {

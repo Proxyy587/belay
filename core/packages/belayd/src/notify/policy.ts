@@ -58,6 +58,8 @@ export class NotifyPolicy {
   private owner: unknown = null;
   /** `owner` is the connection that reported it, so a shell that goes away can take its "I am in front" with it. */
   setFocus(f: Focus, owner: unknown = null) { this.focus = f; this.owner = owner; }
+  /** A shell has reported that Belay is not the front app. False when no shell has said anything (pollers then stay at their front pace). */
+  get appBackground(): boolean { return this.owner !== null && !this.focus.appFocused; }
   dropFocus(owner: unknown) { if (this.owner === owner) this.focus = { appFocused: false, workspaceId: null }; }
 
   private load() {
