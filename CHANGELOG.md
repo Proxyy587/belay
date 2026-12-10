@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Docs and site (feat/landing-and-thesis)
+- `docs/SUPERIOR.md`: why Belay, the three promises (safe by default, local and free, glanceable), honest gaps and launch gate against T3 Code, Paradev and Grok Bot.
+- `apps/web/index.html`: a static landing page (no build step; deploys to any static host). The download button points at GitHub Releases; the comparison table says "Not compared" where we have no source.
+
 ### Cluster A: hosts, PRs, issues (feat/cluster-a-git-hosts)
 - **B-085 git hosts.** Projects on GitLab, Bitbucket, Forgejo/Gitea and Azure DevOps get a pull request list, create, checks and merge through a small host interface, with a token you paste under Pull requests, Git hosts (a private 0600 file, never shown again, never logged). Create and merge are cards; nothing falls back to `gh` on a non-GitHub remote. Tested against local fake servers; live behaviour and the UI are UNVERIFIED.
 - **B-088 fix checks and address comments.** One tap "Fix failing checks" sends the scrubbed tails of up to three failing GitHub Actions logs to the workspace's agent as output to read. The Changes tab now lists the pull request's review threads (read through your own `gh`); "Address comments" sends the open ones as quoted feedback; Reply and Resolve each make a card and only post to GitHub after you Allow. Built and unit-tested against a fake `gh`; GraphQL shapes and the UI are UNVERIFIED live.
