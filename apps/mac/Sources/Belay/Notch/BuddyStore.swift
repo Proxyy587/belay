@@ -48,6 +48,8 @@ struct ChatLine: Identifiable, Equatable {
     var at: Date? = Date()
     /// A line that says the agent could not finish: it offers a retry.
     var failed = false
+    /// On your lines: the turn id that names the checkpoint saved before it (Rewind). Nil until belayd says.
+    var turnId: String?
 }
 
 struct TaskStepEntry: Identifiable, Equatable {
@@ -179,6 +181,8 @@ final class BuddyStore: ObservableObject {
         core.onAgentRefused = { [weak self] ws, why in self?.agentRefused(ws, why) }
         core.onConnected = { [weak self] in self?.coreReconnected() }
         core.onAgentHistory = { [weak self] key, lines in self?.restore(key, lines) }
+        core.onCheckpoints = { key in CoreLink.shared.request("agent.history", ["workspaceId": key]) }
+        core.onRewound = { [weak self] key in self?.rewound.insert(key) }
         link = core.$buddies.sink { [weak self] list in
             guard let self, !self.isDemo, !list.isEmpty else { return }
             self.apply(roster: list)
@@ -371,13 +375,28 @@ final class BuddyStore: ObservableObject {
         CoreLink.shared.agentHistory(key)
     }
 
-    /// Put a saved conversation back, unless something has already been said here since.
+    /// Threads where an approved rewind just finished: the next history from belayd replaces what is on screen (it may have been cut back).
+    private var rewound: Set<String> = []
+
+    /// Put a saved conversation back, unless something has already been said here since. On screen already, it only learns turn ids.
+
     private func restore(_ key: String, _ lines: [TranscriptLineDTO]) {
-        guard threads[key]?.isEmpty ?? true, !lines.isEmpty else { return }
         let who = owner(of: key)
-        threads[key] = lines.map { l in
-            ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status, detail: $0.detail) }, at: nil)
+        func make(_ l: TranscriptLineDTO) -> ChatLine {
+            var c = ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status, detail: $0.detail) }, at: nil)
+            c.turnId = l.turnId
+            return c
         }
+        if rewound.remove(key) != nil { threads[key] = lines.map(make); openLine[key] = nil; return }
+        guard !lines.isEmpty else { return }
+        if let have = threads[key], !have.isEmpty {
+            // Already on screen: only learn which of your messages is which checkpoint (lines you just sent have no id yet).
+            let mine = have.indices.filter { have[$0].from == nil }
+            let ids = CheckpointLogic.align(localCount: mine.count, remote: lines.filter { $0.role == "you" }.map(\.turnId))
+            for (n, id) in ids where threads[key]?[mine[n]].turnId != id { threads[key]?[mine[n]].turnId = id }
+            return
+        }
+        threads[key] = lines.map(make)
     }
 
     func agentEvent(_ key: String, _ e: AgentEventDTO) {

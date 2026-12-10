@@ -1,6 +1,6 @@
 // A git runner: always an argv array (never a shell), no prompts, 20 s timeout. Tests inject their own.
 export interface RunResult { code: number; stdout: string; stderr: string }
-export type Run = (argv: string[], cwd: string, timeoutMs?: number) => Promise<RunResult>;
+export type Run = (argv: string[], cwd: string, timeoutMs?: number, env?: Record<string, string>) => Promise<RunResult>;
 
 export const GIT_TIMEOUT_MS = 20_000;
 
@@ -24,4 +24,4 @@ export const gitRunEnv = async (argv: string[], cwd: string, extra: Record<strin
   }
 };
 
-export const gitRun: Run = (argv, cwd, timeoutMs = GIT_TIMEOUT_MS) => gitRunEnv(argv, cwd, {}, timeoutMs);
+export const gitRun: Run = (argv, cwd, timeoutMs = GIT_TIMEOUT_MS, env = {}) => gitRunEnv(argv, cwd, env, timeoutMs);

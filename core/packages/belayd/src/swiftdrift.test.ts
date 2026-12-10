@@ -4,12 +4,13 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { AgentEvent, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
+import { AgentEvent, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
 const gitflow = readFileSync(join(mac, "../BaseCamp/GitFlowModels.swift"), "utf8");
 const turnModels = readFileSync(join(mac, "../BaseCamp/TurnDiffModels.swift"), "utf8"), flowModels = gitflow;
+const checkpoint = readFileSync(join(mac, "CheckpointModels.swift"), "utf8");
 const migrate = readFileSync(join(mac, "../BaseCamp/MigrateModels.swift"), "utf8"), notify = src("NotifyModels.swift"), link = src("CoreLink.swift");
 
 /** The stored properties of `struct <name>`: `let`/`var` lines at depth 1, minus computed (`{`) and static ones. */
@@ -96,4 +97,13 @@ test("turn diff and review comment DTOs match their zod schemas", () => {
   same(swiftFields(link, "TurnListData"), ev("turn.diff.list.result"));
   same(swiftFields(link, "TurnGetData"), ev("turn.diff.get.result"));
   same(swiftFields(link, "TurnUpdatedData"), ev("turn.diff.updated"));
+});
+
+test("checkpoint DTOs and the transcript line match their zod schemas", () => {
+  same(swiftFields(checkpoint, "CheckpointEntryDTO"), keys(CheckpointEntry));
+  same(swiftFields(checkpoint, "CheckpointFileDTO"), keys(CheckpointFile));
+  same(swiftFields(checkpoint, "CheckpointPreviewDTO"), keys(CheckpointPreview));
+  same(swiftFields(link, "TranscriptLineDTO"), keys(TranscriptLine));
+  same(swiftFields(link, "CheckpointListData"), ["id", "checkpoints"]);
+  same(swiftFields(link, "CheckpointPreviewData"), ["preview"]);
 });

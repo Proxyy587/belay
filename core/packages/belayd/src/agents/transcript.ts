@@ -33,9 +33,9 @@ export class Transcripts {
   }
 
   /** What you said. */
-  user(key: string, text: string) {
+  user(key: string, text: string, turnId?: string) {
     this.open.delete(key);
-    this.push(key, { role: "you", text: text.slice(0, 100_000), steps: [] });
+    this.push(key, { role: "you", text: text.slice(0, 100_000), steps: [], ...(turnId ? { turnId } : {}) });
     this.save();
   }
 
@@ -60,6 +60,17 @@ export class Transcripts {
         break;
       default: break;
     }
+  }
+
+  /** Cut the conversation back to just before the message of that turn (it is replaced by an edited one). False: no such line. */
+  truncateFrom(key: string, turnId: string): boolean {
+    const list = this.threads.get(key);
+    const i = list ? list.findIndex((l) => l.turnId === turnId) : -1;
+    if (!list || i < 0) return false;
+    list.splice(i);
+    this.open.delete(key);
+    this.save();
+    return true;
   }
 
   clear(key: string) { this.threads.delete(key); this.open.delete(key); this.save(); }
