@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { WorkspaceStatus } from "./workspaces";
 
-export const PendingKind = z.enum(["push", "pr.create", "pr.compare", "pr.merge", "pr.close", "port.kill"]);
+export const PendingKind = z.enum(["push", "pr.create", "pr.compare", "pr.merge", "pr.close", "port.kill", "checkpoint.restore"]);
 export type PendingKind = z.infer<typeof PendingKind>;
 
 /** A card waiting for your answer. `lines` are exactly what will run and what it does; nothing else will. */

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Checkpoints and rewind (B-070 part 2, feat/checkpoints)
+- belayd saves a workspace's files as a hidden commit (`refs/belay/checkpoints/<workspace>/<turn>`) before each of your messages: untracked files included, ignored files left out, built in a throwaway index so your branch, HEAD and index are never touched. The newest 50 are kept. Only Belay's own worktrees are covered (not a Local workspace, not an adopted folder). Requests `checkpoint.list`, `checkpoint.preview`, `checkpoint.restore` (tests against real git: untracked, deleted, renamed, binary, symlink, executable bit, dirty index, concurrent turns: `checkpoints.test.ts`).
+- Rewinding always goes through an approval card that lists the files it would change; nothing is written until you allow it. Belay first saves the current files as an undo point, and refuses if the files changed since the card was shown.
+
 ### Changed
 - Rename sweep (B-082, ADR 0039): the last user-visible "buddy" and "room" strings now read Crew buddy and Crew room, in Settings, Base camp, notifications, the palette, refusal messages from belayd and the product docs. Identifiers, protocol keys, CLI flags and file names are unchanged.
 ### UI gaps closed (feat/ui-gaps)
