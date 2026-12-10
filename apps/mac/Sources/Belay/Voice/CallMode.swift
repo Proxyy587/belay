@@ -80,7 +80,7 @@ final class CallMode: ObservableObject {
             phase = .thinking; since = Date(); heard = text
         case .speak(let reply):
             phase = .speaking
-            Speaker.shared.toggle("call", text: reply)
+            Speaker.shared.toggle("call", text: reply, buddy: s.buddyID)
         case .listenAgain:
             restarts += 1
             if restarts > 40 { end(); return }   // a mic that never starts must not loop forever

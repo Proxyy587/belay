@@ -9,14 +9,18 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
     override init() { super.init(); synth.delegate = self }
 
-    func toggle(_ key: String, text: String) {
+    /// `buddy` is whose voice to use; nil (or a buddy with no voice of its own) follows the voice in Settings.
+    func toggle(_ key: String, text: String, buddy: String? = nil) {
         if speaking == key { stop(); return }
         stop()
         let words = SpeechLogic.spoken(text)
         guard !words.isEmpty else { return }
         let u = AVSpeechUtterance(string: words)
-        u.rate = Float(AppSettings.shared.speechRate)
-        if let id = AppSettings.shared.speechVoice, let v = AVSpeechSynthesisVoice(identifier: id) { u.voice = v }
+        let own = buddy.flatMap { BuddyVoices.shared.voice($0) }
+        let how = BuddyVoiceLogic.resolve(own, globalVoice: AppSettings.shared.speechVoice, globalRate: AppSettings.shared.speechRate)
+        u.rate = Float(how.rate)
+        u.pitchMultiplier = Float(how.pitch)
+        if let id = how.voice, let v = AVSpeechSynthesisVoice(identifier: id) { u.voice = v }
         speaking = key
         synth.speak(u)
     }
