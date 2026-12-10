@@ -31,7 +31,7 @@ struct EnvironmentPanel: View {
             case .overview: overview
             case .changes: ChangesPanel(work: work, workspace: workspace)
             case .files: FilesPanel(workspace: workspace)
-            case .browser: BrowserPanel(workspace: workspace)
+            case .browser: BrowserPanel(workspace: workspace).id(workspace.id)
             case .activity: ActivityPanel(store: store, work: work, workspace: workspace, openWorkspace: openWorkspace, showTerminal: { id in
                 tab = .terminal
                 if let id { TerminalSpaces.shared.space(workspace.id).reveal(id) }
@@ -41,6 +41,8 @@ struct EnvironmentPanel: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        // An agent that drives the pane needs the Browser tab showing (B-094).
+        .onReceive(NotificationCenter.default.publisher(for: .belayRevealBrowser)) { n in if (n.object as? String) == workspace.id { tab = .browser } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspace details")
     }

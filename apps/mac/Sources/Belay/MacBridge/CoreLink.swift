@@ -957,6 +957,10 @@ final class CoreLink: ObservableObject {
         if let url { d["url"] = url }
         request("browser.nav", d)
     }
+    /// Take the browser pane from the agent ("user") or hand it back ("agent"). The core is told first, so the agent's next action waits.
+    func paneControl(_ workspace: String, _ mode: String) {
+        request("pane.control", ["workspaceId": workspace, "mode": mode])
+    }
     /// End one thread's Mac lease, or every lease (nil).
     func takeBackMac(_ thread: String?) {
         if let thread { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
@@ -1194,6 +1198,10 @@ final class CoreLink: ObservableObject {
                 if e.kind == "done" { loadSessions(r.data.workspaceId) }
                 onAgentEvent?(r.data.workspaceId, e)
             }
+        case "pane.command":
+            if let r = try? dec.decode(Reply<PaneCommandDTO>.self, from: data) { PaneDriver.shared.run(r.data) }
+        case "pane.status":
+            if let r = try? dec.decode(Reply<PaneStatusDTO>.self, from: data) { BrowserState.shared.status[r.data.workspaceId] = r.data }
         case "agent.load.result":
             if let r = try? dec.decode(Reply<AgentLoadDTO>.self, from: data), r.data != agentLoad { agentLoad = r.data }
         case "usage.report.result":

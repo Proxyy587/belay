@@ -10,14 +10,26 @@ final class BrowserState: ObservableObject {
     static let shared = BrowserState()
     /// The address last shown per workspace, kept so the tab comes back where it was.
     @Published var addresses: [String: String] = [:]
+    /// Who holds each pane: an agent driving it (banner with Take control) or you (banner with Hand back). From belayd's `pane.status`.
+    @Published var status: [String: PaneStatusDTO] = [:]
+    private struct Weak { weak var web: WKWebView? }
+    private var views: [String: Weak] = [:]
+    func register(_ ws: String, _ v: WKWebView?) { views[ws] = Weak(web: v) }
+    /// The live web view of a workspace's pane, or nil while its tab is not showing.
+    func view(_ ws: String) -> WKWebView? { views[ws]?.web.flatMap { $0.superview == nil ? nil : $0 } }
 }
 
 struct BrowserPanel: View {
     let workspace: WorkspaceEntry
     @ObservedObject private var files = FilesStore.shared
     @ObservedObject private var state = BrowserState.shared
-    @StateObject private var nav = WebNav()
+    @StateObject private var nav: WebNav
     @State private var field = ""
+
+    init(workspace: WorkspaceEntry) {
+        self.workspace = workspace
+        _nav = StateObject(wrappedValue: WebNav(workspace: workspace.id))
+    }
 
     private var ws: String { workspace.id }
     private var ports: [DevPortDTO] { files.ports[ws] ?? [] }
@@ -39,6 +51,7 @@ struct BrowserPanel: View {
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 8)
+            PaneBanner(workspace: ws)
             portRow
             if let a = state.addresses[ws], !a.isEmpty {
                 WebHost(address: a, nav: nav) { field = $0; state.addresses[ws] = $0 }
@@ -97,7 +110,11 @@ struct BrowserPanel: View {
 }
 
 @MainActor
-final class WebNav: ObservableObject { weak var view: WKWebView? }
+final class WebNav: ObservableObject {
+    let workspace: String
+    weak var view: WKWebView? { didSet { BrowserState.shared.register(workspace, view) } }
+    init(workspace: String) { self.workspace = workspace }
+}
 
 /// WKWebView over a persistent default store (so a dev login survives). Only http and https load.
 private struct WebHost: NSViewRepresentable {
@@ -134,8 +151,7 @@ private struct WebHost: NSViewRepresentable {
         var loaded = ""
         init(_ f: @escaping (String) -> Void) { onNavigate = f }
         func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @MainActor @Sendable @escaping (WKNavigationActionPolicy) -> Void) {
-            let s = a.request.url?.scheme ?? ""
-            decisionHandler(["http", "https", "about"].contains(s) ? .allow : .cancel)
+            decisionHandler(PaneScripts.allowedNavigation(a.request.url) ? .allow : .cancel)
         }
         func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
             if let u = w.url?.absoluteString { loaded = u; onNavigate(u) }

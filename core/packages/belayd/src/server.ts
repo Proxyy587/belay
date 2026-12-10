@@ -51,6 +51,7 @@ import { Terminals, terminalTools } from "./tools/terminal";
 import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
 import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
+import { PaneBridge } from "./tools/pane";
 import { Computer, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { toolkitTools } from "./tools/toolkit";
@@ -354,6 +355,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   // Shells a previous run left in the daemon come back with their output and keep running.
   if (ptyClient) void ptyClient.list().then((rows) => terminals.adopt(rows, (tid, on) => ptyClient.pty(tid, on))).catch(() => undefined);
   const browser = new Browser({ profileDir: join(state, "browser"), headless: headlessBrowser });
+  // The in-app pane: commands go to the app as pushes and come back as `pane.result`. A workspace has one; a buddy chat does not.
+  const pane = new PaneBridge({
+    send: (c) => { if (!clients.size) return false; push("pane.command", c); return true; },
+    status: (st) => push("pane.status", st),
+    canDrive: (thread) => !!workspaces.workspace(thread) && clients.size > 0,
+  });
   const computer = new Computer({ onChange: (thread, active) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended") });
   const toolSocket = join(state, "tools.sock");
   const toolServer = new ToolServer(toolSocket, toolHost);
@@ -427,7 +434,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     }),
     ...helperTools({ agents, workspaces, created: (workspace) => push("workspace.updated", { workspace }) }),
     ...terminalTools({ terminals, cwdOf, wake: (t, text) => agents.wake(t, text) }),
-    ...browserTools({ browser }),
+    ...browserTools({ browser, pane }),
     ...computerTools({ computer }),
     ...gitTools({ workspaces, flow }),
   );
@@ -753,6 +760,9 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return browserView(req.workspaceId, s, env.id);
       }
       case "browser.view": return browserView(req.workspaceId, s, env.id);
+      case "pane.result": { const { type: _t, ...r } = req; pane.result(r); return; }
+      case "pane.control": pane.setControl(req.workspaceId, req.mode); return send(s, env.id, "pong", { type: "pong" });
+      case "pane.state": return send(s, env.id, "pane.status", pane.state(req.workspaceId));
       case "computer.revoke": computer.revoke(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.stopAll": return push("agent.stopAll.result", { stopped: agents.stopEverything() });
       case "agent.stop": agents.stop(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
@@ -1269,6 +1279,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); pane.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

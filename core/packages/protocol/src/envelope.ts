@@ -29,6 +29,7 @@ import { RemoteReply, RemoteRequest } from "./remote";
 import { PluginReply, PluginRequest } from "./plugins";
 import { UsageReply, UsageRequest } from "./usage";
 import { SessionEvent, SessionRequest } from "./sessions";
+import { PaneReply, PaneRequest } from "./browser";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
 export type Envelope = z.infer<typeof Envelope>;
@@ -71,6 +72,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...RemoteRequest.options,
   ...PluginRequest.options,
   ...UsageRequest.options,
+  ...PaneRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -114,5 +116,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...RemoteReply.options,
   ...PluginReply.options,
   ...UsageReply.options,
+  ...PaneReply.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

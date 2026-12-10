@@ -128,6 +128,22 @@ test("usage DTOs, the usage event models and the load reply match their zod sche
   for (const k of Object.keys(forkReq.shape)) if (k !== "type" && k !== "title") expect(fn).toContain(`"${k}"`);
 });
 
+import { PaneReply, PaneRequest } from "@belay/protocol";
+const paneSwift = src("PaneBridge.swift");
+
+test("browser pane DTOs match their zod schemas (B-094)", () => {
+  const cmd = PaneReply.options.find((o) => o.shape.type.value === "pane.command")!;
+  same(swiftFields(paneSwift, "PaneCommandDTO"), keys(cmd), { zodOnly: ["type"] });
+  const status = PaneReply.options.find((o) => o.shape.type.value === "pane.status")!;
+  same(swiftFields(paneSwift, "PaneStatusDTO"), keys(status), { zodOnly: ["type"] });
+  // The answer is built as a dictionary: every field the schema allows must be one the Swift side sets.
+  const result = PaneRequest.options.find((o) => o.shape.type.value === "pane.result")!;
+  for (const k of Object.keys(result.shape)) if (k !== "type") expect(paneSwift.includes(`d["${k}"]`) || paneSwift.includes(`"${k}": `)).toBe(true);
+  const ctl = PaneRequest.options.find((o) => o.shape.type.value === "pane.control")!;
+  const fn = link.match(/func paneControl\([\s\S]*?\n    \}\n/)![0];
+  for (const k of Object.keys(ctl.shape)) if (k !== "type") expect(fn).toContain(`"${k}"`);
+});
+
 const filesModels = readFileSync(join(mac, "../BaseCamp/FilesStore.swift"), "utf8"), camp = src("CampExtras.swift");
 
 test("files, plugin and remote DTOs match their zod schemas", () => {

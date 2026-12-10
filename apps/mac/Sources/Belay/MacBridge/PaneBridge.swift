@@ -1,0 +1,111 @@
+import AppKit
+import WebKit
+
+// The app's half of the pane bridge (B-094). belayd pushes `pane.command`; this runs it in the workspace's browser pane and answers with
+// `pane.result`. Who holds the pane (`pane.status`) is shown as a banner by BrowserPanel. Nothing here polls: a command is one round trip.
+// Only http and https pages ever load. What a page returns is handed to belayd, which marks it untrusted before an agent sees it.
+
+struct PaneCommandDTO: Decodable {
+    let id: String
+    let workspaceId: String
+    let op: String
+    let url: String?
+    let selector: String?
+    let text: String?
+    let x: Double?
+    let y: Double?
+    let submit: Bool?
+}
+struct PaneStatusDTO: Decodable, Equatable {
+    let workspaceId: String
+    let driving: Bool
+    let control: String
+    let action: String?
+}
+
+extension Notification.Name {
+    /// Posted with the workspace id when an agent needs its Browser tab showing.
+    static let belayRevealBrowser = Notification.Name("belay.revealBrowser")
+}
+
+@MainActor
+final class PaneDriver {
+    static let shared = PaneDriver()
+    private var running: Set<String> = []
+
+    func run(_ c: PaneCommandDTO) {
+        // One command per pane at a time; the agent's tool calls are sequential, so this only guards a runaway caller.
+        guard running.insert(c.id).inserted else { return }
+        Task { @MainActor in
+            let r = await self.execute(c)
+            self.running.remove(c.id)
+            var d: [String: Any] = ["id": c.id, "ok": r.ok]
+            if let v = r.text { d["text"] = String(v.prefix(60_000)) }
+            if let v = r.png { d["png"] = v }
+            if let v = r.url { d["url"] = String(v.prefix(2000)) }
+            if let v = r.title { d["title"] = String(v.prefix(300)) }
+            if let v = r.refused { d["refused"] = v }
+            if let v = r.error { d["error"] = String(v.prefix(400)) }
+            CoreLink.shared.request("pane.result", d)
+        }
+    }
+
+    struct Outcome { var ok = true; var text: String?; var png: String?; var url: String?; var title: String?; var refused: String?; var error: String? }
+    private func fail(_ why: String, refused: String? = nil) -> Outcome { Outcome(ok: false, refused: refused, error: why) }
+
+    private func execute(_ c: PaneCommandDTO) async -> Outcome {
+        let state = BrowserState.shared
+        if c.op == "navigate" {
+            guard let u = c.url.flatMap(URL.init(string:)), PaneScripts.allowed(u) else { return fail("Only http and https pages open in the pane.") }
+            // With the tab showing, load in place. Otherwise set the address and let the Browser tab make the view when it is revealed.
+            if let live = state.view(c.workspaceId) { live.load(URLRequest(url: u)) } else { state.addresses[c.workspaceId] = u.absoluteString }
+            guard let v = await view(c.workspaceId) else { return fail(Self.noPane) }
+            await settle(v)
+            return Outcome(url: v.url?.absoluteString, title: v.title)
+        }
+        guard let v = await view(c.workspaceId), v.url != nil else { return fail("No page is open in the pane. Use browser_open first.") }
+        switch c.op {
+        case "back", "forward", "reload":
+            if c.op == "back" { v.goBack() } else if c.op == "forward" { v.goForward() } else { v.reload() }
+            await settle(v)
+            return Outcome(url: v.url?.absoluteString, title: v.title)
+        case "read": return await script(v, PaneScripts.read)
+        case "click": return await script(v, PaneScripts.click(selector: c.selector, text: c.text, x: c.x, y: c.y), settleAfter: true)
+        case "type": return await script(v, PaneScripts.type(selector: c.selector, text: c.text ?? "", submit: c.submit ?? false), settleAfter: c.submit == true)
+        case "screenshot":
+            let cfg = WKSnapshotConfiguration()
+            cfg.snapshotWidth = 1280
+            guard let img = try? await v.takeSnapshot(configuration: cfg), let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                  let png = rep.representation(using: .png, properties: [:]) else { return fail("The pane could not take a picture.") }
+            return Outcome(png: png.base64EncodedString(), url: v.url?.absoluteString, title: v.title)
+        default: return fail("The pane does not know that action.")
+        }
+    }
+
+    private func script(_ v: WKWebView, _ js: String, settleAfter: Bool = false) async -> Outcome {
+        guard let r = (try? await v.evaluateJavaScript(js)) as? [String: Any] else { return fail("The page did not answer.") }
+        if settleAfter { await settle(v, quiet: 0.35) }
+        return Outcome(ok: r["ok"] as? Bool ?? false, text: r["text"] as? String, url: (r["url"] as? String) ?? v.url?.absoluteString, title: (r["title"] as? String) ?? v.title,
+                       refused: r["refused"] as? String, error: r["error"] as? String)
+    }
+
+    /// Wait for a load to finish (up to 15 s). `quiet` first gives a click time to start one. Runs only during a command.
+    private func settle(_ v: WKWebView, quiet: Double = 0.1) async {
+        try? await Task.sleep(for: .seconds(quiet))
+        var waited = 0.0
+        while v.isLoading && waited < 15 { try? await Task.sleep(for: .milliseconds(100)); waited += 0.1 }
+    }
+
+    static let noPane = "The pane is not open. Open this workspace's Browser tab in Belay and try again."
+
+    /// The workspace's web view, asking the window to show its Browser tab when it is not showing (up to 4 s).
+    private func view(_ ws: String) async -> WKWebView? {
+        if let v = BrowserState.shared.view(ws) { return v }
+        NotificationCenter.default.post(name: .belayRevealBrowser, object: ws)
+        for _ in 0..<40 {
+            try? await Task.sleep(for: .milliseconds(100))
+            if let v = BrowserState.shared.view(ws) { return v }
+        }
+        return nil
+    }
+}
