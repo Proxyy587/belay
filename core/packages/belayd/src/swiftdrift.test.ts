@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -126,4 +126,22 @@ test("usage DTOs, the usage event models and the load reply match their zod sche
   const forkReq = AgentRequest.options.find((o) => o.shape.type.value === "agent.fork")!;
   const fn = link.match(/func forkWorkspace\([\s\S]*?\n    \}\n/)![0];
   for (const k of Object.keys(forkReq.shape)) if (k !== "type" && k !== "title") expect(fn).toContain(`"${k}"`);
+});
+
+const filesModels = readFileSync(join(mac, "../BaseCamp/FilesStore.swift"), "utf8"), camp = src("CampExtras.swift");
+
+test("files, plugin and remote DTOs match their zod schemas", () => {
+  same(swiftFields(filesModels, "FileEntryDTO"), keys(FileEntry));
+  same(swiftFields(filesModels, "SearchHitDTO"), keys(SearchHit), { swiftOnly: ["id"] });
+  same(swiftFields(filesModels, "DevPortDTO"), keys(DevPort), { swiftOnly: ["id"] });
+  same(swiftFields(camp, "PluginFileDTO"), keys(PluginFile));
+  const skill = (PluginPlan.shape.skills as unknown as { element: ZodObject<ZodRawShape> }).element;
+  same(swiftFields(camp, "PluginSkillDTO"), keys(skill));
+  const target = (PluginPlan.shape.targets as unknown as { element: ZodObject<ZodRawShape> }).element;
+  same(swiftFields(camp, "PluginTargetDTO"), keys(target));
+  same(swiftFields(camp, "PluginPlanDTO"), keys(PluginPlan));
+  same(swiftFields(camp, "InstalledPluginDTO"), keys(InstalledPlugin), { zodOnly: ["installedAt"] });
+  same(swiftFields(camp, "PluginAgentsDTO"), keys(InstalledPlugin.shape.agents));
+  same(swiftFields(camp, "RemoteDeviceDTO"), keys(RemoteDevice));
+  same(swiftFields(camp, "RemoteStateDTO"), keys(RemoteState), { zodOnly: ["type"] });
 });

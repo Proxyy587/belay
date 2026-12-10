@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Merge bug sweep (fix/merge-bug-sweep)
+- Tests: the Swift/zod drift guard now also covers the files, plugin and paired-device DTOs.
 - Fixed (security): a plugin whose skill path went through a symbolic link could copy files from outside the plugin into the skills folder; it is now refused.
 - Fixed (security): the Files tab could write through a dangling symlink that points outside the workspace; it is now refused.
 - Fixed: deleting a routine now also forgets its "failure already announced" mark and its mute in the notification settings, so neither grows forever (B-083 leftover).
