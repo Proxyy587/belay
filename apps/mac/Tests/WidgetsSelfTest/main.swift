@@ -651,6 +651,8 @@ MainActor.assumeIsolated {
     check(GitFlowLogic.chip(pr("open", draft: true, checks: "pending")) == "#12 draft · checks running", "pr chip: a draft with running checks")
     check(GitFlowLogic.chip(pr("open", review: "changes-requested", checks: "fail", failing: 2)) == "#12 open · 2 failing · changes requested", "pr chip: failing checks are counted")
     check(GitFlowLogic.chip(pr("merged")) == "#12 merged", "pr chip: merged says only that")
+    var behind = pr("open", review: "approved", checks: "pass"); behind.behind = true; behind.baseBranch = "main"
+    check(GitFlowLogic.chip(behind) == "#12 open · checks passing · approved · behind main", "pr chip: behind the base branch")
     let cs = [ReviewCommentEntry(id: "c1", path: "a.txt", line: 3, side: "new", text: "x", lineText: "", resolved: false, sentAt: nil),
               ReviewCommentEntry(id: "c2", path: "a.txt", line: 3, side: "old", text: "y", lineText: "", resolved: true, sentAt: nil)]
     check(GitFlowLogic.comments(cs, path: "a.txt", line: 3, side: "new").map(\.id) == ["c1"], "comments: found by file, line and side")

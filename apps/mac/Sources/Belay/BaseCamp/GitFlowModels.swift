@@ -32,6 +32,8 @@ struct PrCheckEntry: Decodable, Equatable, Identifiable {
     let name: String
     /// pass, fail, pending, skipped
     let state: String
+    /// The check's details page when gh gave one.
+    var link: String? = nil
 }
 
 struct PrEntry: Decodable, Equatable {
@@ -48,6 +50,17 @@ struct PrEntry: Decodable, Equatable {
     let checks: [PrCheckEntry]
     /// pass, fail, pending, none
     let checksState: String
+    /// The base branch has commits this branch lacks.
+    var behind: Bool = false
+    var baseBranch: String = ""
+}
+
+/// A failing check's log tail as belayd prepared it (already scrubbed and bounded). Shown to you before it is sent.
+struct CiLogEntry: Equatable {
+    let prNumber: Int
+    let check: String
+    let text: String
+    let truncated: Bool
 }
 
 struct GhStateEntry: Decodable, Equatable { let installed: Bool; let authed: Bool }
@@ -95,6 +108,10 @@ enum GitFlowLogic {
         case "changes-requested": parts.append("changes requested")
         case "review-required": parts.append("needs review")
         default: break
+        }
+        if pr.state == "open" {
+            if pr.mergeable == "no" { parts.append("conflicts") }
+            if pr.behind { parts.append("behind \(pr.baseBranch.isEmpty ? "base" : pr.baseBranch)") }
         }
         return parts.joined(separator: " · ")
     }

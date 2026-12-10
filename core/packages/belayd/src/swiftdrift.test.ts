@@ -4,10 +4,11 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { AgentEvent, AgentRequest, SteerItem, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
+import { AgentEvent, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
+const gitflow = readFileSync(join(mac, "../BaseCamp/GitFlowModels.swift"), "utf8");
 const migrate = readFileSync(join(mac, "../BaseCamp/MigrateModels.swift"), "utf8"), notify = src("NotifyModels.swift"), link = src("CoreLink.swift");
 
 /** The stored properties of `struct <name>`: `let`/`var` lines at depth 1, minus computed (`{`) and static ones. */
@@ -73,4 +74,14 @@ test("agent events and the steer request match their zod schemas", () => {
   const drop = AgentRequest.options.find((o) => o.shape.type.value === "agent.steer.drop")!;
   const dropFn = link.match(/func agentSteerDrop.*/)![0];
   for (const k of Object.keys(drop.shape)) if (k !== "type") expect(dropFn).toContain(`"${k}"`);
+});
+
+test("PR status DTOs match their zod schemas", () => {
+  same(swiftFields(gitflow, "PrCheckEntry"), keys(PrCheck), { swiftOnly: ["id"] });
+  same(swiftFields(gitflow, "PrEntry"), keys(PrInfo));
+  const ev = (t: string) => GitFlowEvent.options.find((o) => o.shape.type.value === t)!;
+  same(swiftFields(link, "CiResultData"), keys(ev("workspace.pr.ci.result")), { zodOnly: ["type"] });
+  same(swiftFields(link, "CiSentData"), keys(ev("workspace.pr.ci.sent")), { zodOnly: ["type"] });
+  same(swiftFields(link, "PrNotifyData"), keys(ev("workspace.pr.notify.state")), { zodOnly: ["type"] });
+  same(swiftFields(gitflow, "CiLogEntry"), ["prNumber", "check", "text", "truncated"]);
 });

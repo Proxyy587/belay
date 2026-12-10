@@ -268,6 +268,9 @@ private struct ImportPreviewData: Decodable { let projectId: String; let preview
 private struct PortsData: Decodable { let id: String; let ports: [PortEntry] }
 private struct OpenedData: Decodable { struct W: Decodable { let id: String }; let workspace: W; let created: Bool }
 private struct ScriptRunData: Decodable { let id: String; let terminalId: String }
+private struct CiResultData: Decodable { let id: String; let prNumber: Int; let check: String; let text: String; let truncated: Bool }
+private struct PrNotifyData: Decodable { let ids: [String] }
+private struct CiSentData: Decodable { let id: String; let check: String }
 private struct ReviewData: Decodable { let id: String; let comments: [ReviewCommentEntry] }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
@@ -519,6 +522,11 @@ final class CoreLink: ObservableObject {
     @Published private(set) var actionResults: [String: ActionResultEntry] = [:]
     @Published private(set) var prStates: [String: PrStateEntry] = [:]
     @Published private(set) var reviews: [String: [ReviewCommentEntry]] = [:]
+    /// The failing check's log tail belayd prepared for a workspace (shown before anything is sent), and the check last sent.
+    @Published private(set) var ciLogs: [String: CiLogEntry] = [:]
+    @Published private(set) var ciSent: [String: String] = [:]
+    /// Workspaces whose pull request is watched for notices (failed checks, requested changes, merged).
+    @Published private(set) var prWatching: Set<String> = []
     /// The pull requests page: what belayd last listed, whether it is asking now, and the workspace a pull request was just opened into.
     @Published private(set) var pulls = PullsList()
     @Published private(set) var pullsBusy = false
@@ -954,6 +962,25 @@ final class CoreLink: ObservableObject {
         request("workspace.review.update", d)
     }
     func deleteReviewComment(_ id: String, commentId: String) { request("workspace.review.delete", ["id": id, "commentId": commentId]) }
+    /// CI watch: ask for the failing check's log tail. It only shows it; nothing is sent until `sendCI`.
+    func prepareCI(_ id: String, check: String? = nil) {
+        ciSent[id] = nil
+        var d: [String: Any] = ["id": id]
+        if let check { d["check"] = check }
+        request("workspace.pr.ci.prepare", d)
+    }
+    func dismissCI(_ id: String) { ciLogs[id] = nil }
+    /// Watch this workspace's pull request: belayd keeps looking (slowly in the background) and offers a notice through your notification settings.
+    func watchPRForNotices(_ id: String, on: Bool) { request("workspace.pr.notify", ["id": id, "on": on]) }
+    func listPRWatches() { request("workspace.pr.notify.list", [:]) }
+    func sendCI(_ id: String, check: String, pick: AgentPick) {
+        var d: [String: Any] = ["id": id, "check": check, "engine": pick.engine]
+        if let m = pick.model { d["model"] = m }
+        if let m = pick.mode { d["mode"] = m }
+        if let e = pick.effort { d["effort"] = e }
+        if let a = pick.account { d["account"] = a }
+        request("workspace.pr.ci.send", d)
+    }
     func sendReview(_ id: String, pick: AgentPick) {
         var d: [String: Any] = ["id": id, "engine": pick.engine]
         if let m = pick.model { d["model"] = m }
@@ -1304,6 +1331,12 @@ final class CoreLink: ObservableObject {
             }
         case "workspace.pr.status.result":
             if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
+        case "workspace.pr.notify.state":
+            if let r = try? dec.decode(Reply<PrNotifyData>.self, from: data) { prWatching = Set(r.data.ids) }
+        case "workspace.pr.ci.result":
+            if let r = try? dec.decode(Reply<CiResultData>.self, from: data) { ciLogs[r.data.id] = CiLogEntry(prNumber: r.data.prNumber, check: r.data.check, text: r.data.text, truncated: r.data.truncated) }
+        case "workspace.pr.ci.sent":
+            if let r = try? dec.decode(Reply<CiSentData>.self, from: data) { ciSent[r.data.id] = r.data.check; ciLogs[r.data.id] = nil }
         case "workspace.review.result":
             if let r = try? dec.decode(Reply<ReviewData>.self, from: data) { reviews[r.data.id] = r.data.comments }
         case "cli.approval":

@@ -35,3 +35,19 @@ Not run on purpose: `apps/mac/scripts/beat-selftest.sh` (audio tap code, may tou
 | Real GitHub `gh` output shapes for PR checks (B-054) and real Linear (B-055) | Needs the owner's `gh` login and a Linear key | Owner |
 | Settings Save bar, approved-config state, setup terminal opening (B-050); terminal splits looks, vim in a real shell, idle CPU (B-013, B-051); dragging dividers and shortcuts by hand | Needs eyes and a pointer | Owner, or a UI-automation session granted permission |
 | Idle CPU of the notch and terminal | Needs a running app and `docs/performance.md` measurement procedure | Owner or a measured run |
+
+## C. PR loop (B-070 part 4): assumptions about `gh` that need one live check
+
+Written against gh's documented `--json` fields and tested only with fake `gh` scripts. Check each with a real signed-in `gh` on a throwaway repo that has a failing GitHub Actions job (read-only commands first; the merge check needs a disposable PR).
+
+| # | Assumption | Live check | If wrong |
+|---|---|---|---|
+| C1 | `gh pr view --json ...,mergeStateStatus,baseRefName` is accepted, and `mergeStateStatus` is `BEHIND` when the base moved | `gh pr view --json mergeStateStatus,baseRefName` on a PR whose base has new commits | "behind base" never shows; field list in `PR_FIELDS` (`gitflow.ts`) |
+| C2 | Check rollup entries carry `detailsUrl` (check runs) or `targetUrl` (status contexts), and a GitHub Actions one looks like `https://github.com/o/r/actions/runs/<run>/job/<job>` | `gh pr view --json statusCheckRollup` | No log offered ("not a GitHub Actions job"); `parseChecks`, `parseRunRef` |
+| C3 | `gh run view <run> --job <job> --log-failed` prints only the failing steps' lines, exits 0, and works without `--repo` inside the worktree | run it for a failed job; also while the run is still in progress | "GitHub has no log yet" message; `ci.ts` |
+| C4 | `gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed` returns three booleans | run it; try a repo with only squash enabled | Merge falls back to allowing every method (GitHub still refuses a forbidden one) |
+| C5 | `gh pr merge <n> --squash` etc. ends the PR as MERGED and exits 0 even with auto-merge or merge queue repos | merge a disposable PR; try a repo with a merge queue | The card reports failure with gh's first stderr line |
+| C6 | A failing required-reviews state shows as `reviewDecision: CHANGES_REQUESTED` | request changes on a test PR | No "changes requested" notice or merge block |
+| C7 | The scrub catches the secret shapes GitHub's own log masking leaves (GitHub masks registered secrets as `***`; unregistered ones show) | read a real failed log with a fake token printed | A token shape missing from `scrubLog`. Treat the scrub as best effort; the log is shown to you before it is sent |
+| C8 | Polling cost: 30 s front pace uses about 1 `gh pr view` per watched PR; GitHub's rate limit tolerance for a handful of watched PRs | watch 3 PRs for an hour, read `gh api rate_limit` | Raise the base interval (`prPollMs`) |
+| C9 | The shell's `notify.focus` reaches belayd, so "background" slows polling, and a real macOS banner appears for a watch notice | Watch a PR, switch apps, fail a check | Pace stays at front speed (harmless); banner path is the B section item above |

@@ -23,7 +23,11 @@ export type PendingAction = z.infer<typeof PendingAction>;
 export const GhState = z.object({ installed: z.boolean(), authed: z.boolean() });
 export type GhState = z.infer<typeof GhState>;
 
-export const PrCheck = z.object({ name: z.string().max(200), state: z.enum(["pass", "fail", "pending", "skipped"]) });
+export const PrCheck = z.object({
+  name: z.string().max(200), state: z.enum(["pass", "fail", "pending", "skipped"]),
+  /** The check's details page (a GitHub Actions job address, usually). Omitted when gh gave none. */
+  link: z.string().max(1000).optional(),
+});
 export const PrInfo = z.object({
   number: z.number().int(),
   url: z.string().max(1000),
@@ -34,6 +38,9 @@ export const PrInfo = z.object({
   mergeable: z.enum(["yes", "no", "unknown"]),
   checks: z.array(PrCheck).max(100),
   checksState: z.enum(["pass", "fail", "pending", "none"]),
+  /** The base branch has commits this branch lacks (GitHub's mergeStateStatus BEHIND). */
+  behind: z.boolean(),
+  baseBranch: z.string().max(300),
 });
 export type PrInfo = z.infer<typeof PrInfo>;
 
@@ -68,6 +75,16 @@ export const GitFlowRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.pr.status"), id: Id }),
   /** Poll this workspace's pull request while its pane is open; `open: false` stops. */
   z.object({ type: z.literal("workspace.pr.watch"), id: Id, open: z.boolean() }),
+  /** CI watch: read the failing check's log tail (scrubbed, bounded) so the shell can show it. Sends nothing. */
+  z.object({ type: z.literal("workspace.pr.ci.prepare"), id: Id, check: z.string().max(200).optional() }),
+  /** Your press on "Ask the Crew buddy to fix it": the core re-reads the log and sends it through the normal agent path. */
+  z.object({
+    type: z.literal("workspace.pr.ci.send"), id: Id, check: z.string().max(200), engine: z.string().max(48),
+    model: z.string().max(200).optional(), mode: z.string().max(64).optional(), effort: z.string().max(16).optional(), account: z.string().max(40).optional(),
+  }),
+  /** Watch this workspace's pull request and get a notice (through your notification settings) on failed checks, requested changes and merge. */
+  z.object({ type: z.literal("workspace.pr.notify"), id: Id, on: z.boolean() }),
+  z.object({ type: z.literal("workspace.pr.notify.list") }),
   z.object({ type: z.literal("workspace.review.list"), id: Id }),
   z.object({
     type: z.literal("workspace.review.add"), id: Id, path: z.string().max(4096), line: z.number().int().min(1).max(1_000_000),
@@ -87,6 +104,10 @@ export const GitFlowEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.action.pending"), action: PendingAction }),
   z.object({ type: z.literal("workspace.action.done"), actionId: z.string(), workspaceId: z.string(), kind: PendingKind, ok: z.boolean(), message: z.string().max(1200), url: z.string().max(2000).optional() }),
   z.object({ type: z.literal("workspace.pr.status.result"), id: z.string(), gh: GhState, pr: PrInfo.nullable(), compareUrl: z.string().max(2000).nullable(), note: z.string().max(400).nullable() }),
+  z.object({ type: z.literal("workspace.pr.ci.result"), id: z.string(), prNumber: z.number().int(), check: z.string().max(200), text: z.string().max(8000), truncated: z.boolean() }),
+  /** The workspaces whose pull request is being watched. */
+  z.object({ type: z.literal("workspace.pr.notify.state"), ids: z.array(z.string().max(16)).max(100) }),
+  z.object({ type: z.literal("workspace.pr.ci.sent"), id: z.string(), check: z.string().max(200) }),
   z.object({ type: z.literal("workspace.review.result"), id: z.string(), comments: z.array(ReviewComment) }),
   z.object({ type: z.literal("workspace.review.sent"), id: z.string(), count: z.number().int() }),
 ]);
