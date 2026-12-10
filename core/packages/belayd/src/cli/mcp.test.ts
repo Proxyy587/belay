@@ -9,7 +9,7 @@ describe("belay mcp", () => {
     expect(init.result.serverInfo.name).toBe("belay");
     const list: any = await handle({ id: 2, method: "tools/list" }, exec);
     const names = list.result.tools.map((t: any) => t.name);
-    expect(names).toEqual(["belay_status", "belay_agents", "belay_workspaces", "belay_create_workspace", "belay_send", "belay_wait", "belay_archive_workspace"]);
+    expect(names).toEqual(["belay_status", "belay_agents", "belay_workspaces", "belay_create_workspace", "belay_send", "belay_wait", "belay_replies", "belay_ports", "belay_terminals", "belay_archive_workspace"]);
     const call: any = await handle({ id: 3, method: "tools/call", params: { name: "belay_send", arguments: { workspace: "ws-1", text: "hello there", agent: "claude" } } }, exec);
     expect(JSON.parse(call.result.content[0].text).argv).toEqual(["send", "--agent", "claude", "--", "ws-1", "hello there"]);
     expect(call.result.isError).toBe(false);

@@ -3,12 +3,14 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { CoreReply } from "@belay/protocol";
+import { CoreReply, CliScriptName } from "@belay/protocol";
+import { completion, schema } from "./commands";
+import { defaultServiceEnv, install, plistFor, plistPath, status as serviceStatus, uninstall, type ServiceEnv } from "./launchd";
 
 export const EXIT = { ok: 0, error: 1, usage: 2, blocked: 3, timeout: 4, notRunning: 5, denied: 6 } as const;
 export const VERSION = "0.1.0";
 
-export interface Io { out(s: string): void; err(s: string): void; readStdin(): Promise<string>; env: Record<string, string | undefined> }
+export interface Io { out(s: string): void; err(s: string): void; readStdin(): Promise<string>; env: Record<string, string | undefined>; /** launchd pieces, injected by tests */ service?: ServiceEnv }
 
 const HELP = `belay: drive Belay from a terminal or another agent
 
@@ -19,15 +21,30 @@ const HELP = `belay: drive Belay from a terminal or another agent
   belay workspaces archive <workspace> [--remove-worktree]
   belay send <workspace> <text | ->         message the workspace's agent ("-" reads stdin)
   belay wait <workspace> --until settled|blocked [--timeout <seconds>]
+  belay replies <workspace> [--last <n>]    the agent's last reply text (the one command that prints agent words)
+  belay terminals list <workspace>
+  belay terminals read <workspace> <terminal> [--lines <n>]
+  belay terminals send <workspace> <terminal> <text> [--no-enter]
+  belay ports <workspace>                   dev servers the workspace has running
+  belay scripts run <workspace> setup|run|teardown
+  belay service install [--yes] [--listen host:port] | uninstall | status    keep belayd --headless running (launchd)
+  belay completion zsh|bash|fish            print a completion script
+  belay schema                              every command as JSON
   belay mcp                                 serve these same commands to another agent over MCP (stdio)
 
 Options: --json (machine output), --socket <path> (default: BELAY_SOCKET, else Belay's own socket), --agent <id> (send), --help, --version
 A <workspace> is an id (ws-abc123) or an exact title. A <project> is an id, a name or a path.
-Anything that changes something (create, archive, send) asks the person in the Belay app first. No answer is a no.
+Anything that changes something (create, archive, send, terminals send, scripts run) asks the person in the Belay app first. No answer is a no.
 Exit codes: 0 ok or settled, 1 error, 2 bad use, 3 blocked (waiting for a person), 4 timeout, 5 Belay not running, 6 not allowed.
 `;
 
-const defaultSocket = (env: Record<string, string | undefined>) => env.BELAY_SOCKET || join(homedir(), "Library/Application Support/Belay/belayd.sock");
+const defaultSocket = (env: Record<string, string | undefined>) => {
+  if (env.BELAY_SOCKET) return env.BELAY_SOCKET;
+  const app = join(homedir(), "Library/Application Support/Belay/belayd.sock");
+  // No app running but the launchd service is: talk to that one.
+  const headless = join(homedir(), ".belay/headless/belayd.sock");
+  return !existsSync(app) && existsSync(headless) ? headless : app;
+};
 
 class Down extends Error {}
 class Usage extends Error {}
@@ -93,7 +110,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   try {
     if (argv.includes("--help") || argv.includes("-h") || argv.length === 0) { io.out(HELP.trimEnd()); return EXIT.ok; }
     if (argv.includes("--version")) { io.out(json ? JSON.stringify({ version: VERSION, protocol: 1 }) : `belay ${VERSION} (protocol 1)`); return EXIT.ok; }
-    const { flags, rest } = parse(argv, ["socket", "base", "until", "timeout", "agent"], ["json", "archived", "remove-worktree"]);
+    const { flags, rest } = parse(argv, ["socket", "base", "until", "timeout", "agent", "lines", "last", "listen"], ["json", "archived", "remove-worktree", "no-enter", "yes"]);
     const socket = typeof flags.socket === "string" ? flags.socket : defaultSocket(io.env);
     const [cmd, sub, ...more] = rest;
     const usage = () => fail(EXIT.usage, "unknown or incomplete command. belay --help lists them.", "usage");
@@ -148,6 +165,82 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const m: any = await call(socket, "cli.workspace.archive", { workspace: more[0], removeWorktree: flags["remove-worktree"] === true }, 11 * 60_000);
       if (m.type === "cli.refused") return refusal(m);
       show([`Archived ${m.workspace.id}.`], { workspace: m.workspace });
+      return EXIT.ok;
+    }
+    if (cmd === "completion" && sub && !more.length) {
+      const text = completion(sub);
+      if (text === null) return fail(EXIT.usage, "completion is for zsh, bash or fish", "usage");
+      io.out(text);
+      return EXIT.ok;
+    }
+    if (cmd === "schema" && !sub) { io.out(JSON.stringify(schema(VERSION), null, json ? 0 : 2)); return EXIT.ok; }
+    if (cmd === "service" && (sub === "install" || sub === "uninstall" || sub === "status") && !more.length) {
+      const env = io.service ?? defaultServiceEnv(io.env);
+      if (sub === "status") {
+        const st = await serviceStatus(env);
+        show([!st.installed ? "Not installed. belay service install shows what it would write." : `Installed at ${st.path}${st.ours ? "" : " (not written by Belay)"}, ${st.loaded ? "loaded" : "not loaded"}.`], st);
+        return EXIT.ok;
+      }
+      if (sub === "uninstall") {
+        const r = await uninstall(env);
+        if (!r.ok) return fail(EXIT.error, r.why, "foreign");
+        show([r.removed ? `Removed ${plistPath(env)}.` : "Nothing to remove."], { removed: r.removed });
+        return EXIT.ok;
+      }
+      const listen = typeof flags.listen === "string" ? flags.listen : undefined;
+      if (listen && !/^[^\s:]+:\d{1,5}$/.test(listen)) return fail(EXIT.usage, "--listen needs host:port, for example 127.0.0.1:7878", "usage");
+      const plist = plistFor(env, listen);
+      if (flags.yes !== true) {
+        show([`This would write ${plistPath(env)}:`, "", plist.trimEnd(), "", "Nothing was written. Read it, then run: belay service install --yes"], { written: false, path: plistPath(env), plist });
+        return EXIT.ok;
+      }
+      const r = await install(env, listen);
+      if (!r.ok) return fail(EXIT.error, r.why, "foreign");
+      show([`Wrote ${r.path} (${r.note}). Remove it any time with: belay service uninstall`], { written: true, path: r.path, loaded: r.loaded, note: r.note });
+      return r.loaded ? EXIT.ok : EXIT.error;
+    }
+    if (cmd === "replies" && sub && !more.length) {
+      const n = flags.last === undefined ? 1 : Number(flags.last);
+      if (!Number.isInteger(n) || n < 1 || n > 50) return fail(EXIT.usage, "--last is a whole number, 1 to 50", "usage");
+      const m: any = await call(socket, "cli.replies", { workspace: sub, last: n }, 10_000);
+      if (m.type === "cli.refused") return refusal(m);
+      show(m.replies.length ? [m.replies.join("\n\n---\n\n")] : ["No reply yet."], { workspaceId: m.workspaceId, replies: m.replies });
+      return EXIT.ok;
+    }
+    if (cmd === "terminals" && sub === "list" && more.length === 1) {
+      const m: any = await call(socket, "cli.terminals", { workspace: more[0] }, 10_000);
+      if (m.type === "cli.refused") return refusal(m);
+      show(m.terminals.length ? m.terminals.map((t: any) => `${t.id.padEnd(10)} ${(t.exit === null ? "open" : `exit ${t.exit}`).padEnd(8)} ${t.name}  (${t.cwd})`) : ["No terminals open."], { workspaceId: m.workspaceId, terminals: m.terminals });
+      return EXIT.ok;
+    }
+    if (cmd === "terminals" && sub === "read" && more.length === 2) {
+      const n = flags.lines === undefined ? 120 : Number(flags.lines);
+      if (!Number.isInteger(n) || n < 1 || n > 400) return fail(EXIT.usage, "--lines is a whole number, 1 to 400", "usage");
+      const m: any = await call(socket, "cli.terminal.read", { workspace: more[0], id: more[1], lines: n }, 10_000);
+      if (m.type === "cli.refused") return refusal(m);
+      show([m.text, ...(m.exit !== null ? [`(ended, exit ${m.exit})`] : [])], { id: m.id, text: m.text, exit: m.exit });
+      return EXIT.ok;
+    }
+    if (cmd === "terminals" && sub === "send" && more.length >= 3) {
+      const text = more.length === 3 && more[2] === "-" ? (await io.readStdin()).replace(/\n$/, "") : more.slice(2).join(" ");
+      if (!text) return fail(EXIT.usage, "nothing to type", "usage");
+      const m: any = await call(socket, "cli.terminal.send", { workspace: more[0], id: more[1], text, enter: flags["no-enter"] !== true }, 11 * 60_000);
+      if (m.type === "cli.refused") return refusal(m);
+      show([`Typed into ${m.id}. belay terminals read to see the result.`], { id: m.id });
+      return EXIT.ok;
+    }
+    if (cmd === "ports" && sub && !more.length) {
+      const m: any = await call(socket, "cli.ports", { workspace: sub }, 15_000);
+      if (m.type === "cli.refused") return refusal(m);
+      show(m.ports.length ? m.ports.map((p: any) => `${String(p.port).padEnd(6)} ${p.process}  pid ${p.pid}${p.label ? `  ${p.label}` : ""}`) : ["No dev servers running."], { workspaceId: m.workspaceId, ports: m.ports });
+      return EXIT.ok;
+    }
+    if (cmd === "scripts" && sub === "run" && more.length === 2) {
+      const name = CliScriptName.safeParse(more[1]);
+      if (!name.success) return fail(EXIT.usage, "the script is setup, run or teardown", "usage");
+      const m: any = await call(socket, "cli.script.run", { workspace: more[0], name: name.data }, 11 * 60_000);
+      if (m.type === "cli.refused") return refusal(m);
+      show([`Started ${m.name} in terminal ${m.terminalId}. belay terminals read ${m.workspaceId} ${m.terminalId} to watch it.`], { workspaceId: m.workspaceId, name: m.name, terminalId: m.terminalId });
       return EXIT.ok;
     }
     return usage();

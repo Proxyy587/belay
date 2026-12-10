@@ -1,7 +1,8 @@
 // What the `belay` command may ask of belayd (docs/cli.md, ADR 0037). Reads are answered at once from real state. Every change
 // (create, archive, send) raises a card and goes ahead only on a person's "Allow": the same gate an agent's tool meets (ADR 0005).
 // Nothing here answers a card, auto-allows, or reads credentials; replies carry no message text, tokens or environment.
-import type { AgentId, CliOutcome, CliWorkspace, EngineRow, Workspace } from "@belay/protocol";
+import type { AgentId, CliOutcome, CliScriptName, CliWorkspace, EngineRow, PortEntry, Workspace } from "@belay/protocol";
+import { danger, type Term, type Terminals } from "../tools/terminal";
 import type { AgentManager } from "../agents/manager";
 import type { Result, Workspaces } from "../workspaces/service";
 
@@ -17,6 +18,11 @@ export interface CliDeps {
   archive(id: string, removeWorktree: boolean): Promise<Result<Workspace>>;
   created(ws: Workspace): void;
   push(type: string, data: object): void;
+  /** B-099: what the new commands reach. Each is optional so a bare service (tests, headless without a pty) still answers "not available". */
+  terminals?: Terminals;
+  listPorts?(id: string): Promise<Result<PortEntry[]>>;
+  /** Open the project's script `name` in the workspace's own terminal (same path as the Run button). A string is the reason it cannot. */
+  openScript?(ws: Workspace, name: CliScriptName): Term | string;
   /** How long a card with no conversation waits (default 10 minutes). Unanswered is a no. */
   askMs?: number;
 }
@@ -139,5 +145,75 @@ export class CliService {
     const files = w.value.archived ? null : await this.d.workspaces.status(w.value.id);
     const outcome: CliOutcome = got === "idle" ? "settled" : got;
     return { ok: true, value: { id: w.value.id, outcome, state: st.state, waiting: st.waiting, changed: files?.ok ? files.value.files.length : 0 } };
+  }
+
+  // ---- B-099 ----
+  private live(ref: string): Out<Workspace> {
+    const w = this.find(ref);
+    if (w.ok && w.value.archived) return bad("invalid", "that workspace is archived");
+    return w;
+  }
+  private term(ws: Workspace, id: string): Out<Term> {
+    const t = this.d.terminals?.get(id);
+    return t && t.thread === ws.id ? { ok: true, value: t } : bad("missing", `no terminal ${id.slice(0, 12)} in that workspace (belay terminals list ${ws.id})`);
+  }
+
+  terminals(ref: string): Out<{ id: string; rows: { id: string; name: string; cwd: string; exit: number | null }[] }> {
+    const w = this.live(ref);
+    if (!w.ok) return w;
+    const rows = (this.d.terminals?.list(w.value.id) ?? []).map((t) => ({ id: t.id, name: t.name, cwd: t.cwd, exit: t.exit }));
+    return { ok: true, value: { id: w.value.id, rows } };
+  }
+
+  /** What the shell shows a person (escape codes gone). Read only; the same text the app's terminal pane shows. */
+  readTerminal(ref: string, id: string, lines: number): Out<{ text: string; exit: number | null }> {
+    const w = this.live(ref);
+    if (!w.ok) return w;
+    const t = this.term(w.value, id);
+    if (!t.ok) return t;
+    return { ok: true, value: { text: this.d.terminals!.text(t.value, lines).slice(-100_000), exit: t.value.exit } };
+  }
+
+  /** Typing into a shell is a command: always a card, in that workspace, with the exact text. A risky one says why, as the agent's own tool does. */
+  async sendTerminal(ref: string, id: string, text: string, enter: boolean): Promise<Out<{ id: string }>> {
+    const w = this.live(ref);
+    if (!w.ok) return w;
+    const t = this.term(w.value, id);
+    if (!t.ok) return t;
+    if (t.value.exit !== null) return bad("invalid", `that terminal has ended (exit ${t.value.exit})`);
+    const why = danger(text);
+    if (!(await this.ask(w.value.id, `A command-line tool wants to type into terminal ${t.value.name}${why ? `: this ${why}` : ""}`, text.slice(0, 600)))) return bad("denied", "not allowed: the person said no, or did not answer in time");
+    if (t.value.exit !== null) return bad("invalid", "that terminal ended while waiting");
+    this.d.terminals!.send(t.value, text, enter);
+    return { ok: true, value: { id } };
+  }
+
+  async ports(ref: string): Promise<Out<{ id: string; ports: PortEntry[] }>> {
+    const w = this.live(ref);
+    if (!w.ok) return w;
+    if (!this.d.listPorts) return bad("invalid", "port listing is not available here");
+    const r = await this.d.listPorts(w.value.id);
+    return r.ok ? { ok: true, value: { id: w.value.id, ports: r.value } } : bad("invalid", r.why);
+  }
+
+  /** The project's own script, in the workspace's terminal. Which text may run was decided when the user approved it; this only asks to start it now. */
+  async runScript(ref: string, name: CliScriptName): Promise<Out<{ id: string; name: CliScriptName; terminalId: string }>> {
+    const w = this.live(ref);
+    if (!w.ok) return w;
+    if (!this.d.openScript) return bad("invalid", "scripts are not available here");
+    const { scripts } = this.d.workspaces.effectiveScripts(w.value.projectId);
+    const text = name === "setup" ? [scripts.install, scripts.setup].filter(Boolean).join("\n") : scripts[name];
+    if (!text) return bad("invalid", `this project has no ${name} script, or its repository script is not approved yet`);
+    if (!(await this.ask(w.value.id, `A command-line tool wants to run the ${name} script for this workspace`, text.slice(0, 600)))) return bad("denied", "not allowed: the person said no, or did not answer in time");
+    const t = this.d.openScript(w.value, name);
+    return typeof t === "string" ? bad("invalid", t) : { ok: true, value: { id: w.value.id, name, terminalId: t.id } };
+  }
+
+  /** The agent's last `n` replies, oldest first. The one command that returns the agent's own words (docs/cli.md). */
+  replies(ref: string, last: number): Out<{ id: string; replies: string[] }> {
+    const w = this.find(ref);
+    if (!w.ok) return w;
+    const agent = this.d.agents.transcripts.lines(w.value.id).filter((l) => l.role === "agent" && l.text.trim());
+    return { ok: true, value: { id: w.value.id, replies: agent.slice(-last).map((l) => l.text) } };
   }
 }

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-099: belay CLI 2, feat/cluster-d-cli-bridges)
+- `belay replies`, `terminals list|read|send`, `ports`, `scripts run <ws> setup|run|teardown`. Typing into a terminal and running a script raise a card in that workspace with the exact text; reads do not. `replies` is documented as the one command that prints the agent's words.
+- `belay completion zsh|bash|fish` and `belay schema`, both built from one command table.
+- `belay service install|uninstall|status`: an opt-in launchd user agent for `belayd --headless`. It shows the plist first, writes only on `--yes`, and removal deletes only a file Belay wrote (ADR 0043).
+- `belay mcp` gains `belay_replies`, `belay_ports`, `belay_terminals` (read only).
+
 ### Docs
 - **Gap audit 2** (`docs/gap/AUDIT-2.md`): Belay on main against Paradev and T3 Code as of 2026-12-10, 30 new tickets B-084 to B-113 in six clusters (`docs/tickets/`), and a draft, not accepted, ADR 0042 for the free and paid line.
 ### Merge bug sweep (fix/merge-bug-sweep)

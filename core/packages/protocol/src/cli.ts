@@ -9,6 +9,11 @@ export const CliOutcome = z.enum(["settled", "blocked", "timeout"]);
 export type CliOutcome = z.infer<typeof CliOutcome>;
 export const CliState = z.enum(["idle", "working", "blocked"]);
 
+export const CliScriptName = z.enum(["setup", "run", "teardown"]);
+export type CliScriptName = z.infer<typeof CliScriptName>;
+export const CliTerminal = z.object({ id: z.string().max(12), name: z.string().max(40), cwd: z.string().max(500), exit: z.number().int().nullable() });
+export const CliPort = z.object({ port: z.number().int(), pid: z.number().int(), process: z.string().max(120), label: z.string().max(200) });
+
 export const CliWorkspace = z.object({
   id: z.string().max(16), title: z.string().max(200), project: z.string().max(80), branch: z.string().max(200), path: z.string().max(4096),
   archived: z.boolean(), local: z.boolean(), parent: z.string().max(16).nullable(),
@@ -29,6 +34,14 @@ export const CliRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cli.send"), workspace: Ref, text: z.string().min(1).max(20_000), agent: z.string().max(48).optional() }),
   /** Holds the reply until the workspace is settled (turn finished), or blocked, or the time is up. Never answers a card. */
   z.object({ type: z.literal("cli.wait"), workspace: Ref, until: CliUntil, timeoutSeconds: z.number().min(1).max(86_400).default(600) }),
+  // B-099 (CLI 2). Reads answer at once; `cli.terminal.send` and `cli.script.run` raise a card first. `cli.replies` is the one request
+  // whose answer carries the agent's own words, because that is its whole job.
+  z.object({ type: z.literal("cli.terminals"), workspace: Ref }),
+  z.object({ type: z.literal("cli.terminal.read"), workspace: Ref, id: z.string().min(1).max(12), lines: z.number().int().min(1).max(400).default(120) }),
+  z.object({ type: z.literal("cli.terminal.send"), workspace: Ref, id: z.string().min(1).max(12), text: z.string().min(1).max(4000), enter: z.boolean().default(true) }),
+  z.object({ type: z.literal("cli.ports"), workspace: Ref }),
+  z.object({ type: z.literal("cli.script.run"), workspace: Ref, name: CliScriptName }),
+  z.object({ type: z.literal("cli.replies"), workspace: Ref, last: z.number().int().min(1).max(50).default(1) }),
   /** The person's answer to a `cli.approval` card that has no conversation to sit in (only the app sends this). */
   z.object({ type: z.literal("cli.answer"), id: z.string().max(64), allow: z.boolean() }),
 ]);
@@ -47,6 +60,12 @@ export const CliReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cli.workspace.result"), workspace: CliWorkspace }),
   z.object({ type: z.literal("cli.send.result"), workspaceId: z.string().max(16), state: CliState }),
   z.object({ type: z.literal("cli.wait.result"), workspaceId: z.string().max(16), outcome: CliOutcome, state: CliState, waiting: z.string().max(300).nullable(), changed: z.number().int() }),
+  z.object({ type: z.literal("cli.terminals.result"), workspaceId: z.string().max(16), terminals: z.array(CliTerminal) }),
+  z.object({ type: z.literal("cli.terminal.read.result"), id: z.string().max(12), text: z.string().max(100_000), exit: z.number().int().nullable() }),
+  z.object({ type: z.literal("cli.terminal.send.result"), id: z.string().max(12) }),
+  z.object({ type: z.literal("cli.ports.result"), workspaceId: z.string().max(16), ports: z.array(CliPort) }),
+  z.object({ type: z.literal("cli.script.run.result"), workspaceId: z.string().max(16), name: CliScriptName, terminalId: z.string().max(12) }),
+  z.object({ type: z.literal("cli.replies.result"), workspaceId: z.string().max(16), replies: z.array(z.string().max(100_000)) }),
   /** Not done, and why in words. `denied`: the person said no (or never answered). */
   z.object({ type: z.literal("cli.refused"), code: z.enum(["denied", "invalid", "missing", "busy"]), why: z.string().max(600) }),
   /** Pushed to the app: a command-line request waits for a yes or a no. */
