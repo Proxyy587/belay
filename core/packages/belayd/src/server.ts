@@ -1269,6 +1269,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }
