@@ -36,6 +36,13 @@ final class LiveSessions: ObservableObject {
     }
 
     func update(_ s: SessionDTO, attention: Int) {
+        // News, not noise: a sound only for a real change of status (the first sighting is silent).
+        let before = sessions.first(where: { $0.id == s.id })?.status
+        switch AttentionLogic.event(from: before, to: s.status) {
+        case .finished: Self.play(AppSettings.shared.soundFinished)
+        case .needsYou: Self.play(AppSettings.shared.soundNeedsYou)
+        case nil: break
+        }
         if let i = sessions.firstIndex(where: { $0.id == s.id }) { sessions[i] = s } else { sessions.append(s) }
         setAttention(attention)
         // A finish you were watching is not news: if its terminal is the app in front, it counts as seen (seen-gated, as Paradev does it).
@@ -58,9 +65,23 @@ final class LiveSessions: ObservableObject {
 
     private func setAttention(_ n: Int) {
         attention = n
-        // The Dock badge counts permission + review + failed (B-017).
-        NSApp?.dockTile.badgeLabel = n > 0 ? "\(n)" : nil
+        refreshBadge()
     }
+
+    /// The Dock badge counts permission + review + failed (B-017); Settings → General → Notifications can turn it off.
+    func refreshBadge() { NSApp?.dockTile.badgeLabel = AttentionLogic.badge(count: attention, enabled: AppSettings.shared.attentionBadge) }
+
+    /// A macOS system sound by name; "" is silence.
+    static func play(_ name: String) {
+        guard !name.isEmpty, let sound = NSSound(named: NSSound.Name(name)) else { return }
+        sound.stop(); sound.play()
+    }
+
+    /// The system sounds installed on this Mac, by name.
+    static let systemSounds: [String] = {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? []
+        return files.filter { $0.hasSuffix(".aiff") }.map { String($0.dropLast(5)) }.sorted()
+    }()
 
     // MARK: from the user
 

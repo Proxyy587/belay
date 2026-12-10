@@ -105,6 +105,17 @@ final class BelayApp: NSObject, NSApplicationDelegate {
     // MARK: menus
 
     /// A real menu bar, so Edit shortcuts (copy, paste, undo) work in every text field and the app behaves like a Mac app.
+    /// Menu items whose key the user can change, so a new shortcut applies at once.
+    private var shortcutItems: [ShortcutID: NSMenuItem] = [:]
+    func refreshMenuShortcuts() {
+        let store = ShortcutStore.shared
+        for (id, item) in shortcutItems {
+            let c = store.combo(id)
+            item.keyEquivalent = c.key
+            item.keyEquivalentModifierMask = ShortcutStore.flags(c)
+        }
+    }
+
     private func installMainMenu() {
         let main = NSMenu()
         func add(_ title: String, _ items: (NSMenu) -> Void) {
@@ -119,7 +130,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         add("Belay") { m in
             entry(m, "About Belay", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
             m.addItem(.separator())
-            entry(m, "Settings…", #selector(openSettings), ",", target: self)
+            entry(m, "Settings…", #selector(openSettings), ",", target: self); shortcutItems[.settings] = m.items.last
             m.addItem(.separator())
             entry(m, "Hide Belay", #selector(NSApplication.hide(_:)), "h")
             entry(m, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
@@ -127,7 +138,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
             entry(m, "Quit Belay", #selector(NSApplication.terminate(_:)), "q")
         }
         add("File") { m in
-            entry(m, "New Workspace", #selector(newWorkspace), "n", target: self)
+            entry(m, "New Workspace", #selector(newWorkspace), "n", target: self); shortcutItems[.newWorkspace] = m.items.last
             m.addItem(.separator())
             entry(m, "Close Window", #selector(NSWindow.performClose(_:)), "w")
         }
@@ -141,11 +152,12 @@ final class BelayApp: NSObject, NSApplicationDelegate {
             entry(m, "Select All", #selector(NSText.selectAll(_:)), "a")
         }
         add("Window") { m in
-            entry(m, "Belay Home", #selector(openBaseCamp), "0", target: self)
+            entry(m, "Belay Home", #selector(openBaseCamp), "0", target: self); shortcutItems[.home] = m.items.last
             entry(m, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
             entry(m, "Zoom", #selector(NSWindow.performZoom(_:)))
         }
         NSApp.mainMenu = main
+        refreshMenuShortcuts()
     }
 
     /// A small menu bar item beside the clock: open Base camp or the notch from anywhere.

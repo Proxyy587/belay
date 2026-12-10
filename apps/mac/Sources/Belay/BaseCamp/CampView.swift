@@ -74,6 +74,7 @@ struct CampView: View {
     @ObservedObject var work = WorkspaceStore.shared
     @ObservedObject var nav: CampNav
     @ObservedObject var settings = AppSettings.shared
+    @ObservedObject var keys = ShortcutStore.shared
     @StateObject private var menus = BCMenuHost()
     let accounts: AIAccounts
     @State private var section = CampSection.workspaces
@@ -141,10 +142,10 @@ struct CampView: View {
         .background {
             // Keys: ⌘K opens the command palette, ⌘N starts a workspace, ⌘\ shows or hides the list, ⌘⇧W closes the tab.
             Group {
-                Button("") { palette.toggle() }.keyboardShortcut("k", modifiers: .command)
-                Button("") { withAnimation(Tok.hover) { nav.open(.new) } }.keyboardShortcut("n", modifiers: .command)
-                Button("") { withAnimation(Tok.open) { sidebar.toggle() } }.keyboardShortcut("\\", modifiers: .command)
-                Button("") { nav.close(nav.current) }.keyboardShortcut("w", modifiers: [.command, .shift])
+                Button("") { palette.toggle() }.shortcut(.search, keys)
+                Button("") { withAnimation(Tok.hover) { nav.open(.new) } }.shortcut(.newWorkspace, keys)
+                Button("") { withAnimation(Tok.open) { sidebar.toggle() } }.shortcut(.toggleList, keys)
+                Button("") { nav.close(nav.current) }.shortcut(.closeTab, keys)
             }
             .opacity(0).allowsHitTesting(false)
         }
@@ -310,14 +311,14 @@ struct CampTitleBar: View {
             // The window's own buttons and the list toggle always have room; the tabs start after the list when it is open.
             HStack(spacing: 4) {
                 Spacer().frame(width: 84)
-                BCIconButton(symbol: "sidebar.left", label: "Show or hide the list  ⌘\\", size: 28, active: sidebar) { withAnimation(Tok.open) { sidebar.toggle() } }
+                BCIconButton(symbol: "sidebar.left", label: "Show or hide the list  \(ShortcutStore.shared.label(.toggleList))", size: 28, active: sidebar) { withAnimation(Tok.open) { sidebar.toggle() } }
             }
             .frame(width: max(116, BC.railWidth + (sidebar ? sidebarWidth + 8 : 0)), alignment: .leading)
             // The tabs scroll when there are many: the bar never asks the window for more width than it has.
             if hideTabs { HStack(spacing: 4) { BCIconButton(symbol: "plus", label: "New workspace  ⌘N", size: 28, active: nav.current == .new) { withAnimation(Tok.hover) { nav.open(.new) } }; Spacer(minLength: 0) } } else { ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(nav.tabs, id: \.self) { tab($0) }
-                    BCIconButton(symbol: "plus", label: "New workspace  ⌘N", size: 28, active: nav.current == .new) { withAnimation(Tok.hover) { nav.open(.new) } }
+                    BCIconButton(symbol: "plus", label: "New workspace  \(ShortcutStore.shared.label(.newWorkspace))", size: 28, active: nav.current == .new) { withAnimation(Tok.hover) { nav.open(.new) } }
                 }
                 .padding(.trailing, 8)
             }
@@ -386,7 +387,7 @@ struct CampRail: View {
             item(.pulls, "arrow.triangle.branch", "Pull requests", badge: false)
             item(.library, "books.vertical", "Library", badge: false)
             Spacer(minLength: 0)
-            BCIconButton(symbol: "gearshape", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
+            BCIconButton(symbol: "gearshape", label: "Settings  \(ShortcutStore.shared.label(.settings))", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
         }
         .padding(.top, 4).padding(.bottom, Tok.s3)
         .frame(width: BC.railWidth)

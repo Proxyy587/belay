@@ -107,6 +107,12 @@ final class AppSettings: ObservableObject {
     @Published var upcomingActivity: Bool { didSet { save(upcomingActivity, "upcomingActivity") } }
     /// ⌃⌥N opens the notch on Notes with the field focused (docs/widget-hub.md §3.4).
     @Published var notesShortcut: Bool { didSet { save(notesShortcut, "notesShortcut") } }
+    /// Dock badge with the number of agents that need you (B-007).
+    @Published var attentionBadge: Bool { didSet { save(attentionBadge, "attentionBadge"); LiveSessions.shared.refreshBadge() } }
+    /// A system sound when an agent finishes; "" is off.
+    @Published var soundFinished: String { didSet { save(soundFinished, "soundFinished") } }
+    /// A system sound when an agent needs you (asks, or failed); "" is off.
+    @Published var soundNeedsYou: String { didSet { save(soundNeedsYou, "soundNeedsYou") } }
     /// Another app owns ⌃⌥N (set by the controller; not saved).
     @Published var notesShortcutTaken = false
     /// Hover the notch to open it (default), or click it. Click mode catches clicks only on the notch itself.
@@ -266,6 +272,9 @@ final class AppSettings: ObservableObject {
         weatherCity = d.data(forKey: "weatherCity").flatMap { try? JSONDecoder().decode(WeatherCity.self, from: $0) }
         weatherUnits = WeatherUnits(rawValue: d.string(forKey: "weatherUnits") ?? "") ?? .auto
         notesShortcut = d.object(forKey: "notesShortcut") as? Bool ?? true
+        attentionBadge = d.object(forKey: "attentionBadge") as? Bool ?? true
+        soundFinished = d.string(forKey: "soundFinished") ?? "Glass"
+        soundNeedsYou = d.string(forKey: "soundNeedsYou") ?? "Ping"
         let savedZones = ClockLogic.clean(d.stringArray(forKey: "clockZones") ?? [])
         clockZones = savedZones
         // Pages replace the single widget list (ADR 0021). Migrate once from `widgets` (or, older still, the theme's rows).

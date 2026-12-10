@@ -39,7 +39,7 @@ struct CampSidebar: View {
                 if section == .buddies {
                     BCIconButton(symbol: "plus", label: "New Crew buddy", size: 30) { withAnimation(Tok.open) { nav.newBuddy = true } }
                 } else {
-                    BCIconButton(symbol: "square.and.pencil", label: "New workspace  ⌘N", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
+                    BCIconButton(symbol: "square.and.pencil", label: "New workspace  \(ShortcutStore.shared.label(.newWorkspace))", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
                 }
             }
             .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 8)
