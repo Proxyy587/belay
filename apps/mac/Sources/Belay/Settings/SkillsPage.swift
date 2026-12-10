@@ -58,7 +58,7 @@ struct SkillsPage: View {
             }
             ForEach(store.buddies) { b in
                 SRow(title: b.name, detail: s.buddies.contains(b.id) ? "On: it can use this skill" : nil) {
-                    BCSwitch(isOn: Binding(get: { s.buddies.contains(b.id) }, set: { core.request("skills.enable", ["id": s.id, "buddy": b.id, "on": $0]) }))
+                    BCSwitch(isOn: Binding(get: { s.buddies.contains(b.id) }, set: { core.request("skills.enable", ["id": s.id, "buddy": b.id, "on": $0]) }), label: "\(b.name) can use this skill")
                 }
             }
             SButton(title: "Delete", label: "Delete skill", destructive: true) { core.request("skills.delete", ["id": s.id]) }

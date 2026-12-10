@@ -139,7 +139,7 @@ struct HooksGroup: View {
                 ForEach(live.hooks) { h in HookRow(state: h) }
             }
             SRow(title: "Answer from Belay", detail: "Hold a Claude Code permission question so you can allow or deny it here. While held, the question waits in the terminal for up to a minute, then the agent asks there as usual. Off by default; Belay never answers for you.") {
-                BCSwitch(isOn: Binding(get: { live.answerFromBelay }, set: { live.setAnswerFromBelay($0) }))
+                BCSwitch(isOn: Binding(get: { live.answerFromBelay }, set: { live.setAnswerFromBelay($0) }), label: "Answer from Belay")
             }
             if let p = live.preview { DiffPreview(preview: p) }
             if let n = live.notice { SRow(title: n) { EmptyView() }.foregroundStyle(Tok.warning) }

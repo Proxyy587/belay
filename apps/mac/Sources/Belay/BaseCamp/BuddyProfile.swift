@@ -178,7 +178,7 @@ struct BCProfile: View {
                 Text("Speed").font(BC.text(14)).foregroundStyle(Tok.ink)
                 Spacer(minLength: Tok.s3)
                 BCSlider(value: Binding(get: { mine?.rate ?? AppSettings.shared.speechRate }, set: { r in voices.set(buddy.id) { $0.rate = r } }),
-                         range: BuddyVoice.rateRange, step: 0.01, format: { String(format: "%.0f%%", $0 / 0.5 * 100) })
+                         range: BuddyVoice.rateRange, step: 0.01, label: "Speech speed", format: { String(format: "%.0f%%", $0 / 0.5 * 100) })
             }
             Button { Speaker.shared.toggle("hear-\(buddy.id)", text: "Hi, I'm \(buddy.name). This is how I sound.", buddy: buddy.id) } label: {
                 Text("Hear it").font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
