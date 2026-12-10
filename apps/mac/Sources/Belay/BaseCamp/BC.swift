@@ -7,14 +7,14 @@ import AppKit
 
 @MainActor enum BC {
     /// Outer frame: title bar and rail.
-    static var frame: Color { Dyn.color(dark: "#121110", light: "#E7E6E3") }
-    static var frameNS: NSColor { Dyn.ns(dark: "#121110", light: "#E7E6E3") }
-    static var sidebar: Color { Dyn.color(dark: "#161514", light: "#F1F0EE") }
-    static var sidebarNS: NSColor { Dyn.ns(dark: "#161514", light: "#F1F0EE") }
-    static var content: Color { Dyn.color(dark: "#191817", light: "#FCFBFA") }
-    static var contentNS: NSColor { Dyn.ns(dark: "#191817", light: "#FCFBFA") }
-    static var card: Color { Dyn.color(dark: "#211f1e", light: "#EFEEEB") }
-    static var cardNS: NSColor { Dyn.ns(dark: "#211f1e", light: "#EFEEEB") }
+    static var frame: Color { Dyn.color(dark: BCLight.frame.dark, light: BCLight.frame.light) }
+    static var frameNS: NSColor { Dyn.ns(dark: BCLight.frame.dark, light: BCLight.frame.light) }
+    static var sidebar: Color { Dyn.color(dark: BCLight.sidebar.dark, light: BCLight.sidebar.light) }
+    static var sidebarNS: NSColor { Dyn.ns(dark: BCLight.sidebar.dark, light: BCLight.sidebar.light) }
+    static var content: Color { Dyn.color(dark: BCLight.content.dark, light: BCLight.content.light) }
+    static var contentNS: NSColor { Dyn.ns(dark: BCLight.content.dark, light: BCLight.content.light) }
+    static var card: Color { Dyn.color(dark: BCLight.card.dark, light: BCLight.card.light) }
+    static var cardNS: NSColor { Dyn.ns(dark: BCLight.card.dark, light: BCLight.card.light) }
     static var line: Color { Dyn.color(dark: "#2b2928", light: "#DEDCD8") }
     static var lineNS: NSColor { Dyn.ns(dark: "#2b2928", light: "#DEDCD8") }
     static var hover: Color { Tok.ink.opacity(0.07) }
@@ -32,11 +32,11 @@ import AppKit
     static let railWidth: CGFloat = 52
     static let titleHeight: CGFloat = 52
 
-    static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { Tok.font(size, weight) }
-    static func mono(_ size: CGFloat) -> Font { Tok.font(size, .regular, mono: true) }
+    static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { Tok.font(size * CGFloat(AppSettings.shared.campTextScale), weight) }
+    static func mono(_ size: CGFloat) -> Font { Tok.font(size * CGFloat(AppSettings.shared.campTextScale), .regular, mono: true) }
 
-    static var add: Color { Dyn.color(dark: "#5fb37f", light: "#237A48") }
-    static var remove: Color { Dyn.color(dark: "#e5736b", light: "#C23B33") }
+    static var add: Color { Dyn.color(dark: BCLight.add.dark, light: BCLight.add.light) }
+    static var remove: Color { Dyn.color(dark: BCLight.remove.dark, light: BCLight.remove.light) }
 }
 
 /// A short label that appears beside a control after a moment of hovering (the system's own tooltip waits a second and a half).

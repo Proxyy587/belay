@@ -98,16 +98,17 @@ struct SIcon: View {
 /// On or off, as a rounded switch in the accent colour.
 struct BCSwitch: View {
     @Binding var isOn: Bool
+    var label = ""
     var body: some View {
         Button { withAnimation(Tok.hover) { isOn.toggle() } } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule().fill(isOn ? Tok.accent : BC.selected)
+                Capsule().fill(isOn ? Tok.accent : Tok.ink.opacity(0.26))
                 Circle().fill(Color.white).padding(2).shadow(color: .black.opacity(0.25), radius: 1, y: 1)
             }
             .frame(width: 42, height: 24).contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(.isButton).accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityLabel(label).accessibilityAddTraits(.isButton).accessibilityValue(isOn ? "On" : "Off")
     }
 }
 
@@ -116,13 +117,14 @@ struct BCSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step: Double = 0.01
+    var label = ""
     let format: (Double) -> String
     var body: some View {
         HStack(spacing: 12) {
             GeometryReader { g in
                 let frac = (value - range.lowerBound) / (range.upperBound - range.lowerBound)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(BC.selected).frame(height: 4)
+                    Capsule().fill(Tok.ink.opacity(0.2)).frame(height: 4)
                     Capsule().fill(Tok.accent).frame(width: max(4, g.size.width * frac), height: 4)
                     Circle().fill(Color.white).frame(width: 16, height: 16).shadow(color: .black.opacity(0.3), radius: 2, y: 1)
                         .offset(x: min(max(0, g.size.width * frac - 8), g.size.width - 16))
@@ -139,6 +141,7 @@ struct BCSlider: View {
             Text(format(value)).font(BC.mono(12)).foregroundStyle(Tok.ink2).frame(width: 54, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
         .accessibilityValue(format(value))
         .accessibilityAdjustableAction { dir in
             let n = value + (dir == .increment ? step : -step)
@@ -154,7 +157,7 @@ struct SToggle: View {
     var detail: String? = nil
     var symbol: String? = nil
     @Binding var isOn: Bool
-    var body: some View { SRow(title: title, detail: detail, symbol: symbol) { BCSwitch(isOn: $isOn) } }
+    var body: some View { SRow(title: title, detail: detail, symbol: symbol) { BCSwitch(isOn: $isOn, label: title) } }
 }
 
 struct SSlider: View {
@@ -165,7 +168,7 @@ struct SSlider: View {
     let range: ClosedRange<Double>
     var step: Double = 0.01
     let format: (Double) -> String
-    var body: some View { SRow(title: title, detail: detail, symbol: symbol) { BCSlider(value: $value, range: range, step: step, format: format) } }
+    var body: some View { SRow(title: title, detail: detail, symbol: symbol) { BCSlider(value: $value, range: range, step: step, label: title, format: format) } }
 }
 
 struct SChoice<T: Hashable>: View {

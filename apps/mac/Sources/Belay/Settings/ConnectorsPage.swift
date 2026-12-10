@@ -46,7 +46,7 @@ struct ConnectorsPage: View {
             }
             ForEach(store.buddies) { b in
                 SRow(title: b.name, detail: c.buddies.contains(b.id) ? "On: it asks before each new chat uses it" : nil) {
-                    BCSwitch(isOn: Binding(get: { c.buddies.contains(b.id) }, set: { extras.enable(c.id, buddy: b.id, $0) }))
+                    BCSwitch(isOn: Binding(get: { c.buddies.contains(b.id) }, set: { extras.enable(c.id, buddy: b.id, $0) }), label: "\(b.name) can use this connector")
                 }
             }
             SButton(title: "Remove", label: "Remove connector", destructive: true) { extras.removeConnector(c.id) }
@@ -89,7 +89,7 @@ struct ConnectorsPage: View {
             SRow(title: "Crew buddy") {
                 BCDropdown(options: store.buddies.map { ($0.id, $0.name) }, selection: $pickBuddy, width: 180, placeholder: "Choose a Crew buddy")
             }
-            SRow(title: "Only allow listed tools") { BCSwitch(isOn: $only) }
+            SRow(title: "Only allow listed tools") { BCSwitch(isOn: $only, label: "Only allow listed tools") }
             SRow(title: "Allow") { editor($allowText) }
             SRow(title: "Exclude") { editor($excludeText) }
             if let sel, !sel.tools.isEmpty {

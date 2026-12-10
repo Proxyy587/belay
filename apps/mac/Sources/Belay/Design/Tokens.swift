@@ -17,11 +17,12 @@ enum Dyn {
         NSColor(name: nil) { ap in ap.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? rgb(light) : rgb(dark) }
     }
     nonisolated static func color(dark: String, light: String) -> Color { Color(nsColor: ns(dark: dark, light: light)) }
-    /// The same hue, darker: for a colour that reads on black but must also read on white.
-    nonisolated static func darker(_ hex: String, _ k: CGFloat = 0.62) -> String {
-        let c = rgb(hex)
-        return String(format: "#%02X%02X%02X", Int(c.redComponent * k * 255), Int(c.greenComponent * k * 255), Int(c.blueComponent * k * 255))
+    /// The same with an opacity per appearance (secondary and tertiary text need more ink on a light surface).
+    nonisolated static func color(dark: String, light: String, darkAlpha: Double, lightAlpha: Double) -> Color {
+        Color(nsColor: NSColor(name: nil) { ap in ap.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? rgb(light).withAlphaComponent(lightAlpha) : rgb(dark).withAlphaComponent(darkAlpha) })
     }
+    /// The same hue, darker: for a colour that reads on black but must also read on white.
+    nonisolated static func darker(_ hex: String, _ k: CGFloat = 0.62) -> String { Contrast.darker(hex, Double(k)) }
 }
 
 @MainActor
@@ -31,17 +32,17 @@ enum Tok {
     // MARK: Colour
     /// The notch's black. In a light Base camp window it is white instead, because it is mostly used as the text on an ink-coloured fill.
     static var notch: Color { Dyn.color(dark: t.backgroundColor, light: "#FFFFFF") }
-    static var ink: Color { Dyn.color(dark: t.ink, light: "#1C1B1A") }
-    static var ink2: Color { ink.opacity(t.ink2Opacity) }
-    static var ink3: Color { ink.opacity(t.ink3Opacity) }
+    static var ink: Color { Dyn.color(dark: t.ink, light: BCLight.ink) }
+    static var ink2: Color { Dyn.color(dark: t.ink, light: BCLight.ink, darkAlpha: t.ink2Opacity, lightAlpha: BCLight.ink2Alpha) }
+    static var ink3: Color { Dyn.color(dark: t.ink, light: BCLight.ink, darkAlpha: max(t.ink3Opacity, BCLight.darkInk3Floor), lightAlpha: BCLight.ink3Alpha) }
     static var raised: Color { ink.opacity(0.06) }
     static var hoverFill: Color { ink.opacity(0.08) }
     static var pressedFill: Color { ink.opacity(0.12) }
     static var hairline: Color { ink.opacity(0.10) }
-    static var live: Color { Dyn.color(dark: t.live, light: Dyn.darker(t.live)) }
+    static var live: Color { Dyn.color(dark: t.live, light: Dyn.darker(t.live, 0.5)) }
     static var accent: Color { Color(hex: t.accent) }
-    static var warning: Color { Dyn.color(dark: "#FFAD42", light: "#B86A00") }
-    static var danger: Color { Dyn.color(dark: "#FF5C66", light: "#D12B38") }
+    static var warning: Color { Dyn.color(dark: BCLight.warning.dark, light: BCLight.warning.light) }
+    static var danger: Color { Dyn.color(dark: BCLight.danger.dark, light: BCLight.danger.light) }
     static var shadow: Double { t.shadow }
     static var isGlass: Bool { t.background == .glass }
     static var glassTint: Double { t.glassTint }

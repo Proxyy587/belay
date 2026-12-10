@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-004, B-010: contrast and accessibility)
+- **Contrast is tested.** `widgets-selftest.sh` checks that text, secondary and tertiary text and the status colours reach 4.5:1 on every Base camp surface, light and dark. To pass, light secondary and tertiary text use more ink, the light status colours are darker, and tertiary text in dark never goes below 60% ink.
+- **Text size** (85% to 140%, Settings → Home → Look) scales every Base camp label; Roomy lists remains the density setting.
+- Settings switches and sliders (and the connector, skill and Answer-from-Belay switches, the speech speed slider) now announce their row's name; the off track shows on a light surface; palette rows announce as buttons.
+
 ### First-run clarity (feat/first-run-clarity, B-008, B-009, B-011)
 - Welcome card: finds the agents on this Mac, explains the rope and what hooks are (never installed from the card), and offers exactly one next step: See agents, Add a project or Start a first task. Nothing runs unasked. Logic in `CalmStates.swift` (`OnboardingPlan`).
 - Empty and error states are one calm line plus at most one action (no project, no tasks, engine down, no agent, offline, permission denied); voice input uses the same denied wording. Listed in `docs/ui-inventory.md`.
