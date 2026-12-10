@@ -12,7 +12,7 @@ Updated: 2026-12-10. Integration branch `feat/p0-merge` (merge of `feat/crew-bud
 - **Research**: four competitor gap reports and the master plan.
 
 ### Left, in order (the P0 set from `MASTER.md`)
-1. **Bug sweep** (B-083, running now): leftover "buddy" strings in 39 Swift files, hand-mirrored Swift types drifting from the protocol, missing UI for what belayd already does, review of the merged diff.
+1. ~~Bug sweep (B-082, B-083)~~ **done 2026-12-10**; also built: open a PR or branch input, Run button for the run script (setup and teardown have no belayd request yet), per-day quiet hours, empty and error states. Three small leftovers are in the B-083 row.
 2. **Review loop** (B-070): per-turn diffs, inline comments sent to the agent, PR checks and merge on the page, checkpoints and rewind, steering a running agent.
 3. **Codex live** (B-071, B-052): first real run, `e2e/` matrix against current Claude Code and Codex.
 4. **Verify the core live** (B-016, B-023, B-055): real hooks, real `gh`, real Linear. Needs the owner (list in `docs/gap/verify-live.md` section B).
@@ -29,7 +29,7 @@ i18n and a screen-reader pass (B-080); chat channels (Telegram, Discord, Slack);
 Apple Developer account and notarization (B-027); the written question to Anthropic about launching the user's own `claude` (B-028); free and paid line, ADR (B-029); Expo, Cloudflare and APNs accounts (B-030); live checks only a person can do (notification banner, Finder launch, folder chooser, voice, Mac tools, real hooks, Codex install). Confirm "Grokbot" means Grok Bot (xAI's cloud teammate), not Grok Build.
 
 ### Known open problems
-- Swift types for the notify and migrate protocols are **hand-mirrored** (no generator); drift is possible until a check or generator exists.
+- Swift types for the notify and migrate protocols are **hand-mirrored** (no generator); `swiftdrift.test.ts` now fails on a renamed or missing field, but not on a changed type.
 - Never seen on screen, only compiled: Notifications page, "Import from Paradev", Ports list, macOS banner click-through, Settings Save bar, terminal looks and idle CPU.
 - Built on `feat/ui-gaps` but never seen on screen (compiled and logic-tested only): "open PR or branch" field, Run button and its inline approval, per-day quiet hours, the new empty and error states. Run only covers the run script (belayd has no setup/teardown request).
 - Not built: Paradev session import; `cli.approval` dialog never clicked.
@@ -158,8 +158,8 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 | B-078 | File tree, quick open (⌘P), cross-workspace search, light editor | P1 | L | – | Open, edit and save a file in a workspace | todo |
 | B-080 | i18n scaffolding and a screen-reader pass (with B-010) | P2 | L | UI settled | The UI reads in a second language; VoiceOver reads every control | todo |
 | B-081 | Hosted cloud tier (paid): Crew buddies run 24/7 on a hosted machine, remote access, GitHub | P3 | L | B-073, B-029, new ADR | A paying user's Crew buddies keep working with the Mac closed | todo, after local is complete |
-| B-082 | Rename sweep: user-visible "buddy" and "room" in Swift files added after the rename branch (39 files at merge time) | P0 | S | – | grep of visible strings finds none; code identifiers unchanged | **doing** (2026-12-10, `feat/bug-sweep`) |
-| B-083 | Bug sweep: review of the merged diff, types drift check, UI for existing belayd features (open PR or branch, Run script), fixes | P0 | M | – | Findings fixed or listed; build and tests green | **doing** (2026-12-10, `feat/bug-sweep`) |
+| B-082 | Rename sweep: user-visible "buddy" and "room" in Swift files added after the rename branch (39 files at merge time) | P0 | S | – | grep of visible strings finds none; code identifiers unchanged | **done** (2026-12-10, `feat/rename-sweep`; 21 Swift files, belayd messages, 3 docs; `apps/web` not checked) |
+| B-083 | Bug sweep: review of the merged diff, types drift check, UI for existing belayd features (open PR or branch, Run script), fixes | P0 | M | – | Findings fixed or listed; build and tests green | **done** (2026-12-10, `feat/bug-sweep`): 4 bugs fixed with tests first (imported fallback scripts not re-asked after an edit; empty day range cancelled overnight quiet hours; blank tell/never word matched everything; focus stuck after a crash) plus a Swift/zod drift guard (`swiftdrift.test.ts`, checked to fail on injected drift). Left: `failing` set never prunes deleted routines, Ports list shows 'Nothing yet' beside ports, stale ports after a refused `workspace.ports` reply |
 
 ## Decisions log
 - 2026-11-30: buddies are unlimited; limits are on work in progress, not on count (ADR 0027).
