@@ -187,13 +187,29 @@ export const TurnDiffRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.diff.list"), id: Id }),
   /** One turn's patch; with `path`, only that file's part. */
   z.object({ type: z.literal("turn.diff.get"), id: Id, turnId: z.string().max(32), path: z.string().max(4096).optional() }),
+  /** B-107: the commits this workspace's branch has made since its base branch, and one of them as a patch. */
+  z.object({ type: z.literal("workspace.commits"), id: Id }),
+  z.object({ type: z.literal("workspace.commits.diff"), id: Id, sha: z.string().max(64) }),
 ]);
+
+export const CommitInfo = z.object({
+  sha: z.string().max(64),
+  subject: z.string().max(500),
+  author: z.string().max(200),
+  at: z.string(),
+  files: z.number().int().min(0),
+  added: z.number().int().min(0),
+  removed: z.number().int().min(0),
+});
+export type CommitInfo = z.infer<typeof CommitInfo>;
 
 export const TurnDiffEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.diff.list.result"), id: z.string(), turns: z.array(TurnDiff) }),
   z.object({ type: z.literal("turn.diff.get.result"), id: z.string(), turnId: z.string(), path: z.string(), diff: z.string(), truncated: z.boolean() }),
   /** Pushed to every client when a turn that changed files ends. */
   z.object({ type: z.literal("turn.diff.updated"), id: z.string(), turn: TurnDiff }),
+  z.object({ type: z.literal("workspace.commits.result"), id: z.string(), base: z.string(), commits: z.array(CommitInfo).max(100), truncated: z.boolean() }),
+  z.object({ type: z.literal("workspace.commits.diff.result"), id: z.string(), sha: z.string(), diff: z.string(), truncated: z.boolean() }),
 ]);
 
 // ---- Pull requests page (B-054): your open PRs and the ones waiting on you, across your projects, through the user's own `gh`.

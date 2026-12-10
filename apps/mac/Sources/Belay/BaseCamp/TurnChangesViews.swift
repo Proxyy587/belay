@@ -45,6 +45,7 @@ struct TurnDiffSheet: View {
     let close: () -> Void
     @State private var openFiles: Set<String> = []
     @State private var notice: String?
+    @ObservedObject private var diffPrefs = DiffViewPrefs.shared
 
     private var all: [ReviewCommentEntry] { core.reviews[workspaceId] ?? [] }
 
@@ -61,12 +62,21 @@ struct TurnDiffSheet: View {
                 GitPill(title: "Close") { close() }
             }
             .font(BC.text(12, .medium)).padding(16)
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(turn.files) { f in fileBlock(f) }
-                    if turn.truncated { Text("This turn changed more than can be shown here. The rest is in the workspace's Changes.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8) }
+            DiffToolbar(files: core.turnPatches[turn.turnId] ?? []).padding(.horizontal, 16).padding(.bottom, 8)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(turn.files) { f in fileBlock(f).id(f.path) }
+                        if turn.truncated { Text("This turn changed more than can be shown here. The rest is in the workspace's Changes.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8) }
+                    }
+                    .padding(.horizontal, 12).padding(.bottom, 12)
                 }
-                .padding(.horizontal, 12).padding(.bottom, 12)
+                .onChange(of: diffPrefs.current) { _, m in
+                    guard let m else { return }
+                    openFiles.insert(m.path)
+                    withAnimation(Tok.hover) { proxy.scrollTo(m.path, anchor: .top) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { withAnimation(Tok.hover) { proxy.scrollTo(m.anchor, anchor: .center) } }
+                }
             }
             footer
         }

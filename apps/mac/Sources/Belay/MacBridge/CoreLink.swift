@@ -301,6 +301,8 @@ private struct CiSentData: Decodable { let id: String; let check: String }
 private struct ReviewData: Decodable { let id: String; let comments: [ReviewCommentEntry] }
 private struct ReviewSentData: Decodable { let id: String; let count: Int; let queued: Bool? }
 private struct TurnListData: Decodable { let id: String; let turns: [TurnDiffEntry] }
+private struct CommitsData: Decodable { let id: String; let base: String; let commits: [CommitEntry]; let truncated: Bool }
+private struct CommitDiffData: Decodable { let id: String; let sha: String; let diff: String; let truncated: Bool }
 private struct TurnGetData: Decodable { let id: String; let turnId: String; let path: String; let diff: String; let truncated: Bool }
 private struct TurnUpdatedData: Decodable { let id: String; let turn: TurnDiffEntry }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
@@ -579,6 +581,9 @@ final class CoreLink: ObservableObject {
     /// What each agent turn changed, per workspace (newest first), and a turn's parsed patch once opened (keyed by turn id).
     @Published private(set) var turnDiffs: [String: [TurnDiffEntry]] = [:]
     @Published private(set) var turnPatches: [String: [DiffFile]] = [:]
+    /// The commits of a workspace's branch since its base, with the base's name, and a commit's parsed patch (keyed by sha).
+    @Published private(set) var commitLists: [String: (base: String, commits: [CommitEntry])] = [:]
+    @Published private(set) var commitPatches: [String: [DiffFile]] = [:]
     /// What belayd said about the last "send comments", per workspace.
     @Published private(set) var reviewNotice: [String: String] = [:]
     /// The pull requests page: what belayd last listed, whether it is asking now, and the workspace a pull request was just opened into.
@@ -1056,6 +1061,8 @@ final class CoreLink: ObservableObject {
     }
     func listTurnDiffs(_ id: String) { request("turn.diff.list", ["id": id]) }
     func loadTurnPatch(_ id: String, turnId: String) { request("turn.diff.get", ["id": id, "turnId": turnId]) }
+    func listCommits(_ id: String) { request("workspace.commits", ["id": id]) }
+    func loadCommitPatch(_ id: String, sha: String) { request("workspace.commits.diff", ["id": id, "sha": sha]) }
     func clearReviewNotice(_ id: String) { reviewNotice[id] = nil }
     func updateReviewComment(_ id: String, commentId: String, text: String? = nil, resolved: Bool? = nil) {
         var d: [String: Any] = ["id": id, "commentId": commentId]
@@ -1519,6 +1526,10 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<TurnUpdatedData>.self, from: data) { turnDiffs[r.data.id] = [r.data.turn] + (turnDiffs[r.data.id] ?? []).filter { $0.turnId != r.data.turn.turnId } }
         case "turn.diff.get.result":
             if let r = try? dec.decode(Reply<TurnGetData>.self, from: data) { turnPatches[r.data.turnId] = DiffLogic.parse(r.data.diff) }
+        case "workspace.commits.result":
+            if let r = try? dec.decode(Reply<CommitsData>.self, from: data) { commitLists[r.data.id] = (r.data.base, r.data.commits) }
+        case "workspace.commits.diff.result":
+            if let r = try? dec.decode(Reply<CommitDiffData>.self, from: data) { commitPatches[r.data.sha] = DiffLogic.parse(r.data.diff) }
         case "cli.approval":
             // A command-line request (docs/cli.md) with no conversation to sit in: ask here. "Don't allow" is the default button; closing it is a no too.
             if let r = try? dec.decode(Reply<CliApprovalData>.self, from: data) {

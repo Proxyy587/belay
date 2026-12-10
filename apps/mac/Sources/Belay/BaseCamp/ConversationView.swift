@@ -856,6 +856,8 @@ struct Composer: View {
     @State private var sessionsFrame: CGRect = .zero
     @State private var plusFrame: CGRect = .zero
     @State private var pickerOpen = false
+    @State private var recall = PromptRecall()
+    @State private var stashOpen = false
     @FocusState private var focused: Bool
 
     private var isAgentThread: Bool { threadKey.hasPrefix("ws-") || store.buddy(threadKey) != nil }
@@ -868,7 +870,9 @@ struct Composer: View {
         let slash = task || !isAgentThread ? nil : SlashLogic.query(text)
         let slashItems = slash.map { SlashLogic.items($0, agent: core.slashCommands[threadKey] ?? []) } ?? []
         let mention = task || !isAgentThread || slash != nil ? nil : MentionLogic.query(text)
-        let hits = mention != nil ? (core.fileHits[threadKey]?.items ?? []) : []
+        let hash = task || !isAgentThread || slash != nil || mention != nil ? nil : HashLogic.query(text)
+        let hits = mention != nil ? Array((core.fileHits[threadKey]?.items ?? []).prefix(8)) : []
+        let extra = mentionItems(mention: mention, hash: hash)
         let atts = extras.list(threadKey)
         let sessions = core.sessions[threadKey] ?? []
         VStack(alignment: .leading, spacing: 6) {
@@ -891,16 +895,7 @@ struct Composer: View {
                             }
                             .foregroundStyle(Tok.ink2).help("The most this task may spend. Leave empty if it spends nothing.")
                         }
-                        TextField(task ? "Tell \(buddy.name) what to do" : "Message \(buddy.name)", text: draft, axis: .vertical)
-                            .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
-                            .lineLimit(1...8).focused($focused)
-                            .onSubmit { if !empty { send(draft) } }
-                            .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + hits.count) }
-                            .onKeyPress(.downArrow) { menuKey(1, slashItems.count + hits.count) }
-                            .onKeyPress(.tab) { accept(draft, slashItems, hits) ? .handled : .ignored }
-                            .onKeyPress(.return) { (slash != nil || mention != nil) && accept(draft, slashItems, hits) ? .handled : .ignored }
-                            .onKeyPress(.escape) { if resumeOpen { resumeOpen = false; return .handled }; return .ignored }
-                            .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
+                        inputField(draft, empty: empty, slash: slash, slashItems: slashItems, mention: mention, hash: hash, extra: extra, hits: hits)
                     }
                     .frame(minHeight: 32, alignment: .center)
                     if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }
@@ -927,7 +922,7 @@ struct Composer: View {
             .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(BC.card))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
             .overlay(alignment: .top) {
-                popup(slash: slash, slashItems: slashItems, mention: mention, hits: hits, sessions: sessions, draft: draft)
+                popup(slash: slash, slashItems: slashItems, mention: mention, hash: hash, extra: extra, hits: hits, sessions: sessions, draft: draft)
                     .alignmentGuide(.top) { $0[.bottom] + 8 }
             }
             .onDrop(of: [.fileURL, .image], isTargeted: $dropping) { extras.drop(threadKey, providers: $0) }
@@ -938,6 +933,13 @@ struct Composer: View {
         .onAppear { if isAgentThread { core.loadCommands(threadKey); core.loadSessions(threadKey); core.loadContext(threadKey) } }
         .onChange(of: slash) { _, _ in pick = 0 }
         .onChange(of: mention) { _, _ in pick = 0 }
+        .onChange(of: hash) { _, new in pick = 0; if new != nil, !core.pulls.loaded, !core.pullsBusy { core.listPulls() } }
+        .onChange(of: text) { _, new in if recall.active, !isRecalled(new) { recall.reset() } }
+        .onReceive(NotificationCenter.default.publisher(for: .belayFocusComposer)) { n in if (n.userInfo?["thread"] as? String) == threadKey { focused = true } }
+        .background {
+            // Cmd+Shift+C quotes the words selected in a reply into the box.
+            Button("") { cite(draft) }.keyboardShortcut("c", modifiers: [.command, .shift]).opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+        }
         .task(id: mention) {
             guard let q = mention else { return }
             try? await Task.sleep(nanoseconds: 120_000_000)
@@ -945,10 +947,37 @@ struct Composer: View {
         }
     }
 
+    private func inputField(_ draft: Binding<String>, empty: Bool, slash: String?, slashItems: [SlashItem], mention: String?, hash: String?, extra: [MentionItem], hits: [FileHitDTO]) -> some View {
+                        TextField(task ? "Tell \(buddy.name) what to do" : "Message \(buddy.name)", text: draft, axis: .vertical)
+                            .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
+                            .lineLimit(1...8).focused($focused)
+                            .onSubmit { if !empty { send(draft) } }
+                            .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + extra.count + hits.count) == .handled ? .handled : recallKey(up: true, draft) }
+                            .onKeyPress(.downArrow) { menuKey(1, slashItems.count + extra.count + hits.count) == .handled ? .handled : recallKey(up: false, draft) }
+                            .onKeyPress(.tab) { accept(draft, slashItems, extra, hits) ? .handled : .ignored }
+                            .onKeyPress(keys: [.return], phases: .down) { press in
+                                if (slash != nil || mention != nil || hash != nil) && accept(draft, slashItems, extra, hits) { return .handled }
+                                // Cmd+Return: send, then open the next thread that needs you.
+                                if press.modifiers.contains(.command) {
+                                    guard !empty else { return .handled }
+                                    send(draft); ComposerNav.goNext(from: threadKey); return .handled
+                                }
+                                return .ignored
+                            }
+                            .onKeyPress(keys: [KeyEquivalent("s")], phases: .down) { press in
+                                guard press.modifiers == .command else { return .ignored }
+                                stashDraft(draft); return .handled
+                            }
+                            .onKeyPress(.escape) { if resumeOpen || stashOpen { resumeOpen = false; stashOpen = false; return .handled }; return .ignored }
+                            .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
+    }
+
     // MARK: menus
 
-    @ViewBuilder private func popup(slash: String?, slashItems: [SlashItem], mention: String?, hits: [FileHitDTO], sessions: [SessionRowDTO], draft: Binding<String>) -> some View {
-        if resumeOpen {
+    @ViewBuilder private func popup(slash: String?, slashItems: [SlashItem], mention: String?, hash: String?, extra: [MentionItem], hits: [FileHitDTO], sessions: [SessionRowDTO], draft: Binding<String>) -> some View {
+        if stashOpen {
+            StashList { id in stashOpen = false; restore(id, draft) }
+        } else if resumeOpen {
             ComposerPopup(count: sessions.count) {
                 if sessions.isEmpty { Text("No earlier sessions yet.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8) }
                 ForEach(sessions) { r in PopupRow(symbol: r.current ? "checkmark" : "clock.arrow.circlepath", title: r.title, detail: r.current ? "this one" : nil, selected: false) { resumeOpen = false; store.useSession(threadKey, id: r.id) } }
@@ -959,10 +988,13 @@ struct Composer: View {
                     PopupRow(symbol: it.native ? "command" : "slash.circle", title: "/" + it.name + (it.hint.map { " \($0)" } ?? ""), detail: it.detail, selected: i == pick) { choose(it, draft) }
                 }
             }
-        } else if mention != nil, !hits.isEmpty {
-            ComposerPopup(count: hits.count) {
-                ForEach(Array(hits.prefix(8).enumerated()), id: \.element.id) { i, h in
-                    PopupRow(symbol: h.dir ? "folder" : "doc", title: (h.path as NSString).lastPathComponent.isEmpty ? h.path : (h.path as NSString).lastPathComponent, detail: (h.path as NSString).deletingLastPathComponent, selected: i == pick) { choose(h, draft) }
+        } else if (mention != nil || hash != nil), !hits.isEmpty || !extra.isEmpty {
+            ComposerPopup(count: extra.count + hits.count) {
+                ForEach(Array(extra.enumerated()), id: \.element.id) { i, it in
+                    MentionRow(item: it, selected: i == pick) { choose(it, draft) }
+                }
+                ForEach(Array(hits.enumerated()), id: \.element.id) { i, h in
+                    PopupRow(symbol: h.dir ? "folder" : "doc", title: (h.path as NSString).lastPathComponent.isEmpty ? h.path : (h.path as NSString).lastPathComponent, detail: (h.path as NSString).deletingLastPathComponent, selected: i + extra.count == pick) { choose(h, draft) }
                 }
             }
         }
@@ -974,10 +1006,13 @@ struct Composer: View {
         items.append(BCMenuItem(id: "ask", title: "Ask", symbol: "bubble.left", detail: "a message", checked: !task))
         items.append(BCMenuItem(id: "task", title: "Task", symbol: "checklist", detail: "plans, then asks you", checked: task))
         if !task && isAgentThread && !sessions.isEmpty { items.append(.line); items += sessionItems(sessions) }
-        if isAgentThread { items.append(.line); items.append(BCMenuItem(id: "engine", title: "Agent and model", symbol: "cpu", checked: pickerOpen)) }
+        let stashed = StashStore.shared.stash.entries.count
+        if isAgentThread { items.append(.line); items.append(BCMenuItem(id: "stash", title: "Stashed drafts", symbol: "tray", detail: stashed == 0 ? "Cmd+S" : "\(stashed)")) }
+        if isAgentThread { items.append(BCMenuItem(id: "engine", title: "Agent and model", symbol: "cpu", checked: pickerOpen)) }
         host.show(anchor: plusFrame, items: items, minWidth: 240) { choice in
             switch choice {
             case "attach": extras.choose(threadKey)
+            case "stash": stashOpen.toggle(); focused = true
             case "engine": withAnimation(Tok.hover) { pickerOpen.toggle() }
             case "ask": task = false
             case "task": task = true
@@ -998,10 +1033,65 @@ struct Composer: View {
         return .handled
     }
 
-    private func accept(_ draft: Binding<String>, _ slash: [SlashItem], _ hits: [FileHitDTO]) -> Bool {
+    private func accept(_ draft: Binding<String>, _ slash: [SlashItem], _ extra: [MentionItem], _ hits: [FileHitDTO]) -> Bool {
         if !slash.isEmpty, SlashLogic.query(draft.wrappedValue) != nil { choose(slash[min(pick, slash.count - 1)], draft); return true }
-        if !hits.isEmpty, MentionLogic.query(draft.wrappedValue) != nil { choose(hits[min(pick, min(8, hits.count) - 1)], draft); return true }
-        return false
+        let typing = MentionLogic.query(draft.wrappedValue) != nil || HashLogic.query(draft.wrappedValue) != nil
+        guard typing, !extra.isEmpty || !hits.isEmpty else { return false }
+        let i = min(pick, extra.count + hits.count - 1)
+        if i < extra.count { choose(extra[i], draft) } else { choose(hits[i - extra.count], draft) }
+        return true
+    }
+
+    // MARK: flow (B-105)
+
+    /// Workspaces and models after "@", pull requests after "#". Files come from belayd as before.
+    private func mentionItems(mention: String?, hash: String?) -> [MentionItem] {
+        if let q = mention {
+            let ws = WorkspaceStore.shared.workspaces.filter { !$0.archived }.map { MentionRank.WorkspaceRef(id: $0.id, title: $0.title, branch: $0.branch) }
+            var models: [MentionRank.ModelRef] = []
+            if let pick = AgentPrefs.shared.resolved(thread: threadKey), let a = AgentPrefs.shared.choice(pick.engine) { models = a.models.map { MentionRank.ModelRef(id: $0.id, name: $0.name, agent: a.name) } }
+            return MentionRank.at(q, workspaces: ws, models: models, excluding: threadKey, limit: 4)
+        }
+        if let q = hash { return MentionRank.hash(q, pulls: core.pulls.items.map { MentionRank.PullRef(number: $0.number, title: $0.title, repo: $0.repo, author: $0.author) }) }
+        return []
+    }
+
+    private func choose(_ it: MentionItem, _ draft: Binding<String>) {
+        draft.wrappedValue = it.kind == .pull ? HashLogic.replacing(draft.wrappedValue, with: it.insert) : MentionLogic.replacing(draft.wrappedValue, with: it.insert)
+    }
+
+    private var sentPrompts: [String] { store.thread(threadKey).filter { $0.from == nil }.map(\.text) }
+    private func isRecalled(_ text: String) -> Bool { recall.cursor.map { c in let p = sentPrompts.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }; return c < p.count && p[c] == text } ?? false }
+
+    /// Up on an empty box brings back the last prompt; up again goes older, down comes back and ends on an empty box.
+    private func recallKey(up: Bool, _ draft: Binding<String>) -> KeyPress.Result {
+        guard isAgentThread, !task else { return .ignored }
+        let t = up ? recall.up(draft: draft.wrappedValue, sent: sentPrompts) : recall.down(sent: sentPrompts)
+        guard let t else { return .ignored }
+        draft.wrappedValue = t
+        return .handled
+    }
+
+    private func stashDraft(_ draft: Binding<String>) {
+        if StashStore.shared.put(draft.wrappedValue) { draft.wrappedValue = ""; recall.reset(); extras.notice = "Draft stashed. The plus menu brings it back."; clearNoticeSoon() }
+        else { stashOpen.toggle() }
+    }
+    private func restore(_ id: String, _ draft: Binding<String>) {
+        // A draft already in the box is put aside, not lost.
+        let current = draft.wrappedValue
+        guard let t = StashStore.shared.take(id) else { return }
+        StashStore.shared.put(current)
+        draft.wrappedValue = t
+        focused = true
+    }
+    private func clearNoticeSoon() {
+        Task { try? await Task.sleep(nanoseconds: 2_500_000_000); if extras.notice?.hasPrefix("Draft stashed") == true { extras.notice = nil } }
+    }
+
+    private func cite(_ draft: Binding<String>) {
+        guard let sel = SelectionReader.selectedText(), let next = CiteLogic.appending(sel, to: draft.wrappedValue) else { return }
+        draft.wrappedValue = next
+        focused = true
     }
 
     private func choose(_ it: SlashItem, _ draft: Binding<String>) {
@@ -1043,6 +1133,7 @@ struct Composer: View {
             extras.clear(threadKey)
         }
         draft.wrappedValue = ""
+        recall.reset()
     }
 }
 

@@ -750,5 +750,47 @@ do {
     } else { check(false, "usage: a report decodes") }
 }
 
+// Diff polish (B-107): side-by-side rows, find in a diff, the colourblind palette.
+do {
+    func L(_ id: Int, _ k: DiffKind, _ t: String, old: Int? = nil, new: Int? = nil) -> DiffLine { DiffLine(id: id, kind: k, old: old, new: new, text: t) }
+    let uneven = [L(0, .hunk, "@@"), L(1, .context, "a", old: 1, new: 1), L(2, .delete, "b", old: 2), L(3, .delete, "c", old: 3), L(4, .add, "B", new: 2),
+                  L(5, .context, "d", old: 4, new: 3), L(6, .add, "e", new: 4), L(7, .delete, "f", old: 5), L(8, .note, "Binary file changed")]
+    let rows = DiffLogic.splitRows(uneven)
+    check(rows.count == 8, "split: uneven hunk gives 8 rows (got \(rows.count))")
+    check(rows[0].span?.id == 0 && rows[0].left == nil, "split: the hunk header spans both sides")
+    check(rows[1].left?.id == 1 && rows[1].right?.id == 1, "split: context sits on both sides")
+    check(rows[2].left?.id == 2 && rows[2].right?.id == 4, "split: first removed line pairs with the added line")
+    check(rows[3].left?.id == 3 && rows[3].right == nil, "split: the longer run leaves a blank opposite")
+    check(rows[5].left?.id == nil && rows[5].right?.id == 6 && rows[6].left?.id == 7 && rows[6].right == nil, "split: a removed line after an add starts a new change")
+    check(rows[7].span?.id == 8, "split: a note spans both sides")
+    check(DiffLogic.splitRows([]).isEmpty, "split: no lines, no rows")
+    check(DiffLogic.splitRows([L(1, .add, "x", new: 1), L(2, .add, "y", new: 2)]).allSatisfy { $0.left == nil && $0.right != nil }, "split: a pure addition is all on the right")
+    check(Set(rows.map(\.id)).count == rows.count, "split: row ids are unique")
+
+    check(DiffLogic.matches(uneven, "B") == [2, 4, 8], "find: case-insensitive, in order (\(DiffLogic.matches(uneven, "B")))")
+    check(DiffLogic.matches(uneven, "@@").isEmpty, "find: hunk headers are not searched")
+    check(DiffLogic.matches(uneven, "  ").isEmpty && DiffLogic.matches(uneven, "").isEmpty, "find: an empty query finds nothing")
+    check(DiffLogic.step(0, -1, count: 3) == 2 && DiffLogic.step(2, 1, count: 3) == 0 && DiffLogic.step(0, 1, count: 0) == 0, "find: stepping wraps round")
+    let text = "Foo foo FOO"
+    check(DiffLogic.ranges(in: text, "foo").count == 3 && DiffLogic.ranges(in: text, "").isEmpty, "find: every occurrence is highlighted")
+
+    check(DiffPalette.from("nonsense") == .standard && DiffPalette.from("colorblind") == .colorblind, "palette: unknown names fall back to standard")
+    let lightS = [BCLight.frame.light, BCLight.sidebar.light, BCLight.content.light, BCLight.card.light, BCLight.menu.light]
+    let darkS = [BCLight.frame.dark, BCLight.sidebar.dark, BCLight.content.dark, BCLight.card.dark, BCLight.menu.dark]
+    for p in DiffPalette.allCases {
+        for (name, c) in [("add", p.add.light), ("remove", p.remove.light)] {
+            // plain, and under the 12% tint a changed row gets
+            let ok = lightS.allSatisfy { s in Contrast.ratio(c, s) >= 4.5 && Contrast.ratio(c, Contrast.blend(c, alpha: 0.12, over: s)) >= 3.0 }
+            check(ok, "palette \(p.rawValue): \(name) >= 4.5:1 on light surfaces, 3:1 on tinted rows")
+        }
+        for (name, c) in [("add", p.add.dark), ("remove", p.remove.dark)] {
+            let ok = darkS.allSatisfy { s in Contrast.ratio(c, s) >= 4.5 && Contrast.ratio(c, Contrast.blend(c, alpha: 0.12, over: s)) >= 3.0 }
+            check(ok, "palette \(p.rawValue): \(name) >= 4.5:1 on dark surfaces, 3:1 on tinted rows")
+        }
+    }
+    check(DiffPalette.colorblind.add.dark != DiffPalette.standard.add.dark && DiffPalette.colorblind.remove.dark != DiffPalette.standard.remove.dark, "palette: colourblind pair differs from the standard one")
+}
+
+
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")
 exit(failures == 0 ? 0 : 1)

@@ -17,8 +17,19 @@ enum BCLight {
     static let menu = (dark: "#2E2C2B", light: "#FFFFFF")
     static let add = (dark: "#5FB37F", light: "#17743F")
     static let remove = (dark: "#E5736B", light: "#B8222B")
+    /// The colourblind-safe pair for added and removed lines: blue and orange instead of green and red (Settings → Look → Diff colours).
+    static let addBlind = (dark: "#6FB1FF", light: "#0B5CAD")
+    static let removeBlind = (dark: "#FFA24D", light: "#9A4400")
     static let warning = (dark: "#FFAD42", light: "#8F5200")
     static let danger = (dark: "#FF5C66", light: "#B8222B")
+}
+
+/// Which pair of colours marks added and removed lines.
+enum DiffPalette: String, CaseIterable {
+    case standard, colorblind
+    static func from(_ raw: String) -> DiffPalette { DiffPalette(rawValue: raw) ?? .standard }
+    var add: (dark: String, light: String) { self == .colorblind ? BCLight.addBlind : BCLight.add }
+    var remove: (dark: String, light: String) { self == .colorblind ? BCLight.removeBlind : BCLight.remove }
 }
 
 enum Contrast {
