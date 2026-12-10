@@ -40,6 +40,10 @@ struct ProjectScreen: View {
             VStack(alignment: .leading, spacing: 22) {
                 if p.repo.found { repoCard(p) }
                 importCard(p)
+                SGroup(title: "Open a PR or branch", footer: "Starts a workspace from work that already exists. A bare number needs this project; a pull request link finds its own.") {
+                    OpenRefField(projectId: p.id) { id in withAnimation(Tok.open) { nav.open(.workspace(id)) } }
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                }
                 SGroup(title: "New workspaces", footer: "Each one starts from the base branch, on a branch named with the prefix.") {
                     SRow(title: "Icon", detail: "An emoji or a letter") {
                         field($draft.icon, "\(p.mark)", width: 56, mono: false)
@@ -63,6 +67,7 @@ struct ProjectScreen: View {
                     script("Setup", "Runs after install", $draft.setup)
                     script("Run", "Starts when you press Run in a workspace", $draft.run)
                     script("Teardown", "Runs when a workspace is archived, before its folder goes", $draft.teardown)
+                    runRow(p)
                 }
                 workspaces(p)
             }
@@ -99,6 +104,32 @@ struct ProjectScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14).padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(BC.line).frame(height: 1) }
+    }
+
+    /// Press Run for the saved run script, in one of this project's workspaces. A repository's or an import's script stays off until the
+    /// card above is answered (belayd refuses it too).
+    @ViewBuilder private func runRow(_ p: ProjectEntry) -> some View {
+        let a = RunScriptState.availability(p)
+        let live = work.workspaces.filter { $0.projectId == p.id && !$0.archived }.sorted { $0.createdAt > $1.createdAt }
+        if a != .none {
+            let ready = a == .ready && !live.isEmpty
+            let problem = live.compactMap { core.scriptProblem[$0.id] }.first
+            let hint = problem ?? (a == .ready && live.isEmpty ? "Make a workspace first. Run starts in one." : ScriptRunLogic.hint(a))
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Run now").font(BC.text(13)).foregroundStyle(Tok.ink)
+                    Text(hint).font(BC.text(12)).foregroundStyle(problem == nil ? Tok.ink3 : Tok.warning).lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                BCPill(symbol: "play", title: "Run in…",
+                       items: live.map { BCMenuItem(id: $0.id, title: $0.title, symbol: "arrow.triangle.branch") }) { id in
+                    core.runScript(id) { _ in withAnimation(Tok.open) { nav.open(.workspace(id)) } }
+                }
+                .disabled(!ready).opacity(ready ? 1 : 0.5)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .overlay(alignment: .top) { Rectangle().fill(BC.line).frame(height: 1) }
+        }
     }
 
     /// Save and Revert show up only when something changed, so a page you only read stays quiet.
@@ -201,7 +232,7 @@ struct ProjectScreen: View {
             }
             if let i = preview {
                 if !i.found {
-                    Text("No .paradev or .superset setup was found in this repository.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                    Text("Nothing to import. This repository has no .paradev or .superset setup. Your own scripts below work the same way.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Read from \(i.sources.joined(separator: ", ")). Nothing has run. Importing keeps these scripts, and you still allow them before they run.")
                         .font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
@@ -228,7 +259,10 @@ struct ProjectScreen: View {
                     ForEach(i.notes, id: \.self) { Text($0).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
                 }
                 HStack(spacing: 8) {
-                    if i.found && !i.hash.isEmpty {
+                    if i.found && i.scriptRows.isEmpty && i.ports.isEmpty {
+                        Text("A setup was found, but it holds no scripts or ports Belay can use.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                    }
+                    if i.found && !i.hash.isEmpty && !(i.scriptRows.isEmpty && i.ports.isEmpty) {
                         Button { core.applyImport(p.id, hash: i.hash) } label: {
                             Text("Import \(MigrateLogic.summary(i))").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28)
                                 .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
@@ -240,6 +274,9 @@ struct ProjectScreen: View {
                     if let n = core.workspaceNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2) }
                 }
             } else {
+                if let why = core.importProblem[p.id] {
+                    Text(why).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
                 Text(p.repo.imported ? "Imported from \(p.repo.sources.joined(separator: ", ")). Use Look again to read the files afresh." : "Reads .paradev or .superset in this repository: setup, run and teardown scripts and port labels. Reading never runs anything.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }

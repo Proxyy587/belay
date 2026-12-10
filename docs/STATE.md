@@ -31,7 +31,8 @@ Apple Developer account and notarization (B-027); the written question to Anthro
 ### Known open problems
 - Swift types for the notify and migrate protocols are **hand-mirrored** (no generator); drift is possible until a check or generator exists.
 - Never seen on screen, only compiled: Notifications page, "Import from Paradev", Ports list, macOS banner click-through, Settings Save bar, terminal looks and idle CPU.
-- Not built: "open PR or branch" input in the UI, Run button for project scripts in Swift, per-day quiet hours, Paradev session import, `cli.approval` dialog never clicked.
+- Built on `feat/ui-gaps` but never seen on screen (compiled and logic-tested only): "open PR or branch" field, Run button and its inline approval, per-day quiet hours, the new empty and error states. Run only covers the run script (belayd has no setup/teardown request).
+- Not built: Paradev session import; `cli.approval` dialog never clicked.
 - Real `gh`, Linear and Codex shapes are UNVERIFIED; port scanner `lsof` format on other macOS versions is UNVERIFIED.
 - Research gaps: Codex app, Warp, Zed, Aria, Claude Cowork, xAI's own pages, Reddit and GitHub issue trackers were not read.
 

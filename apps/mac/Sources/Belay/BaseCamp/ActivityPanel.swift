@@ -26,7 +26,7 @@ struct ActivityPanel: View {
             VStack(alignment: .leading, spacing: 14) {
                 if core.macLeases.contains(workspace.id) { lease }
                 if !helpers.isEmpty { helperList }
-                if !ports.isEmpty || !portCards.isEmpty { portList }
+                portList
                 rulesList
                 HStack {
                     Text("TERMINALS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
@@ -37,8 +37,7 @@ struct ActivityPanel: View {
                 ForEach(mine) { t in TerminalRow(terminal: t) { showTerminal(t.id) } }
                 if let b = browser { BrowserCard(view: b) { core.loadBrowser(workspace.id) } }
                 if !lines.isEmpty { feed }
-                if helpers.isEmpty && rules.isEmpty && mine.isEmpty && browser == nil && lines.isEmpty { empty }
-            }
+                if helpers.isEmpty && rules.isEmpty && mine.isEmpty && browser == nil && lines.isEmpty { empty }            }
             .padding(.horizontal, 12).padding(.bottom, 16)
         }
         .task(id: workspace.id) {
@@ -60,6 +59,13 @@ struct ActivityPanel: View {
     private var portList: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("PORTS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+            if let why = core.portsProblem[workspace.id] {
+                Text(why).font(BC.text(11)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
+            } else if core.workspacePorts[workspace.id] == nil && portCards.isEmpty {
+                Text("Looking for dev servers…").font(BC.text(11)).foregroundStyle(Tok.ink3)
+            } else if ports.isEmpty && portCards.isEmpty {
+                Text("No dev server is running here. One you start in this workspace shows up with Open and Stop.").font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(ports) { p in
                 HStack(spacing: 8) {
                     Text(String(p.port)).font(BC.mono(12)).foregroundStyle(Tok.ink)
