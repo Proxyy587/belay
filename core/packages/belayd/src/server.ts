@@ -764,7 +764,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const r = req.type === "automation.create" ? automations.create(req.spec) : automations.update(req.id, req.spec);
         return r.ok ? undefined : send(s, env.id, "automation.refused", { type: "automation.refused", why: r.why });
       }
-      case "automation.remove": automations.remove(req.id); return;
+      case "automation.remove": automations.remove(req.id); notifyPolicy.forgetRoutine(req.id); return;
       case "automation.enable": { const r = automations.setEnabled(req.id, req.enabled); return r.ok ? undefined : send(s, env.id, "automation.refused", { type: "automation.refused", why: r.why }); }
       case "automation.run": {
         const r = await automations.trigger(req.id, "manual", "run now");

@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Merge bug sweep (fix/merge-bug-sweep)
+- Fixed: deleting a routine now also forgets its "failure already announced" mark and its mute in the notification settings, so neither grows forever (B-083 leftover).
+
 ### Added (B-004, B-010: contrast and accessibility)
 - **Contrast is tested.** `widgets-selftest.sh` checks that text, secondary and tertiary text and the status colours reach 4.5:1 on every Base camp surface, light and dark. To pass, light secondary and tertiary text use more ink, the light status colours are darker, and tertiary text in dark never goes below 60% ink.
 - **Text size** (85% to 140%, Settings → Home → Look) scales every Base camp label; Roomy lists remains the density setting.

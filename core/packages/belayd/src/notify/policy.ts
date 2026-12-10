@@ -105,6 +105,14 @@ export class NotifyPolicy {
     if (!this.s.mutedRoutines.includes(id)) { this.s = { ...this.s, mutedRoutines: [...this.s.mutedRoutines, id] }; this.save(); }
   }
 
+  /** A routine was deleted: its failure mark and its mute go with it, so neither grows forever. */
+  forgetRoutine(id: string) {
+    const was = this.failing.delete(id);
+    const muted = this.s.mutedRoutines.includes(id);
+    if (muted) this.s = { ...this.s, mutedRoutines: this.s.mutedRoutines.filter((x) => x !== id) };
+    if (was || muted) this.save();
+  }
+
   /** A routine's run worked: a later failure may be announced again. */
   routineOk(id: string) { if (this.failing.delete(id)) this.save(); }
 
