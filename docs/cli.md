@@ -19,6 +19,15 @@ Belay must be running. If it is not, every command says "Belay is not running. O
 | `belay workspaces archive <workspace> [--remove-worktree]` | Archives it | yes, a card in that workspace |
 | `belay send <workspace> <text>` (`-` reads stdin; `--agent <id>`) | Gives the workspace's agent a message | yes, a card in that workspace showing the text |
 | `belay wait <workspace> --until settled\|blocked [--timeout <s>]` | Holds until the agent finishes its turn or stops for a person (default 600 s) | no |
+| `belay replies <workspace> [--last n]` | The agent's last `n` replies (default 1), oldest first. **The one command that prints agent text**: it is the agent's own words, shown to the person or tool that asked | no |
+| `belay terminals list <workspace>` | Terminals open in the workspace (id, state, name, folder) | no |
+| `belay terminals read <workspace> <terminal> [--lines n]` | What the terminal shows now, as the app's terminal pane shows it (it can include anything the shell printed) | no |
+| `belay terminals send <workspace> <terminal> <text> [--no-enter]` (`-` reads stdin) | Types into the shell | yes, a card in that workspace showing the exact text; a risky line (`rm -r`, `sudo`, `git push`...) says why in the title, as the agent's own terminal tool does |
+| `belay ports <workspace>` | Dev servers the workspace has running (port, program, pid, label) | no |
+| `belay scripts run <workspace> setup\|run\|teardown` | Starts the project's script in the workspace's own terminal (the user's own text, or the repository's once approved) | yes, a card showing the script |
+| `belay service install [--yes] [--listen host:port]` / `uninstall` / `status` | A launchd user agent that keeps `belayd --headless` running (ADR 0043) | install shows the plist and writes nothing until `--yes` |
+| `belay completion zsh\|bash\|fish` | Prints a completion script | no |
+| `belay schema` | Every command, flag and whether it asks, as JSON | no |
 
 A `<workspace>` is an id (`ws-abc123`) or an exact title. A `<project>` is an id, a name or a path of a project already added in the app. The agent for `send` is the one the workspace last used, else Claude Code (or OpenCode) if one is ready; `--agent` picks another.
 
@@ -44,7 +53,7 @@ The agent you message still asks for its own tool permissions as usual, and work
 
 ## What it prints
 
-Ids, titles, branches, folders, and states. Not the text you sent, not the agent's replies, not environment variables, tokens or login details.
+Ids, titles, branches, folders, and states. Not the text you sent, not environment variables, tokens or login details. Two commands print more because that is their job: `replies` (the agent's words) and `terminals read` (what a shell showed). Nothing else prints either.
 
 ## Example: an agent starts work and waits
 
@@ -56,13 +65,20 @@ belay wait "$ws" --until settled --timeout 1800; echo "exit $?"   # 0 settled, 3
 
 ## Not built
 
-No `agents wait` for sessions started outside Belay (the session bus has them; a command for it is later), no reading an agent's reply, no terminals or browser commands. Those stay MCP-only (ADR 0033) until asked for.
+No `agents wait` for sessions started outside Belay (the session bus has them; a command for it is later), no browser commands (those stay MCP-only, ADR 0033), no hosts or plugin commands.
 
 ## Checked
 
-`bun test` runs the program as a real process against a real belayd on a temp socket, with a fake agent and a simulated person (`core/packages/belayd/src/cli/cli.test.ts`), and the compiled binary was run against a compiled belayd. UNVERIFIED on a real launch: the dialog, the Settings button, the DMG's second binary after signing and notarization.
+`bun test` runs the program as a real process against a real belayd on a temp socket, with a fake agent and a simulated person (`core/packages/belayd/src/cli/cli.test.ts`), and the compiled binary was run against a compiled belayd. B-099: `cli2.test.ts` runs the new commands as real processes against a real belayd with real shells, runs `zsh -n` and `bash -n` on the completions, loads the zsh one in a real `compinit`, and drives the service against a temp LaunchAgents dir with a fake `launchctl`. UNVERIFIED: a real `launchctl bootstrap` on this Mac, pressing Tab in an interactive zsh, the compiled binary's `service install` finding `belayd` next to itself.
+
+UNVERIFIED on a real launch: the dialog, the Settings button, the DMG's second binary after signing and notarization.
+
+## Completion, schema and the service (B-099)
+Source the completion once: `source <(belay completion zsh)` in `~/.zshrc` (bash: `source <(belay completion bash)`; fish: `belay completion fish > ~/.config/fish/completions/belay.fish`). `belay schema` prints the same command table the completion is built from.
+
+`belay service install` prints the launchd plist it would write to `~/Library/LaunchAgents/app.belay.belayd.plist` and stops. Run it again with `--yes` to write and load it. It runs `belayd --headless` (state in `~/.belay/headless`, log `belayd.log` there) at login and restarts it if it dies; nothing is reachable over the network unless you pass `--listen`. `uninstall` deletes only a plist that carries Belay's own marker; one you made under the same name is left alone. When the app is not running but the service is, the other commands talk to the service's socket (`BELAY_SOCKET` or `--socket` still win). `service` is not offered over MCP.
 
 ## `belay mcp` (B-063)
 `belay mcp` serves the same commands to another agent as an MCP server on stdio. Add it to an agent's MCP config as the command `belay` with the argument `mcp`.
 
-Tools: `belay_status`, `belay_agents`, `belay_workspaces`, `belay_create_workspace`, `belay_send`, `belay_wait`, `belay_archive_workspace`. Each runs the matching command with `--json` and returns its output, so the two cannot disagree. The rules are the same: protocol v1 over the 0600 socket, no secrets or message text in replies, and create, send and archive ask the person in the Belay app first (no answer is a no). `belay_wait` never answers a card. Text arguments are passed after `--`, so a message that looks like an option stays a message. UNVERIFIED against a real outside agent; tested with a scripted client.
+Tools: `belay_status`, `belay_agents`, `belay_workspaces`, `belay_create_workspace`, `belay_send`, `belay_wait`, `belay_replies`, `belay_ports`, `belay_terminals` (list and read only), `belay_archive_workspace`. Typing into a terminal and running scripts are not offered over MCP. Each runs the matching command with `--json` and returns its output, so the two cannot disagree. The rules are the same: protocol v1 over the 0600 socket, no secrets or message text in replies, and create, send and archive ask the person in the Belay app first (no answer is a no). `belay_wait` never answers a card. Text arguments are passed after `--`, so a message that looks like an option stays a message. UNVERIFIED against a real outside agent; tested with a scripted client.

@@ -46,3 +46,4 @@ New decision: copy the newest file, bump the number, and link it here.
 | [0041](0041-headless-belayd-and-paired-devices.md) | Headless belayd and paired devices: an opt-in, authenticated WebSocket listener (Ed25519 keys, short one-use pairing code, off by default); paired devices list workspaces and answer cards only | accepted |
 | [0040](0040-plugins-install-skills-after-a-diff.md) | Plugins (skills in a folder or git repo): snapshot, plan and diff, confirm that exact plan, write only into the agent skills folder, remove only what Belay marked; nothing in a plugin is run | accepted |
 | [0042](0042-free-and-paid-line.md) | The free and paid line: local features free and MIT forever, paid only for hosted services (DRAFT for the owner, B-029) | proposed |
+| [0043](0043-cli-2-replies-terminals-and-a-launchd-service.md) | CLI 2: `replies` and `terminals read` print agent or shell text, typing and scripts ask, the launchd service is opt-in and marked | accepted |

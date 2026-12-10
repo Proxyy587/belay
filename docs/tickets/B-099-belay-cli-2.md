@@ -1,5 +1,5 @@
 # B-099: `belay` CLI 2: terminals, ports, scripts, replies, completion, launchd service
-Layer: be   Status: todo   Branch: feat/belay-cli-2   Cluster: D   Size: M   User value: 4/5
+Layer: be   Status: done   Branch: feat/belay-cli-2   Cluster: D   Size: M   User value: 4/5
 
 **Goal:** An outside agent or script can do what the app does most: read a reply, drive a terminal, list ports, run a script, and tab-complete it all.
 **Blocked by:** none
@@ -29,4 +29,6 @@ Layer: be   Status: todo   Branch: feat/belay-cli-2   Cluster: D   Size: M   Use
 - Hosts and plugin commands.
 
 ## Log (filled by the implementing agent)
-- decisions / deviations / discovered tickets
+- Done in full. The launchd code is in `cli/launchd.ts` (not `service.ts`, which is CliService). `scripts run` takes setup, run or teardown.
+- Deviation: `belay` falls back to the headless socket when the app socket is absent; `service` and typing/script commands are not offered over MCP (ADR 0043).
+- UNVERIFIED: real `launchctl bootstrap`, Tab in an interactive zsh, compiled binary locating `belayd` beside itself.

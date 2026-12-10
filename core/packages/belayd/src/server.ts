@@ -51,6 +51,7 @@ import { ToolServer } from "./tools/socket";
 import { CliService } from "./cli/service";
 import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
+import { openScript } from "./cli/scriptrun";
 import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
 import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
@@ -461,7 +462,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
-  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
+  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
   // Paired devices (ADR 0041): the network listener is off unless the user turned it on (or started `--headless --listen`).
   remote = new RemoteService({
     stateDir: state, override: remoteOverride,
@@ -594,6 +595,16 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         gone.delete(ac);
         if (ac.signal.aborted) return;
         return r.ok ? send(s, env.id, "cli.wait.result", { type: "cli.wait.result", workspaceId: r.value.id, outcome: r.value.outcome, state: r.value.state, waiting: r.value.waiting, changed: r.value.changed }) : send(s, env.id, "cli.refused", { type: "cli.refused", code: r.code, why: r.why });
+      }
+      case "cli.terminals": case "cli.terminal.read": case "cli.terminal.send": case "cli.ports": case "cli.script.run": case "cli.replies": {
+        const no = (r: { code: string; why: string }) => send(s, env.id, "cli.refused", { type: "cli.refused", code: r.code, why: r.why });
+        if (req.type === "cli.terminals") { const r = cli.terminals(req.workspace); return r.ok ? send(s, env.id, "cli.terminals.result", { type: "cli.terminals.result", workspaceId: r.value.id, terminals: r.value.rows }) : no(r); }
+        if (req.type === "cli.terminal.read") { const r = cli.readTerminal(req.workspace, req.id, req.lines); return r.ok ? send(s, env.id, "cli.terminal.read.result", { type: "cli.terminal.read.result", id: req.id, ...r.value }) : no(r); }
+        if (req.type === "cli.terminal.send") { const r = await cli.sendTerminal(req.workspace, req.id, req.text, req.enter); return r.ok ? send(s, env.id, "cli.terminal.send.result", { type: "cli.terminal.send.result", id: r.value.id }) : no(r); }
+        if (req.type === "cli.ports") { const r = await cli.ports(req.workspace); return r.ok ? send(s, env.id, "cli.ports.result", { type: "cli.ports.result", workspaceId: r.value.id, ports: r.value.ports.map((p) => ({ port: p.port, pid: p.pid, process: p.process, label: p.label })) }) : no(r); }
+        if (req.type === "cli.script.run") { const r = await cli.runScript(req.workspace, req.name); return r.ok ? send(s, env.id, "cli.script.run.result", { type: "cli.script.run.result", workspaceId: r.value.id, name: r.value.name, terminalId: r.value.terminalId }) : no(r); }
+        const r = cli.replies(req.workspace, req.last);
+        return r.ok ? send(s, env.id, "cli.replies.result", { type: "cli.replies.result", workspaceId: r.value.id, replies: r.value.replies }) : no(r);
       }
       case "cli.answer": cli.answer(req.id, req.allow); return;
       case "sessions.list": return send(s, env.id, "sessions.result", sessionsResult());

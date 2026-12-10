@@ -9,6 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Cluster A: hosts, PRs, issues (feat/cluster-a-git-hosts)
 - **B-085 git hosts.** Projects on GitLab, Bitbucket, Forgejo/Gitea and Azure DevOps get a pull request list, create, checks and merge through a small host interface, with a token you paste under Pull requests, Git hosts (a private 0600 file, never shown again, never logged). Create and merge are cards; nothing falls back to `gh` on a non-GitHub remote. Tested against local fake servers; live behaviour and the UI are UNVERIFIED.
 - **B-088 fix checks and address comments.** One tap "Fix failing checks" sends the scrubbed tails of up to three failing GitHub Actions logs to the workspace's agent as output to read. The Changes tab now lists the pull request's review threads (read through your own `gh`); "Address comments" sends the open ones as quoted feedback; Reply and Resolve each make a card and only post to GitHub after you Allow. Built and unit-tested against a fake `gh`; GraphQL shapes and the UI are UNVERIFIED live.
+### Added (B-099: belay CLI 2, feat/cluster-d-cli-bridges)
+- `belay replies`, `terminals list|read|send`, `ports`, `scripts run <ws> setup|run|teardown`. Typing into a terminal and running a script raise a card in that workspace with the exact text; reads do not. `replies` is documented as the one command that prints the agent's words.
+- `belay completion zsh|bash|fish` and `belay schema`, both built from one command table.
+- `belay service install|uninstall|status`: an opt-in launchd user agent for `belayd --headless`. It shows the plist first, writes only on `--yes`, and removal deletes only a file Belay wrote (ADR 0043).
+- `belay mcp` gains `belay_replies`, `belay_ports`, `belay_terminals` (read only).
 
 ### Docs
 - **Gap audit 2** (`docs/gap/AUDIT-2.md`): Belay on main against Paradev and T3 Code as of 2026-12-10, 30 new tickets B-084 to B-113 in six clusters (`docs/tickets/`), and a draft, not accepted, ADR 0042 for the free and paid line.
