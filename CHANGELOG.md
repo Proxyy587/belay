@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Docs
 - **Gap audit 2** (`docs/gap/AUDIT-2.md`): Belay on main against Paradev and T3 Code as of 2026-12-10, 30 new tickets B-084 to B-113 in six clusters (`docs/tickets/`), and a draft, not accepted, ADR 0042 for the free and paid line.
+### Merge bug sweep (fix/merge-bug-sweep)
+- Fixed: finishing or asking showed two macOS notifications (the old per-buddy one and belayd's policy one), and the old one ignored quiet hours, muted buddies and "never" words. One path remains: belayd's policy; the finish and needs-me switches and the alert sound now apply to it.
+- Fixed: in the Files editor, text typed while a save was in flight was marked as saved (and could be lost on close); only the text that was sent is now marked saved.
+- Fixed: quitting belayd (Quit, SIGTERM) within half a second of a run ending lost that run from the log; the log is now written on stop, and the reminder timer is cleared.
+- Tests: the Swift/zod drift guard now also covers the files, plugin and paired-device DTOs.
+- Fixed (security): a plugin whose skill path went through a symbolic link could copy files from outside the plugin into the skills folder; it is now refused.
+- Fixed (security): the Files tab could write through a dangling symlink that points outside the workspace; it is now refused.
+- Fixed: deleting a routine now also forgets its "failure already announced" mark and its mute in the notification settings, so neither grows forever (B-083 leftover).
+- Fixed: the Activity tab no longer says "Nothing yet" beside a running port, and a refused `workspace.ports` look hides the old, stale port rows (B-083 leftovers).
 
 ### Added (B-004, B-010: contrast and accessibility)
 - **Contrast is tested.** `widgets-selftest.sh` checks that text, secondary and tertiary text and the status colours reach 4.5:1 on every Base camp surface, light and dark. To pass, light secondary and tertiary text use more ink, the light status colours are darker, and tertiary text in dark never goes below 60% ink.

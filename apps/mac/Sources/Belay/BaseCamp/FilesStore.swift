@@ -11,25 +11,6 @@ struct SearchHitDTO: Decodable, Hashable, Identifiable {
 }
 struct DevPortDTO: Decodable, Hashable, Identifiable { let port: Int; let pid: Int; let command: String; let declared: Bool; var id: Int { port } }
 
-/// One open file. `text` is what the editor holds; `base` is what is on disk as far as we know.
-struct OpenDoc: Equatable {
-    var path: String
-    var text = ""
-    var base = ""
-    var mtimeMs: Double? = nil
-    var loading = true
-    var binary = false
-    var truncated = false
-    /// The file changed on disk while you had unsaved edits (or when you saved). Nothing was overwritten.
-    var conflict = false
-    var saving = false
-    var error: String?
-    /// Line to scroll to once the text is there (from a search hit).
-    var jump: Int?
-    var dirty: Bool { text != base }
-    var readOnly: Bool { binary || truncated }
-}
-
 @MainActor
 final class FilesStore: ObservableObject {
     static let shared = FilesStore()
@@ -99,9 +80,9 @@ final class FilesStore: ObservableObject {
     func save(_ ws: String, _ path: String, force: Bool = false) {
         let k = Self.key(ws, path)
         guard var d = docs[k], d.dirty || force, !d.readOnly, !d.saving else { return }
-        d.saving = true; d.error = nil
+        let content = d.beginSave()
         docs[k] = d
-        var req: [String: Any] = ["workspaceId": ws, "path": path, "content": d.text, "force": force]
+        var req: [String: Any] = ["workspaceId": ws, "path": path, "content": content, "force": force]
         req["expectMtimeMs"] = d.mtimeMs as Any? ?? NSNull()
         CoreLink.shared.request("files.write", req)
     }
@@ -149,7 +130,7 @@ final class FilesStore: ObservableObject {
         case "files.write.result":
             guard let r = try? dec.decode(Env<WriteR>.self, from: data).data else { return }
             let k = Self.key(r.workspaceId, r.path)
-            docs[k]?.base = docs[k]?.text ?? ""; docs[k]?.mtimeMs = r.mtimeMs; docs[k]?.saving = false; docs[k]?.conflict = false
+            docs[k]?.saved(mtimeMs: r.mtimeMs)
             // A new file shows in its folder.
             let parent = (r.path as NSString).deletingLastPathComponent
             list(r.workspaceId, dir: parent)

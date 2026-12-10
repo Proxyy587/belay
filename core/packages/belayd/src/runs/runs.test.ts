@@ -32,6 +32,17 @@ describe("RunLog usage", () => {
   });
 });
 
+describe("RunLog shutdown", () => {
+  test("flush writes a change that is still waiting for its delayed save", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "runs-")), "runs.json");
+    const c = clock(); const log = new RunLog(file, c.now);
+    log.begin("ws1", "last words", "claude", "m");
+    log.observe("ws1", { kind: "done", reason: "end", message: null });
+    log.flush(); // belayd is quitting: the 500 ms timer will never fire
+    expect(new RunLog(file, c.now).list()[0]?.prompt).toBe("last words");
+  });
+});
+
 describe("RunLog", () => {
   test("records a turn's prompt, steps with timing, cost and outcome", () => {
     const c = clock(); const log = new RunLog(undefined, c.now);

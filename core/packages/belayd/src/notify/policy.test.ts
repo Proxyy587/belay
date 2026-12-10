@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NotifySettings } from "@belay/protocol";
@@ -113,6 +113,19 @@ describe("routines", () => {
     const p = mk();
     expect(p.set({ quiet: { enabled: true, range: { start: "25:00", end: "07:00" } } })).toBe(false);
     expect(p.settings.quiet.enabled).toBe(false);
+  });
+});
+
+describe("deleted routines", () => {
+  test("forgetting a routine drops its failure mark and its mute, on disk too", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "belayd-notify-")), "notifications.json");
+    const a = mk(file);
+    a.decide(cand({ kind: "failed", title: "x failed", body: "b", link: { automationId: "au-9" }, routineId: "au-9" }));
+    a.muteRoutine("au-9");
+    a.forgetRoutine("au-9");
+    const b = mk(file);
+    expect(b.settings.mutedRoutines).toEqual([]);
+    expect(JSON.parse(readFileSync(file, "utf8")).failing).toEqual([]);
   });
 });
 

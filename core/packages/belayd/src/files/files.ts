@@ -20,7 +20,9 @@ export function inside(root: string, rel: string): Result<string> {
   try { realRoot = realpathSync(root); } catch { return no("the workspace folder is not there"); }
   const full = resolve(realRoot, rel);
   let probe = full;
-  while (!existsSync(probe) && probe !== realRoot) probe = dirname(probe);
+  // lstat, not existsSync: a dangling symlink exists as a link, and realpath below then refuses it instead of writing through it.
+  const there = (p: string) => { try { lstatSync(p); return true; } catch { return false; } };
+  while (!there(probe) && probe !== realRoot) probe = dirname(probe);
   let real: string;
   try { real = realpathSync(probe); } catch { return no("that path is not readable"); }
   if (real !== realRoot && !real.startsWith(realRoot + sep)) return no("that path is outside the workspace");

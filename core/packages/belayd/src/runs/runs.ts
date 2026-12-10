@@ -153,6 +153,11 @@ export class RunLog {
     (this.timer as { unref?: () => void }).unref?.();
   }
 
+  /** Write now what is waiting for the delayed save (belayd is quitting). */
+  flush() {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; this.save(); }
+  }
+
   save() {
     if (!this.file) return;
     try {

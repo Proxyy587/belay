@@ -118,6 +118,23 @@ test("refuses symbolic links, paths that leave the folder, bad names and non-plu
   expect((await p.preview({ source: "/no/such/folder", agents: ["claude"] })).ok).toBe(false);
 });
 
+test("a skill folder reached through a symbolic link cannot pull in files from outside the plugin", async () => {
+  const { p } = setup();
+  const outside = tmp();
+  mkdirSync(join(outside, "secret-skill"));
+  writeFileSync(join(outside, "secret-skill/SKILL.md"), "TOPSECRET");
+  const viaLink = tmp();
+  symlinkSync(outside, join(viaLink, "vendor"));
+  writeFileSync(join(viaLink, "belay-plugin.json"), JSON.stringify({ name: "x", skills: [{ name: "a", path: "vendor/secret-skill" }] }));
+  const r1 = await p.preview({ source: viaLink, agents: ["claude"] });
+  expect(r1.ok).toBe(false);
+  const direct = tmp();
+  mkdirSync(join(direct, "skills"));
+  symlinkSync(join(outside, "secret-skill"), join(direct, "skills/linked"));
+  const r2 = await p.preview({ source: direct, agents: ["claude"] });
+  expect(r2.ok ? r2.value.diff : "").not.toContain("TOPSECRET");
+});
+
 test("a git URL is cloned into Belay's cache (injected clone), a bare skill folder works, and ext:: and file:: URLs are never cloned", async () => {
   const src = fixture();
   const home = tmp(), state = tmp();
