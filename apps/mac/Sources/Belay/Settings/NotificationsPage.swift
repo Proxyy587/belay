@@ -20,7 +20,12 @@ struct NotificationsPage: View {
                     SChoice(title: "From", selection: Binding(get: { s.quietRange.start }, set: { v in edit { $0.quietRange.start = v } }), options: times, width: 120)
                     SChoice(title: "Until", selection: Binding(get: { s.quietRange.end }, set: { v in edit { $0.quietRange.end = v } }), options: times, width: 120)
                     ForEach(0..<7, id: \.self) { d in
-                        SChoice(title: NotifyWords.days[d], selection: dayBinding(d), options: [(value: "same", title: "Same hours"), (value: "off", title: "No quiet hours")], width: 160)
+                        SChoice(title: NotifyWords.days[d], selection: dayBinding(d),
+                                options: [(value: QuietDayLogic.Mode.same, title: "Same hours"), (value: .custom, title: "Its own hours"), (value: .off, title: "No quiet hours")], width: 160)
+                        if QuietDayLogic.mode(s, day: d) == .custom {
+                            SChoice(title: "\(NotifyWords.days[d]) from", selection: Binding(get: { QuietDayLogic.range(s, day: d).start }, set: { v in setDay(d) { $0.start = v } }), options: times, width: 120)
+                            SChoice(title: "\(NotifyWords.days[d]) until", selection: Binding(get: { QuietDayLogic.range(s, day: d).end }, set: { v in setDay(d) { $0.end = v } }), options: times, width: 120)
+                        }
                     }
                 }
             }
@@ -50,9 +55,12 @@ struct NotificationsPage: View {
         }
     }
 
-    private func dayBinding(_ d: Int) -> Binding<String> {
-        Binding(get: { if let v = s.quietDays[String(d)] { v == nil ? "off" : "same" } else { "same" } },
-                set: { v in edit { if v == "off" { $0.quietDays[String(d)] = .some(nil) } else { $0.quietDays[String(d)] = nil } } })
+    private func dayBinding(_ d: Int) -> Binding<QuietDayLogic.Mode> {
+        Binding(get: { QuietDayLogic.mode(s, day: d) }, set: { v in edit { QuietDayLogic.set(v, day: d, in: &$0) } })
+    }
+
+    private func setDay(_ d: Int, _ change: (inout QuietRangeDTO) -> Void) {
+        edit { var r = QuietDayLogic.range($0, day: d); change(&r); QuietDayLogic.setRange(r, day: d, in: &$0) }
     }
 
     private func listGroup(title: String, footer: String, prompt: String, items: [String], text: Binding<String>, add: @escaping (String) -> Void, remove: @escaping (String) -> Void) -> some View {
