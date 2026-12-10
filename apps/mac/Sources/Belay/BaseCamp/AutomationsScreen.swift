@@ -170,7 +170,7 @@ struct AutomationsScreen: View {
         return "Next: " + d.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
     private func targetWords(_ a: AutomationDTO) -> String {
-        if a.target.kind == "project" { return "A fresh worktree of \(work.project(a.target.projectId ?? "")?.name ?? a.target.projectId ?? "a project") each run" }
+        if a.target.kind == "project" { return PlainWords.t("A fresh worktree of \(work.project(a.target.projectId ?? "")?.name ?? a.target.projectId ?? "a project") each run") }
         return work.workspace(a.target.workspaceId ?? "")?.title ?? "an existing workspace"
     }
     private func agentWords(_ a: AutomationDTO) -> String {
@@ -344,7 +344,7 @@ private struct AutomationEditor: View {
     private var targetSection: some View {
         field("Where it works") {
             VStack(alignment: .leading, spacing: 8) {
-                BCSegmented(items: [("project", "A fresh worktree each run"), ("workspace", "An existing workspace")], selection: $draft.targetKind)
+                BCSegmented(items: [("project", PlainWords.t("A fresh worktree each run")), ("workspace", PlainWords.t("An existing workspace"))], selection: $draft.targetKind)
                 if draft.targetKind == "project" {
                     BCDropdown(options: work.projects.map { ($0.id, $0.name) }, selection: $draft.projectId, width: 300, placeholder: "Choose a project")
                     if work.projects.isEmpty { Text("Add a project from the new workspace screen first.").font(BC.text(12)).foregroundStyle(Tok.ink3) }

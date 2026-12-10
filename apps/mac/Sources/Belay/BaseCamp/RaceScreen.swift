@@ -112,7 +112,7 @@ struct RaceScreen: View {
                 }
                 .buttonStyle(.plain)
             }
-            Text("The others are saved as a commit on their own branches, then their folders are removed" + (stops > 0 ? "; \(stops) still going will be stopped" : "") + ". "
+            Text(PlainWords.t("The others are saved as a commit on their own branches, then their folders are removed") + (stops > 0 ? "; \(stops) still going will be stopped" : "") + ". "
                  + (tab == .compare ? "Tick files in Compare to take them into the winner." : "Open Compare to take files from the others."))
                 .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
         }

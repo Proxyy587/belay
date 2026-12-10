@@ -115,15 +115,15 @@ struct NewWorkspaceScreen: View {
                 if id == "__add" { chooseFolder() } else { projectId = id; base = nil; useProjectAgent() }
             }
             if !racing {
-            BCPill(symbol: local ? "folder" : "arrow.triangle.branch", title: local ? "Local" : "Worktree",
-                   items: [BCMenuItem(id: "worktree", title: "Worktree", symbol: "arrow.triangle.branch", detail: "own copy and branch", checked: !local),
+            BCPill(symbol: local ? "folder" : "arrow.triangle.branch", title: local ? "Local" : PlainWords.t("Worktree"),
+                   items: [BCMenuItem(id: "worktree", title: PlainWords.t("Worktree"), symbol: "arrow.triangle.branch", detail: PlainWords.git ? "own copy and branch" : "own copy", checked: !local),
                            BCMenuItem(id: "local", title: "Local", symbol: "folder", detail: "this folder, as it is", checked: local)]) { local = ($0 == "local") }
-            .help(local ? "The agent works in your project folder itself, on its current branch" : "Each workspace gets its own git worktree and branch, so Crew buddies never touch each other's files")
+            .help(PlainWords.t(local ? "The agent works in your project folder itself, on its current branch" : "Each workspace gets its own git worktree and branch, so Crew buddies never touch each other's files"))
             }
             if !local || racing {
                 BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: base ?? project?.startBranch ?? "main",
                        items: (project?.branches ?? ["main"]).map { BCMenuItem(id: $0, title: $0, checked: $0 == (base ?? project?.startBranch)) }) { base = $0 }
-                .help("The branch it starts from")
+                .help(PlainWords.t("The branch it starts from"))
             }
             Spacer(minLength: 0)
         }
@@ -221,7 +221,7 @@ struct NewWorkspaceScreen: View {
         VStack(spacing: 12) {
             BuddyView(id: .beepo, size: 56)
             Text("Add a project").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
-            Text("Pick a git repository. Each task you give a Crew buddy gets its own worktree and branch in it, and nothing touches your checkout.")
+            Text(PlainWords.t("Pick a git repository. Each task you give a Crew buddy gets its own worktree and branch in it, and nothing touches your checkout."))
                 .font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Button(action: chooseFolder) {
                 Text("Choose a folder…").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32)
@@ -239,10 +239,10 @@ struct NewWorkspaceScreen: View {
         VStack(spacing: 12) {
             BuddyView(id: .beepo, mood: .sleep, size: 56)
             Text("Belay's engine isn't running").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
-            Text(core.startFailure ?? "Projects and agents need it. It starts with the app.").font(BC.text(13)).foregroundStyle(Tok.ink2)
+            Text(CalmStates.engineDown(failure: core.startFailure).line).font(BC.text(13)).foregroundStyle(Tok.ink2)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Button { core.retry() } label: {
-                Text("Retry").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(Tok.ink)).contentShape(Capsule())
+                Text(CalmStates.engineDown(failure: nil).button ?? "Retry").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(Tok.ink)).contentShape(Capsule())
             }
             .buttonStyle(.plain)
         }

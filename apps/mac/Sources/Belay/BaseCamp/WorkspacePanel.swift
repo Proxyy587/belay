@@ -68,7 +68,7 @@ struct EnvironmentPanel: View {
                         BCMenuItem(id: "codex", title: "Codex", symbol: "terminal"),
                     ]) { OpenIn.terminal(workspace.path, command: $0) }
                     divider
-                    row("arrow.triangle.branch", workspace.branch, sub: "from \(workspace.base)") { EmptyView() }
+                    row("arrow.triangle.branch", PlainWords.git ? workspace.branch : "Its own copy", sub: PlainWords.git ? "from \(workspace.base)" : "started from \(workspace.base)") { EmptyView() }
                     divider
                     Button { withAnimation(Tok.hover) { committing.toggle() } } label: {
                         rowBody("smallcircle.filled.circle", "Commit", trailing: AnyView(Image(systemName: committing ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3)))
@@ -251,7 +251,7 @@ struct ChangesPanel: View {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("No changes").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                            Text("Work in this branch's worktree and what changed appears here, with the diff.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                            Text(PlainWords.t("Work in this branch's worktree and what changed appears here, with the diff.")).font(BC.text(12)).foregroundStyle(Tok.ink3)
                             Text(workspace.path).font(BC.mono(11)).foregroundStyle(Tok.ink3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         }
                         ReviewList(core: core, workspace: workspace)

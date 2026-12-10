@@ -14,17 +14,19 @@ enum OnboardingState {
 
 struct OnboardingCard: View {
     @ObservedObject private var core = CoreLink.shared
+    @ObservedObject private var work = WorkspaceStore.shared
     var newTask: () -> Void
     var openSettings: () -> Void
     var dismiss: () -> Void
 
     private var found: [EngineRowDTO] { core.engines.filter { $0.status.installed } }
     private var ready: [EngineRowDTO] { found.filter { $0.status.auth == "signed-in" } }
+    private var plan: OnboardingPlan { OnboardingPlan.make(installed: found.count, ready: ready.count, projects: work.projects.count) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Welcome to Belay").font(BC.text(22, .semibold)).foregroundStyle(Tok.ink)
-            Text("Crew buddies work on your projects, each task in its own copy of the code. Anything risky stops at the rope and waits for your yes.")
+            Text(OnboardingPlan.ropeLine)
                 .font(BC.text(14)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 8) {
@@ -38,18 +40,24 @@ struct OnboardingCard: View {
                         Text(label(e)).font(BC.text(12)).foregroundStyle(Tok.ink3)
                     }
                 }
-                if !core.engines.isEmpty && found.isEmpty {
-                    Text("None found. Install one of these agents yourself, then reopen this from Settings. Belay installs nothing for you.")
+                if core.state == .ready && !core.engines.isEmpty && ready.isEmpty {
+                    Text(CalmStates.noAgent(installed: found.count, ready: ready.count).line)
                         .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                }
+                if core.state != .ready && core.engines.isEmpty {
+                    Text(CalmStates.engineDown(failure: core.startFailure).line).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(14).background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BC.card))
 
             Text("Every Crew buddy starts on Ask: nothing is edited, run or sent outside the folder without a card for you to answer.")
                 .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+            Text(OnboardingPlan.hooksLine).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
-                primary(ready.isEmpty ? "Open Settings" : "Start a first task") { ready.isEmpty ? openSettings() : newTask(); dismiss() }
+                primary(plan.button) { plan.step == .openAgents ? openSettings() : newTask(); dismiss() }
+                Text(plan.hint).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
                 Button { dismiss() } label: { Text("Skip").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.horizontal, 12).frame(height: 32) }.buttonStyle(.plain)
             }
         }

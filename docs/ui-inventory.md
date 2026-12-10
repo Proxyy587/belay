@@ -132,8 +132,22 @@ away instead.
 | Network: Open-Meteo (no permission) | Weather for a city you typed | Only while Day is visible and the forecast is > 30 min old | Never Location; offline: cached + "OFFLINE" | spec |
 | Global shortcut ⌃⌥N (Carbon hotkey, no permission) | Capture a note from anywhere | Registered at launch while on | Taken by another app: Settings says so | spec |
 | Onboarding: hook install with diff preview, "What Belay reads" | Connect Belay to your agents safely | First launch | — | planned H1, H3, H4 |
+| Welcome card (B-008, `OnboardingCard`) | Find the agents on this Mac, explain the rope and hooks, reach a first task | Once on first run; Settings, General brings it back | Lists agents, installs nothing, signs in to nothing; one button opens Agents, Add a project or a new task (`OnboardingPlan`); hooks are explained, never installed from the card | built, not seen on screen: UNVERIFIED |
 
 ### 1.7 Empty, error and denied states (summary)
+
+B-009: the Base camp states below are one calm line plus at most one action, defined in `BaseCamp/CalmStates.swift` and checked by `apps/mac/scripts/calm-selftest.sh`.
+
+| State | Line | Action | Where |
+|---|---|---|---|
+| No project | "Add a project and give a Crew buddy its first task." | Add a project | sidebar, new task screen |
+| No tasks | "No tasks yet. Press the pencil ..." | none | sidebar |
+| No engine (belayd down) | the reason belayd gave, else "Belay's engine isn't running ..." | Try again | new task screen, Agents, welcome card |
+| No agent installed or signed in | "No agent found on this Mac ..." / "installed but not signed in" | See agents | welcome card |
+| Offline | "Can't reach X right now. Check your connection." (Pull requests and Issues keep their own per-cause lines) | Try again | Pull requests, Issues, weather card |
+| Permission denied | "X is off for Belay. Turn it on in System Settings, Privacy & Security." | Open System Settings (the user clicks; never auto-pressed) | voice input (mic, speech), calendar card |
+
+Plain-language mode (B-011): Settings, General, Words, "Show git words" (default off). Off, the main prose says task and "its own copy"; on, workspace, worktree, branch. Mapping in `BaseCamp/PlainWords.swift`. Applied to the sidebar, new task screen, workspace panel, Issues, Races, Automations and the Settings Workspaces group; strings not routed through it still use git words (UNVERIFIED: a full sweep).
 
 - **Nothing playing:** one line, "Not playing", with Play only when a player is paused.
 - **No rows:** "Nothing shown. Choose rows in Settings."

@@ -416,6 +416,9 @@ private struct GeneralPage: View {
                 SToggle(title: "A Crew buddy needs me", detail: "A question, or a step that needs your yes.", symbol: "exclamationmark.bubble", isOn: $s.notifyAsk)
                 SChoice(title: "Sound", symbol: "speaker.wave.2", selection: $s.alertSound, options: [("", "None")] + AttentionNotifier.sounds.map { ($0, $0) }, width: 160)
             }
+            SGroup(title: "Words", footer: "Off, Belay says task and its own copy. On, it says workspace, worktree and branch. Real branch names and paths always show as they are.") {
+                SToggle(title: "Show git words", detail: "For people who think in worktrees and branches.", symbol: "arrow.triangle.branch", isOn: $s.gitWords)
+            }
             SGroup(title: "Startup") {
                 SToggle(title: "Open the main window when Belay starts", detail: "Turn off to start quietly, with just the notch.", symbol: "macwindow", isOn: $s.openCampAtLaunch)
                 SToggle(title: "Open Belay at login", detail: "It starts quietly; The main window opens from the Dock or the menu bar.", symbol: "clock",
@@ -473,9 +476,9 @@ private struct BaseCampPage: View {
                 SSlider(title: "Chat text size", value: $s.campChatSize, range: 13...19, step: 1) { "\(Int($0)) pt" }
                 SToggle(title: "Show +N −N in the workspace list", detail: "What changed, beside each workspace.", symbol: "plusminus", isOn: $s.campShowDiffStats)
             }
-            SGroup(title: "Workspaces", footer: "Each task a Crew buddy takes gets its own git worktree and branch here, so nothing touches your checkout.") {
-                SInfo(title: "Worktrees folder", value: "~/.belay/worktrees")
-                SButton(title: "Show worktrees in Finder", label: "Show") { OpenIn.finder("~/.belay/worktrees") }
+            SGroup(title: "Workspaces", footer: PlainWords.t("Each task a Crew buddy takes gets its own git worktree and branch here, so nothing touches your checkout.")) {
+                SInfo(title: PlainWords.t("Worktrees folder"), value: "~/.belay/worktrees")
+                SButton(title: PlainWords.t("Show worktrees in Finder"), label: "Show") { OpenIn.finder("~/.belay/worktrees") }
                 SChoice(title: "Open workspaces in", detail: "The editor the Open in… list puts first.", symbol: "hammer", selection: $s.preferredEditor, options: editors)
             }
         }
