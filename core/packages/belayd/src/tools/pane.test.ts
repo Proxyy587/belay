@@ -83,7 +83,7 @@ describe("the pane bridge", () => {
     const r = await host.call("browser_type", { selector: "#pw", text: "hunter2hunter2", target: "pane" }, ctx());
     expect(r.error).toBe(true);
     expect(r.result.text).toContain("password");
-    expect(r.result.text).toContain("sign in");
+    expect(r.result.text).toContain("request_signin");
     expect(r.result.text).not.toContain("hunter2hunter2");
   });
 

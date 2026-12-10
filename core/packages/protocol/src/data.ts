@@ -13,6 +13,8 @@ export const VaultEntry = z.object({
   createdAt: z.string().max(40),
   /** When a buddy last used it, or null. */
   lastUsedAt: z.string().max(40).nullable(),
+  /** The value is an op:// reference resolved by the user's own 1Password command at use time; Belay stores no secret for it. */
+  reference: z.boolean(),
 });
 export type VaultEntry = z.infer<typeof VaultEntry>;
 

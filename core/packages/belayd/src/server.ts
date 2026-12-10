@@ -57,6 +57,8 @@ import { agentGateTools, gitTools } from "./tools/git";
 import { toolkitTools } from "./tools/toolkit";
 import { vaultTools } from "./tools/vault";
 import { Vault } from "./vault/vault";
+import { OnePassword } from "./vault/onepassword";
+import { SecretRequests } from "./vault/requests";
 import { exportBackup, openBackup, restoreBackup } from "./backup/backup";
 import { importNotes } from "./notes/import";
 import { buildPack, freeName, parsePack } from "./packs/pack";
@@ -390,7 +392,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
   });
   races = new Races({ workspaces, agents, file: join(state, "races.json"), env: deps.env, push: (race) => push("race.updated", { race }) });
-  agents.onStop = (thread) => { computer.revoke(thread); queuedReviews.delete(thread); };
+  agents.onStop = (thread) => { computer.revoke(thread); secrets.cancelThread(thread); queuedReviews.delete(thread); };
   const rooms: Rooms = new Rooms({
     file: join(state, "rooms.json"),
     buddyName: (id) => registry.get(id)?.name ?? null,
@@ -409,8 +411,11 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   reminders.tick();
   const vault = new Vault(join(state, "vault.json"), join(state, "vault.key"));
   toolHost.redact = (t) => vault.redact(t);
+  // Secret and sign-in cards: the value you type goes from the card into the vault and nowhere else (B-095).
+  const secrets = new SecretRequests({ push: (m) => push(m.type, m), vault });
+  const onePassword = new OnePassword({ env: deps.env });
   toolHost.add(
-    ...vaultTools({ vault, browser }),
+    ...vaultTools({ vault, browser, requests: secrets, pane, op: onePassword }),
     ...skillTools({ skills, buddyOf: buddyOfThread }),
     ...toolkitTools({ web: new Web(), reports, reminders, wrote: () => push("reports.result", reportsNow()) }),
     ...buddyTools({
@@ -443,7 +448,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     const before = workspaces.workspace(id);
     if (before && !before.archived) await runTeardown(before, workspaces, terminals, deps.env);
     const r = await workspaces.archive(id, removeWorktree);
-    if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
+    if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); secrets.cancelThread(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
   const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
@@ -760,6 +765,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return browserView(req.workspaceId, s, env.id);
       }
       case "browser.view": return browserView(req.workspaceId, s, env.id);
+      case "secret.answer": {
+        const r = secrets.answer(req);
+        if (!r.ok) return send(s, env.id, "secret.refused", { type: "secret.refused", id: req.id, why: r.why });
+        if (req.outcome === "stored") push("vault.result", { entries: vault.list() });
+        return;
+      }
+      case "secret.sync": for (const card of secrets.pending()) send(s, "", "secret.request", card); return;
       case "pane.result": { const { type: _t, ...r } = req; pane.result(r); return; }
       case "pane.control": pane.setControl(req.workspaceId, req.mode); return send(s, env.id, "pong", { type: "pong" });
       case "pane.state": return send(s, env.id, "pane.status", pane.state(req.workspaceId));
@@ -1279,6 +1291,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); pane.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); pane.close(); secrets.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

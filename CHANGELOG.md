@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Browser pane and capture (feat/cluster-c-browser)
 
 - **The agent drives the in-app browser pane** (B-094). `browser_open`, `browser_read`, `browser_click`, `browser_type` and `browser_screenshot` act in the workspace's Browser tab (`target: pane`, the default in a workspace; `target: chrome` keeps the separate Chromium window). While it acts the pane shows "Agent is driving" with Take control; after you take it the agent waits and says the user has control, and carries on when you press Hand back. Typing into a password or card-number field is refused (pane and Chromium). Not yet seen on screen.
+- **Secret and sign-in cards** (B-095). An agent that needs an API key calls `request_secret`: a card in the chat takes the value into the Vault and the agent only hears "stored as NAME" (never in a result, message or log). `request_signin` asks you to sign in yourself: the card opens the browser pane at the address, the pane is yours meanwhile, and the agent continues when you press Done. A Vault item may now be a 1Password reference (`op://Vault/Item/field`), resolved by your own `op` each time it is used; with no `op` the item says so. Plain secrets (no website) are listed and can never be typed into a page. Not yet seen on screen.
 
 ### Docs
 - **Gap audit 2** (`docs/gap/AUDIT-2.md`): Belay on main against Paradev and T3 Code as of 2026-12-10, 30 new tickets B-084 to B-113 in six clusters (`docs/tickets/`), and a draft, not accepted, ADR 0042 for the free and paid line.

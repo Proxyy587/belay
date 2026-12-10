@@ -14,6 +14,12 @@ final class BrowserState: ObservableObject {
     @Published var status: [String: PaneStatusDTO] = [:]
     private struct Weak { weak var web: WKWebView? }
     private var views: [String: Weak] = [:]
+    /// Show a page in a workspace's pane (a sign-in card's "Open"): in place when the tab is showing, else by revealing the tab.
+    func open(_ ws: String, _ address: String) {
+        guard let u = URL(string: address), PaneScripts.allowed(u) else { return }
+        if let live = view(ws) { live.load(URLRequest(url: u)) } else { addresses[ws] = address }
+        NotificationCenter.default.post(name: .belayRevealBrowser, object: ws)
+    }
     func register(_ ws: String, _ v: WKWebView?) { views[ws] = Weak(web: v) }
     /// The live web view of a workspace's pane, or nil while its tab is not showing.
     func view(_ ws: String) -> WKWebView? { views[ws]?.web.flatMap { $0.superview == nil ? nil : $0 } }

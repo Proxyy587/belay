@@ -10,7 +10,7 @@ import type { VaultEntry } from "@belay/protocol";
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 export const MAX_LOGINS = 100;
 
-interface Row { name: string; site: string; username: string; createdAt: string; lastUsedAt: string | null; iv: string; tag: string; data: string }
+interface Row { name: string; site: string; username: string; createdAt: string; lastUsedAt: string | null; iv: string; tag: string; data: string; ref?: boolean }
 
 /** "https://www.GitHub.com/login" -> "github.com". Bare hosts work too. */
 export function siteOf(input: string): string | null {
@@ -22,6 +22,9 @@ export function siteOf(input: string): string | null {
     return /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(host) || host === "localhost" || /^\[[0-9a-f:]+\]$/.test(host) ? host : null;
   } catch { return null; }
 }
+/** A 1Password secret reference, like op://Private/GitHub/password. The vault keeps the reference (not a secret) and the user's own `op` resolves it at use time. */
+export const isOpRef = (v: string): boolean => /^op:\/\/[^/\s]+\/[^/\s]+(\/[^/\s]+){1,2}$/.test(v.trim());
+
 /** A page on `site` or one of its subdomains, never a look-alike (evilgithub.com, github.com.evil.io). */
 export function hostMatches(site: string, host: string): boolean {
   const h = host.toLowerCase().replace(/^www\./, "");
@@ -53,22 +56,23 @@ export class Vault {
     renameSync(tmp, this.file);
   }
 
-  private view(r: Row): VaultEntry { return { name: r.name, site: r.site, username: r.username, createdAt: r.createdAt, lastUsedAt: r.lastUsedAt }; }
+  private view(r: Row): VaultEntry { return { name: r.name, site: r.site, username: r.username, createdAt: r.createdAt, lastUsedAt: r.lastUsedAt, reference: r.ref === true }; }
   list(): VaultEntry[] { return this.rows.map((r) => this.view(r)).sort((a, b) => a.name.localeCompare(b.name)); }
   has(name: string): boolean { return this.rows.some((r) => r.name.toLowerCase() === name.toLowerCase()); }
   get(name: string): VaultEntry | null { const r = this.rows.find((x) => x.name.toLowerCase() === name.toLowerCase()); return r ? this.view(r) : null; }
 
-  /** Adds or replaces (same name). */
+  /** Adds or replaces (same name). An empty `site` makes a plain secret (an API key): it belongs to no website, so it can never be typed into a page.
+   *  A secret that is an op:// reference is kept as a reference to the user's own 1Password. */
   put(name: string, site: string, username: string, secret: string): Result<VaultEntry> {
-    const host = siteOf(site);
-    if (!host) return { ok: false, why: "that is not a website address" };
+    const host = site === "" ? "" : siteOf(site);
+    if (host === null) return { ok: false, why: "that is not a website address" };
     if (!secret) return { ok: false, why: "the secret is empty" };
     const i = this.rows.findIndex((r) => r.name.toLowerCase() === name.toLowerCase());
     if (i < 0 && this.rows.length >= MAX_LOGINS) return { ok: false, why: `the vault holds at most ${MAX_LOGINS} logins` };
     const iv = randomBytes(12);
     const c = createCipheriv("aes-256-gcm", this.k(), iv);
     const data = Buffer.concat([c.update(secret, "utf8"), c.final()]);
-    const row: Row = { name, site: host, username, createdAt: i >= 0 ? this.rows[i]!.createdAt : this.now().toISOString(), lastUsedAt: null, iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") };
+    const row: Row = { name, site: host, username, createdAt: i >= 0 ? this.rows[i]!.createdAt : this.now().toISOString(), lastUsedAt: null, ref: isOpRef(secret) || undefined, iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") };
     if (i >= 0) this.rows[i] = row; else this.rows.push(row);
     this.save();
     return { ok: true, value: this.view(row) };
@@ -102,7 +106,7 @@ export class Vault {
   redact(text: string): string {
     if (!this.rows.length) return text;
     let out = text;
-    const found = this.rows.map((r) => ({ name: r.name, v: this.reveal(r.name) })).filter((x): x is { name: string; v: string } => !!x.v && x.v.length >= 4).sort((a, b) => b.v.length - a.v.length);
+    const found = this.rows.filter((r) => !r.ref).map((r) => ({ name: r.name, v: this.reveal(r.name) })).filter((x): x is { name: string; v: string } => !!x.v && x.v.length >= 4).sort((a, b) => b.v.length - a.v.length);
     for (const { name, v } of found) out = out.split(v).join(`[secret: ${name}]`);
     return out;
   }

@@ -7,7 +7,12 @@ import UniformTypeIdentifiers
 // password you type is sent once and cleared from this window.
 
 struct VaultEntryDTO: Decodable, Identifiable, Equatable {
-    let name: String, site: String, username: String, createdAt: String, lastUsedAt: String?
+    let name: String
+    let site: String
+    let username: String
+    let createdAt: String
+    let lastUsedAt: String?
+    let reference: Bool
     var id: String { name }
 }
 
@@ -50,7 +55,7 @@ struct DataPage: View {
             SGroup(title: "Vault", footer: core.vaultNotice ?? "A saved login is encrypted on this Mac. A Crew buddy can ask Belay to type it into the matching website, and you are asked each time. The Crew buddy never sees the value, and it is scrubbed from anything it reads back.") {
                 if core.vault.isEmpty { SRow(title: "No saved logins", detail: "Add one below.") { EmptyView() } }
                 ForEach(core.vault) { e in
-                    SRow(title: e.name, detail: "\(e.site)\(e.username.isEmpty ? "" : " · \(e.username)")") {
+                    SRow(title: e.name, detail: VaultRowText.detail(site: e.site, username: e.username, reference: e.reference)) {
                         Button { core.request("vault.delete", ["name": e.name]) } label: {
                             Text("Remove").font(BC.text(12, .medium)).foregroundStyle(Tok.danger).padding(.horizontal, 12).frame(height: 28)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
@@ -62,7 +67,7 @@ struct DataPage: View {
                 SRow(title: "Name", detail: "How a Crew buddy refers to it.") { field("github", $name) }
                 SRow(title: "Website") { field("github.com", $site) }
                 SRow(title: "User name", detail: "Optional.") { field("you@example.com", $username) }
-                SRow(title: "Password or key") { secureField($secret) }
+                SRow(title: "Password or key", detail: "Or a 1Password reference like op://Private/GitHub/password. Belay asks your own 1Password each time and keeps no value.") { secureField($secret) }
                 SButton(title: "Save", label: "Save login") {
                     core.request("vault.save", ["name": name.trimmingCharacters(in: .whitespaces), "site": site, "username": username, "secret": secret])
                     secret = ""

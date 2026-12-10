@@ -144,6 +144,21 @@ test("browser pane DTOs match their zod schemas (B-094)", () => {
   for (const k of Object.keys(ctl.shape)) if (k !== "type") expect(fn).toContain(`"${k}"`);
 });
 
+import { SecretReply, SecretRequest, VaultEntry } from "@belay/protocol";
+
+test("secret card and vault DTOs match their zod schemas (B-095)", () => {
+  const card = SecretReply.options.find((o) => o.shape.type.value === "secret.request")!;
+  same(swiftFields(readFileSync(join(mac, "../BaseCamp/SecretCards.swift"), "utf8"), "SecretCardDTO"), keys(card), { zodOnly: ["type"] });
+  same(swiftFields(readFileSync(join(mac, "../Settings/DataPage.swift"), "utf8"), "VaultEntryDTO"), keys(VaultEntry), { swiftOnly: ["id"] });
+  const answer = SecretRequest.options.find((o) => o.shape.type.value === "secret.answer")!;
+  const fn = link.match(/func answerSecret\([\s\S]*?\n    \}\n/)![0];
+  for (const k of Object.keys(answer.shape)) if (k !== "type") expect(fn).toContain(`"${k}"`);
+  const resolved = SecretReply.options.find((o) => o.shape.type.value === "secret.resolved")!;
+  same(swiftFields(link, "SecretIDData"), keys(resolved), { zodOnly: ["type"] });
+  const refused = SecretReply.options.find((o) => o.shape.type.value === "secret.refused")!;
+  same(swiftFields(link, "SecretRefusedData"), keys(refused), { zodOnly: ["type"] });
+});
+
 const filesModels = readFileSync(join(mac, "../BaseCamp/FilesStore.swift"), "utf8"), camp = src("CampExtras.swift");
 
 test("files, plugin and remote DTOs match their zod schemas", () => {

@@ -327,6 +327,7 @@ struct ConversationPanel: View {
                 ForEach(extras.proposals(for: buddy.id)) { NoteProposalCard(proposal: $0) }
                 ForEach(extras.suggestions(for: buddy.id)) { SuggestionCard(suggestion: $0) }
                 if devChat { RewindStatus(thread: threadKey, core: core) }
+                ForEach(core.secretCards[threadKey] ?? []) { SecretCardView(card: $0).transition(.opacity) }
                 if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a, more: store.queued[threadKey] ?? 0).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 // A helper this agent started may be waiting on you: its question is answered here, so it is never hidden in another window.
                 ForEach(helperKeys, id: \.self) { k in

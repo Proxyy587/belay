@@ -235,6 +235,8 @@ private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
 private struct RefusedData: Decodable { let why: String }
+private struct SecretIDData: Decodable { let id: String }
+private struct SecretRefusedData: Decodable { let id: String; let why: String }
 private struct SkillsData: Decodable { let skills: [SkillDTO] }
 private struct SkillRevisionsData: Decodable { let id: String; let revisions: [SkillRevisionDTO] }
 private struct SkillTemplatesData: Decodable { let templates: [SkillTemplateDTO] }
@@ -519,6 +521,9 @@ final class CoreLink: ObservableObject {
     /// Data settings: saved logins (never their values), and the last answer to a backup or import.
     @Published private(set) var vault: [VaultEntryDTO] = []
     @Published var vaultNotice: String?
+    /// Secret and sign-in cards an agent raised, per workspace, and why an answer was turned away (B-095).
+    @Published private(set) var secretCards: [String: [SecretCardDTO]] = [:]
+    @Published private(set) var secretRefusals: [String: String] = [:]
     @Published var backupNotice: String?
     @Published var importNotice: String?
     @Published var packNotice: String?
@@ -681,6 +686,7 @@ final class CoreLink: ObservableObject {
             request("skills.list")
             request("skills.templates")
             request("vault.list")
+            request("secret.sync")
             request("reports.list")
             request("accounts.list")
             onReady?()
@@ -957,6 +963,13 @@ final class CoreLink: ObservableObject {
         if let url { d["url"] = url }
         request("browser.nav", d)
     }
+    /// Answer a secret or sign-in card. The value (for "stored") goes to the engine's vault and nowhere else; it is not logged or kept.
+    func answerSecret(_ id: String, _ outcome: String, value: String? = nil) {
+        secretRefusals[id] = nil
+        var d: [String: Any] = ["id": id, "outcome": outcome]
+        if let value { d["value"] = value }
+        request("secret.answer", d)
+    }
     /// Take the browser pane from the agent ("user") or hand it back ("agent"). The core is told first, so the agent's next action waits.
     func paneControl(_ workspace: String, _ mode: String) {
         request("pane.control", ["workspaceId": workspace, "mode": mode])
@@ -1198,6 +1211,18 @@ final class CoreLink: ObservableObject {
                 if e.kind == "done" { loadSessions(r.data.workspaceId) }
                 onAgentEvent?(r.data.workspaceId, e)
             }
+        case "secret.request":
+            if let r = try? dec.decode(Reply<SecretCardDTO>.self, from: data) {
+                var list = secretCards[r.data.workspaceId] ?? []
+                if !list.contains(where: { $0.id == r.data.id }) { list.append(r.data); secretCards[r.data.workspaceId] = list }
+            }
+        case "secret.resolved":
+            if let r = try? dec.decode(Reply<SecretIDData>.self, from: data) {
+                for (k, v) in secretCards where v.contains(where: { $0.id == r.data.id }) { let rest = v.filter { $0.id != r.data.id }; secretCards[k] = rest.isEmpty ? nil : rest }
+                secretRefusals[r.data.id] = nil
+            }
+        case "secret.refused":
+            if let r = try? dec.decode(Reply<SecretRefusedData>.self, from: data) { secretRefusals[r.data.id] = r.data.why }
         case "pane.command":
             if let r = try? dec.decode(Reply<PaneCommandDTO>.self, from: data) { PaneDriver.shared.run(r.data) }
         case "pane.status":

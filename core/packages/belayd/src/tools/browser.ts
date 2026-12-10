@@ -162,7 +162,7 @@ const READ_PAGE = `(() => {
 })()`;
 
 const TARGET: Prop = { type: "string", description: "Where to act: pane (the browser pane inside the workspace window, the default in a workspace) or chrome (a separate Chromium window).", enum: ["pane", "chrome"] };
-const PASSWORD_REFUSED = "That is a password field. Belay never types a password for an agent. Ask the user to sign in themselves (they can press Take control in the pane), or use a saved login with vault_fill, then carry on.";
+const PASSWORD_REFUSED = "That is a password field. Belay never types a password for an agent. Call request_signin so the user signs in themselves (they can also press Take control in the pane), or use a saved login with vault_fill, then carry on.";
 
 /** True when `el` should never receive agent-typed text: a password field, or one the page marks as a current password or card number. */
 export const SECRET_FIELD_TEST = `(e) => { if (!e) return false; const t = (e.getAttribute('type') || '').toLowerCase(), a = (e.getAttribute('autocomplete') || '').toLowerCase(); return t === 'password' || /current-password|new-password|cc-number|cc-csc/.test(a); }`;
