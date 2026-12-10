@@ -18,7 +18,7 @@ import { SkillsReply, SkillsRequest } from "./skills";
 import { ProvidersReply, ProvidersRequest } from "./providers";
 import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
-import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest } from "./gitflow";
+import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest, TurnDiffEvent, TurnDiffRequest } from "./gitflow";
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 import { NotifyReply, NotifyRequest } from "./notify";
@@ -57,6 +57,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...CliRequest.options,
   ...RaceRequest.options,
   ...GitFlowRequest.options,
+  ...TurnDiffRequest.options,
   ...PullsRequest.options,
   ...SessionRequest.options,
   ...NotifyRequest.options,
@@ -94,6 +95,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...CliReply.options,
   ...RaceEvent.options,
   ...GitFlowEvent.options,
+  ...TurnDiffEvent.options,
   ...PullsEvent.options,
   ...SessionEvent.options,
   ...NotifyReply.options,

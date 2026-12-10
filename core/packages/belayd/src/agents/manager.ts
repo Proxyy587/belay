@@ -45,7 +45,11 @@ export interface ManagerDeps {
   router?: Router;
   push(workspaceId: string, event: AgentEvent): void;
   /** A turn ended and its slot is free again (a race starts its next queued contender here). */
-  onTurnEnd?(workspaceId: string): void;
+  onTurnEnd?(workspaceId: string, turnId: string | null): void | Promise<void>;
+  /** The turn is over and the slot is free: the place to send what was queued. */
+  afterTurn?(workspaceId: string): void;
+  /** A turn is about to run (its files are untouched so far): the place to snapshot the folder. Awaited, failures ignored. */
+  onTurnStart?(workspaceId: string, turnId: string, prompt: string): Promise<void>;
   env: Record<string, string | undefined>;
   home: string;
   spawn?: Spawn;
@@ -282,14 +286,17 @@ export class AgentManager {
     // A new session knows nothing of this chat's earlier turns (a restart, a new login, another agent): once, give it Belay's own notes on them.
     if (session.fresh && !session.briefed) { const b = this.d.runs?.brief(ws); if (b) text = `${b}\n\n---\n${text}`; }
     session.briefed = true;
-    this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route);
+    const turnId = this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route) ?? null;
     session.running = true;
+    if (turnId && this.d.onTurnStart) { try { await this.d.onTurnStart(ws, turnId, req.text); } catch { /* no snapshot: this turn just has no diff */ } }
     // The turn runs on its own: the request is answered now, the events follow.
-    void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {
-      session.running = false;
+    void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(async () => {
       this.d.runs?.settle(ws);
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
-      try { this.d.onTurnEnd?.(ws); } catch { /* a listener must not break the manager */ }
+      // The slot stays taken until the turn's diff is recorded, so a queued message never starts on a half-written record.
+      try { await this.d.onTurnEnd?.(ws, turnId); } catch { /* a listener must not break the manager */ }
+      session.running = false;
+      try { this.d.afterTurn?.(ws); } catch { /* same */ }
     });
     return { ok: true };
   }
@@ -435,6 +442,9 @@ export class AgentManager {
   rulesOf(ws: string) { return (this.rules?.list(ws) ?? []).map(({ id, label }) => ({ id, label })); }
   addExactRule(ws: string, command: string): boolean { return !!this.rules?.addExact(ws, command); }
   removeRule(ws: string, id: string): boolean { return this.rules?.remove(ws, id) ?? false; }
+
+  /** Whether a turn is running in this thread right now. */
+  isRunning(ws: string): boolean { return this.sessions.get(ws)?.running === true; }
 
   stop(ws: string): boolean {
     // Every card Belay itself raised for this chat is refused first: stopping never leaves a tool hanging, and never allows one.
