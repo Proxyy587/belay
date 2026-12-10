@@ -6,6 +6,32 @@ import { RunLog } from "./runs";
 
 function clock() { let t = 1_000_000; return { now: () => t, tick: (ms: number) => { t += ms; } }; }
 
+describe("RunLog usage", () => {
+  test("keeps what the agent reported for the turn, and nothing when it reported none", () => {
+    const c = clock(); const log = new RunLog(undefined, c.now);
+    log.begin("ws1", "a", "claude", "opus");
+    log.observe("ws1", { kind: "usage", model: "opus", inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cacheWriteTokens: 8, costUsd: 0.25, models: [] });
+    log.observe("ws1", { kind: "done", reason: "end", message: null });
+    log.begin("ws1", "b", "codex", "gpt");
+    log.observe("ws1", { kind: "done", reason: "end", message: null });
+    const [b, a] = log.list();
+    expect(a!.usage).toMatchObject({ inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cacheWriteTokens: 8, costUsd: 0.25 });
+    expect(b!.usage).toBeUndefined();
+  });
+  test("runs older than the newest 300 are kept without steps, so 90 days can be added up", () => {
+    const c = clock(); const log = new RunLog(undefined, c.now);
+    for (let i = 0; i < 320; i++) {
+      log.begin("ws1", `p${i}`, "claude", "m");
+      log.observe("ws1", { kind: "tool", id: "t", title: "Read", status: "done" });
+      log.observe("ws1", { kind: "done", reason: "end", message: null });
+    }
+    expect(log.all().length).toBe(320);
+    expect(log.all()[0]!.steps).toEqual([]);
+    expect(log.all()[319]!.steps.length).toBe(1);
+    expect(log.list().length).toBe(320);
+  });
+});
+
 describe("RunLog", () => {
   test("records a turn's prompt, steps with timing, cost and outcome", () => {
     const c = clock(); const log = new RunLog(undefined, c.now);

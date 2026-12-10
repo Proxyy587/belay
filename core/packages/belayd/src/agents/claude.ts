@@ -37,6 +37,29 @@ export interface ClaudeOptions {
 }
 
 /** "Read a.ts", "Ran bun test", "Edited a.ts": the verb first, so the row gets the right icon. */
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
+
+/** The usage event a Claude Code `result` message carries, or null when it carries nothing. Verified live on one real call: the result has
+ *  `model_usage_since_last_result` (this turn only, per model, with `costUSD`) next to a cumulative `modelUsage`. A CLI without the first falls back to
+ *  `modelUsage` as given (UNVERIFIED that it is per turn on such a CLI) and then to the top-level `usage` and `total_cost_usd`. */
+export function claudeUsage(m: Json, model: string | null): Extract<AgentEvent, { kind: "usage" }> | null {
+  const per = (m.model_usage_since_last_result ?? m.modelUsage) as Record<string, Json> | undefined;
+  const models = per && typeof per === "object" ? Object.entries(per).slice(0, 20).map(([name, u]) => ({
+    model: cap(name, 200), inputTokens: num(u?.inputTokens), outputTokens: num(u?.outputTokens),
+    cacheReadTokens: num(u?.cacheReadInputTokens), cacheWriteTokens: num(u?.cacheCreationInputTokens),
+    costUsd: typeof u?.costUSD === "number" && u.costUSD >= 0 ? u.costUSD : null,
+  })) : [];
+  if (models.length) {
+    const sum = (k: "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") => models.reduce((a, x) => a + x[k], 0);
+    const costs = models.filter((x) => x.costUsd !== null);
+    return { kind: "usage", model: models[0]!.model, inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"), cacheReadTokens: sum("cacheReadTokens"), cacheWriteTokens: sum("cacheWriteTokens"), costUsd: costs.length ? costs.reduce((a, x) => a + x.costUsd!, 0) : null, models };
+  }
+  const u = m.usage as Json | undefined;
+  if (!u || typeof u !== "object") return null;
+  const cost = typeof m.total_cost_usd === "number" && m.total_cost_usd >= 0 ? m.total_cost_usd : null;
+  return { kind: "usage", model, inputTokens: num(u.input_tokens), outputTokens: num(u.output_tokens), cacheReadTokens: num(u.cache_read_input_tokens), cacheWriteTokens: num(u.cache_creation_input_tokens), costUsd: cost, models: [] };
+}
+
 export function toolTitle(name: string, input: Json, cwd = ""): string {
   // Paths inside the workspace read relative to it: "Read src/a.ts", not the whole folder path.
   const rel = (v: string) => (cwd ? v.split(cwd.endsWith("/") ? cwd : cwd + "/").join("") : v);
@@ -283,6 +306,8 @@ export class ClaudeAdapter implements Adapter {
       case "result": {
         const failed = m.is_error === true || (typeof m.subtype === "string" && m.subtype.startsWith("error"));
         const cancelled = this.stopped;
+        const used = claudeUsage(m, this.model);
+        if (used) this.o.sink(used);
         this.turn?.finish({ kind: "done", reason: cancelled ? "cancelled" : failed ? "error" : "end", message: failed && !cancelled ? withResetNote(cap(m.result, 1000) || "Claude Code could not finish.") : null });
         break;
       }

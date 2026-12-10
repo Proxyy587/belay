@@ -60,6 +60,21 @@ function adapter(p: ReturnType<typeof codexAgent>, over: { resume?: string | nul
   return { a, procs, events, kinds: () => events.map((e) => e.kind), spawns };
 }
 
+describe("codex adapter usage", () => {
+  test("a turn reports the tokens the thread counters grew by, and no cost", async () => {
+    const tu = (total: object) => ({ method: "thread/tokenUsage/updated", params: { threadId: THREAD, tokenUsage: { total, modelContextWindow: 200000 } } });
+    let n = 0;
+    const p = codexAgent({ onTurn: (_m, out) => { n++; out(tu(n === 1 ? { totalTokens: 150, inputTokens: 100, cachedInputTokens: 40, outputTokens: 50 } : { totalTokens: 400, inputTokens: 250, cachedInputTokens: 90, outputTokens: 150 })); out(completed()); } });
+    const { a, events } = adapter(p);
+    await a.prompt("one", {}); await a.prompt("two", {});
+    const us = events.filter((e) => e.kind === "usage") as any[];
+    expect(us.length).toBe(2);
+    expect(us[0]).toMatchObject({ inputTokens: 60, cacheReadTokens: 40, outputTokens: 50, costUsd: null });
+    expect(us[1]).toMatchObject({ inputTokens: 100, cacheReadTokens: 50, outputTokens: 100, costUsd: null });
+    a.close();
+  });
+});
+
 describe("codex adapter", () => {
   test("a turn streams words, tool rows, a plan and the end; the session is announced and resumable", async () => {
     const p = codexAgent({ onTurn: (_m, out) => {

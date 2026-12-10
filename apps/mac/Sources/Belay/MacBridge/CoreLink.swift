@@ -92,6 +92,15 @@ struct AgentEventDTO: Decodable, Equatable {
     let allowed: Bool?
     let reason: String?         // end | cancelled | error
     let message: String?
+    /// queued: your place in line (0: it has started)
+    let position: Int?
+    // usage (what the agent reported for the turn; a nil cost is "not reported")
+    let inputTokens: Int?
+    let outputTokens: Int?
+    let cacheReadTokens: Int?
+    let cacheWriteTokens: Int?
+    let costUsd: Double?
+    let models: [UsageEventModelDTO]?
     // commands (the "/" menu) and context (the meter)
     let items: [SlashCommandDTO]?
     let used: Int?
@@ -110,6 +119,12 @@ struct AgentEventDTO: Decodable, Equatable {
     let why: String?
 }
 struct SteerItemDTO: Decodable, Equatable { let id: String; let text: String }
+/// A workspace made from an earlier turn of another (protocol `agent.fork.result`).
+struct ForkResultDTO: Decodable, Equatable {
+    let from: String; let workspace: WorkspaceDTO; let engine: String; let turn: Int
+    static func == (a: ForkResultDTO, b: ForkResultDTO) -> Bool { a.workspace.id == b.workspace.id && a.from == b.from && a.turn == b.turn }
+}
+struct UsageEventModelDTO: Decodable, Equatable { let model: String; let inputTokens: Int; let outputTokens: Int; let cacheReadTokens: Int; let cacheWriteTokens: Int; let costUsd: Double? }
 struct PlanEntryDTO: Decodable, Equatable { let text: String; let status: String }   // pending | running | done
 struct AlwaysRuleDTO: Decodable, Equatable, Identifiable { let id: String; let label: String }
 struct SlashCommandDTO: Decodable, Equatable, Identifiable { let name: String; let description: String; let hint: String?; var id: String { name } }
@@ -525,6 +540,10 @@ final class CoreLink: ObservableObject {
     @Published var issueNotice: String?
     /// The workspace an issue just made, so the page can send its first prompt and open it.
     @Published private(set) var issueStarted: IssueStartedDTO?
+    /// How busy the agents are, what they reported using, and a fork the core just made (consumed by whoever opens it).
+    @Published private(set) var agentLoad = AgentLoadDTO(running: 0, limit: 6, queued: [], autoResume: true)
+    @Published private(set) var usageReport: UsageReportDTO?
+    @Published private(set) var forkCreated: ForkResultDTO?
     /// The race just made, so the new-workspace screen can open it.
     @Published private(set) var raceCreated: String?
     /// Outward steps waiting for your answer, the last result per workspace, each watched workspace's pull request, and review comments.
@@ -668,6 +687,8 @@ final class CoreLink: ObservableObject {
             request("automation.list")
             BelayNotifier.shared.coreReady()
             setAgentLimit(AppSettings.shared.agentLimit)
+            setAutoResume(AppSettings.shared.autoResume)
+            request("agent.load")
             LiveSessions.shared.connected()
             onConnected?()
             // A core that came back (restart) forgets who was watching: ask again for every terminal still on screen.
@@ -862,6 +883,15 @@ final class CoreLink: ObservableObject {
     /// The saved conversation of a thread (a workspace's id or a buddy's), so it is there after a restart.
     func agentHistory(_ thread: String) { request("agent.history", ["workspaceId": thread]) }
     func setAgentLimit(_ n: Int) { request("agent.limit", ["max": min(16, max(1, n))]) }
+    func setAutoResume(_ on: Bool) { request("agent.resume.set", ["on": on]) }
+    func loadUsage(days: Int) { request("usage.report", ["days": min(90, max(1, days))]) }
+    /// Start a workspace from an earlier turn of this one. `expect` is the start of that message, so the right turn is found even if the lists drifted.
+    func forkWorkspace(_ id: String, turn: Int, expect: String, engine: String?) {
+        var d: [String: Any] = ["workspaceId": id, "turn": turn, "expect": String(expect.prefix(200))]
+        if let engine { d["engine"] = engine }
+        request("agent.fork", d)
+    }
+    func consumeFork() { forkCreated = nil }
 
     func addCustomAgent(name: String, command: String) {
         customNotice = nil
@@ -1164,6 +1194,12 @@ final class CoreLink: ObservableObject {
                 if e.kind == "done" { loadSessions(r.data.workspaceId) }
                 onAgentEvent?(r.data.workspaceId, e)
             }
+        case "agent.load.result":
+            if let r = try? dec.decode(Reply<AgentLoadDTO>.self, from: data), r.data != agentLoad { agentLoad = r.data }
+        case "usage.report.result":
+            if let r = try? dec.decode(Reply<UsageReportData>.self, from: data) { usageReport = r.data.report }
+        case "agent.fork.result":
+            if let r = try? dec.decode(Reply<ForkResultDTO>.self, from: data) { forkCreated = r.data }
         case "agent.commands.result":
             if let r = try? dec.decode(Reply<CommandsData>.self, from: data), !r.data.items.isEmpty { slashCommands[r.data.workspaceId] = r.data.items }
         case "agent.files.result":

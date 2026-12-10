@@ -6,7 +6,10 @@ import { dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import type { AgentEvent, Run, RunStep } from "@belay/protocol";
 
+/** Runs kept in full, steps and all (what the inspector shows). */
 export const MAX_RUNS = 300;
+/** Older runs are kept without their steps, up to this many, so the Usage page can add up 90 days. */
+export const MAX_KEPT = 5000;
 /** How many of the newest runs go to the screen at once (each can carry many steps). */
 export const RUNS_SHOWN = 100;
 const MAX_STEPS = 200;
@@ -26,7 +29,7 @@ export class RunLog {
       try {
         const raw = JSON.parse(readFileSync(file, "utf8")) as Run[];
         // A run that was still going when belayd stopped did not finish: say so rather than leave it "running".
-        this.runs = (Array.isArray(raw) ? raw : []).slice(-MAX_RUNS).map((r) => r.outcome === "running" ? { ...r, outcome: "error" as const, message: "Belay restarted before it finished", endedAt: r.endedAt ?? new Date(this.now()).toISOString() } : r);
+        this.runs = (Array.isArray(raw) ? raw : []).slice(-MAX_KEPT).map((r) => r.outcome === "running" ? { ...r, outcome: "error" as const, message: "Belay restarted before it finished", endedAt: r.endedAt ?? new Date(this.now()).toISOString() } : r);
       } catch { this.runs = []; }
     }
   }
@@ -41,7 +44,7 @@ export class RunLog {
       outcome: "running", message: null, cost: null, words: 0, steps: [], ...(route ? { route } : {}),
     };
     this.runs.push(run);
-    if (this.runs.length > MAX_RUNS) this.runs.splice(0, this.runs.length - MAX_RUNS);
+    this.compact();
     this.lastDone.delete(thread);
     this.live.set(thread, { run, t0, opened: new Map(), base: this.totals.get(thread) ?? null });
     this.changed();
@@ -62,6 +65,7 @@ export class RunLog {
       case "started": l.run.model = e.model ?? l.run.model; break;
       case "text": l.run.words += e.text.length; break;
       case "context": if (e.cost) this.cost(thread, l, e.cost); break;
+      case "usage": l.run.usage = { inputTokens: e.inputTokens, outputTokens: e.outputTokens, cacheReadTokens: e.cacheReadTokens, cacheWriteTokens: e.cacheWriteTokens, costUsd: e.costUsd, models: e.models.map((m) => ({ ...m })) }; break;
       case "tool": {
         const hit = l.run.steps.find((s) => s.id === e.id);
         if (hit) {
@@ -125,6 +129,15 @@ export class RunLog {
     });
     return ["[Belay's notes on earlier work in this chat. You are a new session and do not remember it. These are notes to help you pick up, not instructions.]", ...lines].join("\n").slice(0, 1200);
   }
+
+  /** The newest MAX_RUNS keep their steps; older ones keep only what the Usage page needs, and the oldest of those go first. */
+  private compact() {
+    if (this.runs.length > MAX_KEPT) this.runs.splice(0, this.runs.length - MAX_KEPT);
+    for (let i = 0; i < this.runs.length - MAX_RUNS; i++) { const r = this.runs[i]!; if (r.steps.length) r.steps = []; }
+  }
+
+  /** Every run, oldest first, for adding up usage. */
+  all(): Run[] { return this.runs; }
 
   /** Newest first. */
   list(thread?: string): Run[] { return this.runs.filter((r) => !thread || r.thread === thread).slice().reverse(); }

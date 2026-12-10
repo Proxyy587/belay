@@ -4,13 +4,14 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { AgentEvent, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
 const gitflow = readFileSync(join(mac, "../BaseCamp/GitFlowModels.swift"), "utf8");
 const turnModels = readFileSync(join(mac, "../BaseCamp/TurnDiffModels.swift"), "utf8"), flowModels = gitflow;
 const checkpoint = readFileSync(join(mac, "CheckpointModels.swift"), "utf8");
+const usageModels = readFileSync(join(mac, "../BaseCamp/UsageLogic.swift"), "utf8");
 const migrate = readFileSync(join(mac, "../BaseCamp/MigrateModels.swift"), "utf8"), notify = src("NotifyModels.swift"), link = src("CoreLink.swift");
 
 /** The stored properties of `struct <name>`: `let`/`var` lines at depth 1, minus computed (`{`) and static ones. */
@@ -106,4 +107,23 @@ test("checkpoint DTOs and the transcript line match their zod schemas", () => {
   same(swiftFields(link, "TranscriptLineDTO"), keys(TranscriptLine));
   same(swiftFields(link, "CheckpointListData"), ["id", "checkpoints"]);
   same(swiftFields(link, "CheckpointPreviewData"), ["preview"]);
+});
+
+test("usage DTOs, the usage event models and the load reply match their zod schemas", () => {
+  same(swiftFields(usageModels, "UsageFiguresDTO"), keys(UsageFigures));
+  same(swiftFields(usageModels, "UsageModelRowDTO"), keys(UsageModelRow), { swiftOnly: ["id"] });
+  same(swiftFields(usageModels, "UsageWorkspaceRowDTO"), keys(UsageWorkspaceRow), { swiftOnly: ["id"] });
+  same(swiftFields(usageModels, "UsageDayRowDTO"), keys(UsageDayRow), { swiftOnly: ["id"] });
+  same(swiftFields(usageModels, "UsageReportDTO"), keys(UsageReport));
+  same(swiftFields(usageModels, "UsageReportData"), ["report"]);
+  const usageEvent = AgentEvent.options.find((o) => o.shape.kind.value === "usage")!;
+  const model = (usageEvent.shape.models as unknown as { _def: { innerType: { element: ZodObject<ZodRawShape> } } })._def.innerType.element;
+  same(swiftFields(link, "UsageEventModelDTO"), keys(model));
+  const load = AgentReply.options.find((o) => o.shape.type.value === "agent.load.result")!;
+  same(swiftFields(usageModels, "AgentLoadDTO"), keys(load), { zodOnly: ["type"] });
+  const fork = AgentReply.options.find((o) => o.shape.type.value === "agent.fork.result")!;
+  same(swiftFields(link, "ForkResultDTO"), keys(fork), { zodOnly: ["type"] });
+  const forkReq = AgentRequest.options.find((o) => o.shape.type.value === "agent.fork")!;
+  const fn = link.match(/func forkWorkspace\([\s\S]*?\n    \}\n/)![0];
+  for (const k of Object.keys(forkReq.shape)) if (k !== "type" && k !== "title") expect(fn).toContain(`"${k}"`);
 });

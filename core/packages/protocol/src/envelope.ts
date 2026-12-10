@@ -27,6 +27,7 @@ import { MigrateEvent, MigrateRequest } from "./migrate";
 import { FilesReply, FilesRequest } from "./files";
 import { RemoteReply, RemoteRequest } from "./remote";
 import { PluginReply, PluginRequest } from "./plugins";
+import { UsageReply, UsageRequest } from "./usage";
 import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
@@ -69,6 +70,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...FilesRequest.options,
   ...RemoteRequest.options,
   ...PluginRequest.options,
+  ...UsageRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -111,5 +113,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...FilesReply.options,
   ...RemoteReply.options,
   ...PluginReply.options,
+  ...UsageReply.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

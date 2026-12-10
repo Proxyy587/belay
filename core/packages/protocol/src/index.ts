@@ -27,3 +27,4 @@ export * from "./checkpoints";
 export * from "./files";
 export * from "./remote";
 export * from "./plugins";
+export * from "./usage";

@@ -102,6 +102,8 @@ final class BuddyStore: ObservableObject {
     @Published var notice: String?
     /// Conversations whose agent is working now, and the question each is waiting on (keyed by the workspace's id).
     @Published private(set) var agentRunning: Set<String> = []
+    /// Threads whose message waits for a free place (over the working-at-once limit), and their place in line (1 is next).
+    @Published private(set) var queuePosition: [String: Int] = [:]
     /// The question showing for each thread (the oldest still waiting). An agent can ask several at once, so the rest wait in `queue` and none is lost.
     @Published private(set) var approvals: [String: AgentApproval] = [:]
     @Published private(set) var queued: [String: Int] = [:]
@@ -440,7 +442,14 @@ final class BuddyStore: ObservableObject {
         case "approval.resolved":
             queue[key]?.removeAll { $0.id == e.id }
             syncApprovals(key)
+        case "queued":
+            // Waiting is shown as its own row, not as working: the turn has not started (position 0: it has).
+            if let p = e.position, p > 0 { queuePosition[key] = p } else { queuePosition[key] = nil }
+        case "resumed":
+            // Belay picked this up after a restart. A note, not words of yours.
+            if let m = e.message { threads[key, default: []].append(ChatLine(from: owner(of: key), text: m)) }
         case "done":
+            queuePosition[key] = nil
             if agentRunning.contains(key) {
                 AttentionNotifier.shared.finished(thread: key)
                 if AppSettings.shared.readRepliesAloud, CallMode.shared.session == nil, let last = threads[key]?.last(where: { $0.from != nil }) { Speaker.shared.toggle("auto-\(key)", text: last.text, buddy: last.from) }

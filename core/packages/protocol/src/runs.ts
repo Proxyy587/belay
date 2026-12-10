@@ -32,6 +32,13 @@ export const Run = z.object({
   message: z.string().max(400).nullable(),
   /** The cost line the agent's own CLI reported, if it did. Never estimated here. */
   cost: z.string().max(400).nullable(),
+  /** What the agent itself reported using this turn (tokens, and a cost only if it gave one). Absent: it reported nothing. Never estimated. */
+  usage: z.object({
+    inputTokens: z.number().int().min(0), outputTokens: z.number().int().min(0), cacheReadTokens: z.number().int().min(0), cacheWriteTokens: z.number().int().min(0),
+    costUsd: z.number().min(0).nullable(),
+    /** Per model when the agent split the turn between models. */
+    models: z.array(z.object({ model: z.string().max(200), inputTokens: z.number().int().min(0), outputTokens: z.number().int().min(0), cacheReadTokens: z.number().int().min(0), cacheWriteTokens: z.number().int().min(0), costUsd: z.number().min(0).nullable() })).max(20),
+  }).optional(),
   /** Characters of the reply. */
   words: z.number().int().min(0),
   steps: z.array(RunStep).max(200),
