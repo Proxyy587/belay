@@ -36,7 +36,7 @@ struct AutoLimitsDTO: Decodable, Equatable { let maxRunsPerDay: Int; let overlap
 struct AutoRunDTO: Decodable, Equatable, Identifiable {
     let id: String
     let automationId: String
-    let status: String          // queued | running | needs-you | done | failed | stopped | skipped | interrupted
+    let status: String          // queued | running | needs-you | done | failed | stopped | skipped | missed | interrupted
     let source: String          // manual | schedule | catch-up | webhook | files | git
     let at: String
     let startedAt: String?
@@ -177,6 +177,7 @@ enum AutoWords {
         case "failed": "Failed"
         case "stopped": "Stopped"
         case "skipped": "Skipped"
+        case "missed": "Missed"
         case "interrupted": "Interrupted"
         default: s
         }

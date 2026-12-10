@@ -54,6 +54,19 @@ test("ping answers pong; garbage and unknown requests get an error, not a crash"
   expect((await ask("engines.signin", { id: "bogus" }))[0].type).toBe("error");
 });
 
+test("notify.get answers the policy and notify.set keeps it", async () => {
+  const [g] = await ask("notify.get");
+  expect(g.type).toBe("notify.settings");
+  expect(g.data.settings.silenceWhenFocused).toBe(true);
+  expect(g.data.settings.quiet.enabled).toBe(false);
+  const next = { ...g.data.settings, quiet: { ...g.data.settings.quiet, enabled: true }, mutedBuddies: ["porter"] };
+  await ask("notify.set", { settings: next });
+  const [h] = await ask("notify.get");
+  expect(h.data.settings.quiet.enabled).toBe(true);
+  expect(h.data.settings.mutedBuddies).toEqual(["porter"]);
+  expect((await ask("notify.set", { settings: { quiet: { range: { start: "99:00", end: "x" } } } }))[0].type).toBe("error");
+});
+
 test("engines.list reports each engine with its status and next step", async () => {
   const [m] = await ask("engines.list");
   expect(m.type).toBe("engines.list.result");

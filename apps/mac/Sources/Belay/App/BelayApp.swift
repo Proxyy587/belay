@@ -41,6 +41,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         notch = controller
         controller.start(openOnLaunch: CommandLine.arguments.contains("--expand"))
         installStatusItem()
+        BelayNotifier.shared.attach()
         CoreLink.shared.startIfRequested()
         BuddyStore.shared.attach(CoreLink.shared)
         WorkspaceStore.shared.attach(CoreLink.shared)

@@ -6,12 +6,13 @@ import SwiftUI
 // their existing settings, and Base camp gets its own.
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, basecamp, notch, widgets, appearance, agents, connectors, privacy, keyboard, about
+    case general, basecamp, notifications, notch, widgets, appearance, agents, connectors, privacy, keyboard, about
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: "General"
         case .basecamp: "Home"
+        case .notifications: "Notifications"
         case .notch: "Notch"
         case .widgets: "Notch widgets"
         case .appearance: "Notch appearance"
@@ -26,6 +27,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .basecamp: "square.stack.3d.up"
+        case .notifications: "bell"
         case .notch: "capsule.tophalf.filled"
         case .widgets: "square.grid.2x2"
         case .appearance: "paintbrush"
@@ -287,7 +289,7 @@ struct SettingsNav: View {
     /// Paradev groups its settings under small headings and has a search over them; so does this. Words beside each section are what the
     /// search also matches ("model" finds Agents).
     private static let groups: [(title: String, sections: [(SettingsSection, String)])] = [
-        ("Personal", [(.general, "startup login dock menu bar language"), (.basecamp, "sidebar width comfortable text size diff chat")]),
+        ("Personal", [(.general, "startup login dock menu bar language"), (.basecamp, "sidebar width comfortable text size diff chat"), (.notifications, "quiet hours mute buddy focus tell never routine banner sound")]),
         ("Notch", [(.notch, "smart notch hover open close delay screen"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius")]),
         ("Agents and workflow", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.connectors, "mcp server tool connector files web database")]),
         ("System", [(.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
@@ -372,6 +374,7 @@ struct SettingsScreen: View {
                 switch nav.settingsSection {
                 case .general: GeneralPage()
                 case .basecamp: BaseCampPage()
+                case .notifications: NotificationsPage()
                 case .notch: NotchPage()
                 case .widgets: WidgetsPage()
                 case .appearance: AppearancePage()
