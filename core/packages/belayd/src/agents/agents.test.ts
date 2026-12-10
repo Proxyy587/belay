@@ -360,8 +360,8 @@ describe("agent manager", () => {
     expect((await n.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" }))).toEqual({ ok: false, why: "Claude Code is not installed" });
     const o = manager({ engine: (id) => status({ id: id as any, auth: "signed-out" }) });
     expect(((await o.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" })) as any).why).toContain("not signed in");
-    const c = manager({ engine: (id) => status({ id: id as any, name: "Cursor" }) });
-    expect(await c.m.send({ workspaceId: "ws-aaaaaa", engine: "cursor", text: "x" })).toEqual({ ok: false, why: "Cursor can't be used for chat yet" });
+    const c = manager({ engine: (id) => status({ id: id as any, name: "Amp" }) });
+    expect(((await c.m.send({ workspaceId: "ws-aaaaaa", engine: "amp", text: "x" })) as any).why).toContain("Amp can't be used for chat yet: Amp has no ACP mode");
   });
 
   test("it runs the user's claude in the workspace with API keys removed, and pushes events to everyone", async () => {

@@ -10,8 +10,12 @@ export interface EngineDef {
   bins: string[];
   /** Arguments of the CLI's own status command. Absent: Belay can't tell, and says `unknown`. */
   status?: { args: string[]; parse(r: ExecResult): Parsed };
-  /** Arguments of the CLI's own sign-in command, run by the user in Terminal. */
+  /** Arguments of the CLI's own sign-in command, run by the user in Terminal. Empty: the CLI signs in on its own first run. */
   login: string[];
+  /** Arguments that make the CLI speak the Agent Client Protocol on stdio. Absent: Belay knows of no ACP mode, so no chat. */
+  acp?: string[];
+  /** Why chat is not offered, when `acp` is absent. Shown to the user. */
+  noChat?: string;
   install: { command: string; url: string };
   /** True once the status and login commands were run on a real install. */
   verified: boolean;
@@ -63,20 +67,60 @@ export const ENGINES: EngineDef[] = [
   },
   {
     id: "cursor", name: "Cursor", bins: ["cursor-agent"],
+    // UNVERIFIED: Cursor's docs name `agent acp` (the installer also provides `cursor-agent`, assumed to be the same binary).
+    acp: ["acp"],
     login: ["login"],
     install: { command: "curl https://cursor.com/install -fsS | bash", url: "https://cursor.com/cli" },
     verified: false,
   },
   {
     id: "antigravity", name: "Antigravity", bins: ["agy"],
-    login: ["login"],
+    // UNVERIFIED: the Antigravity CLI docs name `agy acp` (sign in once in an interactive `agy`, or `agy acp --login`).
+    acp: ["acp"],
+    login: ["acp", "--login"],
     install: { command: "See the Antigravity CLI page", url: "https://antigravity.google" },
     verified: false,
   },
   {
     id: "opencode", name: "OpenCode", bins: ["opencode"],
+    acp: ["acp"],
     login: ["auth", "login"],
     install: { command: "npm install -g opencode-ai", url: "https://opencode.ai" },
     verified: false,
   },
+  {
+    id: "gemini", name: "Gemini CLI", bins: ["gemini"],
+    // UNVERIFIED: the ACP registry lists `gemini --acp` (older builds used `--experimental-acp`). Sign-in is the CLI's own first run.
+    acp: ["--acp"],
+    login: [],
+    install: { command: "npm install -g @google/gemini-cli", url: "https://geminicli.com" },
+    verified: false,
+  },
+  {
+    id: "copilot", name: "GitHub Copilot", bins: ["copilot"],
+    // UNVERIFIED: the ACP registry lists `copilot --acp --stdio` (public preview).
+    acp: ["--acp", "--stdio"],
+    login: ["login"],
+    install: { command: "npm install -g @github/copilot", url: "https://github.com/features/copilot/cli" },
+    verified: false,
+  },
+  {
+    id: "grok", name: "Grok Build", bins: ["grok"],
+    // UNVERIFIED: xAI's docs name `grok agent stdio` and `grok login`.
+    acp: ["agent", "stdio"],
+    login: ["login"],
+    install: { command: "See the Grok Build page", url: "https://x.ai/cli" },
+    verified: false,
+  },
+  {
+    id: "amp", name: "Amp", bins: ["amp"],
+    // Amp's documented non-interactive path is `amp -x ... --stream-json`, its own format and not ACP. Belay has no adapter for it yet.
+    noChat: "Amp has no ACP mode, and its own streaming mode needs an adapter Belay doesn't have yet.",
+    login: ["login"],
+    install: { command: "npm install -g @sourcegraph/amp", url: "https://ampcode.com" },
+    verified: false,
+  },
 ];
+
+/** The ACP arguments of an engine, or undefined when Belay has no way to chat with it. */
+export const acpArgs = (id: string): string[] | undefined => ENGINES.find((e) => e.id === id)?.acp;

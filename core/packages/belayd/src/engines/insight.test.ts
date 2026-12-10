@@ -3,7 +3,7 @@ import { EngineInsight, type EngineStatus } from "@belay/protocol";
 import type { Deps } from "./detect";
 import {
   CLAUDE_PROBE_ARGS, MODES, insightFor, parseClaudeAgents, parseClaudeModels, parseClaudeUsage,
-  parseOpenCodeModels, parseOpenCodeProviders, type ControlRunner, type InsightDeps,
+  parseCodexUsage, parseOpenCodeModels, parseOpenCodeProviders, type ControlRunner, type InsightDeps,
 } from "./insight";
 
 // Shapes below are what Claude Code 2.1.326 answered on the dev Mac (2026-11-30), with the account details removed.
@@ -152,11 +152,51 @@ describe("insightFor", () => {
     expect(i.usage.state).toBe("not-reported");
     expect(d.calls.length).toBe(0);
   });
-  test("an agent with no verified source says not-reported instead of guessing", async () => {
-    const i = await insightFor(status({ id: "cursor", name: "Cursor", path: "/usr/local/bin/cursor-agent" }), deps(async () => null));
+  test("an agent that cannot be asked says not-reported instead of guessing", async () => {
+    const i = await insightFor(status({ id: "amp", name: "Amp", path: "/usr/local/bin/amp" }), deps(async () => null));
     expect(i.usage.state).toBe("not-reported");
     expect(i.models.state).toBe("not-reported");
+    expect(i.models.note).toContain("no ACP mode");
     expect(i.modes.every((m) => !m.verified)).toBe(true);
+  });
+  test("an ACP agent lists its own models and modes; usage stays not-reported with a reason", async () => {
+    const calls: string[][] = [];
+    const d = deps(async () => null, { acpProbe: async (cmd) => { calls.push(cmd); return { models: [{ id: "auto", name: "Auto" }, { id: "sonnet", name: "Sonnet" }], modes: [{ id: "agent", name: "Agent" }, { id: "plan", name: "Plan" }] }; } });
+    const i = await insightFor(status({ id: "cursor", name: "Cursor", path: "/usr/local/bin/cursor-agent", auth: "unknown" }), d);
+    expect(calls).toEqual([["/usr/local/bin/cursor-agent", "acp"]]);
+    expect(i.models.items.map((m) => m.id)).toEqual(["auto", "sonnet"]);
+    expect(i.modes.map((m) => [m.id, m.verified])).toEqual([["agent", true], ["plan", true]]);
+    expect(i.usage.state).toBe("not-reported");
+    expect(i.usage.note).toContain("Cursor");
+  });
+  test("an ACP agent that does not answer is failed with a plain sentence, and keeps the documented modes", async () => {
+    const i = await insightFor(status({ id: "gemini", name: "Gemini CLI", path: "/usr/local/bin/gemini", auth: "unknown" }), deps(async () => null, { acpProbe: async () => null }));
+    expect(i.models.state).toBe("failed");
+    expect(i.models.note).toContain("Gemini CLI did not answer over ACP");
+    expect(i.modes.map((m) => m.id)).toEqual(["default", "auto_edit", "plan"]);
+  });
+  test("a signed-out ACP agent is not started", async () => {
+    let started = false;
+    const i = await insightFor(status({ id: "grok", name: "Grok Build", path: "/usr/local/bin/grok", auth: "signed-out" }), deps(async () => null, { acpProbe: async () => { started = true; return null; } }));
+    expect(started).toBe(false);
+    expect(i.models.state).toBe("not-reported");
+  });
+});
+
+describe("codex usage", () => {
+  test("primary and secondary windows get plain labels; odd values are clamped or dropped", () => {
+    const u = parseCodexUsage({ rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300, resetsAt: 1796000000 }, secondary: { usedPercent: 120, windowDurationMins: 10080, resetsAt: "x" } } });
+    expect(u.state).toBe("ok");
+    expect(u.windows.map((w) => [w.label, w.percent])).toEqual([["5-hour", 40], ["Weekly", 100]]);
+    expect(u.windows[0]!.resetsAt).toBe(new Date(1796000000 * 1000).toISOString());
+    expect(u.windows[1]!.resetsAt).toBeNull();
+  });
+  test("no windows is not-reported, and the insight asks Codex through the injected reader", async () => {
+    expect(parseCodexUsage({ rateLimits: {} }).state).toBe("not-reported");
+    const i = await insightFor(status({ id: "codex", name: "Codex", path: "/opt/bin/codex" }), deps(async () => null, {
+      codexModels: async () => [], codexUsage: async (cmd) => (cmd[1] === "app-server" ? { rateLimits: { primary: { usedPercent: 7, windowDurationMins: 300 } } } : null),
+    }));
+    expect(i.usage.windows[0]).toMatchObject({ label: "5-hour", percent: 7 });
   });
 });
 

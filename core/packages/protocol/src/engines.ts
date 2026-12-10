@@ -1,7 +1,7 @@
 // Protocol v1, engines subset (ADR 0025). Additive within v1.
 import { z } from "zod";
 
-export const EngineId = z.enum(["claude", "codex", "cursor", "antigravity", "opencode"]);
+export const EngineId = z.enum(["claude", "codex", "cursor", "antigravity", "opencode", "gemini", "copilot", "amp", "grok"]);
 export type EngineId = z.infer<typeof EngineId>;
 
 /** `unknown` means Belay has no verified way to tell; it is never a guess. */

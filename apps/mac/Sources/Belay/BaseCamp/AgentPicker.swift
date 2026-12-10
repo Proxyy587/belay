@@ -14,8 +14,9 @@ struct AgentPick: Equatable, Codable {
     /// Which login of the agent answers (an `accounts` id). nil: the agent's default account.
     var account: String? = nil
 
-    /// Agents Belay can hold a conversation with: Claude Code (its own stream protocol), Codex (its app-server RPC), OpenCode (ACP), and any ACP agent you added.
-    static let chatEngines = ["claude", "codex", "opencode"]
+    /// Agents Belay can hold a conversation with: Claude Code (its own stream protocol), Codex (its app-server RPC), the agents that speak ACP
+    /// (OpenCode, Gemini CLI, Cursor, Copilot, Grok Build, Antigravity), and any ACP agent you added. Amp has no ACP mode, so it is not here.
+    static let chatEngines = ["claude", "codex", "opencode", "gemini", "cursor", "copilot", "grok", "antigravity"]
     var canChat: Bool { Self.chatEngines.contains(engine) || engine.hasPrefix("x-") || engine.hasPrefix("p-") }
 }
 

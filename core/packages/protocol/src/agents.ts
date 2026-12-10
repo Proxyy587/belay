@@ -2,7 +2,7 @@
 import { z } from "zod";
 
 /** Who answers: one of Belay's known agents, or one the user added by command (`x-` and a name, ADR 0030). */
-export const AgentId = z.string().regex(/^(claude|codex|cursor|antigravity|opencode|x-[a-z0-9][a-z0-9-]{0,39}|p-[a-z0-9][a-z0-9-]{0,39})$/);
+export const AgentId = z.string().regex(/^(claude|codex|cursor|antigravity|opencode|gemini|copilot|amp|grok|x-[a-z0-9][a-z0-9-]{0,39}|p-[a-z0-9][a-z0-9-]{0,39})$/);
 export type AgentId = z.infer<typeof AgentId>;
 /** What a conversation is called to the engine: a workspace's id, or a buddy's id for a chat with the buddy itself. */
 export const ThreadKey = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);

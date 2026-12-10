@@ -8,6 +8,7 @@
 // user's own CODEX_HOME, chosen by the manager.
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
+import { codexMcpConfig, type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -41,6 +42,11 @@ export interface CodexOptions {
   resume?: string | null;
   mode?: string;
   model?: string;
+  /** Belay's own tools as an MCP server, and the user's connectors: lent to this thread through `thread/start`'s `config` (B-052). */
+  mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
+  connectors?: McpServerSpec[];
+  /** Short instructions about Belay's tools, sent as `developerInstructions` when tools are lent. */
+  instructions?: string;
 }
 
 const verb = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -243,7 +249,9 @@ export class CodexAdapter implements Adapter {
       const version = parseCodexVersion(cap(init.userAgent, 300));
       if (!atLeast(version, MIN_CODEX_VERSION)) throw new Error(`Codex ${version ?? "of an unknown version"} is too old for chat: update it to ${MIN_CODEX_VERSION} or newer.`);
       const policy = CODEX_POLICY[this.mode]!;
-      const params = { cwd: this.o.cwd, ...policy };
+      const config = codexMcpConfig(this.o.mcp ?? null, this.o.connectors ?? []);
+      // `config` and `developerInstructions` are set when a thread opens; a resumed thread is given the same ones so tools survive a restart.
+      const params = { cwd: this.o.cwd, ...policy, ...(config ? { config, ...(this.o.instructions ? { developerInstructions: this.o.instructions } : {}) } : {}) };
       let res: Json | null = null;
       if (this.thread) { try { res = await this.request("thread/resume", { threadId: this.thread, ...params }); } catch { res = null; } }
       if (!res) res = await this.request("thread/start", { ...params, ...(this.model ? { model: this.model } : {}) });
