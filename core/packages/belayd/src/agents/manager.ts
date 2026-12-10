@@ -17,7 +17,7 @@ import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
 import { Subagents } from "./subagents";
 import { Narrator } from "./narrate";
-import { buildSwitchBriefing } from "./fork";
+import { buildSideBriefing, buildSwitchBriefing } from "./fork";
 import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
 import { AlwaysRules } from "./rules";
@@ -47,6 +47,8 @@ export interface ManagerDeps {
   transcriptFile?: string;
   /** Where the sub-agent panel is kept between restarts (B-092). */
   subagentsFile?: string;
+  /** How long a chore may take (ms). */
+  choreTimeoutMs?: number;
   /** The run inspector's record: each turn, its steps and timing. */
   runs?: RunLog;
   /** Model routing by kind of task: applied to a message sent with `auto`. */
@@ -90,6 +92,8 @@ export interface ManagerDeps {
 }
 
 /** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
+/** The mode that makes each agent read-only, where known (insight.ts). Agents not listed cannot be offered a side question. */
+const READ_ONLY_MODE: Partial<Record<string, string>> = { claude: "plan", codex: "read-only", opencode: "plan", gemini: "plan", cursor: "ask" };
 const NO_ASK_MODES = new Set(["bypassPermissions", "dontAsk", "full", "yolo"]);
 
 interface Session { /** The turn's wrap-up (diff recorded, slot freed). A send that arrives meanwhile waits for it instead of being refused. */ settling?: Promise<void>; /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
@@ -319,8 +323,14 @@ export class AgentManager {
       const r = this.d.router.apply(req.text, { engine: req.engine, model: req.model }, { hasConversation: this.engineFor(ws) !== null, usable: (e) => e !== cand?.engine || ok });
       if (r) { req = { ...req, engine: r.engine as AgentId, model: r.model ?? req.model }; route = r.note; }
     }
-    const cwd = this.d.workspacePath(ws);
+    const cwd = this.pathOf(ws);
+    const side = this.sides.has(ws);
     if (!cwd || !existsSync(cwd)) return { ok: false, why: "that workspace is gone or archived" };
+    // `/goal` goes to the agent only when the agent says it has that command; otherwise it says so rather than sending a word it would take as a plain message.
+    if (!opts.hidden && /^\/goal(\s|$)/.test(req.text.trimStart()) && !(await this.commandNames(ws, req.engine)).has("goal")) {
+      return { ok: false, why: `${ENGINES.find((e) => e.id === req.engine)?.name ?? req.engine} has no /goal command, so nothing was sent. Say the goal as a normal message instead.` };
+    }
+    if (req.model && !side) this.lastModel.set(ws, req.model);
     let s = this.sessions.get(ws);
     // The last turn has ended but is still being wrapped up (its diff recorded): wait a moment rather than refuse a message sent right after "done".
     if (s?.settling) { await s.settling; s = this.sessions.get(ws); }
@@ -365,16 +375,18 @@ export class AgentManager {
       const sink: Sink = (e) => {
         if (e.kind === "approval") this.track(ws).set(e.id, e.title);
         if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
-        if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
+        if (e.kind === "started" && !side) this.persist(ws, req.engine, e.sessionId, account);
         if (e.kind === "done") this.lastDone.set(ws, e.reason);
-        this.transcripts.event(ws, e);
-        this.subagents.event(ws, e);
+        if (!side) { this.transcripts.event(ws, e); this.subagents.event(ws, e); }
+        // A side chat only answers: anything it asks to do is refused (never allowed) and the answer carries on without it.
+        if (side && e.kind === "approval") { const no = e.options.find((o) => !o.allow); if (no) queueMicrotask(() => { this.approve(ws, e.id, no.id); }); }
+        if (side && e.kind === "text") this.sideText.set(ws, ((this.sideText.get(ws) ?? "") + e.text).slice(0, 20_000));
         this.narrator.event(ws, e);
         this.d.runs?.observe(ws, e);
         this.d.push(ws, e);
       };
       let mcp: McpSpec | undefined;
-      if (this.d.tools) {
+      if (this.d.tools && !side) {
         const t = this.d.tools;
         const token = t.server.issue((): ToolCtx => ({
           thread: ws, engine: req.engine, mode: this.sessions.get(ws)?.mode,
@@ -437,16 +449,16 @@ export class AgentManager {
     this.inflight[ws] = { engine: req.engine, account, text: req.text, model: req.model, mode: req.mode ?? session.mode, effort: req.effort, at: new Date().toISOString() };
     this.saveSide("inflight", this.inflight);
     this.d.onLoad?.();
-    if (runTurnId && this.d.onTurnStart) { try { await this.d.onTurnStart(ws, runTurnId, req.text); } catch { /* no snapshot: this turn just has no diff */ } }
+    if (runTurnId && this.d.onTurnStart && !side) { try { await this.d.onTurnStart(ws, runTurnId, req.text); } catch { /* no snapshot: this turn just has no diff */ } }
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(async () => {
       this.d.runs?.settle(ws);
-      this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
+      if (!side) this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
       // The slot stays taken until the turn's diff is recorded, so a queued message never starts on a half-written record.
       session.settling = (async () => {
-        try { await this.d.onTurnEnd?.(ws, runTurnId); } catch { /* a listener must not break the manager */ }
+        try { if (!side) await this.d.onTurnEnd?.(ws, runTurnId); } catch { /* a listener must not break the manager */ }
         session.running = false;
-        try { this.d.afterTurn?.(ws); } catch { /* same */ }
+        try { if (!side) this.d.afterTurn?.(ws); } catch { /* same */ }
       })();
       await session.settling;
       session.settling = undefined;
@@ -594,6 +606,84 @@ export class AgentManager {
     return { ok: true, from, summarised: b.turns };
   }
 
+  // ---- side chats and chores (B-091). A side session is a read-only child of a thread: its own process, briefed with the thread's last turns as
+  // untrusted history. It never writes the parent's transcript, session or checkpoints; its events go out under its own id; anything it asks to do is refused.
+
+  private sides = new Map<string, { parent: string; cwd: string }>();
+  private sideText = new Map<string, string>();
+  private sideN = 0;
+  private lastModel = new Map<string, string>();
+
+  private pathOf(ws: string): string | null { return this.d.workspacePath(ws) ?? this.sides.get(ws)?.cwd ?? null; }
+  /** Even after it is thrown away, a side chat id still names the thread it was asked in (late events and the usage page use it). */
+  private sideOf = new Map<string, string>();
+  sideParent(id: string): string | null { return this.sides.get(id)?.parent ?? this.sideOf.get(id) ?? null; }
+
+  /** The mode that makes an agent read-only, where it is known. null: Belay cannot promise a read-only run, so it does not start one. */
+  private readOnlyMode(engine: AgentId): string | null {
+    if (engine.startsWith("p-")) return "read";
+    if (engine.startsWith("x-")) return this.d.custom?.get(engine)?.modes.find((m) => ["ask", "read", "read-only", "plan"].includes(m.id))?.id ?? null;
+    return READ_ONLY_MODE[engine] ?? null;
+  }
+
+  private async startSide(ws: string, engine: AgentId, text: string, preface: string | undefined, model?: string): Promise<{ ok: true; sideId: string } | { ok: false; why: string }> {
+    const cwd = this.d.workspacePath(ws);
+    if (!cwd || !existsSync(cwd)) return { ok: false, why: "that workspace is gone or archived" };
+    const mode = this.readOnlyMode(engine);
+    if (!mode) return { ok: false, why: `${ENGINES.find((e) => e.id === engine)?.name ?? engine} can't be run read-only yet, so a side question is not offered for it` };
+    for (const [id, s] of [...this.sides]) if (s.parent === ws) this.discardSide(id);
+    const sideId = `${ws.slice(0, 30)}-s${++this.sideN}`;
+    this.sides.set(sideId, { parent: ws, cwd });
+    this.sideOf.set(sideId, ws);
+    if (this.sideOf.size > 300) this.sideOf.delete(this.sideOf.keys().next().value!);
+    const r = await this.send({ workspaceId: sideId, engine, text, mode, model, preface }, { hidden: true, noQueue: true });
+    if (!r.ok) { this.sides.delete(sideId); return r; }
+    return { ok: true, sideId };
+  }
+
+  /** Ask a quick question about thread `ws` without touching it. The answer streams as events under the returned `sideId`. */
+  async side(ws: string, text: string): Promise<{ ok: true; sideId: string; engine: AgentId } | { ok: false; why: string }> {
+    const engine = this.engineFor(ws);
+    if (!engine) return { ok: false, why: "send a message in this thread first, so there is an agent to ask" };
+    const r = await this.startSide(ws, engine, text, buildSideBriefing(this.transcripts.lines(ws)), this.lastModel.get(ws));
+    return r.ok ? { ok: true, sideId: r.sideId, engine } : r;
+  }
+
+  /** Throw a side chat away: its process ends and nothing of it is kept. */
+  discardSide(id: string): boolean {
+    if (!this.sides.has(id)) return false;
+    this.release(id);
+    this.sides.delete(id);
+    this.sideText.delete(id);
+    this.transcripts.clear(id);
+    this.subagents.clear(id);
+    delete this.log[id];
+    return true;
+  }
+
+  /**
+   * A small chore (a title, a commit message) answered by the chore model, or by the thread's own agent and model when none is set. The prompt carries
+   * only what the caller chose to share. Returns the answer's words, or why there is none. Nothing is applied here.
+   */
+  async chore(ws: string, prompt: string, choice: { engine: string; model: string | null } | null): Promise<{ ok: true; text: string } | { ok: false; why: string }> {
+    const engine = (choice?.engine as AgentId | undefined) ?? this.engineFor(ws) ?? ("claude" as AgentId);
+    const model = choice ? choice.model ?? undefined : this.lastModel.get(ws);
+    if (!(await this.canAnswer(engine))) return { ok: false, why: "no agent is ready to do this: check Settings, Agents" };
+    const r = await this.startSide(ws, engine, prompt, undefined, model);
+    if (!r.ok) return r;
+    const st = await this.settled(r.sideId, this.d.choreTimeoutMs ?? 90_000);
+    const text = (this.sideText.get(r.sideId) ?? "").trim();
+    this.discardSide(r.sideId);
+    if (st === "timeout") return { ok: false, why: "it took too long" };
+    return text ? { ok: true, text } : { ok: false, why: "the agent gave no answer" };
+  }
+
+  /** The command names this thread's agent says it answers to (for `/goal`). Only what the engine really lists: Claude Code's list is asked of it; others only when their adapter lists any. */
+  private async commandNames(ws: string, engine: AgentId): Promise<Set<string>> {
+    const list = engine === "claude" ? await this.commands(ws) : this.sessions.get(ws)?.adapter.commands?.() ?? [];
+    return new Set(list.map((c) => c.name.replace(/^\//, "")));
+  }
+
   private track(ws: string): Map<string, string> {
     let m = this.asking.get(ws);
     if (!m) this.asking.set(ws, (m = new Map()));
@@ -675,6 +765,7 @@ export class AgentManager {
 
   /** End a thread's session for good (its folder is about to go): cancels a running turn and closes the process. Resume ids are kept. */
   release(ws: string) {
+    for (const [id, s] of [...this.sides]) if (s.parent === ws) this.discardSide(id);
     this.steering.close(ws);
     this.queue = this.queue.filter((q) => q.workspaceId !== ws);
     this.hiddenQueued.delete(ws);

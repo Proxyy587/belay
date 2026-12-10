@@ -68,6 +68,7 @@ import { RunLog, RUNS_SHOWN } from "./runs/runs";
 import { aggregate } from "./agents/usage";
 import { buildBriefing, findTurn, linesUpToTurn } from "./agents/fork";
 import { Router } from "./router/router";
+import { cleanChore, commitPrompt, titlePrompt } from "./agents/chores";
 import { Reminders } from "./reminders/reminders";
 import { Web } from "./web/web";
 import { PtyClient } from "./tools/ptyclient";
@@ -367,7 +368,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (agents.sideParent(workspaceId)) { push("agent.event", { workspaceId, event }); return; } if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnStart: (ws, turnId, prompt) => turnDiffs.begin(ws, turnId, prompt),
@@ -621,6 +622,27 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return push("agent.history.result", { workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       }
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
+      case "agent.side": {
+        const r = await agents.side(req.workspaceId, req.text);
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
+        return send(s, env.id, "agent.side.started", { type: "agent.side.started", workspaceId: req.workspaceId, sideId: r.sideId, engine: r.engine, question: req.text });
+      }
+      case "agent.side.discard": agents.discardSide(req.sideId); return send(s, env.id, "pong", { type: "pong" });
+      case "chore.suggest": {
+        const reply = (text: string | null, why: string | null) => push("chore.suggest.result", { workspaceId: req.workspaceId, kind: req.kind, text, why });
+        let prompt: string | null = null;
+        if (req.kind === "title") prompt = titlePrompt(agents.transcripts.lines(req.workspaceId));
+        else {
+          const st = await workspaces.status(req.workspaceId);
+          if (!st.ok) return reply(null, st.why);
+          prompt = commitPrompt(st.value.files, st.value.additions, st.value.deletions);
+        }
+        if (!prompt) return reply(null, req.kind === "title" ? "say something in this thread first" : "there is nothing to commit");
+        const r = await agents.chore(req.workspaceId, prompt, router.chore());
+        if (!r.ok) return reply(null, r.why);
+        const text = cleanChore(req.kind, r.text);
+        return text ? reply(text, null) : reply(null, "the agent's answer was empty");
+      }
       case "agent.subagents": return send(s, env.id, "agent.subagents.result", { type: "agent.subagents.result", workspaceId: req.workspaceId, items: agents.subagents.list(req.workspaceId) });
       case "agent.switch": {
         const r = await agents.switchEngine(req.workspaceId, req.engine);
@@ -640,7 +662,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "agent.resume.set": agents.setAutoResume(req.on); return send(s, env.id, "pong", { type: "pong" });
       case "usage.report": {
         const info = (thread: string) => {
-          const w = workspaces.workspace(thread);
+          const w = workspaces.workspace(agents.sideParent(thread) ?? thread); // a side question counts under the thread it was asked in
           if (w) return { title: w.title, project: workspaces.project(w.projectId)?.name ?? "" };
           const b = registry.get(buddyOfThread(thread) ?? "");
           return { title: b ? `Chat with ${b.name}` : thread, project: "" };

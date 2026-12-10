@@ -172,6 +172,14 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.fork"), workspaceId: ThreadKey, turn: z.number().int().min(0).max(1000),
     /** The first words of that message, so a shell whose list has drifted from the saved one (a refused send it still shows) forks the right turn. */
     expect: z.string().max(200).optional(), engine: AgentId.optional(), title: z.string().max(200).optional() }),
+  /** A quick question about this thread that does not touch it (`/side`, `/btw`, B-091). belayd starts a read-only child session on the thread's agent,
+   *  briefed with the last few turns as untrusted history; its events come back as `agent.event` for the `sideId` in `agent.side.started`, never for the thread.
+   *  The thread's own history, session and files are untouched. One at a time per thread; a new question replaces the old one. */
+  z.object({ type: z.literal("agent.side"), workspaceId: ThreadKey, text: z.string().min(1).max(4000) }),
+  /** Throw a side chat away (its process ends, nothing of it is kept). */
+  z.object({ type: z.literal("agent.side.discard"), sideId: ThreadKey }),
+  /** A small chore answered with the chore model (Settings, Models): a title for the thread or a commit message for its changes. Nothing is applied: you get text back. */
+  z.object({ type: z.literal("chore.suggest"), workspaceId: ThreadKey, kind: z.enum(["title", "commit"]) }),
   /** The sub-agents this thread's agent started (kept across restarts). */
   z.object({ type: z.literal("agent.subagents"), workspaceId: ThreadKey }),
   /** Carry on this thread with another agent: a fresh session on `engine` whose first message carries a bounded summary (at most 16k characters)
@@ -226,6 +234,9 @@ export const AgentReply = z.discriminatedUnion("type", [
   /** How busy the agents are: turns running, the limit, and the threads whose message waits for a place (first in line first). */
   z.object({ type: z.literal("agent.load.result"), running: z.number().int().nonnegative(), limit: z.number().int().min(1).max(16), queued: z.array(z.string().max(40)).max(100), autoResume: z.boolean() }),
   z.object({ type: z.literal("agent.fork.result"), from: z.string().max(40), workspace: z.lazy(() => Workspace), engine: AgentId, turn: z.number().int().nonnegative() }),
+  z.object({ type: z.literal("agent.side.started"), workspaceId: z.string(), sideId: z.string().max(40), engine: AgentId, question: z.string().max(4000) }),
+  /** `text` is null when no suggestion could be made; `why` then says so in words. */
+  z.object({ type: z.literal("chore.suggest.result"), workspaceId: z.string(), kind: z.enum(["title", "commit"]), text: z.string().max(2000).nullable(), why: z.string().max(300).nullable() }),
   z.object({ type: z.literal("agent.subagents.result"), workspaceId: z.string(), items: z.array(SubagentRow).max(60) }),
   z.object({ type: z.literal("agent.switch.result"), workspaceId: z.string(), engine: AgentId, from: AgentId.nullable(), summarised: z.number().int().nonnegative() }),
   z.object({ type: z.literal("tools.config.result"), reaches: z.record(ToolReach, z.boolean()) }),

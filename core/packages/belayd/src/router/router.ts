@@ -42,8 +42,12 @@ export class Router {
 
   get(): RoutePolicy { return structuredClone(this.policy); }
 
+  /** The model for small chores (titles, commit text), or null: the thread's own. Independent of whether routing is on. */
+  chore(): RouteChoice | null { return this.policy.chore ?? null; }
+
   set(p: RoutePolicy) {
-    this.policy = this.whole(p);
+    // A policy sent without `chore` (an older shell) leaves the stored chore model alone.
+    this.policy = this.whole(p.chore === undefined ? { ...p, chore: this.policy.chore ?? null } : p);
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true });
@@ -58,7 +62,7 @@ export class Router {
   private whole(p: RoutePolicy): RoutePolicy {
     const rules = { ...DEFAULT_POLICY.rules } as RoutePolicy["rules"];
     for (const k of TASK_KINDS) rules[k] = p.rules[k] ?? null;
-    return { enabled: p.enabled, rules };
+    return { enabled: p.enabled, rules, chore: p.chore ?? null };
   }
 
   /** What the policy says for a message. `usable` are the agents that can answer now; a choice that is not among them is ignored. */

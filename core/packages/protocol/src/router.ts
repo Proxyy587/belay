@@ -16,6 +16,8 @@ export const RoutePolicy = z.object({
   enabled: z.boolean(),
   /** A kind with no choice is answered by whatever the chat already uses. */
   rules: z.record(TaskKind, RouteChoice.nullable()),
+  /** The model for small chores (a thread title, a commit message). Not sent: keep what is stored. null: the thread's own model (B-091). Used even when routing is off. */
+  chore: RouteChoice.nullable().optional(),
 });
 export type RoutePolicy = z.infer<typeof RoutePolicy>;
 
