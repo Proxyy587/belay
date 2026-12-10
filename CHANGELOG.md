@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (migrate from Paradev, step 2: worktrees, branches, pull requests)
+- **Adopt existing worktrees** (`workspace.worktrees.list` / `.adopt`): worktrees made by Paradev, Superset or by hand become workspaces where they are. Nothing moves, no scripts run, and archiving never deletes a folder outside Belay's own workspace folder.
+- **Open a branch or a pull request as a workspace** (`workspace.open.branch`, `workspace.open.pr`): a local branch, or one only the remote has (made local, tracking it); a PR by number or by its github.com address (the project is found from the address). Reads from GitHub through the user's own `gh`; sends nothing.
+
 ### Added (migrate from Paradev, step 1: import config)
 - **Import Paradev and Superset setup** (`workspace.import.preview` / `.apply`): reads `.paradev/` or `.superset/` (`config.toml`, `config.json`, `config.local.*` before/after, `ports.json`, `setup|teardown|run.sh`) and the per-user `~/.paradev/projects/<repo path>/config.json` into the project's install, setup, run and teardown scripts. Reading never runs anything. An import is stored as a snapshot and asks before its first run, with the same fingerprint as `.belay/config.toml`; importing again asks again.
 - Scripts now also see `PARADEV_*` and `SUPERSET_*` copies of the workspace variables (and `BELAY_WORKSPACE_NAME`), so imported scripts keep working. Variables Belay has no equivalent for are listed in the preview.

@@ -653,6 +653,31 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const r = workspaces.trust(req.id, req.hash);
         return r.ok ? send(s, env.id, "workspace.project.trust.result", { type: "workspace.project.trust.result", project: r.value }) : refuse(r.why);
       }
+      case "workspace.worktrees.list": {
+        const r = await workspaces.worktrees(req.projectId);
+        return r.ok ? send(s, env.id, "workspace.worktrees.result", { type: "workspace.worktrees.result", projectId: req.projectId, worktrees: r.value }) : refuse(r.why);
+      }
+      case "workspace.worktrees.adopt": {
+        const r = await workspaces.adoptWorktree(req.projectId, req.path); // already set up: no scripts run
+        if (!r.ok) return refuse(r.why);
+        send(s, env.id, "workspace.open.result", { type: "workspace.open.result", workspace: r.value, created: true, how: "adopted" });
+        return push("workspace.updated", { workspace: r.value });
+      }
+      case "workspace.open.branch": {
+        const r = await workspaces.openBranch(req.projectId, req.branch);
+        if (!r.ok) return refuse(r.why);
+        if (r.value.created) runSetup(r.value.workspace, workspaces, terminals, deps.env); // a fresh worktree gets the approved setup
+        send(s, env.id, "workspace.open.result", { type: "workspace.open.result", workspace: r.value.workspace, created: r.value.created, how: "branch" });
+        return r.value.created ? push("workspace.updated", { workspace: r.value.workspace }) : undefined;
+      }
+      case "workspace.open.pr": {
+        const r = await pulls.openRef(req.ref, req.projectId);
+        if (!r.ok) return refuse(r.why);
+        const w = workspaces.workspace(r.value.workspaceId);
+        if (!w) return refuse("that workspace is gone");
+        send(s, env.id, "workspace.open.result", { type: "workspace.open.result", workspace: w, created: r.value.created, how: "pr" });
+        return r.value.created ? push("workspace.updated", { workspace: w }) : undefined;
+      }
       case "workspace.import.preview": {
         const r = workspaces.importPreview(req.projectId);
         return r.ok ? send(s, env.id, "workspace.import.preview.result", { type: "workspace.import.preview.result", projectId: req.projectId, preview: r.value }) : refuse(r.why);

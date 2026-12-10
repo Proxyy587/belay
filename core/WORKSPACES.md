@@ -48,3 +48,10 @@ Project scripts: a project's own scripts (typed by the user) run as written; scr
 Sources, in Paradev's order: `~/.paradev/projects/<repo path>/config.json` (user override, also under `~/.superset`), then `<repo>/.paradev/` or `.superset/` `config.toml` (wins) or `config.json`, then `config.local.toml|json` (`before`/`after` wrap, a list replaces), then `<slot>.sh` as a fallback; `ports.json` gives port labels. Per-slot `cwd` becomes a `cd` in a subshell. Cloud-only keys (`[*.cloud]`, `start`) and extra terminals are left out and listed in `notes`. A script over 4000 characters is not imported (never cut off).
 An import is stored on the project (`project.imported`) and shown as `project.repo` with `source: "imported"`. It is repository text: it runs only after `workspace.project.trust` for its exact fingerprint, and importing again clears that approval. `.belay/config.toml` wins when it sets any script; the user's own scripts win over both.
 Scripts get `BELAY_*` plus `PARADEV_*` and `SUPERSET_*` copies of `WORKSPACE_PATH`, `ROOT_PATH`, `WORKSPACE_NAME`, `WORKSPACE_ID`.
+
+| Request | Fields | Reply |
+|---|---|---|
+| `workspace.worktrees.list` | `projectId` | `workspace.worktrees.result {projectId, worktrees[{path, branch, head, main, workspaceId, adoptable, note}]}` from `git worktree list --porcelain` |
+| `workspace.worktrees.adopt` | `projectId, path` | `workspace.open.result {workspace, created, how:"adopted"}` + push `workspace.updated`; the path must be one git lists for this project; no scripts run |
+| `workspace.open.branch` | `projectId, branch` | `workspace.open.result {…, how:"branch"}`; a local branch, or a remote-tracking one already fetched (made local, tracking it); refused if checked out elsewhere (says where); the approved setup runs in the new worktree |
+| `workspace.open.pr` | `ref` (number, `#n`, or github.com `/pull/n` address), `projectId?` | `workspace.open.result {…, how:"pr"}`; same read-only fetch as `pr.review.open` |
