@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
+import { AgentEvent, AgentRequest, SteerItem, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -59,4 +59,18 @@ test("repo config and the notify/migrate reply wrappers match", () => {
   same(swiftFields(link, "NotifyShowData"), ["notice"]);
   same(swiftFields(link, "ImportPreviewData"), ["projectId", "preview"]);
   same(swiftFields(link, "PortsData"), ["id", "ports"]);
+});
+
+test("agent events and the steer request match their zod schemas", () => {
+  // AgentEventDTO is one flat struct for every `kind`: it must carry every field any kind has.
+  const all = new Set<string>();
+  for (const o of AgentEvent.options) for (const k of Object.keys(o.shape)) all.add(k);
+  same(swiftFields(link, "AgentEventDTO"), [...all]);
+  same(swiftFields(link, "SteerItemDTO"), keys(SteerItem));
+  const steer = AgentRequest.options.find((o) => o.shape.type.value === "agent.steer")!;
+  const fn = link.match(/func agentSteer\([\s\S]*?\n    \}\n/)![0];
+  for (const k of Object.keys(steer.shape)) if (k !== "type") expect(fn).toContain(`"${k}"`);
+  const drop = AgentRequest.options.find((o) => o.shape.type.value === "agent.steer.drop")!;
+  const dropFn = link.match(/func agentSteerDrop.*/)![0];
+  for (const k of Object.keys(drop.shape)) if (k !== "type") expect(dropFn).toContain(`"${k}"`);
 });
