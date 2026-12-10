@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -78,6 +78,20 @@ test("agent events and the steer request match their zod schemas", () => {
   const drop = AgentRequest.options.find((o) => o.shape.type.value === "agent.steer.drop")!;
   const dropFn = link.match(/func agentSteerDrop.*/)![0];
   for (const k of Object.keys(drop.shape)) if (k !== "type") expect(dropFn).toContain(`"${k}"`);
+});
+
+test("sub-agent and switch DTOs match their zod schemas (B-092)", () => {
+  const subModels = readFileSync(join(mac, "../BaseCamp/SubagentsLogic.swift"), "utf8");
+  same(swiftFields(subModels, "SubagentDTO"), keys(SubagentRow));
+  const list = AgentReply.options.find((o) => o.shape.type.value === "agent.subagents.result")!;
+  same(swiftFields(link, "SubagentsData"), keys(list), { zodOnly: ["type"] });
+  const sw = AgentReply.options.find((o) => o.shape.type.value === "agent.switch.result")!;
+  same(swiftFields(link, "SwitchResultDTO"), keys(sw), { zodOnly: ["type"] });
+  for (const [t, fn] of [["agent.subagents", "loadSubagents"], ["agent.switch", "switchAgent"]] as const) {
+    const req = AgentRequest.options.find((o) => o.shape.type.value === t)!;
+    const body = link.match(new RegExp(`func ${fn}\\(.*`))![0];
+    for (const k of Object.keys(req.shape)) if (k !== "type") expect(body).toContain(`"${k}"`);
+  }
 });
 
 test("PR status DTOs match their zod schemas", () => {
