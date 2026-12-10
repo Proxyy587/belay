@@ -55,3 +55,12 @@ Scripts get `BELAY_*` plus `PARADEV_*` and `SUPERSET_*` copies of `WORKSPACE_PAT
 | `workspace.worktrees.adopt` | `projectId, path` | `workspace.open.result {workspace, created, how:"adopted"}` + push `workspace.updated`; the path must be one git lists for this project; no scripts run |
 | `workspace.open.branch` | `projectId, branch` | `workspace.open.result {…, how:"branch"}`; a local branch, or a remote-tracking one already fetched (made local, tracking it); refused if checked out elsewhere (says where); the approved setup runs in the new worktree |
 | `workspace.open.pr` | `ref` (number, `#n`, or github.com `/pull/n` address), `projectId?` | `workspace.open.result {…, how:"pr"}`; same read-only fetch as `pr.review.open` |
+
+### Dev ports (`workspaces/ports.ts`)
+
+| Request | Fields | Reply |
+|---|---|---|
+| `workspace.ports` | `id` | `workspace.ports.result {id, ports[{port, pid, process, address, label, url}]}` |
+| `workspace.ports.kill` | `id, pid, port` | `pong`; pushes `workspace.action.pending` (kind `port.kill`, lines `kill -TERM <pid>` + words). Only `workspace.action.answer {allow:true}` sends SIGTERM, after re-scanning that this pid still holds this port in this workspace. Never pid 1 or belayd. |
+
+A port belongs to the workspace with the longest folder path containing the listening process's working folder (`lsof -d cwd`). Read only; labels come from `<config dir>/ports.json` and from an import. Opening `url` is the shell's job.

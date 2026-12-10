@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (migrate from Paradev, step 3: dev ports)
+- **Per-workspace dev ports** (`workspace.ports`, `workspace.ports.kill`): the TCP ports listened on by processes whose working folder is inside the workspace, with the process name, an open-in-browser address (`http://localhost:<port>`), and labels from `ports.json` or an import. **Stopping one is a card** (`port.kill`) like push and merge: nothing is stopped until you allow it, and the answer re-checks that the same process still holds the port. Belay's own small scanner on macOS `lsof`; nothing is vendored (Paradev's port-scanner needs `pidtree`, its shared package and Windows/Linux paths).
+
 ### Added (migrate from Paradev, step 2: worktrees, branches, pull requests)
 - **Adopt existing worktrees** (`workspace.worktrees.list` / `.adopt`): worktrees made by Paradev, Superset or by hand become workspaces where they are. Nothing moves, no scripts run, and archiving never deletes a folder outside Belay's own workspace folder.
 - **Open a branch or a pull request as a workspace** (`workspace.open.branch`, `workspace.open.pr`): a local branch, or one only the remote has (made local, tracking it); a PR by number or by its github.com address (the project is found from the address). Reads from GitHub through the user's own `gh`; sends nothing.

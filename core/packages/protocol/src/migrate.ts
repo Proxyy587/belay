@@ -40,7 +40,26 @@ export const WorktreeEntry = z.object({
 });
 export type WorktreeEntry = z.infer<typeof WorktreeEntry>;
 
+/** A TCP port a process of this workspace is listening on (found by its working folder). */
+export const PortEntry = z.object({
+  port: z.number().int().min(1).max(65535),
+  pid: z.number().int().min(2),
+  /** The program's name as the system reports it. */
+  process: z.string().max(80),
+  /** "*", "127.0.0.1", "::1"... */
+  address: z.string().max(80),
+  /** From `ports.json` or an import; "" when unlabelled. */
+  label: z.string().max(200),
+  /** http://localhost:<port>, for "open in browser". */
+  url: z.string().max(100),
+});
+export type PortEntry = z.infer<typeof PortEntry>;
+
 export const MigrateRequest = z.discriminatedUnion("type", [
+  /** The dev servers this workspace has running. Read only. */
+  z.object({ type: z.literal("workspace.ports"), id: z.string().max(16) }),
+  /** Ask to stop one. Nothing is stopped: core pushes a card (`workspace.action.pending`, kind `port.kill`), and only the answer does it. */
+  z.object({ type: z.literal("workspace.ports.kill"), id: z.string().max(16), pid: z.number().int().min(2), port: z.number().int().min(1).max(65535) }),
   /** The project's worktrees (Paradev's, Superset's, or your own), and which are already workspaces. */
   z.object({ type: z.literal("workspace.worktrees.list"), projectId: z.string().max(64) }),
   /** Make an existing worktree a workspace, where it is. Belay never moves it, and never deletes a folder outside its own workspace folder. */
@@ -56,6 +75,7 @@ export const MigrateRequest = z.discriminatedUnion("type", [
 ]);
 
 export const MigrateEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("workspace.ports.result"), id: z.string(), ports: z.array(PortEntry).max(64) }),
   z.object({ type: z.literal("workspace.worktrees.result"), projectId: z.string(), worktrees: z.array(WorktreeEntry).max(200) }),
   /** The workspace an adopt / open-branch / open-pr made, or the one that already had it (`created: false`). */
   z.object({ type: z.literal("workspace.open.result"), workspace: Workspace, created: z.boolean(), how: z.enum(["adopted", "branch", "pr"]) }),

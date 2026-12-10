@@ -45,7 +45,7 @@ export function configDir(root: string): string {
 }
 
 /** A file's text if it is a small regular file that stays inside `base` (a symlink must not lead anywhere else on the Mac). */
-function readInside(base: string, file: string): { text: string } | { error: string } | null {
+export function readInside(base: string, file: string): { text: string } | { error: string } | null {
   if (!existsSync(file)) return null;
   try {
     const real = realpathSync(file);

@@ -13,6 +13,7 @@ import { Workspaces } from "./workspaces/service";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
 import { Pulls } from "./workspaces/pulls";
+import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
 import { gitRun } from "./workspaces/git";
 import { detectEngine, type Deps } from "./engines/detect";
@@ -173,6 +174,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const ghRun = makeGhRun(deps.env, deps.home, ghDirs);
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
   const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
+  const ports = new Ports({ ws: workspaces, flow });
   const linearKey = new LinearKey(join(state, "linear-key.json"));
   const issues = new Issues({
     gh: ghRun, git: gitRun, linearKey, linear: new LinearIssues(linearKey, linear?.fetch, linear?.url), linksFile: join(state, "issue-links.json"), cwd: deps.home,
@@ -652,6 +654,15 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "workspace.project.trust": {
         const r = workspaces.trust(req.id, req.hash);
         return r.ok ? send(s, env.id, "workspace.project.trust.result", { type: "workspace.project.trust.result", project: r.value }) : refuse(r.why);
+      }
+      case "workspace.ports": {
+        const r = await ports.list(req.id);
+        return r.ok ? send(s, env.id, "workspace.ports.result", { type: "workspace.ports.result", id: req.id, ports: r.value }) : refuse(r.why);
+      }
+      case "workspace.ports.kill": {
+        // Makes a card and pushes it; the process is stopped only by workspace.action.answer.
+        const r = await ports.proposeKill(req.id, req.pid, req.port, "you");
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
       }
       case "workspace.worktrees.list": {
         const r = await workspaces.worktrees(req.projectId);
