@@ -170,7 +170,11 @@ struct ConversationPanel: View {
             thread
                 // Rows meet the header softly instead of being cut by it.
                 .mask(VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14); Rectangle() })
-            SwitchNoticeBar(thread: threadKey).padding(.horizontal, 20)
+            VStack(spacing: 6) {
+                GoalRunCard(thread: threadKey, buddyId: buddy.id, store: store)
+                NarrationLine(thread: threadKey, store: store)
+                SwitchNoticeBar(thread: threadKey)
+            }.padding(.horizontal, 20)
             Composer(store: store, buddy: buddy, threadKey: threadKey).padding(.horizontal, 20).padding(.bottom, 14).padding(.top, 6)
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)

@@ -624,6 +624,8 @@ final class CoreLink: ObservableObject {
     /// The sub-agents each thread's agent started (B-092), and the last answer to a switch of agent.
     @Published private(set) var subagents: [String: [SubagentDTO]] = [:]
     @Published private(set) var switchNotice: [String: String] = [:]
+    /// What each working thread's agent is doing right now, in one plain sentence from belayd (B-090). Cleared when the turn ends.
+    @Published private(set) var narration: [String: String] = [:]
     @Published private(set) var contexts: [String: ContextDTO] = [:]
     /// Threads that hold a Mac lease right now.
     @Published private(set) var macLeases: Set<String> = []
@@ -1253,7 +1255,9 @@ final class CoreLink: ObservableObject {
                 if e.kind == "subagent", let id = e.id, let state = e.state {
                     subagents[r.data.workspaceId] = SubagentsLogic.apply(subagents[r.data.workspaceId] ?? [], id: id, name: e.name ?? "", state: state, last: e.last)
                 }
+                if e.kind == "narration", let t = e.text { narration[r.data.workspaceId] = t }
                 if e.kind == "done" {
+                    narration[r.data.workspaceId] = nil
                     loadSessions(r.data.workspaceId)
                     if let list = subagents[r.data.workspaceId] { subagents[r.data.workspaceId] = SubagentsLogic.endTurn(list, reason: e.reason ?? "end") }
                 }

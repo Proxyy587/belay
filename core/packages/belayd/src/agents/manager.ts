@@ -16,6 +16,7 @@ import type { CustomAgents } from "./custom";
 import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
 import { Subagents } from "./subagents";
+import { Narrator } from "./narrate";
 import { buildSwitchBriefing } from "./fork";
 import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
@@ -128,6 +129,7 @@ export class AgentManager {
   private saved: Record<string, { engine: AgentId; sessionId: string; account?: string | null }> = {};
   readonly transcripts: Transcripts;
   readonly subagents: Subagents;
+  private narrator: Narrator;
   private rules?: AlwaysRules;
   private spawn: Spawn;
   private max: number;
@@ -162,6 +164,7 @@ export class AgentManager {
     this.max = d.maxRunning ?? 6;
     this.transcripts = new Transcripts(d.transcriptFile);
     this.subagents = new Subagents(d.subagentsFile);
+    this.narrator = new Narrator({ emit: (ws, text) => this.d.push(ws, { kind: "narration", text }) });
     this.steering = new Steering({
       running: (ws) => this.sessions.get(ws)?.running === true,
       cancel: (ws) => this.cancelTurn(ws),
@@ -366,6 +369,7 @@ export class AgentManager {
         if (e.kind === "done") this.lastDone.set(ws, e.reason);
         this.transcripts.event(ws, e);
         this.subagents.event(ws, e);
+        this.narrator.event(ws, e);
         this.d.runs?.observe(ws, e);
         this.d.push(ws, e);
       };
@@ -771,6 +775,7 @@ export class AgentManager {
 
   /** Close every session (belayd is quitting). A waiting approval is refused by the adapter. */
   closeAll() {
+    this.narrator.close();
     this.steering.close();
     this.closing = true;
     this.queue = [];

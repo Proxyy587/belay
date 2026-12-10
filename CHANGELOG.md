@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `belay service install|uninstall|status`: an opt-in launchd user agent for `belayd --headless`. It shows the plist first, writes only on `--yes`, and removal deletes only a file Belay wrote (ADR 0043).
 - `belay mcp` gains `belay_replies`, `belay_ports`, `belay_terminals` (read only).
 ### Added (cluster B: agent UX, feat/cluster-b-agent-ux)
+- **Plain-language narration and a goal card (B-090).** While an agent works, one calm line under the chat says what it is doing ("reading 3 files", "running the tests"), written from the kind of tool and never from file contents, commands or output; at most one line a second. A buddy's goal shows as one card (goal, progress, what it is doing, Stop). Both are hidden when Plain-language mode is off. Not yet seen on screen (UNVERIFIED).
 - **Subagents panel and switching agent mid-thread (B-092).** The sub-agents Claude Code starts appear as a SUBAGENTS list in the Activity tab (name, state, latest line), kept across restarts; a sub-agent's permission card names it. "Continue this thread with" in the model panel starts a fresh session on another agent carrying a summary (at most 16,000 characters, marked as untrusted history); the old session stays in the list. Built and unit-tested; not yet seen on screen or run against a live Claude Code (UNVERIFIED).
 
 ### Docs
