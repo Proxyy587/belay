@@ -27,6 +27,7 @@ import type { McpServerSpec } from "../connectors/connectors";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
 import { newTurnId } from "../workspaces/checkpoints";
+import { AttachmentLog } from "./attachlog";
 import { PROVIDER_PROMPT, TOOLS_PROMPT } from "../tools/prompt";
 
 export interface ManagerDeps {
@@ -123,6 +124,8 @@ export class AgentManager {
   private sessions = new Map<string, Session>();
   private saved: Record<string, { engine: AgentId; sessionId: string; account?: string | null }> = {};
   readonly transcripts: Transcripts;
+  /** What each thread was sent as attachments, for the gallery (B-104). */
+  readonly attachLog: AttachmentLog;
   private rules?: AlwaysRules;
   private spawn: Spawn;
   private max: number;
@@ -156,6 +159,7 @@ export class AgentManager {
     this.spawn = d.spawn ?? realSpawn;
     this.max = d.maxRunning ?? 6;
     this.transcripts = new Transcripts(d.transcriptFile);
+    this.attachLog = new AttachmentLog(d.stateFile ? d.stateFile.replace(/\.json$/, "") + "-attachments.json" : undefined);
     this.steering = new Steering({
       running: (ws) => this.sessions.get(ws)?.running === true,
       cancel: (ws) => this.cancelTurn(ws),
@@ -403,6 +407,7 @@ export class AgentManager {
     const turnId = newTurnId();
     // The engine check above awaited: the room may have been taken meanwhile, so the limit is checked again where it counts.
     if (this.running() >= this.max) return opts.queue && !opts.noQueue ? this.enqueue(req, opts.hidden) : full();
+    if (!opts.hidden) this.attachLog.record(ws, att.value.map((a) => ({ name: a.name, path: a.path, mime: a.mime })));
     if (!opts.hidden) { this.lastUser.set(ws, req.text.replace(/\s+/g, " ").trim().slice(0, 80)); this.transcripts.user(ws, shown, turnId); }
     const session = s;
     // Hold the slot while the checkpoint is saved, so a second message cannot slip in between.

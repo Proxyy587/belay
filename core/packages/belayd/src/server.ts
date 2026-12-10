@@ -613,6 +613,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "agent.steer.drop": agents.steering.drop(req.workspaceId, req.id); return send(s, env.id, "pong", { type: "pong" });
       case "agent.commands": return send(s, env.id, "agent.commands.result", { type: "agent.commands.result", workspaceId: req.workspaceId, items: await agents.commands(req.workspaceId) });
       case "agent.files": return send(s, env.id, "agent.files.result", { type: "agent.files.result", workspaceId: req.workspaceId, query: req.query, items: await agents.files(req.workspaceId, req.query) });
+      case "agent.attachments": return send(s, env.id, "agent.attachments.result", { type: "agent.attachments.result", workspaceId: req.workspaceId, items: agents.attachLog.list(req.workspaceId) });
       case "agent.context": await agents.context(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.sessions": return send(s, env.id, "agent.sessions.result", { type: "agent.sessions.result", workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
       case "agent.session.use": {

@@ -21,6 +21,9 @@ export const Attachment = z.object({
   data: z.string().max(11_000_000).optional(),
 });
 export type Attachment = z.infer<typeof Attachment>;
+/** One entry of a thread's attachment gallery (B-104). */
+export const AttachmentRecord = z.object({ name: z.string().max(200), path: z.string().max(1000), mime: z.string().max(100).optional(), size: z.number().int().min(0), image: z.boolean(), at: z.string() });
+export type AttachmentRecord = z.infer<typeof AttachmentRecord>;
 export const SessionRow = z.object({ id: z.string().max(200), title: z.string().max(200), at: z.string().max(40), current: z.boolean(), engine: z.string().max(60) });
 export type SessionRow = z.infer<typeof SessionRow>;
 
@@ -136,6 +139,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.commands"), workspaceId: ThreadKey }),
   /** The "@" menu: files in this thread's folder that match, best first. */
   z.object({ type: z.literal("agent.files"), workspaceId: ThreadKey, query: z.string().max(200) }),
+  /** B-104: every file and picture sent in this thread, newest first. */
+  z.object({ type: z.literal("agent.attachments"), workspaceId: ThreadKey }),
   /** Ask for the context meter now (it is also sent after every turn). */
   z.object({ type: z.literal("agent.context"), workspaceId: ThreadKey }),
   /** Past sessions of this thread, and switching: `sessionId` null starts a fresh one. */
@@ -204,6 +209,7 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.refused"), workspaceId: z.string(), why: z.string().max(400) }),
   z.object({ type: z.literal("agent.commands.result"), workspaceId: z.string(), items: z.array(SlashCommand) }),
   z.object({ type: z.literal("agent.files.result"), workspaceId: z.string(), query: z.string(), items: z.array(z.object({ path: z.string().max(500), dir: z.boolean() })).max(60) }),
+  z.object({ type: z.literal("agent.attachments.result"), workspaceId: z.string(), items: z.array(AttachmentRecord).max(200) }),
   z.object({ type: z.literal("agent.sessions.result"), workspaceId: z.string(), sessions: z.array(SessionRow) }),
   z.object({ type: z.literal("agent.history.result"), workspaceId: z.string(), lines: z.array(TranscriptLine) }),
   z.object({ type: z.literal("tools.selection.refused"), why: z.string().max(300) }),

@@ -98,6 +98,12 @@ describe("attachments", () => {
     expect(text).toContain(join(cwd, "README.md"));
     expect(text).toContain(join(dir, "att", "ws-aaaaaa"));
     expect(m.transcripts.lines("ws-aaaaaa")[0]!.text).toContain("📎 README.md");
+    // The gallery's list (B-104): all three, newest first, the pasted bytes kept under Belay's own folder, images marked.
+    const list = m.attachLog.list("ws-aaaaaa");
+    expect(list.map((a) => a.name)).toEqual(["README.md", "paste.png", "pic.png"]);
+    expect(list.find((a) => a.name === "paste.png")).toMatchObject({ image: true });
+    expect(list.find((a) => a.name === "paste.png")!.path).toContain(join(dir, "att", "ws-aaaaaa"));
+    expect(list.find((a) => a.name === "README.md")!.image).toBe(false);
   });
   test("a missing file, an oversize paste and an unsafe path are refused in words", async () => {
     const { m } = setup();
