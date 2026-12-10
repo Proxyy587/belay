@@ -76,6 +76,10 @@ struct ReviewCommentEntry: Decodable, Identifiable, Equatable {
     let id: String
     let path: String
     let line: Int
+    /// Last line of a range comment.
+    var endLine: Int? = nil
+    /// The agent turn whose diff it was written on.
+    var turnId: String? = nil
     /// "new" (the added or unchanged side) or "old" (a deleted line)
     let side: String
     let text: String

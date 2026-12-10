@@ -17,6 +17,7 @@ import { CiFix, ciPrompt } from "./workspaces/ci";
 import { PrWatcher } from "./workspaces/prwatch";
 import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
+import { TurnDiffs } from "./workspaces/turndiffs";
 import { gitRun } from "./workspaces/git";
 import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
@@ -224,6 +225,20 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const hookStates = () => (["claude", "codex"] as const).map((a) => stateOf(hookTargetsNow()[a]));
   const sessionsResult = () => ({ type: "sessions.result", sessions: sessionStore.list(), hold: { ...gateway.hold }, attention: sessionStore.attention() });
   const reviews = new ReviewStore(join(state, "reviews.json"));
+  const turnDiffs = new TurnDiffs({ dir: join(state, "turndiffs"), cwdOf: (id) => workspaces.workspace(id)?.path ?? null });
+  /** Review comments the user sent while the agent was working: they go as the next message, never as an interruption. */
+  const queuedReviews = new Map<string, { engine: string; model?: string; mode?: string; effort?: string; account?: string }>();
+  const flushQueuedReview = async (ws: string) => {
+    const q = queuedReviews.get(ws);
+    if (!q) return;
+    queuedReviews.delete(ws);
+    const p = reviews.prompt(ws);
+    if (!p) return;
+    const r = await agents.send({ workspaceId: ws, engine: q.engine as never, text: p.text, model: q.model, mode: q.mode, effort: q.effort as never, account: q.account });
+    if (!r.ok) return;
+    reviews.markSent(ws, p.ids);
+    push("workspace.review.result", { id: ws, comments: reviews.list(ws) });
+  };
   const ghRun = makeGhRun(deps.env, deps.home, ghDirs);
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
   const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
@@ -338,12 +353,14 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
-    onTurnEnd: () => races?.turnEnded(),
+    onTurnStart: (ws, turnId, prompt) => turnDiffs.begin(ws, turnId, prompt),
+    onTurnEnd: async (ws, turnId) => { const t = turnId ? await turnDiffs.end(ws, turnId) : null; if (t) push("turn.diff.updated", { id: ws, turn: t }); },
+    afterTurn: (ws) => { races?.turnEnded(); void flushQueuedReview(ws); },
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
     stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
   });
   races = new Races({ workspaces, agents, file: join(state, "races.json"), env: deps.env, push: (race) => push("race.updated", { race }) });
-  agents.onStop = (thread) => computer.revoke(thread);
+  agents.onStop = (thread) => { computer.revoke(thread); queuedReviews.delete(thread); };
   const rooms: Rooms = new Rooms({
     file: join(state, "rooms.json"),
     buddyName: (id) => registry.get(id)?.name ?? null,
@@ -396,7 +413,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     const before = workspaces.workspace(id);
     if (before && !before.archived) await runTeardown(before, workspaces, terminals, deps.env);
     const r = await workspaces.archive(id, removeWorktree);
-    if (r.ok) { terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
+    if (r.ok) { turnDiffs.forget(id); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
   const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
@@ -1039,11 +1056,21 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "workspace.review.send": {
         const p = reviews.prompt(req.id);
         if (!p) return refuse("there are no open comments to send");
+        if (agents.isRunning(req.id)) {
+          queuedReviews.set(req.id, { engine: req.engine, model: req.model, mode: req.mode, effort: req.effort, account: req.account });
+          return send(s, env.id, "workspace.review.sent", { type: "workspace.review.sent", id: req.id, count: p.ids.length, queued: true });
+        }
         const r = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: p.text, model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
         if (!r.ok) return refuse(r.why);
         reviews.markSent(req.id, p.ids);
         send(s, env.id, "workspace.review.sent", { type: "workspace.review.sent", id: req.id, count: p.ids.length });
         return push("workspace.review.result", { id: req.id, comments: reviews.list(req.id) });
+      }
+      case "turn.diff.list": return send(s, env.id, "turn.diff.list.result", { type: "turn.diff.list.result", id: req.id, turns: turnDiffs.list(req.id) });
+      case "turn.diff.get": {
+        const g = turnDiffs.get(req.id, req.turnId, req.path);
+        if (!g) return refuse("that turn's changes are gone");
+        return send(s, env.id, "turn.diff.get.result", { type: "turn.diff.get.result", id: req.id, turnId: req.turnId, path: req.path ?? "", diff: g.diff, truncated: g.truncated });
       }
       case "workspace.archive": {
         const r = await archiveWs(req.id, req.removeWorktree);

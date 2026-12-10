@@ -28,7 +28,11 @@ Replies go to the asker as `{v:1,id,type,data:{type,...}}`; `workspace.updated` 
 | `workspace.pr.status` | `id` | `workspace.pr.status.result {id, gh:{installed,authed}, pr?, compareUrl?, note?}` |
 | `workspace.pr.watch` | `id, open` | polls every 30 s while open, pushing only changes; stops on `open:false` or when the connection closes |
 | `workspace.review.list/add/update/delete` | `id, ...` | pushes `workspace.review.result {id, comments}` |
-| `workspace.review.send` | `id, engine, model?, mode?, effort?, account?` | one `agent.send` from the open comments; `workspace.review.sent {id, count}` |
+| `workspace.review.send` | `id, engine, model?, mode?, effort?, account?` | one `agent.send` from the open comments; `workspace.review.sent {id, count, queued?}`. While the agent is working nothing is interrupted: the message is queued and sent when the turn ends (Stop clears it). Comments may carry `endLine` (a range) and `turnId`. |
+| `turn.diff.list` | `id` | `turn.diff.list.result {id, turns[{turnId, prompt, startedAt, endedAt, files[{path, added, removed, binary}], added, removed, truncated}]}`, newest first; a turn that changed nothing is not listed |
+| `turn.diff.get` | `id, turnId, path?` | `turn.diff.get.result {id, turnId, path, diff, truncated}`; refused when the turn is gone. Push `turn.diff.updated {id, turn}` when a turn that changed files ends. |
+
+Turn diffs (`workspaces/turndiffs.ts`): `git add -A` into a throwaway index (copied from the real one, deleted after) then `write-tree` at turn start and end; `git diff --no-ext-diff --no-textconv` between the trees. Kept in `turndiffs/<workspace>/` next to the state files (0600), 40 turns, 400 KB per turn. Only workspaces that are git worktrees; a Crew buddy's own folder has none.
 
 The gate: a card is made by `propose` (from the shell, or from the agent's `git_push`/`git_pr` in `tools/git.ts`, origin `agent`) and run only by `answer`, which only the socket can reach. A card dies after 10 minutes, after one answer, when a newer card of the same kind replaces it, or (push, create) when HEAD moved since it was shown. Pushes are `git push --set-upstream <remote> <branch>`, never forced; `gh` is searched like the engines (PATH plus Homebrew) and run with `GH_PROMPT_DISABLED=1`; Belay never reads `gh`'s credentials.
 

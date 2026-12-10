@@ -167,7 +167,7 @@ struct ConversationPanel: View {
         .clipped()
         .animation(Tok.open, value: store.tasks.map(\.state))
         .animation(Tok.open, value: store.approvals[threadKey]?.id)
-        .onAppear { store.loadHistory(threadKey); seen = ChatSeen.counts[threadKey] }
+        .onAppear { store.loadHistory(threadKey); seen = ChatSeen.counts[threadKey]; if devChat, threadKey.hasPrefix("ws-") { core.listTurnDiffs(threadKey) } }
         .onDisappear { ChatSeen.counts[threadKey] = store.thread(threadKey).count }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Conversation: \(crumb.title)")
@@ -273,6 +273,7 @@ struct ConversationPanel: View {
     @ObservedObject private var marks = ChatMarks.shared
     /// How many lines this chat had when you last looked, for the New messages divider.
     @State private var seen: Int?
+    @ObservedObject private var core = CoreLink.shared
 
     /// The whole chat as Markdown, saved where you choose. Nothing leaves the Mac.
     private func exportChat() {
@@ -291,6 +292,8 @@ struct ConversationPanel: View {
         let current: UUID? = finding && !matches.isEmpty ? matches[min(hit, matches.count - 1)].id : nil
         let heads = ChatDay.headings(lines.map { ($0.id, $0.at) })
         let divider = ChatUnread.dividerIndex(seen: seen, count: lines.count).map { lines[$0].id }
+        // Each agent turn that changed files gets a Changes row under its last line.
+        let turnRows: [UUID: TurnDiffEntry] = devChat ? Dictionary(uniqueKeysWithValues: TurnDiffLogic.attach(lines: lines.map { (mine: $0.from == nil, text: $0.text) }, turns: core.turnDiffs[threadKey] ?? []).map { (lines[$0.key].id, $0.value) }) : [:]
         return ScrollViewReader { proxy in ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
                 if lines.isEmpty && waiting == nil { emptyState }
@@ -300,7 +303,7 @@ struct ConversationPanel: View {
                             if heads.contains(first.id), let at = first.at { DayHeading(label: ChatDay.label(at)) }
                             if first.id == divider { NewMessagesDivider() }
                         }
-                        if run.from == nil { youRun(run, current) } else { buddyRun(run, current) }
+                        if run.from == nil { youRun(run, current) } else { buddyRun(run, current, turnRows) }
                     }
                         .transition(Tok.reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
                 }
@@ -352,7 +355,7 @@ struct ConversationPanel: View {
     /// A buddy's words in bubbles, as a chat app draws them: each message its own rounded bubble, joined to the one above by a thin gap, and the
     /// last of the group tightening its bottom corner on the buddy's side. Tool steps and reactions sit under their bubble, outside it. A run
     /// from another buddy (a room) keeps its name above; a single chat does not repeat the name already in the header.
-    private func buddyRun(_ run: Run, _ current: UUID?) -> some View {
+    private func buddyRun(_ run: Run, _ current: UUID?, _ turnRows: [UUID: TurnDiffEntry] = [:]) -> some View {
         let named = run.from != nil && run.from != buddy.id
         return VStack(alignment: .leading, spacing: 4) {
             if named {
@@ -384,6 +387,7 @@ struct ConversationPanel: View {
                         ForEach(line.steps.filter { $0.label.hasPrefix("Saved report ") }) { ReportFileCard(name: String($0.label.dropFirst("Saved report ".count))) }
                         if devChat { ForEach(line.steps.filter { !$0.label.hasPrefix("Saved report ") }) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) } }
                         ReactionChips(thread: threadKey, text: line.text, marks: marks)
+                        if let t = turnRows[line.id] { TurnChangesRow(core: core, workspaceId: threadKey, turn: t, working: buddy.state == .working) }
                         if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain) }
                     }
                 }

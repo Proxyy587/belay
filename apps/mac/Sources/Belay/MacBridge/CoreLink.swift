@@ -272,6 +272,10 @@ private struct CiResultData: Decodable { let id: String; let prNumber: Int; let 
 private struct PrNotifyData: Decodable { let ids: [String] }
 private struct CiSentData: Decodable { let id: String; let check: String }
 private struct ReviewData: Decodable { let id: String; let comments: [ReviewCommentEntry] }
+private struct ReviewSentData: Decodable { let id: String; let count: Int; let queued: Bool? }
+private struct TurnListData: Decodable { let id: String; let turns: [TurnDiffEntry] }
+private struct TurnGetData: Decodable { let id: String; let turnId: String; let path: String; let diff: String; let truncated: Bool }
+private struct TurnUpdatedData: Decodable { let id: String; let turn: TurnDiffEntry }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
 private struct InsightData: Decodable { let insight: EngineInsightDTO }
@@ -527,6 +531,11 @@ final class CoreLink: ObservableObject {
     @Published private(set) var ciSent: [String: String] = [:]
     /// Workspaces whose pull request is watched for notices (failed checks, requested changes, merged).
     @Published private(set) var prWatching: Set<String> = []
+    /// What each agent turn changed, per workspace (newest first), and a turn's parsed patch once opened (keyed by turn id).
+    @Published private(set) var turnDiffs: [String: [TurnDiffEntry]] = [:]
+    @Published private(set) var turnPatches: [String: [DiffFile]] = [:]
+    /// What belayd said about the last "send comments", per workspace.
+    @Published private(set) var reviewNotice: [String: String] = [:]
     /// The pull requests page: what belayd last listed, whether it is asking now, and the workspace a pull request was just opened into.
     @Published private(set) var pulls = PullsList()
     @Published private(set) var pullsBusy = false
@@ -952,9 +961,14 @@ final class CoreLink: ObservableObject {
     /// Asks the core to poll this workspace's pull request: `open: true` when the pane appears, `false` when it goes.
     func watchPR(_ id: String, open: Bool) { request("workspace.pr.watch", ["id": id, "open": open]) }
     func listReview(_ id: String) { request("workspace.review.list", ["id": id]) }
-    func addReviewComment(_ id: String, path: String, line: Int, side: String, text: String, lineText: String) {
-        request("workspace.review.add", ["id": id, "path": path, "line": line, "side": side, "text": text, "lineText": lineText])
+    func addReviewComment(_ id: String, path: String, line: Int, side: String, text: String, lineText: String, turnId: String? = nil) {
+        var d: [String: Any] = ["id": id, "path": path, "line": line, "side": side, "text": text, "lineText": lineText]
+        if let turnId { d["turnId"] = turnId }
+        request("workspace.review.add", d)
     }
+    func listTurnDiffs(_ id: String) { request("turn.diff.list", ["id": id]) }
+    func loadTurnPatch(_ id: String, turnId: String) { request("turn.diff.get", ["id": id, "turnId": turnId]) }
+    func clearReviewNotice(_ id: String) { reviewNotice[id] = nil }
     func updateReviewComment(_ id: String, commentId: String, text: String? = nil, resolved: Bool? = nil) {
         var d: [String: Any] = ["id": id, "commentId": commentId]
         if let text { d["text"] = text }
@@ -1339,6 +1353,14 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<CiSentData>.self, from: data) { ciSent[r.data.id] = r.data.check; ciLogs[r.data.id] = nil }
         case "workspace.review.result":
             if let r = try? dec.decode(Reply<ReviewData>.self, from: data) { reviews[r.data.id] = r.data.comments }
+        case "workspace.review.sent":
+            if let r = try? dec.decode(Reply<ReviewSentData>.self, from: data) { reviewNotice[r.data.id] = TurnDiffLogic.sentNotice(count: r.data.count, queued: r.data.queued ?? false) }
+        case "turn.diff.list.result":
+            if let r = try? dec.decode(Reply<TurnListData>.self, from: data) { turnDiffs[r.data.id] = r.data.turns }
+        case "turn.diff.updated":
+            if let r = try? dec.decode(Reply<TurnUpdatedData>.self, from: data) { turnDiffs[r.data.id] = [r.data.turn] + (turnDiffs[r.data.id] ?? []).filter { $0.turnId != r.data.turn.turnId } }
+        case "turn.diff.get.result":
+            if let r = try? dec.decode(Reply<TurnGetData>.self, from: data) { turnPatches[r.data.turnId] = DiffLogic.parse(r.data.diff) }
         case "cli.approval":
             // A command-line request (docs/cli.md) with no conversation to sit in: ask here. "Don't allow" is the default button; closing it is a no too.
             if let r = try? dec.decode(Reply<CliApprovalData>.self, from: data) {
