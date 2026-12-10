@@ -38,6 +38,8 @@ final class AppSettings: ObservableObject {
     /// Ask GitHub once a day whether a newer Belay is out (nothing about you is sent). Settings → About.
     @Published var checkForUpdates: Bool { didSet { save(checkForUpdates, "checkForUpdates"); if checkForUpdates { UpdateChecker.shared.start() } else { UpdateChecker.shared.check() } } }
     /// Base camp's light or dark face: "system", "dark" or "light". The notch is always dark.
+    /// Which colours mark added and removed lines: "standard" (green, red) or "colorblind" (blue, orange). B-107.
+    @Published var diffPalette: String { didSet { save(diffPalette, "diffPalette"); themeRevision &+= 1 } }
     @Published var campAppearance: String { didSet { save(campAppearance, "campAppearance"); applyCampAppearance() } }
     var campColorScheme: ColorScheme? { campAppearance == "light" ? .light : campAppearance == "dark" ? .dark : nil }
     var campNSAppearance: NSAppearance? { campAppearance == "light" ? NSAppearance(named: .aqua) : campAppearance == "dark" ? NSAppearance(named: .darkAqua) : nil }
@@ -249,6 +251,7 @@ final class AppSettings: ObservableObject {
         campPanelWidth = d.object(forKey: "campPanelWidth") as? Double ?? 372
         campChatSize = d.object(forKey: "campChatSize") as? Double ?? 14
         campTextScale = min(1.4, max(0.85, d.object(forKey: "campTextScale") as? Double ?? 1))
+        diffPalette = d.string(forKey: "diffPalette") ?? "standard"
         campAppearance = d.string(forKey: "campAppearance") ?? "system"
         checkForUpdates = d.object(forKey: "checkForUpdates") as? Bool ?? true
         gitWords = d.bool(forKey: PlainWords.key)

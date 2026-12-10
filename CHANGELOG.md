@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Cluster E (chat surface)
+- **Diff polish (B-107).** The Changes tab has Working tree and Commits sources; Commits lists what the branch committed since its base (`workspace.commits`, `workspace.commits.diff`) and a click opens that commit's diff. Unified or side-by-side (kept across launches), find in the diff (Cmd+F, Return or the arrows jump and open the file), and Settings → Look → Diff colours switches green/red to blue/orange (contrast checked at 4.5:1). Not yet seen on screen.
 - **Composer flow (B-105).** Cmd+Enter sends and opens the next workspace that needs you; Up on an empty box recalls your last prompt (Up again goes older, Down comes back); Cmd+S stashes the draft and the plus menu lists stashed drafts (kept across restarts); `@` also completes workspaces (written as their branch) and models; `#` completes your open pull requests; Cmd+Shift+C quotes the selected words of a reply. Pure logic in `ComposerFlow.swift` with `apps/mac/scripts/composer-selftest.sh`. Not yet seen on screen. The `agent.mentions` message the ticket suggests was not needed: workspaces, models and pulls are already in the app.
 
 ### Docs

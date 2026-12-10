@@ -25,6 +25,18 @@ struct TurnDiffEntry: Decodable, Equatable, Identifiable {
     let truncated: Bool
 }
 
+/// A commit on a workspace's branch since its base (protocol `CommitInfo`, B-107).
+struct CommitEntry: Decodable, Equatable, Identifiable {
+    var id: String { sha }
+    let sha: String
+    let subject: String
+    let author: String
+    let at: String
+    let files: Int
+    let added: Int
+    let removed: Int
+}
+
 enum TurnDiffLogic {
     /// "3 files", "1 file".
     static func fileCount(_ n: Int) -> String { "\(n) \(n == 1 ? "file" : "files")" }

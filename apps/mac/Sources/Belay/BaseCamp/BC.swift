@@ -35,8 +35,8 @@ import AppKit
     static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { Tok.font(size * CGFloat(AppSettings.shared.campTextScale), weight) }
     static func mono(_ size: CGFloat) -> Font { Tok.font(size * CGFloat(AppSettings.shared.campTextScale), .regular, mono: true) }
 
-    static var add: Color { Dyn.color(dark: BCLight.add.dark, light: BCLight.add.light) }
-    static var remove: Color { Dyn.color(dark: BCLight.remove.dark, light: BCLight.remove.light) }
+    static var add: Color { let p = DiffPalette.from(AppSettings.shared.diffPalette).add; return Dyn.color(dark: p.dark, light: p.light) }
+    static var remove: Color { let p = DiffPalette.from(AppSettings.shared.diffPalette).remove; return Dyn.color(dark: p.dark, light: p.light) }
 }
 
 /// A short label that appears beside a control after a moment of hovering (the system's own tooltip waits a second and a half).
