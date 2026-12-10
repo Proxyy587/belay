@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### UI gaps closed (feat/ui-gaps)
+- Open a PR or branch as a workspace: one field in the New workspace screen and on a project page. Takes a PR number, a PR link or a branch name; belayd does the work, and a failure is one calm line (self-test: `apps/mac/scripts/gap-selftest.sh`).
+
 ### Fixed
 - A buddy's saved file now really shows as a file card in chat. The core named the step "Used write_report", so the card never matched; it now reports "Saved report <file name>" from the tool's own result (test: `saved-report.test.ts`).
 - Light mode: the task buttons ("I paid", "Stop", "Approve plan") had dark text on a dark fill; `Tok.notch` is now the inverse of ink in Base camp and stays black in the notch. The Notch appearance sample and Terminal panes stay dark in a light window.

@@ -40,6 +40,10 @@ struct ProjectScreen: View {
             VStack(alignment: .leading, spacing: 22) {
                 if p.repo.found { repoCard(p) }
                 importCard(p)
+                SGroup(title: "Open a PR or branch", footer: "Starts a workspace from work that already exists. A bare number needs this project; a pull request link finds its own.") {
+                    OpenRefField(projectId: p.id) { id in withAnimation(Tok.open) { nav.open(.workspace(id)) } }
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                }
                 SGroup(title: "New workspaces", footer: "Each one starts from the base branch, on a branch named with the prefix.") {
                     SRow(title: "Icon", detail: "An emoji or a letter") {
                         field($draft.icon, "\(p.mark)", width: 56, mono: false)

@@ -20,6 +20,7 @@ struct NewWorkspaceScreen: View {
     @State private var base: String?
     @State private var pending: (title: String, buddy: String, text: String, known: Set<String>)?
     @FocusState private var focused: Bool
+    @State private var openingRef = false
 
     private var project: ProjectEntry? { projectId.flatMap { work.project($0) } ?? work.projects.first }
     private var buddy: BuddyEntry? { buddyId.flatMap { store.buddy($0) } ?? store.buddies.first { $0.id != "beepo" } ?? store.buddies.first }
@@ -67,7 +68,7 @@ struct NewWorkspaceScreen: View {
 
     private var column: some View {
         VStack(spacing: 10) {
-            if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips }
+            if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips; openExisting }
             if racing, let n = core.raceNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
             if let n = work.notice ?? store.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
         }
@@ -125,6 +126,26 @@ struct NewWorkspaceScreen: View {
                 .help("The branch it starts from")
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    /// Start from work that already exists: a pull request or a branch becomes a workspace, no prompt needed.
+    @ViewBuilder private var openExisting: some View {
+        if !racing {
+            VStack(alignment: .leading, spacing: 8) {
+                Button { withAnimation(Tok.hover) { openingRef.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text("Open a PR or branch as a workspace").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                        Image(systemName: openingRef ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Tok.ink3)
+                    }
+                    .padding(.horizontal, 4).frame(height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if openingRef {
+                    OpenRefField(projectId: project?.id) { id in withAnimation(Tok.open) { nav.open(.workspace(id)) } }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
