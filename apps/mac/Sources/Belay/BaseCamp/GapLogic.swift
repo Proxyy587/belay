@@ -97,6 +97,31 @@ enum QuietDayLogic {
     static func setRange(_ r: QuietRangeDTO, day: Int, in s: inout NotifySettingsDTO) { s.quietDays[String(day)] = .some(r) }
 }
 
+// MARK: Files editor document
+
+/// One open file. `text` is what the editor holds; `base` is what is on disk as far as we know.
+struct OpenDoc: Equatable {
+    var path: String
+    var text = ""
+    var base = ""
+    var mtimeMs: Double? = nil
+    var loading = true
+    var binary = false
+    var truncated = false
+    /// The file changed on disk while you had unsaved edits (or when you saved). Nothing was overwritten.
+    var conflict = false
+    var saving = false
+    var error: String?
+    /// Line to scroll to once the text is there (from a search hit).
+    var jump: Int?
+    /// What the last save request carried, so a save result marks exactly that text as on disk (not whatever was typed since).
+    var sentText: String? = nil
+    var dirty: Bool { text != base }
+    mutating func beginSave() -> String { saving = true; error = nil; sentText = text; return text }
+    mutating func saved(mtimeMs m: Double) { base = sentText ?? text; sentText = nil; mtimeMs = m; saving = false; conflict = false }
+    var readOnly: Bool { binary || truncated }
+}
+
 // MARK: notices
 
 enum NoticeGate {

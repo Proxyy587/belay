@@ -45,6 +45,20 @@ check(!ActivityLogic.isEmpty(helpers: 0, rules: 0, terminals: 0, hasBrowser: fal
 check(ActivityLogic.isEmpty(helpers: 0, rules: 0, terminals: 0, hasBrowser: false, lines: 0, ports: 0, portCards: 0), "all empty is nothing yet")
 check(ActivityLogic.shownPorts([8080, 3000], problem: "x").isEmpty, "stale ports are hidden after a refused look")
 check(ActivityLogic.shownPorts([8080, 3000], problem: nil) == [8080, 3000], "ports show when there is no problem")
+// editor: typing while a save is in flight stays unsaved
+var doc = OpenDoc(path: "a.txt")
+doc.text = "one"; doc.base = "one"; doc.loading = false
+doc.text = "one two"
+let sentText = doc.beginSave()
+check(sentText == "one two" && doc.saving, "beginSave returns what is sent")
+doc.text = "one two three"
+doc.saved(mtimeMs: 5)
+check(doc.base == "one two" && doc.dirty, "text typed during the save is still unsaved")
+check(doc.mtimeMs == 5 && !doc.saving && !doc.conflict, "a save result clears saving and conflict")
+var quiet = OpenDoc(path: "b.txt"); quiet.text = "x"; quiet.base = "x"; quiet.text = "xy"
+_ = quiet.beginSave(); quiet.saved(mtimeMs: 1)
+check(!quiet.dirty, "an untouched save leaves the document clean")
+
 // one notification path: belayd's policy decides, the old per-toggle switches only narrow it
 check(NoticeGate.allowed(kind: "finished", finish: false, ask: true) == false, "finish switch off hides finished notices")
 check(NoticeGate.allowed(kind: "finished", finish: true, ask: false), "ask switch does not hide finished notices")
