@@ -12,6 +12,7 @@ Updated: 2026-12-10. Integration branch `feat/p0-merge` (merge of `feat/crew-bud
 - **Research**: four competitor gap reports and the master plan.
 
 - 2026-12-10 `feat/t3-parity`: usage-limit reset time in the error text (unit-tested; real Claude limit message wording UNVERIFIED live).
+- 2026-12-10 `feat/t3-parity`: long message (32 KiB+) sent as `pasted-text.txt` attachment (self-test passes, `swift build` clean; on-screen send UNVERIFIED).
 
 ### Left, in order (the P0 set from `MASTER.md`)
 1. ~~Bug sweep (B-082, B-083)~~ **done 2026-12-10**; also built: open a PR or branch input, Run button for the run script (setup and teardown have no belayd request yet), per-day quiet hours, empty and error states. Three small leftovers are in the B-083 row.
