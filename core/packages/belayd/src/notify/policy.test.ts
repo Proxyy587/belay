@@ -122,6 +122,14 @@ describe("bug sweep (B-083)", () => {
     const r = NotifySettings.parse({ quiet: { enabled: true, range: { start: "22:00", end: "07:00" }, days: { "6": { start: "08:00", end: "08:00" } } } }).quiet;
     expect(inQuietHours(r, at(3, 0, 28))).toBe(true);
   });
+  test("a shell that disconnects stops counting as focused", () => {
+    clock = at(12);
+    const p = mk();
+    p.setFocus({ appFocused: true, workspaceId: "ws-a" }, "conn-1");
+    expect(why(p.decide(cand()))).toBe("focused");
+    p.dropFocus("conn-1");
+    expect(why(p.decide(cand()))).toBe("shown");
+  });
   test("a blank 'tell' or 'never' word never matches everything", () => {
     clock = at(12);
     const p = mk();

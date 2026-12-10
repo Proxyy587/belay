@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Notifications: if the app quit or crashed while it was in front, the core kept thinking it was focused and silenced every notice; a closed connection now clears its focus (B-083; test: `policy.test.ts`).
 - Notifications: a blank word in "tell me about" or "never tell me about" (accepted by `notify.set`) matched every notice; blank words are now ignored (B-083; test: `policy.test.ts`).
 - Quiet hours: a weekday with an empty range (start = end) no longer cancels the overnight range that began the evening before (B-083; test: `policy.test.ts`).
 - Imported Paradev `setup.sh`/`teardown.sh` fallbacks are now part of the approval fingerprint (the file's text is inlined into the script), so editing the file after you approved asks again (B-083; test: `paradevimport.test.ts`).

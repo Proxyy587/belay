@@ -55,7 +55,10 @@ export class NotifyPolicy {
   constructor(private file: string | null, private now: () => Date = () => new Date()) { this.load(); }
 
   get settings(): NotifySettings { return this.s; }
-  setFocus(f: Focus) { this.focus = f; }
+  private owner: unknown = null;
+  /** `owner` is the connection that reported it, so a shell that goes away can take its "I am in front" with it. */
+  setFocus(f: Focus, owner: unknown = null) { this.focus = f; this.owner = owner; }
+  dropFocus(owner: unknown) { if (this.owner === owner) this.focus = { appFocused: false, workspaceId: null }; }
 
   private load() {
     if (!this.file) return;
