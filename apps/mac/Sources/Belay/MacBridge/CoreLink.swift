@@ -103,7 +103,13 @@ struct AgentEventDTO: Decodable, Equatable {
     let rules: [AlwaysRuleDTO]?
     // plan (the agent's steps, whole each time)
     let entries: [PlanEntryDTO]?
+    // steer (what belayd holds while the agent works, and what it handed back)
+    let phase: String?          // queued | interrupting | sent | returned
+    let waiting: [SteerItemDTO]?
+    let returned: [SteerItemDTO]?
+    let why: String?
 }
+struct SteerItemDTO: Decodable, Equatable { let id: String; let text: String }
 struct PlanEntryDTO: Decodable, Equatable { let text: String; let status: String }   // pending | running | done
 struct AlwaysRuleDTO: Decodable, Equatable, Identifiable { let id: String; let label: String }
 struct SlashCommandDTO: Decodable, Equatable, Identifiable { let name: String; let description: String; let hint: String?; var id: String { name } }
@@ -419,6 +425,8 @@ final class CoreLink: ObservableObject {
     /// What each agent said when asked for its models, modes and plan usage, and which are being asked now.
     /// An agent's events and refusals go to whoever shows the conversation (the chat store); the link only decodes and forwards.
     var onAgentEvent: ((String, AgentEventDTO) -> Void)?
+    /// Called each time the connection to belayd is (re)established.
+    var onConnected: (() -> Void)?
     var onAgentRefused: ((String, String) -> Void)?
     /// A thread's saved conversation, to put back when the app starts again.
     var onAgentHistory: ((String, [TranscriptLineDTO]) -> Void)?
@@ -635,6 +643,7 @@ final class CoreLink: ObservableObject {
             BelayNotifier.shared.coreReady()
             setAgentLimit(AppSettings.shared.agentLimit)
             LiveSessions.shared.connected()
+            onConnected?()
             // A core that came back (restart) forgets who was watching: ask again for every terminal still on screen.
             for (id, w) in terminalSinks { if w.sink == nil { terminalSinks[id] = nil } else { request("terminal.attach", ["id": id]) } }
         } else if attempt < 20 {
@@ -897,6 +906,18 @@ final class CoreLink: ObservableObject {
         if let thread { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
         else { request("computer.revoke"); macLeases = [] }
     }
+    /// Say something to an agent that is working: `queue` goes after the turn, `interrupt` cancels it and goes first. belayd decides the rest.
+    func agentSteer(workspace: String, mode: String, engine: String, text: String, model: String?, permission: String?, effort: String? = nil, account: String? = nil, attachments: [[String: Any]] = [], auto: Bool = false) {
+        var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text, "mode": mode]
+        if auto { d["auto"] = true }
+        if !attachments.isEmpty { d["attachments"] = attachments }
+        if let model { d["model"] = model }
+        if let permission { d["permission"] = permission }
+        if let effort { d["effort"] = effort }
+        if let account { d["account"] = account }
+        request("agent.steer", d)
+    }
+    func agentSteerDrop(workspace: String, id: String) { request("agent.steer.drop", ["workspaceId": workspace, "id": id]) }
     func agentStopAll() { request("agent.stopAll") }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }

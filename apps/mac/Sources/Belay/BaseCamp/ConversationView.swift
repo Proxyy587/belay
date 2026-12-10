@@ -833,7 +833,15 @@ struct Composer: View {
                         }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
                     } else {
                         // While the buddy works a message waits its turn (shown above the box); Stop lives beside "Working", where the work is.
-                        BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
+                        if running && !empty && !task && isAgentThread {
+                            // Working: two calm choices. Queue (Return) waits for the turn to end; Send now cancels it and goes first.
+                            Button { send(draft, steer: .interrupt) } label: { Text("Send now").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.field)) }
+                                .buttonStyle(.plain).bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
+                            Button { send(draft) } label: { Text("Queue").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)) }
+                                .buttonStyle(.plain).accessibilityLabel("Queue: send this when it has finished")
+                        } else {
+                            BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
+                        }
                     }
                 }
             }
@@ -939,7 +947,7 @@ struct Composer: View {
     /// Ask the agent to summarise the conversation so far, so the window has room again.
     private func compact() { store.send(thread: threadKey, from: buddy.id, text: "/compact", pick: AgentPrefs.shared.resolved(thread: threadKey)) }
 
-    private func send(_ draft: Binding<String>) {
+    private func send(_ draft: Binding<String>, steer: BuddyStore.SteerMode = .queue) {
         let t = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         if !task, isAgentThread, t.hasPrefix("/") {
             let word = String(t.dropFirst().prefix { !$0.isWhitespace })
@@ -948,7 +956,7 @@ struct Composer: View {
         if task { store.startTask(for: buddy.id, goal: draft.wrappedValue, limit: BuddyLogic.parseLimit(limit)); limit = ""; task = false }
         else {
             let atts = extras.list(threadKey)
-            store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue, pick: AgentPrefs.shared.resolved(thread: threadKey), attachments: atts.map(\.wire), shown: atts.map(\.name))
+            store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue, pick: AgentPrefs.shared.resolved(thread: threadKey), attachments: atts.map(\.wire), shown: atts.map(\.name), steer: steer)
             extras.clear(threadKey)
         }
         draft.wrappedValue = ""
@@ -975,8 +983,8 @@ private struct HoverReveal<Content: View>: View {
 }
 
 
-/// Messages waiting for the buddy to finish: one chip each, with a way to take it back. After Stop or a failed turn, nothing is sent on its own:
-/// the first chip offers "Send now".
+/// Messages waiting for the Crew buddy to finish: one chip each, with a way to take it back. belayd sends them; after Stop or a failed turn it hands
+/// them back instead, and the first such chip offers "Send now".
 struct QueuedChips: View {
     let thread: String
     let items: [BuddyStore.HeldMessage]
@@ -987,10 +995,10 @@ struct QueuedChips: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
                 HStack(spacing: 8) {
-                    Text(MessageQueue.label(index: i)).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
+                    Text(MessageQueue.label(index: i, interrupting: m.cutsIn)).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
                     Text(MessageQueue.preview(m.text)).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
                     Spacer(minLength: 6)
-                    if i == 0 && !running { Button { store.sendHeld(thread) } label: { Text("Send now").font(BC.text(11, .medium)).foregroundStyle(Tok.ink) }.buttonStyle(.plain) }
+                    if m.coreID == nil && i == 0 && !running { Button { store.sendHeld(thread) } label: { Text("Send now").font(BC.text(11, .medium)).foregroundStyle(Tok.ink) }.buttonStyle(.plain) }
                     Button { store.unhold(thread, id: m.id) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3) }
                         .buttonStyle(.plain).accessibilityLabel("Remove waiting message")
                 }
