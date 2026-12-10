@@ -15,7 +15,8 @@ import { Workspaces } from "./workspaces/service";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
 import { Pulls } from "./workspaces/pulls";
-import { CiFix, ciPrompt } from "./workspaces/ci";
+import { CiFix, ciPrompt, fixChecksPrompt } from "./workspaces/ci";
+import { PrThreads, threadsPrompt } from "./workspaces/threads";
 import { PrWatcher } from "./workspaces/prwatch";
 import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
@@ -258,6 +259,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const checkpoints = new Checkpoints({ ws: workspaces, git: gitRun });
   const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
   const ci = new CiFix({ ws: workspaces, flow, gh: ghRun, redact: (t) => vault.redact(t) });
+  const prThreads = new PrThreads({ ws: workspaces, git: gitRun, gh: ghRun, flow });
   const ports = new Ports({ ws: workspaces, flow });
   const linearKey = new LinearKey(join(state, "linear-key.json"));
   const issues = new Issues({
@@ -1150,6 +1152,35 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const a = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: ciPrompt(r.value.prNumber, r.value.check, r.value.text), model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
         if (!a.ok) return refuse(a.why);
         return send(s, env.id, "workspace.pr.ci.sent", { type: "workspace.pr.ci.sent", id: req.id, check: r.value.check });
+      }
+      case "pr.fixchecks": {
+        // One press sends. The logs are read again here, so the shell cannot supply the text.
+        const r = await ci.prepareAll(req.id);
+        if (!r.ok) return refuse(r.why);
+        const a = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: fixChecksPrompt(r.value.prNumber, r.value.logs), model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
+        if (!a.ok) return refuse(a.why);
+        return send(s, env.id, "pr.fixchecks.sent", { type: "pr.fixchecks.sent", id: req.id, checks: r.value.logs.map((l) => l.check), skipped: r.value.skipped });
+      }
+      case "pr.threads.list": {
+        const r = await prThreads.list(req.id);
+        return r.ok ? send(s, env.id, "pr.threads.result", { type: "pr.threads.result", ...r.value }) : refuse(r.why);
+      }
+      case "pr.threads.address": {
+        const r = await prThreads.list(req.id);
+        if (!r.ok) return refuse(r.why);
+        const open = r.value.threads.filter((t) => !t.resolved);
+        if (open.length === 0) return refuse("No review thread is waiting on this pull request.");
+        const a = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: threadsPrompt(r.value.prNumber, r.value.threads), model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
+        if (!a.ok) return refuse(a.why);
+        return send(s, env.id, "pr.threads.sent", { type: "pr.threads.sent", id: req.id, count: open.length });
+      }
+      case "pr.thread.reply": {
+        const r = await prThreads.proposeReply(req.id, req.threadId, req.body, "you");
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
+      }
+      case "pr.thread.resolve": {
+        const r = await prThreads.proposeResolve(req.id, req.threadId, "you");
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
       }
       case "pr.list": return send(s, env.id, "pr.list.result", { type: "pr.list.result", ...(await pulls.list()) });
       case "pr.review.open": {

@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -87,6 +87,12 @@ test("PR status DTOs match their zod schemas", () => {
   same(swiftFields(link, "CiSentData"), keys(ev("workspace.pr.ci.sent")), { zodOnly: ["type"] });
   same(swiftFields(link, "PrNotifyData"), keys(ev("workspace.pr.notify.state")), { zodOnly: ["type"] });
   same(swiftFields(gitflow, "CiLogEntry"), ["prNumber", "check", "text", "truncated"]);
+  // B-088: fix checks and review threads
+  same(swiftFields(link, "FixSentData"), keys(ev("pr.fixchecks.sent")), { zodOnly: ["type"] });
+  same(swiftFields(link, "ThreadsData"), keys(ev("pr.threads.result")), { zodOnly: ["type"] });
+  same(swiftFields(link, "ThreadsSentData"), keys(ev("pr.threads.sent")), { zodOnly: ["type"] });
+  same(swiftFields(gitflow, "PrThreadEntry"), keys(PrThread));
+  same(swiftFields(gitflow, "PrThreadComment"), keys(PrThreadComment));
 });
 
 test("turn diff and review comment DTOs match their zod schemas", () => {

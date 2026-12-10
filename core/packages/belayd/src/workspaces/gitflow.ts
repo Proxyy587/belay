@@ -233,6 +233,13 @@ export class GitFlow {
     try { return ok(this.card(w.value, kind, origin, title, lines, { head: null, tool: "exec", argv: [], cwd: w.value.path, exec })); } catch (e) { return no(e instanceof Error ? e.message : "could not make the card"); }
   }
 
+  /** A card for one `gh` call built elsewhere (review threads). Same gate: the argv runs only from `answer(allow)`, once, exactly as shown. */
+  proposeGh(id: string, kind: PendingKind, origin: "you" | "agent", title: string, lines: string[], argv: string[]): Result<PendingAction> {
+    const w = this.o.ws.live(id);
+    if (!w.ok) return w;
+    try { return ok(this.card(w.value, kind, origin, title, lines, { head: null, tool: "gh", argv, cwd: w.value.path })); } catch (e) { return no(e instanceof Error ? e.message : "could not make the card"); }
+  }
+
   /** Build the card. Nothing runs. The only side effects are read-only git/gh questions. */
   async propose(id: string, req: Proposal, origin: "you" | "agent"): Promise<Result<PendingAction>> {
     const w = this.o.ws.live(id);
@@ -331,7 +338,7 @@ export class GitFlow {
       const r: RunResult = await run(p.argv, p.cwd, p.timeoutMs);
       if (r.code !== 0) return done(false, first(r.stderr || r.stdout));
       const url = (r.stdout.match(/https:\/\/\S+/g) ?? []).pop();
-      const msg = action.kind === "push" ? `Pushed ${first(action.title.replace(/^Push /, ""))}.` : action.kind === "pr.create" ? "Pull request created." : action.kind === "pr.merge" ? "Merged." : "Closed.";
+      const msg = action.kind === "push" ? `Pushed ${first(action.title.replace(/^Push /, ""))}.` : action.kind === "pr.create" ? "Pull request created." : action.kind === "pr.merge" ? "Merged." : action.kind === "pr.thread.reply" ? "Reply posted." : action.kind === "pr.thread.resolve" ? "Thread resolved." : "Closed.";
       return done(true, msg, url);
     });
   }

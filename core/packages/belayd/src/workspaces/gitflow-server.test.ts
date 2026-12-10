@@ -24,6 +24,7 @@ case "$1 $2" in
   "--version "*) exit 0;;
   "auth status") exit 0;;
   "pr view") if [ -e "$D/nopr" ]; then echo "no pull requests found" >&2; exit 1; fi; echo '{"number":5,"url":"https://github.com/acme/widgets/pull/5","title":"T","state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","mergeable":"MERGEABLE","statusCheckRollup":[{"name":"ci","status":"COMPLETED","conclusion":"'$(cat "$D/ci" 2>/dev/null || echo SUCCESS)'","detailsUrl":"https://github.com/acme/widgets/actions/runs/11/job/22"}]}'; exit 0;;
+  "api graphql") case "$*" in *reviewThreads*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"id":"PRRT_aa11","isResolved":false,"isOutdated":false,"path":"a.txt","line":1,"comments":{"nodes":[{"author":{"login":"rev"},"body":"rename","createdAt":"t"}]}}]}}}}}'; exit 0;; esac; echo '{"data":{}}'; exit 0;;
   "run view") echo "ci	Run tests	FAIL a.test.ts"; echo "ci	Run tests	API_TOKEN=sekret123"; exit 0;;
 esac
 exit 2
@@ -232,6 +233,34 @@ test("CI watch: prepare shows the scrubbed log tail and sends nothing; send need
     // A check that is not failing is refused before any agent is asked.
     c.send("workspace.pr.ci.send", { id: wsId, check: "other", engine: "claude" });
     expect((await c.until((m) => m.type === "workspace.refused" && m.data.why.includes("not failing"))).data.why).toBe("That check is not failing.");
+    c.close();
+  } finally { rmSync(join(fake, "ci"), { force: true }); }
+});
+
+test("B-088: fix checks sends only through the agent path; threads list, and reply is a card that posts nothing until allowed", async () => {
+  writeFileSync(join(fake, "ci"), "FAILURE");
+  try {
+    const c = await Client.open();
+    c.send("pr.fixchecks", { id: wsId, engine: "claude" });
+    expect((await c.until((m) => m.type === "workspace.refused")).data.why).toContain("not installed");
+    expect(c.msgs.some((m) => m.type === "pr.fixchecks.sent")).toBe(false);
+    c.send("pr.threads.list", { id: wsId });
+    const t = (await c.until((m) => m.type === "pr.threads.result")).data;
+    expect(t).toMatchObject({ id: wsId, prNumber: 5 });
+    expect(t.threads[0]).toMatchObject({ id: "PRRT_aa11", path: "a.txt", resolved: false });
+    const n = () => calls().filter((x) => x.includes("addPullRequestReviewThreadReply")).length;
+    const before = n();
+    c.msgs.length = 0;
+    c.send("pr.thread.reply", { id: wsId, threadId: "PRRT_aa11", body: "done" });
+    const card = (await c.until((m) => m.type === "workspace.action.pending")).data.action;
+    expect(card.kind).toBe("pr.thread.reply");
+    expect(n()).toBe(before);
+    c.send("workspace.action.answer", { actionId: card.id, allow: true });
+    const done = (await c.until((m) => m.type === "workspace.action.done")).data;
+    expect(done).toMatchObject({ ok: true, kind: "pr.thread.reply" });
+    expect(n()).toBe(before + 1);
+    c.send("pr.thread.resolve", { id: wsId, threadId: "PRRT_zz99" });
+    expect((await c.until((m) => m.type === "workspace.refused" && m.data.why.includes("gone"))).data.why).toContain("gone");
     c.close();
   } finally { rmSync(join(fake, "ci"), { force: true }); }
 });

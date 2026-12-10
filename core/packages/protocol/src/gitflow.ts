@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { WorkspaceStatus } from "./workspaces";
 
-export const PendingKind = z.enum(["push", "pr.create", "pr.compare", "pr.merge", "pr.close", "port.kill", "checkpoint.restore"]);
+export const PendingKind = z.enum(["push", "pr.create", "pr.compare", "pr.merge", "pr.close", "pr.thread.reply", "pr.thread.resolve", "port.kill", "checkpoint.restore"]);
 export type PendingKind = z.infer<typeof PendingKind>;
 
 /** A card waiting for your answer. `lines` are exactly what will run and what it does; nothing else will. */
@@ -65,6 +65,20 @@ export type ReviewComment = z.infer<typeof ReviewComment>;
 
 const Id = z.string().max(16);
 
+/** The words of one reviewer on a thread. Written by other people: the shell shows it, and agents get it quoted as data. */
+export const PrThreadComment = z.object({ author: z.string().max(100), body: z.string().max(2000), createdAt: z.string().max(40) });
+export const PrThread = z.object({
+  id: z.string().max(100),
+  path: z.string().max(4096),
+  line: z.number().int().nullable(),
+  resolved: z.boolean(),
+  outdated: z.boolean(),
+  comments: z.array(PrThreadComment).max(20),
+});
+export type PrThread = z.infer<typeof PrThread>;
+
+const SendPick = { engine: z.string().max(48), model: z.string().max(200).optional(), mode: z.string().max(64).optional(), effort: z.string().max(16).optional(), account: z.string().max(40).optional() };
+
 export const GitFlowRequest = z.discriminatedUnion("type", [
   /** Stage or unstage files (the index only; the working tree is never touched). */
   z.object({ type: z.literal("workspace.stage"), id: Id, paths: z.array(z.string().max(4096)).min(1).max(500), staged: z.boolean() }),
@@ -86,6 +100,15 @@ export const GitFlowRequest = z.discriminatedUnion("type", [
     type: z.literal("workspace.pr.ci.send"), id: Id, check: z.string().max(200), engine: z.string().max(48),
     model: z.string().max(200).optional(), mode: z.string().max(64).optional(), effort: z.string().max(16).optional(), account: z.string().max(40).optional(),
   }),
+  /** One tap: read every failing check's log (up to 3), scrub it, and send one prompt to the workspace's agent. Only your press sends. */
+  z.object({ type: z.literal("pr.fixchecks"), id: Id, ...SendPick }),
+  /** The review threads on this workspace's pull request (read only). */
+  z.object({ type: z.literal("pr.threads.list"), id: Id }),
+  /** One tap: send the open threads to the workspace's agent as quoted feedback. */
+  z.object({ type: z.literal("pr.threads.address"), id: Id, ...SendPick }),
+  /** Ask to reply on a thread: core answers with a card; nothing is posted until you Allow it. */
+  z.object({ type: z.literal("pr.thread.reply"), id: Id, threadId: z.string().max(100), body: z.string().min(1).max(4000) }),
+  z.object({ type: z.literal("pr.thread.resolve"), id: Id, threadId: z.string().max(100) }),
   /** Watch this workspace's pull request and get a notice (through your notification settings) on failed checks, requested changes and merge. */
   z.object({ type: z.literal("workspace.pr.notify"), id: Id, on: z.boolean() }),
   z.object({ type: z.literal("workspace.pr.notify.list") }),
@@ -113,6 +136,10 @@ export const GitFlowEvent = z.discriminatedUnion("type", [
   /** The workspaces whose pull request is being watched. */
   z.object({ type: z.literal("workspace.pr.notify.state"), ids: z.array(z.string().max(16)).max(100) }),
   z.object({ type: z.literal("workspace.pr.ci.sent"), id: z.string(), check: z.string().max(200) }),
+  /** `skipped`: failing checks whose logs Belay could not read, so the shell can say so. */
+  z.object({ type: z.literal("pr.fixchecks.sent"), id: z.string(), checks: z.array(z.string().max(200)).max(10), skipped: z.array(z.string().max(200)).max(100) }),
+  z.object({ type: z.literal("pr.threads.result"), id: z.string(), prNumber: z.number().int(), threads: z.array(PrThread).max(50) }),
+  z.object({ type: z.literal("pr.threads.sent"), id: z.string(), count: z.number().int() }),
   z.object({ type: z.literal("workspace.review.result"), id: z.string(), comments: z.array(ReviewComment) }),
   /** `queued`: the agent was working, so the message goes as its next turn instead of interrupting it. */
   z.object({ type: z.literal("workspace.review.sent"), id: z.string(), count: z.number().int(), queued: z.boolean().optional() }),

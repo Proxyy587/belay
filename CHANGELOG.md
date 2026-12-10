@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Cluster A: hosts, PRs, issues (feat/cluster-a-git-hosts)
+- **B-088 fix checks and address comments.** One tap "Fix failing checks" sends the scrubbed tails of up to three failing GitHub Actions logs to the workspace's agent as output to read. The Changes tab now lists the pull request's review threads (read through your own `gh`); "Address comments" sends the open ones as quoted feedback; Reply and Resolve each make a card and only post to GitHub after you Allow. Built and unit-tested against a fake `gh`; GraphQL shapes and the UI are UNVERIFIED live.
+
 ### Docs
 - **Gap audit 2** (`docs/gap/AUDIT-2.md`): Belay on main against Paradev and T3 Code as of 2026-12-10, 30 new tickets B-084 to B-113 in six clusters (`docs/tickets/`), and a draft, not accepted, ADR 0042 for the free and paid line.
 ### Merge bug sweep (fix/merge-bug-sweep)

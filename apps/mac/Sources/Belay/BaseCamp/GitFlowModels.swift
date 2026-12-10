@@ -7,7 +7,7 @@ import Foundation
 struct PendingActionEntry: Decodable, Identifiable, Equatable {
     let id: String
     let workspaceId: String
-    /// push, pr.create, pr.compare, pr.merge, pr.close, port.kill, checkpoint.restore
+    /// push, pr.create, pr.compare, pr.merge, pr.close, pr.thread.reply, pr.thread.resolve, port.kill, checkpoint.restore
     let kind: String
     /// "you" (a button) or "agent" (its git tool asked): either way only your answer runs it.
     let origin: String
@@ -21,6 +21,8 @@ struct PendingActionEntry: Decodable, Identifiable, Equatable {
         case "pr.create": "Create pull request"
         case "pr.compare": "Open the page"
         case "pr.merge": "Merge"
+        case "pr.thread.reply": "Post reply"
+        case "pr.thread.resolve": "Resolve thread"
         case "port.kill": "Stop it"
         case "checkpoint.restore": "Rewind files"
         default: "Close pull request"
@@ -62,6 +64,29 @@ struct CiLogEntry: Equatable {
     let check: String
     let text: String
     let truncated: Bool
+}
+
+/// One reviewer's words on a thread. Written by other people: shown as plain text only.
+struct PrThreadComment: Decodable, Equatable {
+    let author: String
+    let body: String
+    let createdAt: String
+}
+
+/// A review thread on the pull request (belayd reads them through gh; replying and resolving are cards).
+struct PrThreadEntry: Decodable, Identifiable, Equatable {
+    let id: String
+    let path: String
+    let line: Int?
+    let resolved: Bool
+    let outdated: Bool
+    let comments: [PrThreadComment]
+}
+
+/// The threads belayd last read for a workspace's pull request.
+struct PrThreadsEntry: Equatable {
+    var prNumber: Int
+    var threads: [PrThreadEntry]
 }
 
 struct GhStateEntry: Decodable, Equatable { let installed: Bool; let authed: Bool }
@@ -127,6 +152,22 @@ enum GitFlowLogic {
     }
 
     static func openCount(_ all: [ReviewCommentEntry]) -> Int { all.filter { !$0.resolved }.count }
+
+    static func openThreads(_ all: [PrThreadEntry]) -> [PrThreadEntry] { all.filter { !$0.resolved } }
+
+    /// "a.ts:12", or just the file, or "the pull request" for a general thread.
+    static func threadWhere(_ t: PrThreadEntry) -> String {
+        if t.path.isEmpty { return "the pull request" }
+        let name = (t.path as NSString).lastPathComponent
+        return t.line.map { "\(name):\($0)" } ?? name
+    }
+
+    /// What to tell the user after "Fix failing checks" sent: which checks, and any whose log could not be read.
+    static func fixSentNotice(checks: [String], skipped: [String]) -> String {
+        var s = checks.count == 1 ? "Sent the failing log of \(checks[0]) to the agent." : "Sent the failing logs of \(checks.count) checks to the agent."
+        if !skipped.isEmpty { s += " Could not read \(skipped.count == 1 ? skipped[0] : "\(skipped.count) others")." }
+        return s + " Look for its reply in the chat."
+    }
 
     /// Only an https GitHub address is ever opened by the shell.
     static func safeURL(_ s: String) -> URL? {
