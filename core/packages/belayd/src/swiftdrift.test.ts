@@ -1,0 +1,62 @@
+// Drift guard (B-083): the Swift DTOs are hand-mirrored from the zod schemas (ADR 0001, until codegen). This fails when a field name
+// exists on one side and not the other, so a schema change cannot silently break decoding in the app.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ZodObject, ZodRawShape } from "zod";
+import { EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
+
+const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
+const src = (f: string) => readFileSync(join(mac, f), "utf8");
+const migrate = readFileSync(join(mac, "../BaseCamp/MigrateModels.swift"), "utf8"), notify = src("NotifyModels.swift"), link = src("CoreLink.swift");
+
+/** The stored properties of `struct <name>`: `let`/`var` lines at depth 1, minus computed (`{`) and static ones. */
+function swiftFields(text: string, name: string): string[] {
+  const m = text.match(new RegExp(`struct ${name}\\b[^\\n{]*\\{`));
+  if (!m) throw new Error(`struct ${name} not found`);
+  let depth = 0, i = m.index! + m[0].length - 1, body = "";
+  for (; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "{") { depth++; if (depth > 1) body += "{"; continue; }
+    if (c === "}" && --depth === 0) break;
+    body += depth === 1 || c === "\n" ? c : "";
+  }
+  const out: string[] = [];
+  // Inline structs like `struct A: Decodable { let x: Int; let y: Int }` keep their fields on one depth-1 line.
+  for (const stmt of body.split(/[\n;]/)) {
+    const f = stmt.trim().match(/^(?:private\s+)?(?:let|var)\s+([A-Za-z_]\w*)\s*(?::|=)/);
+    if (f && !/^static\b/.test(stmt.trim()) && !stmt.includes("{")) out.push(f[1]!);
+  }
+  return out;
+}
+const keys = (s: ZodObject<ZodRawShape>) => Object.keys(s.shape);
+const same = (swift: string[], zod: string[], ignore: { swiftOnly?: string[]; zodOnly?: string[] } = {}) => {
+  const s = swift.filter((x) => !ignore.swiftOnly?.includes(x)).sort(), z = zod.filter((x) => !ignore.zodOnly?.includes(x)).sort();
+  expect(s).toEqual(z);
+};
+
+test("migrate DTOs match their zod schemas", () => {
+  same(swiftFields(migrate, "ImportPreviewEntry"), keys(ParadevImport));
+  same(swiftFields(migrate, "PortEntry"), keys(PortEntry), { swiftOnly: ["id"] });
+  same(swiftFields(migrate, "ImportedPortEntry"), keys(ImportedPort));
+  same(swiftFields(migrate, "EnvAliasEntry"), keys(EnvAlias));
+});
+
+test("notify DTOs match their zod schemas", () => {
+  same(swiftFields(notify, "QuietRangeDTO"), keys(QuietRange));
+  same(swiftFields(notify, "NotifyLinkDTO"), keys(NotifyLink));
+  same(swiftFields(notify, "NotifyShowDTO"), keys(NotifyShow));
+  // NotifySettingsDTO flattens `quiet`; its CodingKeys name the wire fields.
+  const keysEnum = notify.match(/enum CodingKeys: String, CodingKey \{ case ([^}]+) \}/)![1]!.split(",").map((s) => s.trim());
+  same(keysEnum, keys(NotifySettings));
+  const quietStruct = swiftFields(notify, "Quiet");
+  same(quietStruct, keys(NotifySettings.shape.quiet._def.innerType as ZodObject<ZodRawShape>));
+});
+
+test("repo config and the notify/migrate reply wrappers match", () => {
+  same(swiftFields(link, "RepoConfigDTO"), keys(RepoConfig));
+  same(swiftFields(link, "NotifySettingsData"), ["settings"]);
+  same(swiftFields(link, "NotifyShowData"), ["notice"]);
+  same(swiftFields(link, "ImportPreviewData"), ["projectId", "preview"]);
+  same(swiftFields(link, "PortsData"), ["id", "ports"]);
+});

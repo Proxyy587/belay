@@ -468,7 +468,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "ping": return send(s, env.id, "pong", { type: "pong" });
       case "notify.get": return send(s, env.id, "notify.settings", { type: "notify.settings", settings: notifyPolicy.settings });
       case "notify.set": notifyPolicy.set(req.settings); return push("notify.settings", { settings: notifyPolicy.settings });
-      case "notify.focus": notifyPolicy.setFocus({ appFocused: req.appFocused, workspaceId: req.workspaceId }); return;
+      case "notify.focus": notifyPolicy.setFocus({ appFocused: req.appFocused, workspaceId: req.workspaceId }, s); return;
       case "notify.never": notifyPolicy.never(req.text); return push("notify.settings", { settings: notifyPolicy.settings });
       case "notify.tell": notifyPolicy.tell(req.text); return push("notify.settings", { settings: notifyPolicy.settings });
       case "notify.stop-routine":
@@ -1064,7 +1064,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socket: {
       open(s) { s.data = { buf: "" }; clients.add(s); },
       drain(s) { drain(s); },
-      close(s) { clients.delete(s); for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
+      close(s) { clients.delete(s); notifyPolicy.dropFocus(s);for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();
         if (s.data.buf.length > 16_000_000) return s.end();

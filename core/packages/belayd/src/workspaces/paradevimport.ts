@@ -194,7 +194,8 @@ export function readParadevImport(projectPath: string, home: string): ParadevImp
       const r = readInside(projectPath, join(projectPath, file));
       if (r && "text" in r) {
         out.sources.push(file); fallbackText.push(r.text);
-        cmds = [`if [ -f ${sq(file)} ]; then bash ${sq(file)}; else bash "$BELAY_ROOT_PATH/${file}"; fi`];
+        // The file's own text goes into the script, so the fingerprint covers it: a later edit to the .sh asks again.
+        cmds = [`bash -c ${sq(r.text)}`];
       } else if (r) note(`${file} ${r.error}`);
     }
     const wrapper = local?.cmds[slot];

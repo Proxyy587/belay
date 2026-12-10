@@ -33,8 +33,7 @@ export function inQuietHours(q: NotifySettings["quiet"], at: Date): boolean {
   const today = rangeOf(at.getDay());
   if (today) {
     const s = mins(today.start), e = mins(today.end);
-    if (s === e) return false;
-    if (s < e ? t >= s && t < e : t >= s) return true;
+    if (s !== e && (s < e ? t >= s && t < e : t >= s)) return true;
   }
   const yesterday = rangeOf((at.getDay() + 6) % 7);
   if (yesterday) {
@@ -44,7 +43,7 @@ export function inQuietHours(q: NotifySettings["quiet"], at: Date): boolean {
   return false;
 }
 
-const has = (list: string[], text: string) => { const low = text.toLowerCase(); return list.some((w) => low.includes(w.toLowerCase())); };
+const has = (list: string[], text: string) => { const low = text.toLowerCase(); return list.some((w) => w.trim() !== "" && low.includes(w.toLowerCase())); };
 
 export class NotifyPolicy {
   private s: NotifySettings = NotifySettings.parse({});
@@ -56,7 +55,10 @@ export class NotifyPolicy {
   constructor(private file: string | null, private now: () => Date = () => new Date()) { this.load(); }
 
   get settings(): NotifySettings { return this.s; }
-  setFocus(f: Focus) { this.focus = f; }
+  private owner: unknown = null;
+  /** `owner` is the connection that reported it, so a shell that goes away can take its "I am in front" with it. */
+  setFocus(f: Focus, owner: unknown = null) { this.focus = f; this.owner = owner; }
+  dropFocus(owner: unknown) { if (this.owner === owner) this.focus = { appFocused: false, workspaceId: null }; }
 
   private load() {
     if (!this.file) return;

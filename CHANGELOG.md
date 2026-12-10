@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Notifications: if the app quit or crashed while it was in front, the core kept thinking it was focused and silenced every notice; a closed connection now clears its focus (B-083; test: `policy.test.ts`).
+- Notifications: a blank word in "tell me about" or "never tell me about" (accepted by `notify.set`) matched every notice; blank words are now ignored (B-083; test: `policy.test.ts`).
+- Quiet hours: a weekday with an empty range (start = end) no longer cancels the overnight range that began the evening before (B-083; test: `policy.test.ts`).
+- Imported Paradev `setup.sh`/`teardown.sh` fallbacks are now part of the approval fingerprint (the file's text is inlined into the script), so editing the file after you approved asks again (B-083; test: `paradevimport.test.ts`).
 - A buddy's saved file now really shows as a file card in chat. The core named the step "Used write_report", so the card never matched; it now reports "Saved report <file name>" from the tool's own result (test: `saved-report.test.ts`).
 - Light mode: the task buttons ("I paid", "Stop", "Approve plan") had dark text on a dark fill; `Tok.notch` is now the inverse of ink in Base camp and stays black in the notch. The Notch appearance sample and Terminal panes stay dark in a light window.
 - Save as PDF now makes real pages (Letter-sized slices joined into one PDF), cleans up when a load fails, and blocks anything the report would fetch from the web.
@@ -28,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Base camp polish toward dusk bot's feel (own code, from screenshots): the Buddies rail icon is a solid beepo; Settings rows carry a soft coloured icon, roomier rows, bigger cards and larger titles, and the Settings list has sentence-case group names; the composer is one rounded pill (plus for attach, Ask or Task and sessions; then the field, agent, mic and send).
 
 ### Added
+- Drift guard (B-083): `core/packages/belayd/src/swiftdrift.test.ts` fails when a field of the Swift migrate/notify DTOs (and `RepoConfigDTO`) is missing from, or extra to, its zod schema.
 - Model picker: for a buddy chat, "Use this model for: This buddy / All buddies" (This buddy no longer changes the default for everyone), a "More providers or use an API key" row that opens Settings → Models, and provider headings when an agent lists several providers.
 - Call mode is now a pill at the bottom of the window (face, moving bars, settings, back to chat, mute, hang up) instead of a full-screen cover; the chat stays visible. Mute is new. Built and compiled, not run with a real microphone.
 - "A new Belay is out": a small card above Connect apps (Download, Later) when GitHub's public releases list a newer version; once a day, nothing about you is sent, nothing installs by itself. Off in Settings → About. Real in-app install needs Sparkle and your signing key (open). Self-test: `apps/mac/scripts/update-selftest.sh`. The repository has no release yet, so the card has not been seen.
