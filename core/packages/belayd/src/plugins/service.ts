@@ -14,8 +14,8 @@ export interface PluginDeps {
   stateDir: string;
   /** Whose skills folders are written (the user's home; tests pass a temp folder). */
   home: string;
-  /** Runs `git clone`. Injected by tests. */
-  clone?: (url: string, dest: string) => Promise<{ ok: boolean; why: string }>;
+  /** Runs `git clone`. Injected by tests. `ref` is a tag or branch from a `url#ref` source (a catalog's version). */
+  clone?: (url: string, dest: string, ref?: string) => Promise<{ ok: boolean; why: string }>;
 }
 export const SKILLS_DIR: Record<PluginAgent, string> = { claude: ".claude/skills", codex: ".codex/skills" };
 
@@ -25,8 +25,18 @@ type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 const no = (why: string): { ok: false; why: string } => ({ ok: false, why });
 
 /** git is the only program run, and only to fetch: no hooks, no submodules, no other transports. */
-async function gitClone(url: string, dest: string) {
-  const p = Bun.spawn(["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--no-recurse-submodules", "--", url, dest],
+/** `https://host/repo.git#v1.2.0` is the repository and a tag or branch to fetch. A ref that could be read as an option is refused. */
+export function splitRef(source: string): { url: string; ref?: string } | null {
+  const i = source.lastIndexOf("#");
+  if (i < 0) return { url: source };
+  const ref = source.slice(i + 1);
+  return /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(ref) && !ref.includes("..") ? { url: source.slice(0, i), ref } : null;
+}
+export const cloneArgs = (url: string, dest: string, ref?: string) =>
+  ["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--no-recurse-submodules", ...(ref ? ["--branch", ref] : []), "--", url, dest];
+
+async function gitClone(url: string, dest: string, ref?: string) {
+  const p = Bun.spawn(cloneArgs(url, dest, ref),
     { stdout: "ignore", stderr: "pipe", stdin: "ignore", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   const timer = setTimeout(() => p.kill(), 120_000);
   const err = await new Response(p.stderr).text();
@@ -108,13 +118,15 @@ export class Plugins {
   private skillsDir(a: PluginAgent) { return join(this.d.home, SKILLS_DIR[a]); }
 
   /** Copy a folder, or clone a git URL, into Belay's cache, so what is shown is what is installed. */
-  private async snapshot(source: string): Promise<Result<string>> {
-    const key = createHash("sha256").update(source).digest("hex").slice(0, 16);
+  private async snapshot(source: string, tag = ""): Promise<Result<string>> {
+    const key = createHash("sha256").update(source + tag).digest("hex").slice(0, 16);
     const dest = join(this.cacheRoot, key);
     rmSync(dest, { recursive: true, force: true });
     mkdirSync(this.cacheRoot, { recursive: true });
     if (isGitUrl(source)) {
-      const r = await this.clone(source, dest);
+      const sp = splitRef(source);
+      if (!sp) return no("that git ref is not valid (a tag or branch name after #)");
+      const r = await this.clone(sp.url, dest, sp.ref);
       if (!r.ok) return no(r.why);
       return { ok: true, value: dest };
     }
