@@ -37,7 +37,8 @@ struct ActivityPanel: View {
                 ForEach(mine) { t in TerminalRow(terminal: t) { showTerminal(t.id) } }
                 if let b = browser { BrowserCard(view: b) { core.loadBrowser(workspace.id) } }
                 if !lines.isEmpty { feed }
-                if helpers.isEmpty && rules.isEmpty && mine.isEmpty && browser == nil && lines.isEmpty { empty }            }
+                if ActivityLogic.isEmpty(helpers: helpers.count, rules: rules.count, terminals: mine.count, hasBrowser: browser != nil, lines: lines.count, ports: ports.count, portCards: portCards.count) { empty }
+            }
             .padding(.horizontal, 12).padding(.bottom, 16)
         }
         .task(id: workspace.id) {
@@ -66,7 +67,7 @@ struct ActivityPanel: View {
             } else if ports.isEmpty && portCards.isEmpty {
                 Text("No dev server is running here. One you start in this workspace shows up with Open and Stop.").font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(ports) { p in
+            ForEach(ActivityLogic.shownPorts(ports, problem: core.portsProblem[workspace.id])) { p in
                 HStack(spacing: 8) {
                     Text(String(p.port)).font(BC.mono(12)).foregroundStyle(Tok.ink)
                     Text(MigrateLogic.name(p)).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)

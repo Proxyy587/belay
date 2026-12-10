@@ -96,3 +96,15 @@ enum QuietDayLogic {
 
     static func setRange(_ r: QuietRangeDTO, day: Int, in s: inout NotifySettingsDTO) { s.quietDays[String(day)] = .some(r) }
 }
+
+// MARK: activity tab
+
+enum ActivityLogic {
+    /// "Nothing yet" only when nothing at all is listed above it: ports and stop-port cards count too.
+    static func isEmpty(helpers: Int, rules: Int, terminals: Int, hasBrowser: Bool, lines: Int, ports: Int, portCards: Int) -> Bool {
+        helpers == 0 && rules == 0 && terminals == 0 && !hasBrowser && lines == 0 && ports == 0 && portCards == 0
+    }
+
+    /// When the last look for dev servers was refused, what was listed before is stale; show the problem, not old rows.
+    static func shownPorts<T>(_ ports: [T], problem: String?) -> [T] { problem == nil ? ports : [] }
+}
