@@ -71,7 +71,7 @@ struct ConnectorsPage: View {
     }
 
     private var templates: some View {
-        SGroup(title: "Templates", footer: "Well-known open-source servers, as command lines for you to read and confirm. Belay installs nothing, and has not run any of them (UNVERIFIED). A template only fills the form above.") {
+        SGroup(title: "Templates", footer: "Well-known open-source servers, as command lines for you to read and confirm. Belay installs nothing, and has not run any of them. A template only fills the form above.") {
             ForEach(extras.templates) { t in
                 SRow(title: t.name, detail: t.note) {
                     Button { name = t.name; command = t.command; remote = false } label: {

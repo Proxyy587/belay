@@ -90,6 +90,31 @@ extension View {
     func bcTip(_ text: String, edge: Edge = .bottom) -> some View { modifier(BCTip(text: text, edge: edge)) }
 }
 
+/// Hover and pressed feedback for any button whose label draws its own plate or row: a faint ink wash over it, dimmed when disabled.
+/// `radius` follows the label's shape (8 for pills and fields, `BC.rRow` for list rows).
+struct BCHoverButtonStyle: ButtonStyle {
+    var radius: CGFloat = 8
+    func makeBody(configuration: Configuration) -> some View { Wash(label: configuration.label, pressed: configuration.isPressed, radius: radius) }
+    private struct Wash<L: View>: View {
+        let label: L
+        let pressed: Bool
+        let radius: CGFloat
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            label
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Tok.ink.opacity(pressed ? 0.10 : hovering && enabled ? 0.05 : 0)).allowsHitTesting(false))
+                .opacity(enabled ? 1 : 0.4)
+                .onHover { h in withAnimation(Tok.hover) { hovering = h } }
+        }
+    }
+}
+
+extension ButtonStyle where Self == BCHoverButtonStyle {
+    static var bcPill: BCHoverButtonStyle { BCHoverButtonStyle() }
+    static var bcRow: BCHoverButtonStyle { BCHoverButtonStyle(radius: BC.rRow) }
+}
+
 /// A round or square icon control with a tonal hover, as the rail and the bars use.
 struct BCIconButton: View {
     let symbol: String
@@ -146,6 +171,7 @@ struct BCSegmented<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
     var pad: CGFloat = 12
+    @State private var hovered: T?
     var body: some View {
         HStack(spacing: 2) {
             ForEach(items, id: \.0) { item in
@@ -161,9 +187,10 @@ struct BCSegmented<T: Hashable>: View {
                     }
                     .foregroundStyle(on ? Tok.ink : Tok.ink2)
                         .padding(.horizontal, item.1.hasPrefix("sf:") ? pad + 2 : pad).frame(height: 26)
-                        .background(Capsule().fill(on ? BC.selected : .clear)).contentShape(Capsule())
+                        .background(Capsule().fill(on ? BC.selected : hovered == item.0 ? BC.hover : .clear)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).accessibilityLabel(BCSegmented.name(item.1)).accessibilityAddTraits(on ? .isSelected : []).id(item.0)
+                .buttonStyle(.plain).accessibilityLabel(BCSegmented.name(item.1))
+                .onHover { inside in withAnimation(Tok.hover) { if inside { hovered = item.0 } else if hovered == item.0 { hovered = nil } } }.accessibilityAddTraits(on ? .isSelected : []).id(item.0)
                 .bcTip(BCSegmented.name(item.1))
             }
         }

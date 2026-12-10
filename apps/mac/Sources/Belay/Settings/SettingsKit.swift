@@ -62,7 +62,7 @@ struct SRow<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            if let symbol { SIcon(symbol: symbol) }
+            // `symbol` is accepted but not drawn: rows share one leading edge, and a few icons among many text-only rows read as noise.
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(BC.text(14)).foregroundStyle(Tok.ink)
                 if let detail { Text(detail).font(BC.text(12.5)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
@@ -75,22 +75,13 @@ struct SRow<Trailing: View>: View {
     }
 }
 
-/// A row's icon: a glyph in a soft tile of its own colour, the way dusk bot's rows carry a little picture. The colour is picked from the
-/// symbol's name, so the same setting is always the same colour.
+/// A row's icon: a bare symbol in a fixed gutter, so every row's text shares one leading edge. No tile, no colour: the design rules
+/// (docs/design.md section 2) allow colour only where it means something.
 struct SIcon: View {
     let symbol: String
-    private static let palette: [Color] = [
-        Color(hex: "#b79cf0"), Color(hex: "#e58bb0"), Color(hex: "#6fb3f2"), Color(hex: "#7cc98f"),
-        Color(hex: "#f0b25e"), Color(hex: "#e57f6a"), Color(hex: "#6fd0c4"), Color(hex: "#c9a36b"),
-    ]
-    private var tint: Color {
-        let h = symbol.unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) }
-        return Self.palette[abs(h) % Self.palette.count]
-    }
     var body: some View {
-        Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint)
-            .frame(width: 32, height: 32)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.opacity(0.14)))
+        Image(systemName: symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Tok.ink2)
+            .frame(width: 24, height: 24)
             .accessibilityHidden(true)
     }
 }
@@ -204,7 +195,7 @@ struct SButton: View {
                     .padding(.horizontal, 12).frame(height: 28)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(BCHoverButtonStyle())
         }
     }
 }
