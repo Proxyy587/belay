@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Notifications: a blank word in "tell me about" or "never tell me about" (accepted by `notify.set`) matched every notice; blank words are now ignored (B-083; test: `policy.test.ts`).
 - Quiet hours: a weekday with an empty range (start = end) no longer cancels the overnight range that began the evening before (B-083; test: `policy.test.ts`).
 - Imported Paradev `setup.sh`/`teardown.sh` fallbacks are now part of the approval fingerprint (the file's text is inlined into the script), so editing the file after you approved asks again (B-083; test: `paradevimport.test.ts`).
 - A buddy's saved file now really shows as a file card in chat. The core named the step "Used write_report", so the card never matched; it now reports "Saved report <file name>" from the tool's own result (test: `saved-report.test.ts`).

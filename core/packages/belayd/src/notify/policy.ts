@@ -43,7 +43,7 @@ export function inQuietHours(q: NotifySettings["quiet"], at: Date): boolean {
   return false;
 }
 
-const has = (list: string[], text: string) => { const low = text.toLowerCase(); return list.some((w) => low.includes(w.toLowerCase())); };
+const has = (list: string[], text: string) => { const low = text.toLowerCase(); return list.some((w) => w.trim() !== "" && low.includes(w.toLowerCase())); };
 
 export class NotifyPolicy {
   private s: NotifySettings = NotifySettings.parse({});

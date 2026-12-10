@@ -122,4 +122,10 @@ describe("bug sweep (B-083)", () => {
     const r = NotifySettings.parse({ quiet: { enabled: true, range: { start: "22:00", end: "07:00" }, days: { "6": { start: "08:00", end: "08:00" } } } }).quiet;
     expect(inQuietHours(r, at(3, 0, 28))).toBe(true);
   });
+  test("a blank 'tell' or 'never' word never matches everything", () => {
+    clock = at(12);
+    const p = mk();
+    p.set({ ...p.settings, never: [" "], tell: ["  "] });
+    expect(why(p.decide(cand()))).toBe("shown");
+  });
 });
