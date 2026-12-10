@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-014: engine flags spike)
+- `docs/spikes/engine-flags.md`: non-interactive, streaming, resume, permission and ACP start commands for Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Grok Build, Antigravity, Copilot and Amp. Claude Code and OpenCode were run here; the rest are marked UNVERIFIED with their sources.
+
 ### Added (B-052: Codex chat)
 - **Codex in chat mode.** belayd drives the user's own `codex app-server` (JSON-RPC over stdio) behind the same `agent.send/stop/approve` surface as Claude Code: streamed words and thoughts, command/edit/tool rows with diffs, the plan, a context meter, resume by thread id, Stop (refuses a waiting card, then interrupts), and every command or file-change request as an approval card that only your answer settles. Modes are Ask first, Auto-accept edits and Read only; "never ask" and full access are not offered and no bypass flag is used. Models and their effort levels are read from Codex's own `model/list`. Protocol: new `plan` agent event. Mac: Codex joins the agents that can chat (Settings, Agents), and a plan shows as one updating row. UNVERIFIED live: tested against a fake process using frames Paradev recorded (MIT, read-only reference); Codex is not installed on the dev Mac.
 
