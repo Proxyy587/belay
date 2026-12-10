@@ -16,7 +16,6 @@ final class Dictation: ObservableObject {
     @Published private(set) var thread: String?
     /// The last ~28 loudness readings (0 to 1), newest last, for the bars beside the box while it listens.
     @Published private(set) var levels: [Float] = Array(repeating: 0, count: 28)
-    nonisolated(unsafe) private var tick = 0
 
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -45,16 +44,8 @@ final class Dictation: ObservableObject {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            req.append(buffer)
-            guard let self, let ch = buffer.floatChannelData?[0] else { return }
-            self.tick += 1
-            guard self.tick % 4 == 0 else { return }
-            var sum: Float = 0
-            let n = Int(buffer.frameLength)
-            for i in 0..<n { sum += ch[i] * ch[i] }
-            let level = min(1, (n > 0 ? (sum / Float(n)).squareRoot() : 0) * 9)
-            Task { @MainActor in self.levels.removeFirst(); self.levels.append(level) }
+        Self.installTap(on: input, format: format, request: req) { level in
+            Task { @MainActor in Dictation.shared.push(level) }
         }
         engine.prepare()
         do { try engine.start() } catch { state = .failed("Couldn't start the microphone."); return }
@@ -62,16 +53,16 @@ final class Dictation: ObservableObject {
         self.onText = onText
         self.thread = thread
         state = .listening
-        task = rec.recognitionTask(with: req) { [weak self] result, error in
-            let text = result?.bestTranscription.formattedString
-            let final = result?.isFinal ?? false
+        task = Self.recognize(rec, req) { text, final, failed in
             Task { @MainActor in
-                guard let self else { return }
-                if let text { self.onText?(text) }
-                if final || (error != nil && self.state == .listening) { self.stop() }
+                let me = Dictation.shared
+                if let text { me.onText?(text) }
+                if final || (failed && me.state == .listening) { me.stop() }
             }
         }
     }
+
+    private func push(_ level: Float) { levels.removeFirst(); levels.append(level) }
 
     func stop() {
         guard state == .listening else { return }
@@ -89,10 +80,34 @@ final class Dictation: ObservableObject {
 
     func clearFailure() { if case .failed = state { state = .idle } }
 
-    private static func speechStatus() async -> SFSpeechRecognizerAuthorizationStatus {
+    // These run on the audio and speech threads, so they must not be main-actor closures (Swift 6 traps when they are).
+    private final class Counter: @unchecked Sendable { var n = 0 }
+
+    nonisolated private static func installTap(on input: AVAudioInputNode, format: AVAudioFormat, request: SFSpeechAudioBufferRecognitionRequest,
+                                               onLevel: @escaping @Sendable (Float) -> Void) {
+        let count = Counter()
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            request.append(buffer)
+            count.n += 1
+            guard count.n % 4 == 0, let ch = buffer.floatChannelData?[0] else { return }
+            var sum: Float = 0
+            let n = Int(buffer.frameLength)
+            for i in 0..<n { sum += ch[i] * ch[i] }
+            onLevel(min(1, (n > 0 ? (sum / Float(n)).squareRoot() : 0) * 9))
+        }
+    }
+
+    nonisolated private static func recognize(_ rec: SFSpeechRecognizer, _ req: SFSpeechAudioBufferRecognitionRequest,
+                                              _ handler: @escaping @Sendable (String?, Bool, Bool) -> Void) -> SFSpeechRecognitionTask {
+        rec.recognitionTask(with: req) { result, error in
+            handler(result?.bestTranscription.formattedString, result?.isFinal ?? false, error != nil)
+        }
+    }
+
+    nonisolated private static func speechStatus() async -> SFSpeechRecognizerAuthorizationStatus {
         let now = SFSpeechRecognizer.authorizationStatus()
         if now != .notDetermined { return now }
-        return await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
+        return await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { @Sendable status in c.resume(returning: status) } }
     }
 
     private static func micAllowed() async -> Bool {

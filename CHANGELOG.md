@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Mic and call fix, Discord-style call screen (feat/ux-overhaul)
+- Fixed: pressing the call (or mic) button closed Belay. Speech permission, the audio tap and the recognition callback all ran as main-actor closures on background threads, so Swift 6 trapped (`EXC_BREAKPOINT`, `dispatch_assert_queue_fail`, seen in two crash reports on 2026-12-10). They now live in nonisolated helpers in `Voice/Dictation.swift`.
+- Call screen redrawn like a voice call: large face with a green ring while someone talks, "Calling…" rings for a beat, a timer, round mute/settings buttons and a coral hang-up. Live check of the mic itself is UNVERIFIED.
+
 ### Steering a running agent (B-070 part 3, feat/steer)
 - belayd `agent.steer` (queue or interrupt) with its own state machine (`agents/steer.ts`). Interrupt cancels the turn, refuses waiting cards (never allows), waits for the agent to confirm, then sends first; if the agent never confirms within 8 s the session is ended and resumed, so a chat is never stuck. Two interrupts join into one message. Queue goes after a normal end only; after Stop, a failure or a shutdown the waiting text is handed back (`steer` event, phase `returned`), never sent behind your back and never lost. Claude Code: cancel and send on the same session (injecting a message mid-turn is not documented, UNVERIFIED); ACP and Codex: their own cancel, then prompt.
 - Composer: while a Crew buddy works, the box offers Queue (Return) and Send now. Waiting messages are chips drawn from what belayd reports (Now, Next, Then); text belayd hands back after Stop or a failure stays as a chip with Send now. Replaces the unreviewed wip that cancelled the turn from Swift with a fixed 3 s fallback (it could double-send, lose text on a refused send, and sent after you pressed Stop).
