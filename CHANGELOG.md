@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- Rename sweep (B-082, ADR 0039): the last user-visible "buddy" and "room" strings now read Crew buddy and Crew room, in Settings, Base camp, notifications, the palette, refusal messages from belayd and the product docs. Identifiers, protocol keys, CLI flags and file names are unchanged.
+
 ### Fixed
 - A buddy's saved file now really shows as a file card in chat. The core named the step "Used write_report", so the card never matched; it now reports "Saved report <file name>" from the tool's own result (test: `saved-report.test.ts`).
 - Light mode: the task buttons ("I paid", "Stop", "Approve plan") had dark text on a dark fill; `Tok.notch` is now the inverse of ink in Base camp and stays black in the notch. The Notch appearance sample and Terminal panes stay dark in a light window.
