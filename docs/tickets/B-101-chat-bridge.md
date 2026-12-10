@@ -1,5 +1,5 @@
 # B-101: Telegram and Discord bridge: answer approval cards from chat
-Layer: be+fe   Status: todo   Branch: feat/chat-bridge   Cluster: D   Size: M   User value: 4/5
+Layer: be+fe   Status: done   Branch: feat/chat-bridge   Cluster: D   Size: M   User value: 4/5
 
 **Goal:** Cheap phone access before the native app: a card appears in the user's own Telegram or Discord bot chat and tapping an option answers it.
 **Blocked by:** none
@@ -29,4 +29,7 @@ Layer: be+fe   Status: todo   Branch: feat/chat-bridge   Cluster: D   Size: M   
 - A hosted bot service; Slack.
 
 ## Log (filled by the implementing agent)
-- decisions / deviations / discovered tickets
+- Done. Telegram: long-poll, private allow-listed chats only. Discord: REST direct message with numbered reactions (no gateway), 3 s poll; UNVERIFIED live.
+- Deviation: the token is in a 0600 `bridges.json`, not Vault, because agents can address Vault entries through browser tools (ADR 0044).
+- Not done: a quiet-hours case in the end-to-end test (the policy has its own tests and bridges only get what it lets through); Slack is out of scope.
+- UNVERIFIED: a real bot on each service, a real phone tap.

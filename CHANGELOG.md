@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-101: Telegram and Discord bridge)
+- Settings, Chat bridges: bring your own Telegram or Discord bot and get the notice for an approval (and finished or failed notices) in your chat, with the card's own buttons. Outbound only (no port), a 0600 token file, only allow-listed ids can answer, a tap only chooses an option the card offered, and no tap means no answer. Quiet hours, muted buddies and "never" words apply first; a per-buddy switch turns it off for one buddy (ADR 0044).
+- UNVERIFIED against live Telegram and Discord (fake servers only).
+
 ### Added (B-099: belay CLI 2, feat/cluster-d-cli-bridges)
 - `belay replies`, `terminals list|read|send`, `ports`, `scripts run <ws> setup|run|teardown`. Typing into a terminal and running a script raise a card in that workspace with the exact text; reads do not. `replies` is documented as the one command that prints the agent's words.
 - `belay completion zsh|bash|fish` and `belay schema`, both built from one command table.

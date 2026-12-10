@@ -47,3 +47,4 @@ New decision: copy the newest file, bump the number, and link it here.
 | [0040](0040-plugins-install-skills-after-a-diff.md) | Plugins (skills in a folder or git repo): snapshot, plan and diff, confirm that exact plan, write only into the agent skills folder, remove only what Belay marked; nothing in a plugin is run | accepted |
 | [0042](0042-free-and-paid-line.md) | The free and paid line: local features free and MIT forever, paid only for hosted services (DRAFT for the owner, B-029) | proposed |
 | [0043](0043-cli-2-replies-terminals-and-a-launchd-service.md) | CLI 2: `replies` and `terminals read` print agent or shell text, typing and scripts ask, the launchd service is opt-in and marked | accepted |
+| [0044](0044-chat-bridges-are-outbound-only-bots.md) | Chat bridges: the user's own Telegram or Discord bot, outbound only, allow-listed ids, a tap only picks an option the card offered, token in a 0600 file | accepted |

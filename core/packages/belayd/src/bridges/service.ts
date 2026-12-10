@@ -1,0 +1,193 @@
+// Chat bridges as one service (B-101, ADR 0044): settings on disk (0600, token never leaves belayd), one transport per service,
+// the cards that were actually sent, and the single place a chat answer is checked before it reaches the card flow.
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import type { AgentEvent, BridgeKind, BridgeLogRow, BridgeRow, BridgesState, NotifyShow } from "@belay/protocol";
+import { Discord } from "./discord";
+import { buddyAllowed, chatCard, noticeText, pick } from "./policy";
+import { Telegram } from "./telegram";
+import type { Fetch, LogWhat, Transport } from "./types";
+
+type Approval = Extract<AgentEvent, { kind: "approval" }>;
+interface Saved { enabled: boolean; token: string; allow: string[] }
+interface Sent { workspaceId: string; id: string; options: Approval["options"]; at: number }
+
+const CARD_TTL_MS = 10 * 60_000;
+const KINDS: BridgeKind[] = ["telegram", "discord"];
+const blank = (): Saved => ({ enabled: false, token: "", allow: [] });
+
+export interface BridgesDeps {
+  file: string;
+  /** Resolve a card through the one path every remote answer uses (RemoteService.answerCard): it re-checks the option. */
+  answer(workspaceId: string, id: string, optionId: string): { ok: boolean; why: string | null };
+  status(): string;
+  changed(): void;
+  fetch?: Fetch;
+  apiBase?: Partial<Record<BridgeKind, string>>;
+  pollSeconds?: number;
+  pollMs?: number;
+  now?: () => number;
+}
+
+export class Bridges {
+  private saved: Record<BridgeKind, Saved> = { telegram: blank(), discord: blank() };
+  private off: string[] = [];
+  private live = new Map<BridgeKind, Transport>();
+  private info = new Map<BridgeKind, { botName: string | null; error: string | null }>();
+  private gen = new Map<BridgeKind, number>();
+  private sent = new Map<string, Sent>();
+  private notes = new Map<string, string>();
+  private log: BridgeLogRow[] = [];
+  private now: () => number;
+
+  constructor(private d: BridgesDeps) {
+    this.now = d.now ?? Date.now;
+    if (existsSync(d.file)) {
+      try {
+        const j = JSON.parse(readFileSync(d.file, "utf8"));
+        for (const k of KINDS) {
+          const s = j?.[k];
+          if (s && typeof s === "object") this.saved[k] = { enabled: s.enabled === true, token: typeof s.token === "string" ? s.token : "", allow: Array.isArray(s.allow) ? s.allow.filter((x: unknown): x is string => typeof x === "string" && /^-?\d{1,20}$/.test(x)).slice(0, 10) : [] };
+        }
+        if (Array.isArray(j?.offBuddies)) this.off = j.offBuddies.filter((x: unknown): x is string => typeof x === "string").slice(0, 500);
+      } catch { /* unreadable settings are empty settings */ }
+    }
+    for (const k of KINDS) if (this.saved[k].enabled && this.saved[k].token) void this.connect(k);
+  }
+
+  private save() {
+    try {
+      mkdirSync(dirname(this.d.file), { recursive: true, mode: 0o700 });
+      const tmp = `${this.d.file}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ version: 1, ...this.saved, offBuddies: this.off }), { mode: 0o600 });
+      renameSync(tmp, this.d.file);
+      chmodSync(this.d.file, 0o600);
+    } catch { /* settings stay in memory */ }
+  }
+
+  private note(kind: BridgeKind, what: LogWhat, note: string) {
+    this.log.push({ at: this.now(), kind, what, note: note.slice(0, 300) });
+    if (this.log.length > 50) this.log.shift();
+    this.d.changed();
+  }
+
+  private make(kind: BridgeKind): Transport {
+    const s = this.saved[kind];
+    const deps = {
+      allow: s.allow, fetch: this.d.fetch ?? ((u: string, i?: RequestInit) => fetch(u, i)),
+      choose: (key: string, index: number) => this.choose(kind, key, index),
+      status: () => this.d.status(),
+      log: (what: LogWhat, note: string) => this.note(kind, what, note),
+    };
+    return kind === "telegram"
+      ? new Telegram({ token: s.token, apiBase: this.d.apiBase?.telegram, pollSeconds: this.d.pollSeconds }, deps)
+      : new Discord({ token: s.token, apiBase: this.d.apiBase?.discord, pollMs: this.d.pollMs }, deps);
+  }
+
+  private async connect(kind: BridgeKind) {
+    this.disconnect(kind);
+    const mine = this.gen.get(kind)!;
+    const t = this.make(kind);
+    try {
+      const { botName } = await t.start();
+      // Turned off, replaced or closed while it was connecting: this connection is not wanted.
+      if (this.gen.get(kind) !== mine) { t.stop(); return; }
+      this.live.set(kind, t);
+      this.info.set(kind, { botName, error: null });
+    } catch (e) {
+      t.stop();
+      if (this.gen.get(kind) !== mine) return;
+      this.info.set(kind, { botName: null, error: String(e instanceof Error ? e.message : e).slice(0, 280) });
+    }
+    this.d.changed();
+  }
+
+  private disconnect(kind: BridgeKind) { this.gen.set(kind, (this.gen.get(kind) ?? 0) + 1); this.live.get(kind)?.stop(); this.live.delete(kind); }
+
+  /** The one place a chat answer is judged: the card must have been sent to chat, still be waiting, and the option must be one it offered. */
+  private choose(kind: BridgeKind, key: string, index: number): { ok: boolean; why: string | null } {
+    const c = this.sent.get(key);
+    if (c && this.now() - c.at > CARD_TTL_MS) this.sent.delete(key);
+    const live = this.sent.get(key);
+    const p = pick(live, index);
+    if (!p.ok) { this.note(kind, "refused", p.why); return { ok: false, why: p.why }; }
+    const label = live!.options[index]!.label;
+    this.notes.set(key, `Answered here: ${label}`); // before the answer: resolving may announce itself at once
+    const r = this.d.answer(live!.workspaceId, live!.id, p.optionId);
+    if (!r.ok) { this.notes.delete(key); this.note(kind, "refused", r.why ?? "not done"); this.sent.delete(key); return r; }
+    this.note(kind, "answered", `${label} (${live!.workspaceId})`);
+    return { ok: true, why: null };
+  }
+
+  state(): BridgesState {
+    const row = (k: BridgeKind): BridgeRow => {
+      const s = this.saved[k], i = this.info.get(k);
+      return { kind: k, enabled: s.enabled, hasToken: s.token !== "", allow: s.allow, running: this.live.has(k), botName: i?.botName ?? null, error: i?.error ?? null };
+    };
+    return { type: "bridges.state", bridges: KINDS.map(row), offBuddies: this.off, log: this.log };
+  }
+
+  configure(kind: BridgeKind, enabled: boolean, token: string | undefined, allow: string[]) {
+    const s = this.saved[kind];
+    s.enabled = enabled; s.allow = [...new Set(allow)].slice(0, 10);
+    if (token !== undefined) s.token = token.trim();
+    this.save();
+    if (enabled && s.token) void this.connect(kind);
+    else { this.disconnect(kind); this.info.delete(kind); this.d.changed(); }
+  }
+
+  clearToken(kind: BridgeKind) { this.saved[kind] = { ...blank(), allow: this.saved[kind].allow }; this.disconnect(kind); this.info.delete(kind); this.save(); this.d.changed(); }
+
+  setBuddy(buddy: string, off: boolean) {
+    this.off = off ? [...new Set([...this.off, buddy])] : this.off.filter((b) => b !== buddy);
+    this.save();
+    this.d.changed();
+  }
+
+  async test(kind: BridgeKind) {
+    const t = this.live.get(kind);
+    if (!t) { this.note(kind, "error", "not connected: turn it on, add a token and an allowed id first"); return; }
+    if (!this.saved[kind].allow.length) { this.note(kind, "error", "add an allowed chat id first"); return; }
+    try { await t.sendText("Belay is connected. Approval cards will show up here; tap a button to answer."); this.note(kind, "sent", "test message"); }
+    catch (e) { this.note(kind, "error", String(e instanceof Error ? e.message : e)); }
+  }
+
+  private targets() { return KINDS.filter((k) => this.live.has(k) && this.saved[k].allow.length > 0); }
+
+  /** An approval the notification policy let through. Sends the same short text the notification shows, plus the card's own buttons. */
+  async card(workspaceId: string, ev: Approval, notice: Pick<NotifyShow, "title" | "body">, buddy: string | null) {
+    if (!buddyAllowed(buddy, this.off) || ev.options.length === 0) return;
+    const key = `${workspaceId}:${ev.id}`;
+    const c = chatCard(notice, { workspaceId, id: ev.id, options: ev.options });
+    const where = this.targets();
+    if (!where.length) return;
+    this.sent.set(key, { workspaceId, id: ev.id, options: ev.options, at: this.now() });
+    if (this.sent.size > 200) this.sent.delete(this.sent.keys().next().value!);
+    for (const k of where) {
+      try { await this.live.get(k)!.sendCard(c); this.note(k, "sent", `card for ${workspaceId}`); }
+      catch (e) { this.note(k, "error", String(e instanceof Error ? e.message : e)); }
+    }
+  }
+
+  /** A finished or failed notice the policy let through: plain text, no buttons. */
+  async text(notice: Pick<NotifyShow, "title" | "body">, buddy: string | null) {
+    if (!buddyAllowed(buddy, this.off)) return;
+    const t = noticeText(notice);
+    for (const k of this.targets()) {
+      try { await this.live.get(k)!.sendText(t); } catch (e) { this.note(k, "error", String(e instanceof Error ? e.message : e)); }
+    }
+  }
+
+  /** Agent events: when a card sent to chat is answered anywhere, its buttons go away. */
+  observe(workspaceId: string, ev: AgentEvent) {
+    if (ev.kind !== "approval.resolved") return;
+    const key = `${workspaceId}:${ev.id}`;
+    if (!this.sent.has(key)) return;
+    this.sent.delete(key);
+    const note = this.notes.get(key) ?? "Answered in Belay.";
+    this.notes.delete(key);
+    for (const k of this.targets()) void this.live.get(k)!.resolved(key, note).catch(() => {});
+  }
+
+  close() { for (const k of KINDS) this.disconnect(k); }
+}

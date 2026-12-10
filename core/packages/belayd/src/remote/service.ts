@@ -61,7 +61,7 @@ export class RemoteService {
     return [...this.waiting.values()].map(({ at: _at, ...c }) => c);
   }
 
-  private answer(workspaceId: string, id: string, optionId: string): { ok: boolean; why: string | null } {
+  answer(workspaceId: string, id: string, optionId: string): { ok: boolean; why: string | null } {
     const key = `${workspaceId}:${id}`;
     const card = this.waiting.get(key);
     if (!card) return { ok: false, why: "that card is not waiting" };
