@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Belay</title>
+<meta name="description" content="A free, open-source Mac app that watches your coding agents from the notch and asks before anything risky.">
+<link rel="icon" href="assets/icon.png">
+<style>
+:root{--bg:#0b0b0a;--surface:#161615;--ink:#f5f5f3;--ink2:#a8a8a3;--ink3:#74746f;--live:#5bd08a;--pill:#f5f5f3;--pill-ink:#0b0b0a}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#f6f5f2;--surface:#ebeae6;--ink:#161615;--ink2:#55554f;--ink3:#76766f;--live:#1d7a45;--pill:#161615;--pill-ink:#f6f5f2}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+nav{display:flex;align-items:center;justify-content:space-between;padding:20px 0}
+nav .brand{display:flex;align-items:center;gap:10px;font-weight:600}
+nav img{width:28px;height:28px;border-radius:7px}
+nav a{color:var(--ink2);text-decoration:none;font-size:14px;margin-left:20px}
+nav a:hover{color:var(--ink)}
+h1{font-size:clamp(40px,8vw,88px);line-height:1;letter-spacing:-.045em;font-weight:600;max-width:12ch;margin-top:72px}
+.lede{color:var(--ink2);font-size:clamp(17px,2.2vw,21px);max-width:44ch;margin-top:24px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:32px;align-items:center}
+.btn{display:inline-flex;align-items:center;height:44px;padding:0 22px;border-radius:999px;background:var(--pill);color:var(--pill-ink);font-weight:600;font-size:15px;text-decoration:none;transition:opacity .15s}
+.btn:hover{opacity:.85}.btn:active{transform:scale(.98)}
+.btn.quiet{background:var(--surface);color:var(--ink)}
+.note{color:var(--ink3);font-size:13px;margin-top:14px}
+.shot{margin-top:64px;background:var(--surface);border-radius:20px;padding:12px;max-width:824px}
+.shot img{width:100%;display:block;border-radius:12px}
+section{margin-top:112px}
+h2{font-size:clamp(28px,4vw,44px);letter-spacing:-.035em;line-height:1.05;font-weight:600;max-width:20ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:40px}
+.cell{background:var(--surface);border-radius:18px;padding:26px}
+.cell h3{font-size:18px;font-weight:600;letter-spacing:-.01em}
+.cell p{color:var(--ink2);margin-top:8px;font-size:15px}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live);margin-right:8px}
+table{width:100%;border-collapse:collapse;margin-top:40px;font-size:15px}
+th,td{text-align:left;padding:14px 12px;vertical-align:top}
+th{color:var(--ink3);font-weight:500;font-size:13px}
+tr+tr td,tr+tr th{border-top:1px solid var(--surface)}
+td:first-child{color:var(--ink2)}
+.tbl{overflow-x:auto}
+.tbl table{min-width:640px}
+footer{margin:120px 0 48px;color:var(--ink3);font-size:13px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+footer a{color:var(--ink2)}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <div class="brand"><img src="assets/icon.png" alt=""> Belay</div>
+  <div><a href="#why">Why</a><a href="#compare">Compare</a><a href="https://github.com/Proxyy587/belay">GitHub</a></div>
+</nav>
+
+<header>
+  <h1>Hold the rope for your coding agents.</h1>
+  <p class="lede">Belay lives in your Mac's notch. It watches Claude Code, Codex and more, and asks you before anything risky happens. Free and open source.</p>
+  <div class="cta">
+    <a class="btn" href="https://github.com/Proxyy587/belay/releases/latest">Download for Mac</a>
+    <a class="btn quiet" href="https://github.com/Proxyy587/belay">View source</a>
+  </div>
+  <p class="note">macOS 14 or later. MIT licence. Unsigned for now: open it with right-click, then Open.</p>
+  <div class="shot"><img src="assets/welcome-dark.png" alt="Belay's welcome card listing the agents found on this Mac" width="800" height="723"></div>
+</header>
+
+<section id="why">
+  <h2>Built to be safe, then fast.</h2>
+  <div class="grid">
+    <div class="cell"><h3><span class="live"></span>It asks first</h3><p>Risky steps become a card you answer from the notch, the keyboard or your voice. If Belay crashes or times out, nothing is allowed on your behalf.</p></div>
+    <div class="cell"><h3>Every agent, one place</h3><p>Claude Code, Codex, Gemini, Cursor, Copilot, Grok Build and any agent that speaks ACP. Switch mid-thread, fork a session, or hand it to another agent.</p></div>
+    <div class="cell"><h3>Your credentials stay yours</h3><p>Belay runs your own CLIs. It never reads their sign-in or session files.</p></div>
+    <div class="cell"><h3>Review closes the loop</h3><p>See the diff for each turn, rewind, comment on a line, and fix failing checks in one tap. Pull requests on GitHub, GitLab, Bitbucket, Forgejo and Azure DevOps.</p></div>
+    <div class="cell"><h3>Many tasks at once</h3><p>Each task gets its own copy of the project. A board, a queue and helper agents keep a dozen running without a dozen terminals.</p></div>
+    <div class="cell"><h3>Reach it anywhere</h3><p>A command line, an MCP server for other agents, and approvals from your own Telegram or Discord bot.</p></div>
+  </div>
+</section>
+
+<section id="compare">
+  <h2>How it differs.</h2>
+  <div class="tbl"><table>
+    <tr><th></th><th>Belay</th><th>T3 Code</th><th>Paradev</th></tr>
+    <tr><td>Default for risky actions</td><td>Ask first</td><td>Not compared</td><td>Agents start with approvals bypassed</td></tr>
+    <tr><td>Always visible status</td><td>In the notch</td><td>Not compared</td><td>In the app</td></tr>
+    <tr><td>Price</td><td>Free, MIT</td><td>Free</td><td>Free locally, paid for remote and teams</td></tr>
+    <tr><td>Cloud and phone app</td><td>Not yet</td><td>Remote over SSH</td><td>Yes, on paid plans</td></tr>
+  </table></div>
+  <p class="note">Based on each project's public releases and site as of 10 December 2026. Corrections welcome on GitHub.</p>
+</section>
+
+<footer>
+  <span>Belay is free software under the MIT licence.</span>
+  <span><a href="https://github.com/Proxyy587/belay">GitHub</a></span>
+</footer>
+</div>
+</body>
+</html>
