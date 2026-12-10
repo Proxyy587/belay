@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -12,6 +12,7 @@ const gitflow = readFileSync(join(mac, "../BaseCamp/GitFlowModels.swift"), "utf8
 const turnModels = readFileSync(join(mac, "../BaseCamp/TurnDiffModels.swift"), "utf8"), flowModels = gitflow;
 const checkpoint = readFileSync(join(mac, "CheckpointModels.swift"), "utf8");
 const usageModels = readFileSync(join(mac, "../BaseCamp/UsageLogic.swift"), "utf8");
+const pullsModels = readFileSync(join(mac, "../BaseCamp/PullsModels.swift"), "utf8");
 const migrate = readFileSync(join(mac, "../BaseCamp/MigrateModels.swift"), "utf8"), notify = src("NotifyModels.swift"), link = src("CoreLink.swift");
 
 /** The stored properties of `struct <name>`: `let`/`var` lines at depth 1, minus computed (`{`) and static ones. */
@@ -93,6 +94,11 @@ test("PR status DTOs match their zod schemas", () => {
   same(swiftFields(link, "ThreadsSentData"), keys(ev("pr.threads.sent")), { zodOnly: ["type"] });
   same(swiftFields(gitflow, "PrThreadEntry"), keys(PrThread));
   same(swiftFields(gitflow, "PrThreadComment"), keys(PrThreadComment));
+  // B-085: git hosts
+  same(swiftFields(gitflow, "GitHostEntry"), keys(GitHostEntry), { swiftOnly: ["id"] });
+  same(swiftFields(link, "HostStateData"), keys(ev("host.state")), { zodOnly: ["type"] });
+  same(swiftFields(link, "PrStatusData"), keys(ev("workspace.pr.status.result")), { zodOnly: ["type"] });
+  same(swiftFields(pullsModels, "PullEntry"), keys(PrListItem), { swiftOnly: ["id"] });
 });
 
 test("turn diff and review comment DTOs match their zod schemas", () => {

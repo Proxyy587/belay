@@ -113,6 +113,11 @@ export interface GitFlowOptions {
   /** Called when a card is made (the server pushes it to the shell). */
   onPending: (a: PendingAction) => void;
   now?: () => Date;
+  /** Projects on GitLab, Bitbucket, Forgejo/Gitea or Azure DevOps (hosts/flow.ts). Each answers null for a workspace that is not theirs, so `gh` is only ever used on GitHub. */
+  hosts?: {
+    status(id: string): Promise<Result<{ id: string; gh: GhState; pr: PrInfo | null; compareUrl: string | null; note: string | null; host?: string }> | null>;
+    propose(id: string, req: Proposal, origin: "you" | "agent"): Promise<Result<PendingAction> | null>;
+  };
   ttlMs?: number;
   ghTtlMs?: number;
 }
@@ -194,9 +199,11 @@ export class GitFlow {
     return no(first(r.stderr));
   }
 
-  async prStatus(id: string): Promise<Result<{ id: string; gh: GhState; pr: PrInfo | null; compareUrl: string | null; note: string | null }>> {
+  async prStatus(id: string): Promise<Result<{ id: string; gh: GhState; pr: PrInfo | null; compareUrl: string | null; note: string | null; host?: string }>> {
     const w = this.o.ws.live(id);
     if (!w.ok) return w;
+    const hosted = await this.o.hosts?.status(id);
+    if (hosted) return hosted;
     const cwd = w.value.path;
     const gh = await this.ghState(false, cwd);
     let pr: PrInfo | null = null;
@@ -244,6 +251,8 @@ export class GitFlow {
   async propose(id: string, req: Proposal, origin: "you" | "agent"): Promise<Result<PendingAction>> {
     const w = this.o.ws.live(id);
     if (!w.ok) return w;
+    const hosted = await this.o.hosts?.propose(id, req, origin);
+    if (hosted) return hosted;
     const cwd = w.value.path;
     const branch = await this.branchOf(cwd);
     if (!branch) return no("this workspace is not on a branch (detached HEAD)");

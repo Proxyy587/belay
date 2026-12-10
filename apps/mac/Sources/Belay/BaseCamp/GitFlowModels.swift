@@ -91,8 +91,50 @@ struct PrThreadsEntry: Equatable {
 
 struct GhStateEntry: Decodable, Equatable { let installed: Bool; let authed: Bool }
 
+/// A git host other than GitHub, as belayd lists it: the token's value never reaches the shell, only whether one is stored.
+struct GitHostEntry: Decodable, Identifiable, Equatable {
+    var id: String { "\(kind):\(hostname)" }
+    /// gitlab, bitbucket, forgejo, azure
+    let kind: String
+    let hostname: String
+    let connected: Bool
+    /// How many of your projects live there.
+    let projects: Int
+}
+
+enum GitHostLogic {
+    static let kinds: [(String, String)] = [("gitlab", "GitLab"), ("bitbucket", "Bitbucket"), ("forgejo", "Forgejo or Gitea"), ("azure", "Azure DevOps")]
+    static func name(_ kind: String) -> String { kinds.first { $0.0 == kind }?.1 ?? kind }
+    /// The hostname to start from for each kind (Forgejo and Gitea have no single home, so it starts empty).
+    static func defaultHostname(_ kind: String) -> String {
+        switch kind {
+        case "gitlab": "gitlab.com"
+        case "bitbucket": "bitbucket.org"
+        case "azure": "dev.azure.com"
+        default: ""
+        }
+    }
+    /// What kind of token to make, in one line.
+    static func tokenHelp(_ kind: String) -> String {
+        switch kind {
+        case "gitlab": "A personal access token with the api scope."
+        case "bitbucket": "A repository or workspace access token that can read and write pull requests."
+        case "forgejo": "An access token with repository read and write."
+        case "azure": "A personal access token with Code (read and write) and Pull Request Threads."
+        default: ""
+        }
+    }
+    /// A hostname the core will accept: letters, digits, dots and dashes only (no scheme, no path).
+    static func validHostname(_ s: String) -> Bool {
+        s.count >= 3 && s.count <= 253 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
+    }
+    static func canSave(hostname: String, token: String) -> Bool { validHostname(hostname) && token.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 }
+}
+
 struct PrStateEntry: Equatable {
     var gh: GhStateEntry
+    /// Set when the project is on GitLab, Bitbucket, Forgejo/Gitea or Azure DevOps (no gh).
+    var host: String? = nil
     var pr: PrEntry?
     var compareUrl: String?
     var note: String?

@@ -278,7 +278,8 @@ private struct PendingData: Decodable { let action: PendingActionEntry }
 private struct CheckpointListData: Decodable { let id: String; let checkpoints: [CheckpointEntryDTO] }
 private struct CheckpointPreviewData: Decodable { let preview: CheckpointPreviewDTO }
 private struct ActionDoneData: Decodable { let actionId: String; let workspaceId: String; let kind: String; let ok: Bool; let message: String; let url: String? }
-private struct PrStatusData: Decodable { let id: String; let gh: GhStateEntry; let pr: PrEntry?; let compareUrl: String?; let note: String? }
+private struct PrStatusData: Decodable { let id: String; let gh: GhStateEntry; let pr: PrEntry?; let compareUrl: String?; let note: String?; let host: String? }
+private struct HostStateData: Decodable { let hosts: [GitHostEntry] }
 private struct PullsData: Decodable { let items: [PullEntry]; let problem: String; let note: String?; let at: String }
 private struct PullOpenedData: Decodable { let workspaceId: String; let created: Bool }
 private struct ImportPreviewData: Decodable { let projectId: String; let preview: ImportPreviewEntry }
@@ -561,6 +562,8 @@ final class CoreLink: ObservableObject {
     @Published private(set) var ciLogs: [String: CiLogEntry] = [:]
     @Published private(set) var ciSent: [String: String] = [:]
     /// Review threads per workspace, and the last notice from "Fix failing checks" / "Address comments" (cleared when dismissed).
+    /// Git hosts besides GitHub: stored tokens (names only) and the hosts your projects need.
+    @Published private(set) var gitHosts: [GitHostEntry] = []
     @Published private(set) var prThreads: [String: PrThreadsEntry] = [:]
     @Published private(set) var fixNotice: [String: String] = [:]
     /// Workspaces whose pull request is watched for notices (failed checks, requested changes, merged).
@@ -1053,6 +1056,14 @@ final class CoreLink: ObservableObject {
     }
     func dismissCI(_ id: String) { ciLogs[id] = nil }
     func dismissFixNotice(_ id: String) { fixNotice[id] = nil }
+    func listGitHosts() { request("host.list", [:]) }
+    /// The token goes to belayd once and is never shown again; the reply only says the host is connected. The pull request list is asked again.
+    func saveHostToken(kind: String, hostname: String, token: String) {
+        request("host.token.set", ["kind": kind, "hostname": hostname, "token": token]) { [weak self] _ in self?.listPulls() }
+    }
+    func clearHostToken(kind: String, hostname: String) {
+        request("host.token.clear", ["kind": kind, "hostname": hostname]) { [weak self] _ in self?.listPulls() }
+    }
     private static func pickData(_ id: String, _ pick: AgentPick) -> [String: Any] {
         var d: [String: Any] = ["id": id, "engine": pick.engine]
         if let m = pick.model { d["model"] = m }
@@ -1450,11 +1461,13 @@ final class CoreLink: ObservableObject {
         case "checkpoint.preview.result":
             if let r = try? dec.decode(Reply<CheckpointPreviewData>.self, from: data) { checkpointPreviews[r.data.preview.turnId] = r.data.preview }
         case "workspace.pr.status.result":
-            if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
+            if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, host: r.data.host, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
         case "workspace.pr.notify.state":
             if let r = try? dec.decode(Reply<PrNotifyData>.self, from: data) { prWatching = Set(r.data.ids) }
         case "workspace.pr.ci.result":
             if let r = try? dec.decode(Reply<CiResultData>.self, from: data) { ciLogs[r.data.id] = CiLogEntry(prNumber: r.data.prNumber, check: r.data.check, text: r.data.text, truncated: r.data.truncated) }
+        case "host.state":
+            if let r = try? dec.decode(Reply<HostStateData>.self, from: data) { gitHosts = r.data.hosts }
         case "pr.fixchecks.sent":
             if let r = try? dec.decode(Reply<FixSentData>.self, from: data) { fixNotice[r.data.id] = GitFlowLogic.fixSentNotice(checks: r.data.checks, skipped: r.data.skipped); ciLogs[r.data.id] = nil }
         case "pr.threads.result":

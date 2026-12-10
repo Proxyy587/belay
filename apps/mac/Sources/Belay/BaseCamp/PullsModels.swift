@@ -26,9 +26,11 @@ struct PullEntry: Decodable, Identifiable, Equatable {
     let mine: Bool
     let reviewRequested: Bool
     let workspaceId: String?
+    /// gitlab, bitbucket, forgejo or azure; nil: GitHub.
+    var host: String? = nil
 }
 
-/// none, no-gh, signed-out, offline, no-projects, no-github-projects, failed
+/// none, no-gh, signed-out, offline, no-projects, no-github-projects, failed, needs-token
 struct PullsList: Equatable {
     var items: [PullEntry] = []
     var problem = "none"
@@ -90,9 +92,17 @@ enum PullsLogic {
         case "offline": ("Can't reach GitHub right now.", "Try again")
         case "no-projects": ("Add a project and its pull requests will show up here.", "Add a project")
         case "no-github-projects": ("None of your projects live on GitHub.", nil)
-        case "failed": ("GitHub did not answer as expected.", "Try again")
+        case "failed": ("The host did not answer as expected.", "Try again")
+        case "needs-token": ("Add an access token to see pull requests from your GitLab, Bitbucket, Forgejo or Azure DevOps projects.", "Add a token")
         default: nil
         }
+    }
+
+    /// The page to open for a row: GitHub's own addresses, or an https address on the row's host. Anything else is not opened.
+    static func safeURL(_ p: PullEntry) -> URL? {
+        if p.host == nil { return GitFlowLogic.safeURL(p.url) }
+        guard let u = URL(string: p.url), u.scheme == "https", let h = u.host, !h.isEmpty else { return nil }
+        return u
     }
 
     /// "2 hours ago" from GitHub's ISO time, or "" when it cannot be read.

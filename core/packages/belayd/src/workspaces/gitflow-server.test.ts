@@ -1,6 +1,6 @@
 // The socket side of the git flow: cards are pushed, only workspace.action.answer runs them, PR polling runs only while watched.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Deps } from "../engines/detect";
@@ -263,4 +263,22 @@ test("B-088: fix checks sends only through the agent path; threads list, and rep
     expect((await c.until((m) => m.type === "workspace.refused" && m.data.why.includes("gone"))).data.why).toContain("gone");
     c.close();
   } finally { rmSync(join(fake, "ci"), { force: true }); }
+});
+
+test("B-085: git host tokens go in and never come out; the state lists hosts without them", async () => {
+  const c = await Client.open();
+  const secret = "glpat-NEVER-ECHO-9876";
+  c.send("host.token.set", { kind: "gitlab", hostname: "gitlab.example.com", token: secret });
+  const st = await c.until((m) => m.type === "host.state");
+  expect(st.data.hosts).toContainEqual({ kind: "gitlab", hostname: "gitlab.example.com", connected: true, projects: 0 });
+  expect(JSON.stringify(c.msgs)).not.toContain(secret);
+  const file = join(tmp, "state", "git-host-tokens.json");
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  c.send("host.token.set", { kind: "gitlab", hostname: "bad host!", token: secret });
+  await Bun.sleep(100);
+  expect(JSON.stringify(c.msgs)).not.toContain(secret);
+  c.msgs.length = 0;
+  c.send("host.token.clear", { kind: "gitlab", hostname: "gitlab.example.com" });
+  expect((await c.until((m) => m.type === "host.state")).data.hosts.some((h: any) => h.hostname === "gitlab.example.com")).toBe(false);
+  c.close();
 });

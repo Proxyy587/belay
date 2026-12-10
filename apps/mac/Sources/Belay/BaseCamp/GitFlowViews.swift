@@ -77,8 +77,9 @@ struct GitActionsRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let pr { chip(pr) }
-            if let pr, pr.state == "open", pr.checksState == "fail" { ciCard(pr) }
-            if let pr, pr.state == "open" { PrThreadsCard(core: core, workspace: workspace, prNumber: pr.number) }
+            // The fix-checks and review-thread helpers read GitHub Actions and GitHub threads through gh, so they are GitHub only.
+            if let pr, pr.state == "open", pr.checksState == "fail", state?.host == nil { ciCard(pr) }
+            if let pr, pr.state == "open", state?.host == nil { PrThreadsCard(core: core, workspace: workspace, prNumber: pr.number) }
             if pr == nil, let note = state?.note { Text(note).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 8) {
                 GitPill(title: ahead > 0 ? "Push \(ahead)" : "Push") { mode = .none; core.proposeAction(workspace.id, action: "push") }
@@ -206,6 +207,9 @@ struct GitActionsRow: View {
                     }
                 }
                 .buttonStyle(.plain)
+            } else if let h = state?.host {
+                Text("Add your \(GitHostLogic.name(h)) token under Pull requests, Git hosts, then try again.")
+                    .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(state?.gh.installed == true ? "gh is not signed in, so this opens GitHub's compare page." : "gh is not installed, so this opens GitHub's compare page.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)

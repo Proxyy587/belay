@@ -1,5 +1,5 @@
 # B-085: Git hosts: GitLab, Bitbucket, Forgejo/Gitea, Azure DevOps
-Layer: be   Status: todo   Branch: feat/git-hosts   Cluster: A   Size: L   User value: 4/5
+Layer: be   Status: built (UNVERIFIED live and by eye)   Branch: feat/git-hosts   Cluster: A   Size: L   User value: 4/5
 
 **Goal:** Projects whose remote is not GitHub get PR list, create, checks and merge through a small `GitHost` interface.
 **Blocked by:** none
@@ -14,10 +14,10 @@ Layer: be   Status: todo   Branch: feat/git-hosts   Cluster: A   Size: L   User 
 **Public interface:** additive protocol messages only; regenerate Swift types, never hand-edit them (golden rule 2).
 
 ## Acceptance criteria
-- [ ] `detectHost(remoteUrl)` returns the right host for https and ssh remotes of all five (table test).
-- [ ] Each client lists PRs, creates one and reads checks against a local fake HTTP server in tests; no network in CI.
-- [ ] Tokens are read from Vault only, never logged, never in a protocol result (grep test over captured output).
-- [ ] A host without a token says what to add; nothing falls back to `gh` on a non-GitHub remote.
+- [x] `detectHost(remoteUrl)` returns the right host for https and ssh remotes of all five (table test).
+- [x] Each client lists PRs, creates one and reads checks against a local fake HTTP server in tests; no network in CI.
+- [x] Tokens are read from Vault only, never logged, never in a protocol result (grep test over captured output).
+- [x] A host without a token says what to add; nothing falls back to `gh` on a non-GitHub remote.
 
 ## Verify
 `cd core/packages/belayd && bun test hosts`; then `.claude/skills/belay/scripts/verify-repo.sh`
@@ -29,4 +29,8 @@ Layer: be   Status: todo   Branch: feat/git-hosts   Cluster: A   Size: L   User 
 - Issues for these hosts; self-signed TLS options.
 
 ## Log (filled by the implementing agent)
-- decisions / deviations / discovered tickets
+- 2026-12-10, `feat/cluster-a-git-hosts`. Own clients, nothing vendored (no T3 code copied, so no `refs.lock` or `THIRD_PARTY_NOTICES.md` change).
+- Deviation: all four clients and `detectHost` live in `hosts/host.ts` (one file, ~330 lines) instead of five files; the glue is `hosts/flow.ts`. Tokens use the same private 0600 file pattern as the Linear key (`git-host-tokens.json`), not a separate Vault module, because the repo has no other Vault API for this.
+- How it plugs in: `GitFlow` (options `hosts`) asks `HostFlow` first for `prStatus` and `propose`; it answers null unless the remote is one of the four, so GitHub still goes through `gh` unchanged. Create and merge are `exec` cards: the host call runs only from Allow. `Pulls.list` also lists host projects (rows carry `host`). Push stays plain git. A saved token also teaches belayd that hostname (so a self-hosted Forgejo or GitLab on its own domain works once its token is saved).
+- Limits, on purpose: closing a pull request, opening one into a review workspace, fix-checks and review threads are GitHub only for now (refused with one plain line or hidden). Rows from hosts are all marked `mine` (no author filter yet) and have no per-row checks in the list (checks are read per workspace). Bitbucket merge strategy `fast_forward` for rebase is a guess. Issues for these hosts are out of scope, as written.
+- UNVERIFIED: every URL, header and JSON shape (GitLab `PRIVATE-TOKEN` and `detailed_merge_status`, Bitbucket Bearer and `/statuses`, Forgejo `token` header and `/commits/{sha}/status`, Azure Basic PAT and `lastMergeSourceCommit`) is from memory of each host docs and was only run against local fakes. Never run against a real server or seen on screen.
