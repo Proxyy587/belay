@@ -698,5 +698,33 @@ MainActor.assumeIsolated {
     check(NotifyWords.times.count == 48 && NotifyWords.times[1] == "00:30" && NotifyWords.times.last == "23:30", "notify: half-hour steps for quiet hours")
 }
 
+// Contrast (B-004, B-010): every text colour clears WCAG AA (4.5:1) on every surface it sits on, light and dark; status colours too.
+do {
+    check(abs(Contrast.ratio("#000000", "#FFFFFF") - 21) < 0.01, "contrast: black on white is 21:1")
+    func worst(ink: String, a2: Double, a3: Double, surfaces: [String]) -> (Double, Double, Double) {
+        var w = (99.0, 99.0, 99.0)
+        for s in surfaces {
+            for bg in [s, Contrast.blend(ink, alpha: 0.10, over: s)] {   // plain, and under a selected row
+                w.0 = min(w.0, Contrast.ratio(ink, bg))
+                w.1 = min(w.1, Contrast.ratio(Contrast.blend(ink, alpha: a2, over: bg), bg))
+                w.2 = min(w.2, Contrast.ratio(Contrast.blend(ink, alpha: a3, over: bg), bg))
+            }
+        }
+        return w
+    }
+    let lightSurfaces = [BCLight.frame.light, BCLight.sidebar.light, BCLight.content.light, BCLight.card.light, BCLight.menu.light]
+    let darkSurfaces = [BCLight.frame.dark, BCLight.sidebar.dark, BCLight.content.dark, BCLight.card.dark, BCLight.menu.dark]
+    let l = worst(ink: BCLight.ink, a2: BCLight.ink2Alpha, a3: BCLight.ink3Alpha, surfaces: lightSurfaces)
+    check(l.0 >= 4.5 && l.1 >= 4.5 && l.2 >= 4.5, "contrast light: ink, secondary and tertiary text >= 4.5:1 (worst \(String(format: "%.2f", l.2)))")
+    let d = worst(ink: "#F5F5F3", a2: 0.62, a3: BCLight.darkInk3Floor, surfaces: darkSurfaces)
+    check(d.0 >= 4.5 && d.1 >= 4.5 && d.2 >= 4.5, "contrast dark: ink, secondary and tertiary text >= 4.5:1 (worst \(String(format: "%.2f", d.2)))")
+    for (name, c) in [("live", Contrast.darker("#5BD08A", 0.5)), ("warning", BCLight.warning.light), ("danger", BCLight.danger.light), ("add", BCLight.add.light), ("remove", BCLight.remove.light)] {
+        check(lightSurfaces.allSatisfy { Contrast.ratio(c, $0) >= 4.5 }, "contrast light: \(name) >= 4.5:1 on every light surface")
+    }
+    for (name, c) in [("add", BCLight.add.dark), ("remove", BCLight.remove.dark), ("warning", BCLight.warning.dark), ("danger", BCLight.danger.dark), ("live", "#5BD08A")] {
+        check(darkSurfaces.allSatisfy { Contrast.ratio(c, $0) >= 4.5 }, "contrast dark: \(name) >= 4.5:1 on every dark surface")
+    }
+}
+
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")
 exit(failures == 0 ? 0 : 1)

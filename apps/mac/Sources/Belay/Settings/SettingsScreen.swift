@@ -474,13 +474,14 @@ private struct BaseCampPage: View {
     private var editors: [(value: String, title: String)] { [("", "Ask each time")] + OpenIn.installedEditors.map { ($0.name, $0.name) } }
     var body: some View {
         SPage(title: "Home", subtitle: "Belay's main window: lists, chat and workspaces.") {
-            SGroup(title: "Look", onReset: { s.campComfortable = false; s.campSidebarWidth = 264; s.campPanelWidth = 372; s.campChatSize = 14; s.campShowDiffStats = true; s.campAppearance = "system" },
-                   isDefault: !s.campComfortable && s.campSidebarWidth == 264 && s.campPanelWidth == 372 && s.campChatSize == 14 && s.campShowDiffStats && s.campAppearance == "system") {
+            SGroup(title: "Look", onReset: { s.campComfortable = false; s.campSidebarWidth = 264; s.campPanelWidth = 372; s.campChatSize = 14; s.campShowDiffStats = true; s.campAppearance = "system"; s.campTextScale = 1 },
+                   isDefault: !s.campComfortable && s.campSidebarWidth == 264 && s.campPanelWidth == 372 && s.campChatSize == 14 && s.campShowDiffStats && s.campAppearance == "system" && s.campTextScale == 1) {
                 SSegment(title: "Appearance", detail: "Light, dark, or follow the Mac. The notch stays dark.", symbol: "circle.lefthalf.filled", selection: $s.campAppearance, options: [("system", "System"), ("light", "Light"), ("dark", "Dark")])
                 SToggle(title: "Roomy lists", detail: "Taller rows in the sidebar.", symbol: "list.bullet.indent", isOn: $s.campComfortable)
                 SSlider(title: "Sidebar width", detail: "Or drag its edge in the window.", value: $s.campSidebarWidth, range: 200...420, step: 4) { "\(Int($0)) pt" }
                 SSlider(title: "Side panel width", detail: "A workspace's details or a Crew buddy's profile.", value: $s.campPanelWidth, range: 260...560, step: 4) { "\(Int($0)) pt" }
                 SSlider(title: "Chat text size", value: $s.campChatSize, range: 13...19, step: 1) { "\(Int($0)) pt" }
+                SSlider(title: "Text size", detail: "Scales every label in this window.", value: $s.campTextScale, range: 0.85...1.4, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
                 SToggle(title: "Show +N −N in the workspace list", detail: "What changed, beside each workspace.", symbol: "plusminus", isOn: $s.campShowDiffStats)
             }
             SGroup(title: "Workspaces", footer: PlainWords.t("Each task a Crew buddy takes gets its own git worktree and branch here, so nothing touches your checkout.")) {
