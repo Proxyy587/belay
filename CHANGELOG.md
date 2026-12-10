@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Cluster E (chat surface)
+- **Composer flow (B-105).** Cmd+Enter sends and opens the next workspace that needs you; Up on an empty box recalls your last prompt (Up again goes older, Down comes back); Cmd+S stashes the draft and the plus menu lists stashed drafts (kept across restarts); `@` also completes workspaces (written as their branch) and models; `#` completes your open pull requests; Cmd+Shift+C quotes the selected words of a reply. Pure logic in `ComposerFlow.swift` with `apps/mac/scripts/composer-selftest.sh`. Not yet seen on screen. The `agent.mentions` message the ticket suggests was not needed: workspaces, models and pulls are already in the app.
+
 ### Docs
 - **Gap audit 2** (`docs/gap/AUDIT-2.md`): Belay on main against Paradev and T3 Code as of 2026-12-10, 30 new tickets B-084 to B-113 in six clusters (`docs/tickets/`), and a draft, not accepted, ADR 0042 for the free and paid line.
 ### Merge bug sweep (fix/merge-bug-sweep)
