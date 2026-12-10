@@ -35,7 +35,7 @@ struct AutomationsSidebarList: View {
                     .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("\(a.name), \(a.when)").accessibilityAddTraits(on ? .isSelected : [])
+                .buttonStyle(.bcRow).accessibilityLabel("\(a.name), \(a.when)").accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }
@@ -81,8 +81,8 @@ struct AutomationsScreen: View {
                     detail(a)
                 } else {
                     VStack(spacing: 14) {
-                        empty("Nothing automatic yet", "Give an agent a standing job: \"every weekday at 8:30, review what changed\", or \"when a commit lands, run the tests\". Each run asks before it acts, like any other. Or start from a recipe:")
-                            .frame(maxHeight: 150)
+                        empty("Nothing automatic yet", "Give an agent a standing job. Every run asks before it acts. Start from a recipe, or write your own.")
+                            .frame(maxHeight: 110)
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(spacing: 6) { ForEach(AutoRecipe.all) { r in recipeRow(r) } }.frame(maxWidth: 520).padding(.bottom, 24)
                         }
@@ -108,7 +108,7 @@ struct AutomationsScreen: View {
                 Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(Tok.ink3)
             }
             .padding(.horizontal, 12).padding(.vertical, 10).background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.card)).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("\(r.title). \(r.detail)")
+        }.buttonStyle(.bcRow).accessibilityLabel("\(r.title). \(r.detail)")
     }
 
     private func newDraft() -> AutoDraft {
@@ -135,7 +135,7 @@ struct AutomationsScreen: View {
             }
             .foregroundStyle(destructive ? Tok.danger : Tok.ink).padding(.horizontal, 12).frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.bcPill)
     }
 
     // MARK: detail
@@ -443,7 +443,7 @@ private struct AutomationEditor: View {
         } label: {
             Text(label).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 32)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.bcPill)
     }
 
     /// Ask the core what the words mean, a moment after typing stops. The core decides; this only shows it.

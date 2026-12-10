@@ -13,11 +13,11 @@ struct PluginsPage: View {
         SPage(title: "Plugins", subtitle: "Skills from a folder or a git repository, added to your agents. You see every file before anything is written, and removing a plugin takes its files away.") {
             SGroup(title: "Add a plugin", footer: extras.pluginNotice ?? "A folder with belay-plugin.json, a SKILL.md, or skills/<name>/SKILL.md; or an https:// or ssh:// git URL. Nothing is written until you confirm the files below.") {
                 SRow(title: "Source") {
-                    TextField("~/skills/my-plugin or https://github.com/you/skills", text: $source).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                    TextField("Folder or git URL", text: $source).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 300, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                 }
                 SToggle(title: "Claude Code", detail: "~/.claude/skills", isOn: $claude)
-                SToggle(title: "Codex", detail: "~/.codex/skills (UNVERIFIED: not checked that Codex reads it)", isOn: $codex)
+                SToggle(title: "Codex", detail: "~/.codex/skills", isOn: $codex)
                 SButton(title: extras.pluginBusy ? "Fetching…" : "Preview files", label: "Preview") {
                     let agents = (claude ? ["claude"] : []) + (codex ? ["codex"] : [])
                     guard !agents.isEmpty, !source.trimmingCharacters(in: .whitespaces).isEmpty else { return }

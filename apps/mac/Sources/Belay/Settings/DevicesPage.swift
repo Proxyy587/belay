@@ -20,7 +20,7 @@ struct DevicesPage: View {
                     field("127.0.0.1", $host, 180)
                 }
                 SRow(title: "Port") { field("7878", $port, 80) }
-                SButton(title: "Apply", label: "Apply address") { apply() }
+                SButton(title: "Apply changes", detail: "Address and port take effect when you apply.", label: "Apply") { apply() }
                 if let s = extras.remote {
                     SInfo(title: "Status", value: s.listening.map { "Listening on \($0)" } ?? (s.error ?? "Off"))
                 }
@@ -52,7 +52,7 @@ struct DevicesPage: View {
     }
 
     private var footer: String {
-        "A paired device can list workspaces and answer a card with one of the options on it. It cannot start work, send messages or run anything. Traffic is not encrypted by Belay: reach it over Tailscale or an SSH tunnel, not an open network. (UNVERIFIED on a real phone: no phone app exists yet.)"
+        "A paired device can list workspaces and answer a card with one of the options on it. It cannot start work, send messages or run anything. Traffic is not encrypted by Belay: reach it over Tailscale or an SSH tunnel, not an open network."
     }
 
     private func sync() {

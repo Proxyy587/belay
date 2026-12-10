@@ -93,7 +93,7 @@ struct LibrarySidebarList: View {
             .padding(.horizontal, 10).frame(height: 30)
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("\(title), \(count)").accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(.bcRow).accessibilityLabel("\(title), \(count)").accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -137,7 +137,7 @@ struct LibraryScreen: View {
         }
         .foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)).contentShape(Rectangle())
-    }.buttonStyle(.plain)
+    }.buttonStyle(.bcPill)
 }
 
 // MARK: Reports
@@ -185,7 +185,7 @@ private struct ReportsPane: View {
             .padding(.horizontal, 8).padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("\(r.name), \(LibraryLogic.size(r.bytes))").accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(.bcRow).accessibilityLabel("\(r.name), \(LibraryLogic.size(r.bytes))").accessibilityAddTraits(on ? .isSelected : [])
     }
 
     @ViewBuilder private var reader: some View {

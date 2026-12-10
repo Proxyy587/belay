@@ -115,7 +115,7 @@ struct RunsPane: View {
             .padding(.horizontal, 8).padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("\(r.prompt), \(RunsLogic.outcomeText(r)), \(RunsLogic.summary(r))").accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(.bcRow).accessibilityLabel("\(r.prompt), \(RunsLogic.outcomeText(r)), \(RunsLogic.summary(r))").accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -251,7 +251,7 @@ struct RunDetail: View {
                         }
                     }.frame(height: 4)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("\(s.label), \(s.status), \(s.ms.map(RunsLogic.duration) ?? "still going")")
+            }.buttonStyle(.bcRow).accessibilityLabel("\(s.label), \(s.status), \(s.ms.map(RunsLogic.duration) ?? "still going")")
             if on, let d = s.detail {
                 Text(d).font(BC.mono(11)).foregroundStyle(Tok.ink2).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.card))
@@ -371,7 +371,7 @@ struct ThreadRunsPane: View {
                                     }
                                     Spacer(minLength: 0)
                                 }.padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityLabel("\(r.prompt), \(RunsLogic.outcomeText(r)), \(RunsLogic.summary(r))")
+                            }.buttonStyle(.bcRow).accessibilityLabel("\(r.prompt), \(RunsLogic.outcomeText(r)), \(RunsLogic.summary(r))")
                         }
                     }.padding(.horizontal, 6).padding(.vertical, 8)
                 }

@@ -39,7 +39,7 @@ struct BrowserPanel: View {
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 8)
-            portRow
+            if !ports.isEmpty { portRow }
             if let a = state.addresses[ws], !a.isEmpty {
                 WebHost(address: a, nav: nav) { field = $0; state.addresses[ws] = $0 }
                     .clipShape(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous))
@@ -47,9 +47,13 @@ struct BrowserPanel: View {
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(ports.isEmpty ? "No dev server running" : "Pick a port").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                    Text(ports.isEmpty ? "Start your dev server from a terminal in this workspace (or press Run on the project page) and it appears here. Or type an address above."
+                    Text(ports.isEmpty ? "Start one in this workspace's terminal and it shows up here, or type an address above."
                                        : "These are listening from this workspace.")
                         .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                    if ports.isEmpty {
+                        Button { files.loadPorts(ws) } label: { Text("Look again").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)) }
+                            .buttonStyle(.bcPill).padding(.top, 4)
+                    }
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 Spacer(minLength: 0)

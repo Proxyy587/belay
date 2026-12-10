@@ -21,6 +21,7 @@ enum PlainWords {
         ("own worktree", "own copy"),
         ("A fresh worktree", "A fresh copy"),
         ("a fresh worktree", "a fresh copy"),
+        ("Worktrees", "Task copies"),
         ("worktrees", "task copies"),
         ("worktree", "copy"),
         ("Worktree", "Its own copy"),

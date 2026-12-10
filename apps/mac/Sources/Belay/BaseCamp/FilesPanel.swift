@@ -163,7 +163,7 @@ struct FilesPanel: View {
                         Text(doc?.saving == true ? "Saving…" : "Save").font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
                             .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.selected))
                     }
-                    .buttonStyle(.plain).keyboardShortcut("s", modifiers: .command).accessibilityLabel("Save \(path)")
+                    .buttonStyle(BCHoverButtonStyle(radius: 12)).keyboardShortcut("s", modifiers: .command).accessibilityLabel("Save \(path)")
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 6)
@@ -205,9 +205,9 @@ struct FilesPanel: View {
             Text("This file changed on disk since you opened it.").font(BC.text(12)).foregroundStyle(Tok.ink)
             Spacer(minLength: 0)
             Button { files.reload(ws, path) } label: { Text("Reload").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.selected)) }
-                .buttonStyle(.plain)
+                .buttonStyle(BCHoverButtonStyle(radius: 12))
             Button { files.save(ws, path, force: true) } label: { Text("Overwrite").font(BC.text(12, .medium)).foregroundStyle(Tok.danger).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.selected)) }
-                .buttonStyle(.plain)
+                .buttonStyle(BCHoverButtonStyle(radius: 12))
         }
         .padding(.horizontal, 12).padding(.vertical, 8).background(Tok.warning.opacity(0.12))
         .accessibilityElement(children: .combine)
@@ -345,7 +345,7 @@ struct QuickOpenView: View {
                                         .padding(.horizontal, 12).frame(height: 30).contentShape(Rectangle())
                                         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(i == sel ? BC.selected : .clear))
                                     }
-                                    .buttonStyle(.plain).id(i)
+                                    .buttonStyle(.bcRow).id(i)
                                 }
                             }
                             .padding(6)

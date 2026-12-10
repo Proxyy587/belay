@@ -30,9 +30,9 @@ struct OnboardingCard: View {
                 .font(BC.text(14)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("AGENTS ON THIS MAC").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                Text("Agents on this Mac").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
                 if core.engines.isEmpty { Text("Looking…").font(BC.text(13)).foregroundStyle(Tok.ink3) }
-                ForEach(core.engines) { e in
+                ForEach(found) { e in
                     HStack(spacing: 8) {
                         Circle().fill(dot(e)).frame(width: 8, height: 8)
                         Text(e.status.name).font(BC.text(13, .medium)).foregroundStyle(e.status.installed ? Tok.ink : Tok.ink3)
@@ -40,6 +40,9 @@ struct OnboardingCard: View {
                         Text(label(e)).font(BC.text(12)).foregroundStyle(Tok.ink3)
                     }
                 }
+                // Agents that are not here are one quiet line, not a column of "Not installed".
+                let missing = core.engines.filter { !$0.status.installed }
+                if !missing.isEmpty { Text("Not found: " + missing.map(\.status.name).joined(separator: ", ")).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
                 if core.state == .ready && !core.engines.isEmpty && ready.isEmpty {
                     Text(CalmStates.noAgent(installed: found.count, ready: ready.count).line)
                         .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
@@ -58,13 +61,12 @@ struct OnboardingCard: View {
                 primary(plan.button) { plan.step == .openAgents ? openSettings() : newTask(); dismiss() }
                 Text(plan.hint).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Button { dismiss() } label: { Text("Skip").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.horizontal, 12).frame(height: 32) }.buttonStyle(.plain)
+                Button { dismiss() } label: { Text("Skip").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.horizontal, 12).frame(height: 32) }.buttonStyle(.bcPill)
             }
         }
         .padding(24).frame(width: 460, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BC.content))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
-        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)   // it floats: a shadow, no border
         .onAppear { core.refresh() }
         .accessibilityElement(children: .contain).accessibilityLabel("Welcome to Belay")
     }
@@ -79,6 +81,6 @@ struct OnboardingCard: View {
     }
 
     private func primary(_ t: String, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) { Text(t).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(BC.field)) }.buttonStyle(.plain)
+        Button(action: a) { Text(t).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(BC.field)) }.buttonStyle(BCHoverButtonStyle(radius: 16))
     }
 }

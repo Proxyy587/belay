@@ -18,6 +18,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fixed: deleting a routine now also forgets its "failure already announced" mark and its mute in the notification settings, so neither grows forever (B-083 leftover).
 - Fixed: the Activity tab no longer says "Nothing yet" beside a running port, and a refused `workspace.ports` look hides the old, stale port rows (B-083 leftovers).
 
+### UI pass (fix/ui-pass)
+- Section labels in the side panel, Usage and the welcome card are sentence case instead of small capitals; the welcome card lists the agents it found and names the rest on one line; the mode pill beside the model pill is no longer squeezed to "B..."; debug launch flags `--usage` and `--issues` for screenshots.
+- Rows and pills on Files, Issues, Pull requests, Library, Runs, Automations and Usage now show hover and pressed states; the side panel tab strip fades where it overflows; the Browser tab's empty state is one calm line with Look again; an empty Usage page no longer shows a Plan limits heading over nothing; Automations' empty text is shorter.
+- Settings rows no longer carry rainbow icon tiles (every row shares one leading edge); Settings buttons have hover, pressed and disabled states; the Devices, Plugins and Connectors pages lost internal UNVERIFIED notes and a clipped placeholder; "Its own copys folder" now reads "Task copies folder".
+
 ### Added (B-004, B-010: contrast and accessibility)
 - **Contrast is tested.** `widgets-selftest.sh` checks that text, secondary and tertiary text and the status colours reach 4.5:1 on every Base camp surface, light and dark. To pass, light secondary and tertiary text use more ink, the light status colours are darker, and tertiary text in dark never goes below 60% ink.
 - **Text size** (85% to 140%, Settings → Home → Look) scales every Base camp label; Roomy lists remains the density setting.

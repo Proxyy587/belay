@@ -11,6 +11,7 @@ check(PlainWords.say(s1, git: true) == s1, "git words on: text is untouched")
 check(PlainWords.say("No workspaces yet", git: false) == "No tasks yet", "plain: workspaces become tasks")
 check(PlainWords.say("Workspace", git: false) == "Task", "plain: capital kept")
 check(PlainWords.say("Show worktrees in Finder", git: false) == "Show task copies in Finder", "plain: worktrees")
+check(PlainWords.say("Worktrees folder", git: false) == "Task copies folder", "plain: a capital Worktrees is not pluralised into copys")
 check(PlainWords.say("Worktree", git: false) == "Its own copy", "plain: pill title")
 check(PlainWords.say("The branch it starts from", git: false) == "The version it starts from", "plain: branch it starts from")
 let clean = "Press the pencil to give a Crew buddy a task."
