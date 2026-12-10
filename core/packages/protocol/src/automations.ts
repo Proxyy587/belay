@@ -67,7 +67,8 @@ export type AutomationSpec = z.infer<typeof AutomationSpec>;
 export const Automation = AutomationSpec.extend({ id: AutomationId, createdAt: z.string().datetime() });
 export type Automation = z.infer<typeof Automation>;
 
-export const RunStatus = z.enum(["queued", "running", "needs-you", "done", "failed", "stopped", "skipped", "interrupted"]);
+/** `missed`: its time passed while the Mac was off or asleep and catch-up is off, so it did not run (with catch-up on, one run starts on wake, source `catch-up`). */
+export const RunStatus = z.enum(["queued", "running", "needs-you", "done", "failed", "stopped", "skipped", "missed", "interrupted"]);
 export type RunStatus = z.infer<typeof RunStatus>;
 export const RunSource = z.enum(["manual", "schedule", "catch-up", "webhook", "files", "git"]);
 export type RunSource = z.infer<typeof RunSource>;

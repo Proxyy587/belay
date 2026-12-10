@@ -2,7 +2,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { Envelope, ShellRequest, type EngineId, type EngineRow } from "@belay/protocol";
-import type { Task } from "@belay/protocol";
+import type { AgentEvent, Task } from "@belay/protocol";
 import { Registry } from "./crew/registry";
 import { Routines } from "./crew/routines";
 import { Talk } from "./crew/talk";
@@ -27,6 +27,7 @@ import type { AccountAgent, AccountRow } from "@belay/protocol";
 import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
+import { NotifyPolicy, type Candidate } from "./notify/policy";
 import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
 import { Rooms } from "./rooms/rooms";
 import { ROLE_TEMPLATES, templateList } from "./packs/templates";
@@ -176,6 +177,38 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
   const state = stateDir ?? dirname(socketPath);
+  // Notification policy: everything that might interrupt you goes through it; the shell only renders `notify.show`.
+  const notifyPolicy = new NotifyPolicy(join(state, "notifications.json"));
+  const notify = (c: Candidate) => { const d = notifyPolicy.decide(c); if (d.show) push("notify.show", { notice: d.notice }); };
+  const turnText = new Map<string, string>();
+  const noticed = new Set<string>();
+  /** A chat turn's own events: a question for you, or a turn that ended. Routine runs are announced by the routine, not here. */
+  const notifyAgent = (workspaceId: string, e: AgentEvent) => {
+    if (automations.ownsWorkspace(workspaceId)) return;
+    const w = workspaces.workspace(workspaceId);
+    const buddy = buddyOfThread(workspaceId);
+    const who = (buddy && registry.get(buddy)?.name) || w?.title || "An agent";
+    if (e.kind === "text") { turnText.set(workspaceId, ((turnText.get(workspaceId) ?? "") + e.text).slice(-4000)); return; }
+    if (e.kind === "approval") return notify({ kind: "approval", title: `${who} needs you`, body: e.title, buddy, link: { workspaceId } });
+    if (e.kind !== "done") return;
+    const text = (turnText.get(workspaceId) ?? "").trim();
+    turnText.delete(workspaceId);
+    if (e.reason === "end") notify({ kind: "finished", title: `${who} finished`, body: text.slice(-300), result: text, buddy, link: { workspaceId } });
+    else if (e.reason !== "cancelled") notify({ kind: "failed", title: `${who} stopped`, body: e.message ?? "the agent reported an error", buddy, link: { workspaceId } });
+  };
+  /** A crew task that needs you or ended; each status is announced once. */
+  const notifyTask = (t: Task) => {
+    const key = `${t.id}:${t.status}`;
+    if (noticed.has(key)) return;
+    const name = registry.get(t.buddy)?.name ?? "A buddy";
+    const link = { taskId: t.id };
+    if (t.status === "needs-you" || t.status === "needs-plan-ok") notify({ kind: "approval", title: `${name} needs you`, body: t.note ?? t.goal, buddy: t.buddy, link });
+    else if (t.status === "done") { const did = t.steps.filter((x) => x.status === "done").map((x) => x.label).join(", "); notify({ kind: "finished", title: `${name} finished`, body: did || t.goal, result: did, buddy: t.buddy, link }); }
+    else if (t.status === "failed") notify({ kind: "failed", title: `${name} could not finish`, body: t.note ?? t.goal, buddy: t.buddy, link });
+    else return;
+    noticed.add(key);
+    if (noticed.size > 500) noticed.delete(noticed.values().next().value!);
+  };
   // Session bus: live sessions from the agents' hooks, wherever the agent was started.
   const sessionStore = new SessionStore({
     onChange: (session) => push("session.updated", { session, attention: sessionStore.attention() }),
@@ -286,7 +319,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnEnd: () => races?.turnEnded(),
@@ -353,7 +386,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
   const hooks = hooksPath ?? join(state, "hooks.sock");
   const automations: Automations = new Automations({
-    file: join(state, "automations.json"), socketPath: hooks,
+    file: join(state, "automations.json"), socketPath: hooks, notify,
     exec: {
       // An automation's workspace belongs to beepo, so a question it raises lights the same needs-you the rest of Belay uses.
       createWorkspace: async (projectId, title) => {
@@ -378,6 +411,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     // Finished tasks are forgotten oldest first, so a long-running core (or a noisy routine) can't grow without bound.
     for (const [id, old] of tasks) { if (tasks.size <= MAX_TASKS) break; if (["done", "stopped", "failed", "blocked"].includes(old.status)) tasks.delete(id); }
     push("task.updated", { task: t });
+    notifyTask(t);
     return t;
   };
   const routineState = () => ({
@@ -430,6 +464,15 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     };
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
+      case "notify.get": return send(s, env.id, "notify.settings", { type: "notify.settings", settings: notifyPolicy.settings });
+      case "notify.set": notifyPolicy.set(req.settings); return push("notify.settings", { settings: notifyPolicy.settings });
+      case "notify.focus": notifyPolicy.setFocus({ appFocused: req.appFocused, workspaceId: req.workspaceId }); return;
+      case "notify.never": notifyPolicy.never(req.text); return push("notify.settings", { settings: notifyPolicy.settings });
+      case "notify.tell": notifyPolicy.tell(req.text); return push("notify.settings", { settings: notifyPolicy.settings });
+      case "notify.stop-routine":
+        notifyPolicy.muteRoutine(req.routineId);
+        automations.setEnabled(req.routineId, false);
+        return push("notify.settings", { settings: notifyPolicy.settings });
       case "cli.status": return send(s, env.id, "cli.status.result", { type: "cli.status.result", protocol: 1, ...(await cli.status()) });
       case "cli.agents": return send(s, env.id, "cli.agents.result", { type: "cli.agents.result", ...(await cli.agents()) });
       case "cli.workspaces": return send(s, env.id, "cli.workspaces.result", { type: "cli.workspaces.result", workspaces: cli.workspaces(req.archived) });

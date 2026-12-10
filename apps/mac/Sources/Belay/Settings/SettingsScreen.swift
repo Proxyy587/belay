@@ -6,7 +6,7 @@ import SwiftUI
 // their existing settings, and Base camp gets its own.
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, voice, artifacts, aboutMe, basecamp, notch, widgets, appearance, agents, models, connectors, skills, data, privacy, keyboard, about
+    case general, voice, artifacts, aboutMe, basecamp, notifications, notch, widgets, appearance, agents, models, connectors, skills, data, privacy, keyboard, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -15,6 +15,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .artifacts: "Artifacts"
         case .aboutMe: "About me"
         case .basecamp: "Home"
+        case .notifications: "Notifications"
         case .notch: "Notch"
         case .widgets: "Notch widgets"
         case .appearance: "Notch appearance"
@@ -35,6 +36,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .artifacts: "chart.bar.doc.horizontal"
         case .aboutMe: "person.text.rectangle"
         case .basecamp: "square.stack.3d.up"
+        case .notifications: "bell"
         case .notch: "capsule.tophalf.filled"
         case .widgets: "square.grid.2x2"
         case .appearance: "paintbrush"
@@ -300,7 +302,7 @@ struct SettingsNav: View {
     /// Paradev groups its settings under small headings and has a search over them; so does this. Words beside each section are what the
     /// search also matches ("model" finds Agents).
     private static let groups: [(title: String, sections: [(SettingsSection, String)])] = [
-        ("You", [(.general, "startup login dock menu bar language notifications sound"), (.voice, "voice speak read aloud call microphone speed pause talk"), (.artifacts, "reports documents library files made saved"), (.aboutMe, "memory name city work diet people family preferences remember"), (.basecamp, "sidebar width comfortable text size diff chat")]),
+        ("You", [(.general, "startup login dock menu bar language notifications sound"), (.voice, "voice speak read aloud call microphone speed pause talk"), (.artifacts, "reports documents library files made saved"), (.aboutMe, "memory name city work diet people family preferences remember"), (.basecamp, "sidebar width comfortable text size diff chat"), (.notifications, "quiet hours mute buddy focus tell never routine banner sound")]),
         ("Your buddies", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.models, "model models search all provider context price reasoning default"), (.connectors, "mcp server tool connector files web database apps connect"), (.skills, "skill skills instructions how-to template prompt playbook"), (.data, "vault login password backup export restore import memory memories buddy share file encrypted")]),
         ("This app", [(.notch, "smart notch hover open close delay screen island"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius"), (.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
     ]
@@ -373,6 +375,7 @@ struct SettingsScreen: View {
                 case .artifacts: ArtifactsPage()
                 case .aboutMe: AboutMePage()
                 case .basecamp: BaseCampPage()
+                case .notifications: NotificationsPage()
                 case .notch: NotchPage()
                 case .widgets: WidgetsPage()
                 case .appearance: AppearancePage()

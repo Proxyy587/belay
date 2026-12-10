@@ -11,6 +11,7 @@ import { gitRun, type Run } from "../workspaces/git";
 import { randomAlnum } from "../workspaces/names";
 import { dueRuns, describeTimed, nextTimed, parseCron } from "./when";
 import { SOURCES, matchesEvent, matchesFilters, untrustedBlock, type Incoming } from "./sources";
+import type { Candidate } from "../notify/policy";
 import { Debounce, ignored, newGitEvents, pathProblem, realWatch, snapshot, subjectOf, type Refs, type WatchFn } from "./watch";
 
 export const MAX_AUTOMATIONS = 50;
@@ -35,6 +36,9 @@ export interface ExecDeps {
   emit(type: string, data: object): void;
 }
 
+/** What a run says to the notification policy (the policy, not this file, decides whether anything is shown). */
+export type NotifyFn = (c: Candidate) => void;
+
 export interface Options {
   file: string;
   exec: ExecDeps;
@@ -42,6 +46,7 @@ export interface Options {
   now?: () => Date;
   run?: Run;
   watch?: WatchFn;
+  notify?: NotifyFn;
 }
 
 interface Rec extends Automation { secret: string; anchor: string | null; checkedAt: string | null }
@@ -121,7 +126,7 @@ export class Automations {
   private running(id: string) { return this.runs.find((r) => r.automationId === id && (r.status === "running" || r.status === "needs-you")); }
 
   private midnight(): number { const n = this.now(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime(); }
-  private runsToday(id: string): number { const m = this.midnight(); return this.runs.filter((r) => r.automationId === id && r.status !== "skipped" && Date.parse(r.at) >= m).length; }
+  private runsToday(id: string): number { const m = this.midnight(); return this.runs.filter((r) => r.automationId === id && r.status !== "skipped" && r.status !== "missed" && Date.parse(r.at) >= m).length; }
 
   private whenWords(a: Automation): string {
     const t = a.trigger;
@@ -266,17 +271,17 @@ export class Automations {
 
   // ---------------------------------------------------------------- triggers
 
-  private skipped(a: Rec, source: RunSource, cause: string | null, why: string): AutomationRun {
+  private skipped(a: Rec, source: RunSource, cause: string | null, why: string, status: "skipped" | "missed" = "skipped"): AutomationRun {
     const last = this.runs.filter((r) => r.automationId === a.id).at(-1);
     const t = this.now().toISOString();
-    if (last && last.status === "skipped" && last.note === why) {
+    if (last && last.status === status && last.note === why) {
       last.repeat = Math.min(100_000, last.repeat + 1);
       last.at = t;
       last.cause = cause;
       this.emitRun(last);
       return last;
     }
-    const r = this.newRun(a, source, "skipped", cause);
+    const r = this.newRun(a, source, status, cause);
     r.note = why;
     r.endedAt = t;
     this.keep(a.id);
@@ -361,7 +366,19 @@ export class Automations {
     this.keep(r.automationId);
     this.save();
     this.emitRun(r);
+    this.tell(r, status, outcome);
     void this.pump();
+  }
+
+  /** The workspace belongs to a run in progress, so the agent layer should not also announce it. */
+  ownsWorkspace(workspaceId: string): boolean { return this.runs.some((r) => r.workspaceId === workspaceId && ACTIVE.has(r.status)); }
+
+  private tell(r: AutomationRun, status: AutomationRun["status"], outcome: string | null) {
+    const a = this.get(r.automationId);
+    if (!a || !this.o.notify) return;
+    const link = { automationId: a.id, runId: r.id, ...(r.workspaceId ? { workspaceId: r.workspaceId } : {}) };
+    if (status === "done") this.o.notify({ kind: "finished", title: `${a.name} finished`, body: (outcome ?? "").trim().slice(0, 300), result: outcome, link, routineId: a.id });
+    else if (status === "failed") this.o.notify({ kind: "failed", title: `${a.name} failed`, body: (r.note ?? "it did not finish").slice(0, 300), link, routineId: a.id });
   }
 
   /** Start the oldest waiting run of each automation that has nothing running. */
@@ -387,7 +404,10 @@ export class Automations {
     if (!r) return;
     switch (e.kind) {
       case "text": this.buffers.set(r.id, ((this.buffers.get(r.id) ?? "") + e.text).slice(-20_000)); return;
-      case "approval": r.status = "needs-you"; r.waiting = e.title; this.save(); this.emitRun(r); return;
+      case "approval":
+        r.status = "needs-you"; r.waiting = e.title; this.save(); this.emitRun(r);
+        this.o.notify?.({ kind: "approval", title: `${this.get(r.automationId)?.name ?? "A routine"} needs you`, body: e.title.slice(0, 300), link: { automationId: r.automationId, runId: r.id, ...(r.workspaceId ? { workspaceId: r.workspaceId } : {}) }, routineId: r.automationId });
+        return;
       case "approval.resolved": if (r.status === "needs-you") { r.status = "running"; r.waiting = null; this.emitRun(r); } return;
       case "done": {
         const text = (this.buffers.get(r.id) ?? "").trim();
@@ -418,7 +438,7 @@ export class Automations {
         else if (due.kind === "missed") {
           const cause = `missed ${due.count} while the Mac was off or asleep`;
           if (t.catchUp === "once") await this.fire(a, "catch-up", cause);
-          else { a.anchor = at.toISOString(); this.skipped(a, "schedule", cause, "missed while the Mac was asleep (catch-up is off)"); }
+          else { a.anchor = at.toISOString(); this.skipped(a, "schedule", cause, "missed while the Mac was asleep (catch-up is off)", "missed"); }
         }
       } else if (t.kind === "git") await this.pollGit(a, at);
     }

@@ -682,5 +682,19 @@ do {
     check(kinds == "hh@ +-", "diff: header, hunk, context, added, removed lines are told apart")
 }
 
+MainActor.assumeIsolated {
+    let json = #"{"quiet":{"enabled":true,"range":{"start":"22:00","end":"07:00"},"days":{"5":null,"6":{"start":"23:00","end":"09:00"}}},"mutedBuddies":["porter"],"silenceWhenFocused":true,"tell":["deploy"],"never":[],"mutedRoutines":["au-abc123"]}"#
+    let d = try? JSONDecoder().decode(NotifySettingsDTO.self, from: Data(json.utf8))
+    check(d?.quietEnabled == true && d?.mutedBuddies == ["porter"] && d?.mutedRoutines == ["au-abc123"], "notify: the core's settings decode")
+    check(d?.quietDays["5"] != nil && d?.quietDays["5"]! == nil && d?.quietDays["6"]??.start == "23:00", "notify: a day can be off or have its own range")
+    let back = (d?.json["quiet"] as? [String: Any])?["days"] as? [String: Any]
+    check(back?["5"] is NSNull && (back?["6"] as? [String: Any])?["end"] as? String == "09:00", "notify: settings go back to the core as they came (null stays null)")
+    let tasks = ["t-1": "porter"]
+    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: "ws-a", taskId: "t-1", automationId: nil, runId: nil), taskBuddy: { tasks[$0] }) == .workspace("ws-a"), "notify: a click lands on the exact workspace")
+    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "t-1", automationId: nil, runId: nil), taskBuddy: { tasks[$0] }) == .buddy("porter"), "notify: a task's notice opens its buddy")
+    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "gone", automationId: "au-1", runId: "run-1"), taskBuddy: { tasks[$0] }) == .automation("au-1"), "notify: a gone task falls back to the routine")
+    check(NotifyWords.times.count == 48 && NotifyWords.times[1] == "00:30" && NotifyWords.times.last == "23:30", "notify: half-hour steps for quiet hours")
+}
+
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")
 exit(failures == 0 ? 0 : 1)

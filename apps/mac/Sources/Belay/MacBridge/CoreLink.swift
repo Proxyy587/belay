@@ -208,6 +208,8 @@ private struct RoutinesData: Decodable {
 private struct AutomationStateData: Decodable { let automations: [AutomationDTO]; let socket: String }
 private struct AutomationRunData: Decodable { let run: AutoRunDTO }
 private struct AutomationRunsData: Decodable { let id: String; let runs: [AutoRunDTO] }
+private struct NotifySettingsData: Decodable { let settings: NotifySettingsDTO }
+private struct NotifyShowData: Decodable { let notice: NotifyShowDTO }
 private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
@@ -443,6 +445,8 @@ final class CoreLink: ObservableObject {
     @Published private(set) var automationRuns: [String: [AutoRunDTO]] = [:]
     @Published private(set) var automationSocket = ""
     @Published var automationNotice: String?
+    /// The notification policy as the core last said it (quiet hours, mutes, tell and never lists). The core decides; Settings edits it.
+    @Published private(set) var notifySettings = NotifySettingsDTO.initial
     /// The webhook address and secret, only while one is being shown (the core never puts it in the list).
     @Published var automationSecret: AutomationSecretDTO?
     @Published private(set) var automationParse: AutoParseDTO?
@@ -609,6 +613,7 @@ final class CoreLink: ObservableObject {
             request("accounts.list")
             onReady?()
             request("automation.list")
+            BelayNotifier.shared.coreReady()
             setAgentLimit(AppSettings.shared.agentLimit)
             LiveSessions.shared.connected()
             // A core that came back (restart) forgets who was watching: ask again for every terminal still on screen.
@@ -697,6 +702,11 @@ final class CoreLink: ObservableObject {
     func automationRotate(_ id: String) { request("automation.rotate", ["id": id]) }
     func automationParse(_ text: String) { request("automation.parse", ["text": text]) }
     func automationClearParse() { automationParse = nil }
+
+    // MARK: notification policy (the core decides; these only ask)
+    func notifySave(_ s: NotifySettingsDTO) { notifySettings = s; request("notify.set", ["settings": s.json]) }
+    func notifyNever(_ text: String) { request("notify.never", ["text": text]) }
+    func notifyTell(_ text: String) { request("notify.tell", ["text": text]) }
 
     // MARK: workspaces (git runs in the core; these only ask)
 
@@ -1137,6 +1147,10 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<IssueStartedDTO>.self, from: data) { issueStarted = r.data }
         case "issues.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { issueNotice = r.data.why; issuesLoading = false }
+        case "notify.settings":
+            if let r = try? dec.decode(Reply<NotifySettingsData>.self, from: data) { notifySettings = r.data.settings }
+        case "notify.show":
+            if let r = try? dec.decode(Reply<NotifyShowData>.self, from: data) { BelayNotifier.shared.show(r.data.notice) }
         case "automation.state":
             if let r = try? dec.decode(Reply<AutomationStateData>.self, from: data) { automations = r.data.automations; automationSocket = r.data.socket }
         case "automation.run.updated":
