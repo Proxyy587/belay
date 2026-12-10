@@ -236,7 +236,7 @@ export class Workspaces {
     try { return this.inside(realpathSync(this.root), realpathSync(p)); } catch { return false; }
   }
 
-  createWorkspace(projectId: string, title: string, buddy: string, base?: string, local = false, parent?: string): Promise<Result<Workspace>> {
+  createWorkspace(projectId: string, title: string, buddy: string, base?: string, local = false, parent?: string, autoTitle = false): Promise<Result<Workspace>> {
     return this.serial(async () => {
       const project = this.projects.find((p) => p.id === projectId);
       if (!project) return no("no such project");
@@ -252,7 +252,7 @@ export class Workspaces {
         while (this.workspaces.some((w) => w.id === lid)) lid = `ws-${randomAlnum(6)}`;
         let lreal = repo;
         try { lreal = realpathSync(repo); } catch { /* keep */ }
-        const lws: Workspace = { id: lid, projectId, title: title.trim().slice(0, 200), branch: here, base: here, path: lreal, buddy, createdAt: new Date().toISOString(), archived: false, local: true, ...(parent ? { parent } : {}) };
+        const lws: Workspace = { id: lid, projectId, title: title.trim().slice(0, 200), branch: here, base: here, path: lreal, buddy, createdAt: new Date().toISOString(), archived: false, local: true, ...(parent ? { parent } : {}), ...(autoTitle ? { autoTitle: true } : {}) };
         this.workspaces.push(lws);
         this.save();
         return ok(lws);
@@ -292,7 +292,7 @@ export class Workspaces {
       while (this.workspaces.some((w) => w.id === id)) id = `ws-${randomAlnum(6)}`;
       let real = path;
       try { real = realpathSync(path); } catch { /* keep */ }
-      const ws: Workspace = { id, projectId, title: title.trim().slice(0, 200), branch, base: from, path: real, buddy, createdAt: new Date().toISOString(), archived: false, local: false, ...(parent ? { parent } : {}) };
+      const ws: Workspace = { id, projectId, title: title.trim().slice(0, 200), branch, base: from, path: real, buddy, createdAt: new Date().toISOString(), archived: false, local: false, ...(parent ? { parent } : {}), ...(autoTitle ? { autoTitle: true } : {}) };
       this.workspaces.push(ws);
       project.branches = await this.branches(repo);
       this.save();

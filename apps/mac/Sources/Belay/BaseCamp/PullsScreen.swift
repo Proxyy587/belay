@@ -38,6 +38,7 @@ struct PullsScreen: View {
     @ObservedObject var nav: CampNav
     @ObservedObject private var core = CoreLink.shared
     @State private var open: Set<String> = []
+    @State private var showHosts = false
 
     #if DEBUG
     private static var demo: String? { let a = CommandLine.arguments; guard let i = a.firstIndex(of: "--demo-pulls") else { return nil }; return a.indices.contains(i + 1) && !a[i + 1].hasPrefix("--") ? a[i + 1] : "" }
@@ -59,6 +60,7 @@ struct PullsScreen: View {
                 Text(nav.pullsFilter.title).font(BC.text(13)).foregroundStyle(Tok.ink3)
                 Spacer(minLength: 0)
                 if core.pullsBusy { ProgressView().controlSize(.small).scaleEffect(0.7).accessibilityLabel("Refreshing") }
+                BCIconButton(symbol: "key", label: "Git hosts: GitLab, Bitbucket, Forgejo, Azure DevOps") { showHosts = true }
                 BCIconButton(symbol: "arrow.clockwise", label: "Refresh") { core.listPulls() }
             }
             .padding(.horizontal, 16).frame(height: 44)
@@ -72,6 +74,7 @@ struct PullsScreen: View {
         .onAppear { if Self.demoOff, !core.pulls.loaded || Date().timeIntervalSince(core.pulls.at ?? .distantPast) > 30 { core.listPulls() }; adoptFilter() }
         .onChange(of: core.state) { _, s in if s == .ready && Self.demoOff { core.listPulls() } }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)); if !Task.isCancelled, Self.demoOff { core.listPulls() } } }
+        .sheet(isPresented: $showHosts) { GitHostsSheet(core: core) { showHosts = false } }
         .onChange(of: core.pullOpened) { _, id in
             guard let id else { return }
             core.consumePullOpened()
@@ -118,6 +121,7 @@ struct PullsScreen: View {
         switch core.pulls.problem {
         case "no-gh": if let u = URL(string: "https://cli.github.com") { NSWorkspace.shared.open(u) }
         case "no-projects": withAnimation(Tok.hover) { nav.open(.new) }
+        case "needs-token": showHosts = true
         default: core.listPulls()
         }
     }
@@ -154,11 +158,14 @@ struct PullsScreen: View {
                 }
                 .buttonStyle(.bcRow)
                 .accessibilityLabel("\(p.title), \(sub(p))\(PullsLogic.checksWords(p).map { ", " + $0 } ?? "")\(PullsLogic.reviewWords(p).map { ", " + $0 } ?? "")")
-                if let u = GitFlowLogic.safeURL(p.url) {
-                    BCIconButton(symbol: "arrow.up.forward", label: "Open on GitHub") { NSWorkspace.shared.open(u) }
+                if let u = PullsLogic.safeURL(p) {
+                    BCIconButton(symbol: "arrow.up.forward", label: p.host == nil ? "Open on GitHub" : "Open in the browser") { NSWorkspace.shared.open(u) }
                 }
-                GitPill(title: busy ? "Opening" : "Review", primary: false, enabled: !busy) { core.openPullReview(p) }
-                    .accessibilityHint(p.workspaceId == nil ? "Fetches the pull request and opens it in a workspace" : "Opens its workspace")
+                // Opening a pull request into review fetches it through gh, so it is GitHub only; a host project's own workspace still opens.
+                if p.host == nil || p.workspaceId != nil {
+                    GitPill(title: busy ? "Opening" : "Review", primary: false, enabled: !busy) { core.openPullReview(p) }
+                        .accessibilityHint(p.workspaceId == nil ? "Fetches the pull request and opens it in a workspace" : "Opens its workspace")
+                }
             }
             if expanded {
                 VStack(alignment: .leading, spacing: 3) {

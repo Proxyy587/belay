@@ -95,6 +95,8 @@ export const Workspace = z.object({
   local: z.boolean().default(false),
   /** The workspace whose agent started this one as a helper (docs/agent-integration.md §11). Absent: you started it. */
   parent: z.string().regex(/^ws-[a-z0-9]{6}$/).optional(),
+  /** The title was made from the first words you typed and may be replaced once, in the background, by a better one (B-087). */
+  autoTitle: z.boolean().optional(),
 });
 export type Workspace = z.infer<typeof Workspace>;
 
@@ -132,7 +134,7 @@ export const WorkspaceRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.project.trust"), id: z.string().max(64), hash: z.string().max(80) }),
   /** Start the project's run script in a terminal of this workspace. Only ever on a user action. */
   z.object({ type: z.literal("workspace.script.run"), id: z.string().max(16) }),
-  z.object({ type: z.literal("workspace.create"), projectId: z.string().max(64), title: z.string().max(200), buddy: z.string().max(40).default(""), base: z.string().max(200).optional(), local: z.boolean().default(false) }),
+  z.object({ type: z.literal("workspace.create"), projectId: z.string().max(64), title: z.string().max(200), buddy: z.string().max(40).default(""), base: z.string().max(200).optional(), local: z.boolean().default(false), autoTitle: z.boolean().optional() }),
   z.object({ type: z.literal("workspace.status"), id: z.string().max(16) }),
   z.object({ type: z.literal("workspace.diff"), id: z.string().max(16), path: z.string().max(4096).optional() }),
   /** Commits locally. Belay never pushes from here: pushing is outward and needs the rope. */

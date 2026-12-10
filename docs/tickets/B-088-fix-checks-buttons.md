@@ -1,5 +1,5 @@
 # B-088: One-tap 'Fix failing checks' and 'Address comments'; reply and resolve review threads
-Layer: be+fe   Status: todo   Branch: feat/fix-checks-buttons   Cluster: A   Size: S   User value: 4/5
+Layer: be+fe   Status: built (UNVERIFIED by eye)   Branch: feat/fix-checks-buttons   Cluster: A   Size: S   User value: 4/5
 
 **Goal:** On a PR with red checks or open review threads, one button sends the right prompt to the workspace's agent; threads can be replied to and resolved from Belay.
 **Blocked by:** none
@@ -13,8 +13,8 @@ Layer: be+fe   Status: todo   Branch: feat/fix-checks-buttons   Cluster: A   Siz
 **Public interface:** additive protocol messages only; regenerate Swift types, never hand-edit them (golden rule 2).
 
 ## Acceptance criteria
-- [ ] `pr.fixchecks` builds a prompt from failing check names and log tails (log text marked untrusted) and sends it with `agent.send`; test with a fake `gh run view`.
-- [ ] `pr.thread.reply` and `pr.thread.resolve` call the GraphQL mutations behind an Allow card; refused cleanly without `gh`.
+- [x] `pr.fixchecks` builds a prompt from failing check names and log tails (log text marked untrusted) and sends it with `agent.send`; test with a fake `gh run view`.
+- [x] `pr.thread.reply` and `pr.thread.resolve` call the GraphQL mutations behind an Allow card; refused cleanly without `gh`.
 
 ## Verify
 `cd core/packages/belayd && bun test ci; cd apps/mac && swift build`; then `.claude/skills/belay/scripts/verify-repo.sh`
@@ -26,4 +26,7 @@ Layer: be+fe   Status: todo   Branch: feat/fix-checks-buttons   Cluster: A   Siz
 - Auto-fix loops without a person.
 
 ## Log (filled by the implementing agent)
-- decisions / deviations / discovered tickets
+- 2026-12-10, `feat/cluster-a-git-hosts`. The older two-step CI flow (`workspace.pr.ci.prepare` then `workspace.pr.ci.send`) stays; `pr.fixchecks` is the one-tap path (up to 3 failing GitHub Actions jobs, one prompt, each log scrubbed and vault-redacted, quoted as output).
+- New: `workspaces/threads.ts` (`PrThreads`: `gh api graphql` read of review threads, address-comments prompt, reply and resolve). Requests `pr.threads.list`, `pr.threads.address`, `pr.thread.reply`, `pr.thread.resolve`; events `pr.fixchecks.sent`, `pr.threads.result`, `pr.threads.sent`; card kinds `pr.thread.reply`, `pr.thread.resolve`. `GitFlow.proposeGh` is the one shared edit (a gate-preserving card for one gh call). A thread id is re-read from the PR before a card exists, so a made-up id never reaches gh.
+- Swift: `PrThreadsViews.swift` (new, BC style), a "Fix failing checks" pill in the existing CI card, DTO mirrors covered by `swiftdrift.test.ts`.
+- UNVERIFIED: the GraphQL response shape and mutation names are from GitHub's documented schema, never run against live GitHub; nothing was seen on screen. Threads of non-GitHub hosts are not supported (see B-085).

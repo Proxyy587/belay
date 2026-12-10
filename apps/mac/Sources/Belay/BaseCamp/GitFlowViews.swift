@@ -77,7 +77,9 @@ struct GitActionsRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let pr { chip(pr) }
-            if let pr, pr.state == "open", pr.checksState == "fail" { ciCard(pr) }
+            // The fix-checks and review-thread helpers read GitHub Actions and GitHub threads through gh, so they are GitHub only.
+            if let pr, pr.state == "open", pr.checksState == "fail", state?.host == nil { ciCard(pr) }
+            if let pr, pr.state == "open", state?.host == nil { PrThreadsCard(core: core, workspace: workspace, prNumber: pr.number) }
             if pr == nil, let note = state?.note { Text(note).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 8) {
                 GitPill(title: ahead > 0 ? "Push \(ahead)" : "Push") { mode = .none; core.proposeAction(workspace.id, action: "push") }
@@ -141,6 +143,7 @@ struct GitActionsRow: View {
 
     /// CI watch: a failing check offers to show its log tail first; sending is a separate press, never automatic.
     @State private var ciNotice: String?
+    @State private var fixing = false
     private func ciCard(_ pr: PrEntry) -> some View {
         let failing = pr.checks.first { $0.state == "fail" }?.name ?? "A check"
         return VStack(alignment: .leading, spacing: 8) {
@@ -162,13 +165,31 @@ struct GitActionsRow: View {
             } else if core.ciSent[workspace.id] != nil {
                 Text("Sent the failing log to the agent. Look for its reply in the chat.").font(BC.text(12)).foregroundStyle(Tok.ink2)
             } else {
+                let n = pr.checks.filter { $0.state == "fail" }.count
                 HStack(spacing: 8) {
-                    Text("\(failing) is failing.").font(BC.text(12)).foregroundStyle(Tok.ink2)
+                    Text(n > 1 ? "\(n) checks are failing." : "\(failing) is failing.").font(BC.text(12)).foregroundStyle(Tok.ink2)
                     Spacer(minLength: 0)
                     GitPill(title: "Show the log") { core.prepareCI(workspace.id, check: pr.checks.first { $0.state == "fail" }?.name) }
+                    GitPill(title: fixing ? "Sending" : "Fix failing checks", primary: true, enabled: !fixing) {
+                        guard let pick = AgentPrefs.shared.resolved(thread: workspace.id), pick.canChat else { ciNotice = "Pick an agent under the box first."; return }
+                        ciNotice = nil; fixing = true
+                        core.fixChecks(workspace.id, pick: pick) { why in
+                            fixing = false
+                            if let why { ciNotice = why }
+                        }
+                    }
+                    .help("Sends the end of each failing log to the agent, as output to read. Nothing is pushed.")
                 }
             }
-            if let ciNotice { Text(ciNotice).font(BC.text(12)).foregroundStyle(Tok.warning) }
+            if let note = core.fixNotice[workspace.id] {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(note).font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button { core.dismissFixNotice(workspace.id) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }
+                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                }
+            }
+            if let ciNotice { Text(ciNotice).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
         }
     }
 
@@ -186,6 +207,9 @@ struct GitActionsRow: View {
                     }
                 }
                 .buttonStyle(.plain)
+            } else if let h = state?.host {
+                Text("Add your \(GitHostLogic.name(h)) token under Pull requests, Git hosts, then try again.")
+                    .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(state?.gh.installed == true ? "gh is not signed in, so this opens GitHub's compare page." : "gh is not installed, so this opens GitHub's compare page.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)

@@ -278,7 +278,8 @@ private struct PendingData: Decodable { let action: PendingActionEntry }
 private struct CheckpointListData: Decodable { let id: String; let checkpoints: [CheckpointEntryDTO] }
 private struct CheckpointPreviewData: Decodable { let preview: CheckpointPreviewDTO }
 private struct ActionDoneData: Decodable { let actionId: String; let workspaceId: String; let kind: String; let ok: Bool; let message: String; let url: String? }
-private struct PrStatusData: Decodable { let id: String; let gh: GhStateEntry; let pr: PrEntry?; let compareUrl: String?; let note: String? }
+private struct PrStatusData: Decodable { let id: String; let gh: GhStateEntry; let pr: PrEntry?; let compareUrl: String?; let note: String?; let host: String? }
+private struct HostStateData: Decodable { let hosts: [GitHostEntry] }
 private struct PullsData: Decodable { let items: [PullEntry]; let problem: String; let note: String?; let at: String }
 private struct PullOpenedData: Decodable { let workspaceId: String; let created: Bool }
 private struct ImportPreviewData: Decodable { let projectId: String; let preview: ImportPreviewEntry }
@@ -287,6 +288,9 @@ private struct OpenedData: Decodable { struct W: Decodable { let id: String }; l
 private struct ScriptRunData: Decodable { let id: String; let terminalId: String }
 private struct CiResultData: Decodable { let id: String; let prNumber: Int; let check: String; let text: String; let truncated: Bool }
 private struct PrNotifyData: Decodable { let ids: [String] }
+private struct FixSentData: Decodable { let id: String; let checks: [String]; let skipped: [String] }
+private struct ThreadsData: Decodable { let id: String; let prNumber: Int; let threads: [PrThreadEntry] }
+private struct ThreadsSentData: Decodable { let id: String; let count: Int }
 private struct CiSentData: Decodable { let id: String; let check: String }
 private struct ReviewData: Decodable { let id: String; let comments: [ReviewCommentEntry] }
 private struct ReviewSentData: Decodable { let id: String; let count: Int; let queued: Bool? }
@@ -557,6 +561,11 @@ final class CoreLink: ObservableObject {
     /// The failing check's log tail belayd prepared for a workspace (shown before anything is sent), and the check last sent.
     @Published private(set) var ciLogs: [String: CiLogEntry] = [:]
     @Published private(set) var ciSent: [String: String] = [:]
+    /// Review threads per workspace, and the last notice from "Fix failing checks" / "Address comments" (cleared when dismissed).
+    /// Git hosts besides GitHub: stored tokens (names only) and the hosts your projects need.
+    @Published private(set) var gitHosts: [GitHostEntry] = []
+    @Published private(set) var prThreads: [String: PrThreadsEntry] = [:]
+    @Published private(set) var fixNotice: [String: String] = [:]
     /// Workspaces whose pull request is watched for notices (failed checks, requested changes, merged).
     @Published private(set) var prWatching: Set<String> = []
     /// What each agent turn changed, per workspace (newest first), and a turn's parsed patch once opened (keyed by turn id).
@@ -1046,6 +1055,41 @@ final class CoreLink: ObservableObject {
         request("workspace.pr.ci.prepare", d)
     }
     func dismissCI(_ id: String) { ciLogs[id] = nil }
+    func dismissFixNotice(_ id: String) { fixNotice[id] = nil }
+    func listGitHosts() { request("host.list", [:]) }
+    /// The token goes to belayd once and is never shown again; the reply only says the host is connected. The pull request list is asked again.
+    func saveHostToken(kind: String, hostname: String, token: String) {
+        request("host.token.set", ["kind": kind, "hostname": hostname, "token": token]) { [weak self] _ in self?.listPulls() }
+    }
+    func clearHostToken(kind: String, hostname: String) {
+        request("host.token.clear", ["kind": kind, "hostname": hostname]) { [weak self] _ in self?.listPulls() }
+    }
+    private static func pickData(_ id: String, _ pick: AgentPick) -> [String: Any] {
+        var d: [String: Any] = ["id": id, "engine": pick.engine]
+        if let m = pick.model { d["model"] = m }
+        if let m = pick.mode { d["mode"] = m }
+        if let e = pick.effort { d["effort"] = e }
+        if let a = pick.account { d["account"] = a }
+        return d
+    }
+    /// One tap: belayd reads every failing check's log and sends one prompt to the workspace's agent. `done` gets its reason when it refuses.
+    func fixChecks(_ id: String, pick: AgentPick, done: @escaping (String?) -> Void) {
+        request("pr.fixchecks", Self.pickData(id, pick)) { done(Self.refusal($0)) }
+    }
+    /// Read the review threads (read only). `done` gets belayd's reason when it cannot (offline, signed out, no pull request).
+    func loadThreads(_ id: String, done: @escaping (String?) -> Void = { _ in }) {
+        request("pr.threads.list", ["id": id]) { done(Self.refusal($0)) }
+    }
+    func addressThreads(_ id: String, pick: AgentPick, done: @escaping (String?) -> Void) {
+        request("pr.threads.address", Self.pickData(id, pick)) { done(Self.refusal($0)) }
+    }
+    /// Asks for a card; nothing is posted until you allow it.
+    func replyToThread(_ id: String, threadId: String, body: String, done: @escaping (String?) -> Void) {
+        request("pr.thread.reply", ["id": id, "threadId": threadId, "body": body]) { done(Self.refusal($0)) }
+    }
+    func resolveThread(_ id: String, threadId: String, done: @escaping (String?) -> Void) {
+        request("pr.thread.resolve", ["id": id, "threadId": threadId]) { done(Self.refusal($0)) }
+    }
     /// Watch this workspace's pull request: belayd keeps looking (slowly in the background) and offers a notice through your notification settings.
     func watchPRForNotices(_ id: String, on: Bool) { request("workspace.pr.notify", ["id": id, "on": on]) }
     func listPRWatches() { request("workspace.pr.notify.list", [:]) }
@@ -1417,11 +1461,19 @@ final class CoreLink: ObservableObject {
         case "checkpoint.preview.result":
             if let r = try? dec.decode(Reply<CheckpointPreviewData>.self, from: data) { checkpointPreviews[r.data.preview.turnId] = r.data.preview }
         case "workspace.pr.status.result":
-            if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
+            if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, host: r.data.host, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
         case "workspace.pr.notify.state":
             if let r = try? dec.decode(Reply<PrNotifyData>.self, from: data) { prWatching = Set(r.data.ids) }
         case "workspace.pr.ci.result":
             if let r = try? dec.decode(Reply<CiResultData>.self, from: data) { ciLogs[r.data.id] = CiLogEntry(prNumber: r.data.prNumber, check: r.data.check, text: r.data.text, truncated: r.data.truncated) }
+        case "host.state":
+            if let r = try? dec.decode(Reply<HostStateData>.self, from: data) { gitHosts = r.data.hosts }
+        case "pr.fixchecks.sent":
+            if let r = try? dec.decode(Reply<FixSentData>.self, from: data) { fixNotice[r.data.id] = GitFlowLogic.fixSentNotice(checks: r.data.checks, skipped: r.data.skipped); ciLogs[r.data.id] = nil }
+        case "pr.threads.result":
+            if let r = try? dec.decode(Reply<ThreadsData>.self, from: data) { prThreads[r.data.id] = PrThreadsEntry(prNumber: r.data.prNumber, threads: r.data.threads) }
+        case "pr.threads.sent":
+            break // the request's own closure shows the answer (the count is in the event for later use)
         case "workspace.pr.ci.sent":
             if let r = try? dec.decode(Reply<CiSentData>.self, from: data) { ciSent[r.data.id] = r.data.check; ciLogs[r.data.id] = nil }
         case "workspace.review.result":

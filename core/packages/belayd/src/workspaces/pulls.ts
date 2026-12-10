@@ -4,6 +4,8 @@ import type { PrListItem, PrListProblem } from "@belay/protocol";
 import type { Run } from "./git";
 import { githubRepo, mergeableOf, parseChecks, reviewOf, type GitFlow } from "./gitflow";
 import { parsePrRef } from "./parse";
+import type { HostFlow } from "../hosts/flow";
+import { HOST_NAMES } from "../hosts/host";
 import type { Result, Workspaces } from "./service";
 
 const ok = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -33,7 +35,7 @@ export function parseList(json: string): Omit<PrListItem, "projectId" | "project
   });
 }
 
-export interface PullsOptions { ws: Workspaces; git: Run; gh: Run; flow: GitFlow }
+export interface PullsOptions { ws: Workspaces; git: Run; gh: Run; flow: GitFlow; /** Projects on GitLab, Bitbucket, Forgejo/Gitea or Azure DevOps (B-085). */ hosts?: HostFlow }
 
 export class Pulls {
   constructor(private o: PullsOptions) {}
@@ -60,11 +62,12 @@ export class Pulls {
     const { projects } = this.o.ws.list();
     if (projects.length === 0) return done([], "no-projects");
     const gh = await this.o.flow.ghState(true, projects[0]!.path);
-    if (!gh.installed) return done([], "no-gh");
-    if (!gh.authed) return done([], "signed-out");
+    const ghOk = gh.installed && gh.authed;
+    const hosted = await this.hostRows(projects.slice(0, MAX_PROJECTS));
+    if (!ghOk && hosted.projects === 0) return done([], gh.installed ? "signed-out" : "no-gh");
 
-    const targets = (await Promise.all(projects.slice(0, MAX_PROJECTS).map(async (p) => ({ p, r: await this.repoOf(p.path) })))).flatMap((t) => (t.r ? [{ p: t.p, repo: t.r.repo }] : []));
-    if (targets.length === 0) return done([], "no-github-projects");
+    const targets = !ghOk ? [] : (await Promise.all(projects.slice(0, MAX_PROJECTS).map(async (p) => ({ p, r: await this.repoOf(p.path) })))).flatMap((t) => (t.r ? [{ p: t.p, repo: t.r.repo }] : []));
+    if (targets.length === 0 && hosted.projects === 0) return done([], "no-github-projects");
 
     let offline = false as boolean;
     let failed = null as string | null;
@@ -85,10 +88,43 @@ export class Pulls {
         }
       }
     }));
+    for (const it of hosted.items) rows.set(`${it.host}:${it.repo}#${it.number}`, it);
     const items = [...rows.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 300);
-    if (items.length === 0 && offline) return done([], "offline");
-    if (items.length === 0 && failed) return done([], "failed", failed);
-    return done(items, "none", offline ? "Some projects could not be reached." : failed);
+    const hostNote = hosted.notes.length ? hosted.notes.join(" ") : null;
+    if (items.length === 0 && hosted.needsToken && !offline && !failed) return done([], "needs-token", hostNote);
+    if (items.length === 0 && (offline || hosted.offline) && !failed && !hosted.failed) return done([], "offline");
+    if (items.length === 0 && (failed || hosted.failed)) return done([], "failed", failed ?? hosted.failed);
+    const note = [offline || hosted.offline ? "Some projects could not be reached." : failed, hostNote].filter(Boolean).join(" ") || null;
+    return done(items, "none", note);
+  }
+
+  /** Open pull requests of projects on the four other hosts. Every project says on its own what is missing (token) or wrong. */
+  private async hostRows(projects: { id: string; name: string; path: string }[]) {
+    const out = { items: [] as PrListItem[], notes: [] as string[], projects: 0, needsToken: false, offline: false, failed: null as string | null };
+    const hosts = this.o.hosts;
+    if (!hosts) return out;
+    const found = (await Promise.all(projects.map(async (p) => ({ p, info: await hosts.infoOf(p.path) })))).flatMap((t) => (t.info ? [{ p: t.p, info: t.info }] : []));
+    out.projects = found.length;
+    const missing = new Set<string>();
+    await Promise.all(found.map(async ({ p, info }) => {
+      const r = await hosts.client(info).listPulls();
+      if (!r.ok) {
+        if (r.problem === "no-token") { out.needsToken = true; missing.add(`${HOST_NAMES[info.kind]} (${info.hostname})`); }
+        else if (r.problem === "offline") out.offline = true;
+        else if (r.problem === "bad-token") { out.needsToken = true; out.notes.push(r.why); }
+        else out.failed = r.why;
+        return;
+      }
+      for (const it of r.value) {
+        out.items.push({
+          projectId: p.id, projectName: p.name, repo: info.repo, number: it.number, url: it.url, title: it.title, author: it.author,
+          headBranch: it.headBranch, baseBranch: it.baseBranch, draft: it.draft, review: "none", mergeable: it.mergeable, checks: [], checksState: "none",
+          updatedAt: it.updatedAt, mine: true, reviewRequested: false, workspaceId: this.linked(p.id, it.number, it.headBranch), host: info.kind,
+        });
+      }
+    }));
+    if (missing.size) out.notes.unshift(`Add an access token for ${[...missing].join(", ")} to see its pull requests.`);
+    return out;
   }
 
   /** A pull request given as "42", "#42" or a GitHub address. An address finds its own project; a number needs one. Reads only. */

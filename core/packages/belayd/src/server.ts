@@ -15,7 +15,10 @@ import { Workspaces } from "./workspaces/service";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
 import { Pulls } from "./workspaces/pulls";
-import { CiFix, ciPrompt } from "./workspaces/ci";
+import { HostFlow } from "./hosts/flow";
+import { HostTokens, type HostOptions } from "./hosts/host";
+import { CiFix, ciPrompt, fixChecksPrompt } from "./workspaces/ci";
+import { PrThreads, threadsPrompt } from "./workspaces/threads";
 import { PrWatcher } from "./workspaces/prwatch";
 import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
@@ -116,6 +119,8 @@ export interface ServerOptions {
   ghDirs?: string[];
   /** Linear's GraphQL endpoint and fetch (tests point them at a fake server). */
   linear?: { url?: string; fetch?: LinearFetch };
+  /** Git hosts other than GitHub: tests point the clients at a fake local server. */
+  gitHosts?: HostOptions;
   /** How long a card waits for an answer (default 10 min). */
   cardTtlMs?: number;
   /** The command that starts the MCP shim for an agent (default: this program with --mcp). Tests inject a harmless one. */
@@ -146,7 +151,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -254,10 +259,27 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     push("workspace.review.result", { id: ws, comments: reviews.list(ws) });
   };
   const ghRun = makeGhRun(deps.env, deps.home, ghDirs);
-  const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
+  const hostTokens = new HostTokens(join(state, "git-host-tokens.json"));
+  const hostFlow = new HostFlow({ ws: workspaces, git: gitRun, tokens: hostTokens, host: gitHosts });
+  const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs, hosts: hostFlow });
+  hostFlow.attach(flow);
   const checkpoints = new Checkpoints({ ws: workspaces, git: gitRun });
-  const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
+  const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow, hosts: hostFlow });
   const ci = new CiFix({ ws: workspaces, flow, gh: ghRun, redact: (t) => vault.redact(t) });
+  const prThreads = new PrThreads({ ws: workspaces, git: gitRun, gh: ghRun, flow });
+  /** Connected hosts plus the ones your projects need, with a project count. Token values never appear. */
+  const hostEntries = async () => {
+    const map = new Map<string, { kind: "gitlab" | "bitbucket" | "forgejo" | "azure"; hostname: string; connected: boolean; projects: number }>();
+    for (const c of hostTokens.connected()) map.set(`${c.kind}:${c.hostname}`, { ...c, connected: true, projects: 0 });
+    for (const p of workspaces.list().projects) {
+      const info = await hostFlow.infoOf(p.path);
+      if (!info) continue;
+      const e = map.get(`${info.kind}:${info.hostname}`) ?? { kind: info.kind, hostname: info.hostname, connected: false, projects: 0 };
+      e.projects += 1;
+      map.set(`${info.kind}:${info.hostname}`, e);
+    }
+    return [...map.values()].slice(0, 50);
+  };
   const ports = new Ports({ ws: workspaces, flow });
   const linearKey = new LinearKey(join(state, "linear-key.json"));
   const issues = new Issues({
@@ -1150,6 +1172,44 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const a = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: ciPrompt(r.value.prNumber, r.value.check, r.value.text), model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
         if (!a.ok) return refuse(a.why);
         return send(s, env.id, "workspace.pr.ci.sent", { type: "workspace.pr.ci.sent", id: req.id, check: r.value.check });
+      }
+      case "host.list": return send(s, env.id, "host.state", { type: "host.state", hosts: await hostEntries() });
+      case "host.token.set": {
+        hostTokens.set(req.kind, req.hostname, req.token);
+        return send(s, env.id, "host.state", { type: "host.state", hosts: await hostEntries() });
+      }
+      case "host.token.clear": {
+        hostTokens.clear(req.kind, req.hostname);
+        return send(s, env.id, "host.state", { type: "host.state", hosts: await hostEntries() });
+      }
+      case "pr.fixchecks": {
+        // One press sends. The logs are read again here, so the shell cannot supply the text.
+        const r = await ci.prepareAll(req.id);
+        if (!r.ok) return refuse(r.why);
+        const a = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: fixChecksPrompt(r.value.prNumber, r.value.logs), model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
+        if (!a.ok) return refuse(a.why);
+        return send(s, env.id, "pr.fixchecks.sent", { type: "pr.fixchecks.sent", id: req.id, checks: r.value.logs.map((l) => l.check), skipped: r.value.skipped });
+      }
+      case "pr.threads.list": {
+        const r = await prThreads.list(req.id);
+        return r.ok ? send(s, env.id, "pr.threads.result", { type: "pr.threads.result", ...r.value }) : refuse(r.why);
+      }
+      case "pr.threads.address": {
+        const r = await prThreads.list(req.id);
+        if (!r.ok) return refuse(r.why);
+        const open = r.value.threads.filter((t) => !t.resolved);
+        if (open.length === 0) return refuse("No review thread is waiting on this pull request.");
+        const a = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: threadsPrompt(r.value.prNumber, r.value.threads), model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
+        if (!a.ok) return refuse(a.why);
+        return send(s, env.id, "pr.threads.sent", { type: "pr.threads.sent", id: req.id, count: open.length });
+      }
+      case "pr.thread.reply": {
+        const r = await prThreads.proposeReply(req.id, req.threadId, req.body, "you");
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
+      }
+      case "pr.thread.resolve": {
+        const r = await prThreads.proposeResolve(req.id, req.threadId, "you");
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
       }
       case "pr.list": return send(s, env.id, "pr.list.result", { type: "pr.list.result", ...(await pulls.list()) });
       case "pr.review.open": {
