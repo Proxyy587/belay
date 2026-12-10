@@ -24,11 +24,11 @@ struct PaletteEntry: Identifiable {
 }
 
 enum PaletteGroup {
-    static let order = ["Actions", "Workspaces", "Buddies", "Rooms", "Races", "Automations", "Settings", "Agents and models"]
+    static let order = ["Actions", "Workspaces", "Crew buddies", "Crew rooms", "Races", "Automations", "Settings", "Agents and models"]
     /// The word for one item of a group, shown at the right of a typed result ("Workspace").
     static func singular(_ g: String) -> String {
         switch g {
-        case "Buddies": "Buddy"
+        case "Crew buddies": "Crew buddy"
         case "Agents and models": "Agent"
         case "Actions": "Action"
         default: g.hasSuffix("s") ? String(g.dropLast()) : g

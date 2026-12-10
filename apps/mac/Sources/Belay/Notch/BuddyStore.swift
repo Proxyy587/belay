@@ -204,7 +204,7 @@ final class BuddyStore: ObservableObject {
         if isDemo {
             guard !clean.isEmpty else { return }
             let key = Self.slug(clean)
-            guard !buddies.contains(where: { $0.id == key }) else { notice = "there is already a buddy called \(key)"; return }
+            guard !buddies.contains(where: { $0.id == key }) else { notice = "there is already a Crew buddy called \(key)"; return }
             buddies.append(BuddyEntry(id: key, sprite: character, name: clean, job: job, state: .idle, detail: nil))
             selected = key
             return

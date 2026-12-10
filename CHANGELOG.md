@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed (Crew buddy naming, ADR 0039)
+- **"Buddy" is now "Crew buddy" and "Room" is now "Crew room"** in everything you read: Base camp (rail, lists, empty states, profile, palette groups, accessibility labels), Settings, the notch cards, the website and the docs. Sentence case: "New Crew buddy", "Crew buddies", "Crew room". A Crew room is the group thread of Crew buddies, written to also read as a 24/7 team surface. Text only: code names, files, protocol messages and JSON keys keep `buddy` and `room`.
+
 ### Added (B-052: Codex chat)
 - **Codex in chat mode.** belayd drives the user's own `codex app-server` (JSON-RPC over stdio) behind the same `agent.send/stop/approve` surface as Claude Code: streamed words and thoughts, command/edit/tool rows with diffs, the plan, a context meter, resume by thread id, Stop (refuses a waiting card, then interrupts), and every command or file-change request as an approval card that only your answer settles. Modes are Ask first, Auto-accept edits and Read only; "never ask" and full access are not offered and no bypass flag is used. Models and their effort levels are read from Codex's own `model/list`. Protocol: new `plan` agent event. Mac: Codex joins the agents that can chat (Settings, Agents), and a plan shows as one updating row. UNVERIFIED live: tested against a fake process using frames Paradev recorded (MIT, read-only reference); Codex is not installed on the dev Mac.
 

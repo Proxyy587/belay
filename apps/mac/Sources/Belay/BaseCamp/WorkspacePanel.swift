@@ -131,7 +131,7 @@ struct EnvironmentPanel: View {
             }
             .padding(.horizontal, 4)
             if children.isEmpty {
-                Text("Buddies that \(buddy.name) makes to help appear here, each with its own conversation.")
+                Text("Crew buddies that \(buddy.name) makes to help appear here, each with its own conversation.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 4).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(children) { c in

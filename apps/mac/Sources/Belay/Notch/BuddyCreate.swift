@@ -65,7 +65,7 @@ struct NewBuddyForm: View {
         VStack(alignment: .leading, spacing: Tok.s3) {
             if showsHeader {
                 HStack(spacing: Tok.s2) {
-                    Text("New buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink)
+                    Text("New Crew buddy").font(Tok.rowTitle).foregroundStyle(Tok.ink)
                     StatusLine(text: "made by you")
                     Spacer(minLength: 0)
                     IconButton(symbol: "xmark", label: "Cancel", action: close)

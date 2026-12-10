@@ -451,11 +451,11 @@ private struct BaseCampPage: View {
                    isDefault: !s.campComfortable && s.campSidebarWidth == 264 && s.campPanelWidth == 332 && s.campChatSize == 15 && s.campShowDiffStats) {
                 SToggle(title: "Roomy lists", detail: "Taller rows in the sidebar.", isOn: $s.campComfortable)
                 SSlider(title: "Sidebar width", detail: "Or drag its edge in the window.", value: $s.campSidebarWidth, range: 200...420, step: 4) { "\(Int($0)) pt" }
-                SSlider(title: "Side panel width", detail: "A workspace's details or a buddy's profile.", value: $s.campPanelWidth, range: 260...560, step: 4) { "\(Int($0)) pt" }
+                SSlider(title: "Side panel width", detail: "A workspace's details or a Crew buddy's profile.", value: $s.campPanelWidth, range: 260...560, step: 4) { "\(Int($0)) pt" }
                 SSlider(title: "Chat text size", value: $s.campChatSize, range: 13...19, step: 1) { "\(Int($0)) pt" }
                 SToggle(title: "Show +N −N in the workspace list", detail: "What changed, beside each workspace.", isOn: $s.campShowDiffStats)
             }
-            SGroup(title: "Workspaces", footer: "Each task a buddy takes gets its own git worktree and branch here, so nothing touches your checkout.") {
+            SGroup(title: "Workspaces", footer: "Each task a Crew buddy takes gets its own git worktree and branch here, so nothing touches your checkout.") {
                 SInfo(title: "Worktrees folder", value: "~/.belay/worktrees")
                 SButton(title: "Show worktrees in Finder", label: "Show") { OpenIn.finder("~/.belay/worktrees") }
                 SChoice(title: "Open workspaces in", detail: "The editor the Open in… list puts first.", selection: $s.preferredEditor, options: editors)
@@ -469,7 +469,7 @@ private struct BaseCampPage: View {
 private struct NotchPage: View {
     @ObservedObject var s = AppSettings.shared
     var body: some View {
-        SPage(title: "Notch", subtitle: "The glance beside your camera: what your buddies are doing, what needs you, music, a timer.") {
+        SPage(title: "Notch", subtitle: "The glance beside your camera: what your Crew buddies are doing, what needs you, music, a timer.") {
             SGroup(footer: "Turn it off and Belay is just its main window, with nothing on the notch. Hover polling and the audio tap stop too.") {
                 SToggle(title: "Smart notch", isOn: $s.smartNotch)
             }
@@ -774,7 +774,7 @@ private struct PrivacyPage: View {
     var body: some View {
         SPage(title: "Privacy", subtitle: "What Belay can see and do on your Mac, and where to change it.") {
             SGroup(title: "What stays on your Mac", footer: "Belay has no account and sends nothing to us. Agents talk to their own providers through the CLIs you already signed in.") {
-                SInfo(title: "Your notes, workspaces and buddies", value: "On this Mac only")
+                SInfo(title: "Your notes, workspaces and Crew buddies", value: "On this Mac only")
                 SInfo(title: "Passwords and tokens", value: "Never read or stored")
                 SInfo(title: "Weather", value: "Only the city's coordinates, to Open-Meteo")
             }

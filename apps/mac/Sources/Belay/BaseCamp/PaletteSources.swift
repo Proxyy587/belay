@@ -51,10 +51,10 @@ enum PaletteSources {
         }
         for b in store.buddies {
             let s = store.shown(b)
-            out.append(PaletteEntry(id: "buddy.\(b.id)", title: b.name, subtitle: b.job, group: "Buddies", symbol: "person", face: s.sprite.rawValue, run: { go(nav, .buddy(b.id)) }))
+            out.append(PaletteEntry(id: "buddy.\(b.id)", title: b.name, subtitle: b.job, group: "Crew buddies", symbol: "person", face: s.sprite.rawValue, run: { go(nav, .buddy(b.id)) }))
         }
         for r in CampExtras.shared.rooms {
-            out.append(PaletteEntry(id: "room.\(r.id)", title: r.name, subtitle: r.members.count == 1 ? "1 buddy" : "\(r.members.count) buddies", group: "Rooms", symbol: "bubble.left.and.bubble.right", run: { go(nav, .room(r.id)) }))
+            out.append(PaletteEntry(id: "room.\(r.id)", title: r.name, subtitle: r.members.count == 1 ? "1 Crew buddy" : "\(r.members.count) Crew buddies", group: "Crew rooms", symbol: "bubble.left.and.bubble.right", run: { go(nav, .room(r.id)) }))
         }
         for r in core.races {
             out.append(PaletteEntry(id: "race.\(r.id)", title: r.title, subtitle: r.status == "picked" ? "Picked" : RaceLogic.summary(r), group: "Races", symbol: "flag.2.crossed", run: { go(nav, .race(r.id)) }))
