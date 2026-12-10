@@ -236,6 +236,8 @@ private struct ActionDoneData: Decodable { let actionId: String; let workspaceId
 private struct PrStatusData: Decodable { let id: String; let gh: GhStateEntry; let pr: PrEntry?; let compareUrl: String?; let note: String? }
 private struct PullsData: Decodable { let items: [PullEntry]; let problem: String; let note: String?; let at: String }
 private struct PullOpenedData: Decodable { let workspaceId: String; let created: Bool }
+private struct ImportPreviewData: Decodable { let projectId: String; let preview: ImportPreviewEntry }
+private struct PortsData: Decodable { let id: String; let ports: [PortEntry] }
 private struct ReviewData: Decodable { let id: String; let comments: [ReviewCommentEntry] }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
@@ -301,7 +303,7 @@ private final class LineSocket: @unchecked Sendable {
 }
 
 /// Workspace shapes, hand-mirrored from core/packages/protocol/src/workspaces.ts until codegen.
-struct ProjectScriptsDTO: Codable { var install = ""; var setup = ""; var run = ""; var teardown = "" }
+struct ProjectScriptsDTO: Codable, Equatable { var install = ""; var setup = ""; var run = ""; var teardown = "" }
 struct ProjectSettingsDTO: Codable { var icon = ""; var baseBranch = ""; var agent = ""; var branchPrefix = "belay/"; var scripts = ProjectScriptsDTO() }
 struct RepoConfigDTO: Decodable {
     let found: Bool
@@ -310,6 +312,9 @@ struct RepoConfigDTO: Decodable {
     let ports: [Int]
     let hash: String
     let approved: Bool
+    /// "imported" when the scripts come from a Paradev import; absent for `.belay/config.toml`.
+    let source: String?
+    let sources: [String]?
 }
 struct ProjectDTO: Decodable {
     let id: String
@@ -458,6 +463,9 @@ final class CoreLink: ObservableObject {
     @Published private(set) var pullsBusy = false
     @Published private(set) var pullOpened: String?
     @Published private(set) var openingPull: String?
+    /// What belayd read from a project's Paradev files (nothing stored yet), and each workspace's listening ports.
+    @Published private(set) var importPreviews: [String: ImportPreviewEntry] = [:]
+    @Published private(set) var workspacePorts: [String: [PortEntry]] = [:]
     /// The workspace to land on its Changes tab (set when a pull request is opened into review).
     @Published var reviewFocus: String?
     /// Which reaches agents may use, what their tools did per thread, their terminals (with the text last read) and browser tabs.
@@ -823,6 +831,15 @@ final class CoreLink: ObservableObject {
     func listPulls() { pullsBusy = true; request("pr.list", [:]) }
     func openPullReview(_ p: PullEntry) { openingPull = p.id; request("pr.review.open", ["projectId": p.projectId, "number": p.number]) }
     func consumePullOpened() { pullOpened = nil }
+
+    // MARK: migrate (belayd reads the Paradev files and the ports; nothing runs because of either)
+
+    func previewImport(_ projectId: String) { request("workspace.import.preview", ["projectId": projectId]) }
+    func applyImport(_ projectId: String, hash: String) { request("workspace.import.apply", ["projectId": projectId, "hash": hash]) }
+    func dropImportPreview(_ projectId: String) { importPreviews[projectId] = nil }
+    func loadPorts(_ id: String) { request("workspace.ports", ["id": id]) }
+    /// Only asks: belayd answers with a card, and the process is stopped by your answer to it.
+    func askToStopPort(_ id: String, _ p: PortEntry) { request("workspace.ports.kill", ["id": id, "pid": p.pid, "port": p.port]) }
     #if DEBUG
     /// `--demo-pulls [problem]`: sample rows (or one problem) so the page can be looked at without a GitHub account. Screenshots only.
     func demoPulls(problem: String) {
@@ -1012,7 +1029,8 @@ final class CoreLink: ObservableObject {
                 workspaceState = WorkspaceState(projects: r.data.projects.map(Self.entry),
                                                 workspaces: r.data.workspaces.map(Self.entry))
             }
-        case "workspace.project.add.result", "workspace.create.result", "workspace.archive.result", "workspace.updated", "workspace.project.remove.result", "workspace.project.settings.result", "workspace.project.trust.result":
+        case "workspace.project.add.result", "workspace.create.result", "workspace.archive.result", "workspace.updated", "workspace.project.remove.result", "workspace.project.settings.result", "workspace.project.trust.result", "workspace.import.apply.result":
+            if head.type == "workspace.import.apply.result" { importPreviews.removeAll() }
             request("workspace.list")
             if head.type == "workspace.create.result", let r = try? dec.decode(Reply<WorkspaceOneData>.self, from: data) { request("workspace.status", ["id": r.data.workspace.id]) }
         case "workspace.status.result":
@@ -1058,6 +1076,10 @@ final class CoreLink: ObservableObject {
                     self.request("cli.answer", ["id": id, "allow": allow])
                 }
             }
+        case "workspace.import.preview.result":
+            if let r = try? dec.decode(Reply<ImportPreviewData>.self, from: data) { importPreviews[r.data.projectId] = r.data.preview }
+        case "workspace.ports.result":
+            if let r = try? dec.decode(Reply<PortsData>.self, from: data), workspacePorts[r.data.id] != r.data.ports { workspacePorts[r.data.id] = r.data.ports }
         case "pr.list.result":
             if let r = try? dec.decode(Reply<PullsData>.self, from: data) {
                 pulls = PullsList(items: r.data.items, problem: r.data.problem, note: r.data.note, at: ISO8601DateFormatter().date(from: r.data.at), loaded: true)
@@ -1117,7 +1139,8 @@ final class CoreLink: ObservableObject {
         }
         if let r = p.repo {
             e.repo = RepoConfigEntry(found: r.found, error: r.error, install: r.scripts.install, setup: r.scripts.setup, run: r.scripts.run,
-                                     teardown: r.scripts.teardown, ports: r.ports, hash: r.hash, approved: r.approved)
+                                     teardown: r.scripts.teardown, ports: r.ports, hash: r.hash, approved: r.approved,
+                                     imported: r.source == "imported", sources: r.sources ?? [])
         }
         return e
     }

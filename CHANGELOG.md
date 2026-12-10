@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (migrate from Paradev, step 4: Base camp)
+- **Import from Paradev** on the project page: look (reads files, runs nothing), see the scripts, port labels, variable mapping and notes, then Import. The imported scripts then show in the existing allow card ("Imported scripts want to run") and run only after Allow.
+- **Ports** in the Activity tab: each listening dev server with an open-in-browser button and a Stop button that only asks; the answer to the card does the stopping. Render only: all logic stays in belayd.
+
 ### Added (migrate from Paradev, step 3: dev ports)
 - **Per-workspace dev ports** (`workspace.ports`, `workspace.ports.kill`): the TCP ports listened on by processes whose working folder is inside the workspace, with the process name, an open-in-browser address (`http://localhost:<port>`), and labels from `ports.json` or an import. **Stopping one is a card** (`port.kill`) like push and merge: nothing is stopped until you allow it, and the answer re-checks that the same process still holds the port. Belay's own small scanner on macOS `lsof`; nothing is vendored (Paradev's port-scanner needs `pidtree`, its shared package and Windows/Linux paths).
 

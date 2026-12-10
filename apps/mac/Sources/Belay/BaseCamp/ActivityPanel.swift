@@ -17,6 +17,8 @@ struct ActivityPanel: View {
     private var mine: [TerminalDTO] { core.terminals.filter { $0.workspaceId == workspace.id } }
     private var rules: [AlwaysRuleDTO] { core.alwaysRules[workspace.id] ?? [] }
     private var lines: [ActivityLine] { (core.activity[workspace.id] ?? []).reversed() }
+    private var ports: [PortEntry] { core.workspacePorts[workspace.id] ?? [] }
+    private var portCards: [PendingActionEntry] { core.pendingActions.filter { $0.workspaceId == workspace.id && $0.kind == "port.kill" } }
     private var browser: BrowserViewDTO? { core.browserViews[workspace.id].flatMap { $0.url == nil ? nil : $0 } }
 
     var body: some View {
@@ -24,6 +26,7 @@ struct ActivityPanel: View {
             VStack(alignment: .leading, spacing: 14) {
                 if core.macLeases.contains(workspace.id) { lease }
                 if !helpers.isEmpty { helperList }
+                if !ports.isEmpty || !portCards.isEmpty { portList }
                 if !rules.isEmpty { rulesList }
                 HStack {
                     Text("TERMINALS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
@@ -42,11 +45,34 @@ struct ActivityPanel: View {
             // Look again every couple of seconds while this tab is open (cancelled when it closes or the workspace changes).
             while !Task.isCancelled {
                 core.loadTerminals()
+                core.loadPorts(workspace.id)
                 if core.alwaysRules[workspace.id] == nil { core.loadRules(workspace.id) }
                 if core.activity[workspace.id]?.contains(where: { $0.kind == "browser" }) == true { core.loadBrowser(workspace.id) }
                 // The terminal views get their bytes pushed; this look only keeps the list and "ended" marks fresh.
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
+        }
+    }
+
+    /// Dev servers this workspace has running (belayd finds them by the folder their process works in). Open sends you to localhost in your
+    /// browser; Stop only asks belayd, which answers with a card, and nothing is stopped until you say yes to it.
+    private var portList: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("PORTS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+            ForEach(ports) { p in
+                HStack(spacing: 8) {
+                    Text(String(p.port)).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                    Text(MigrateLogic.name(p)).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let url = MigrateLogic.safeURL(p) {
+                        BCIconButton(symbol: "arrow.up.forward.app", label: "Open port \(p.port) in your browser", size: 22) { NSWorkspace.shared.open(url) }
+                    }
+                    BCIconButton(symbol: "stop.circle", label: "Stop \(MigrateLogic.name(p)) on port \(p.port)", size: 22) { core.askToStopPort(workspace.id, p) }
+                }
+                .padding(.horizontal, 10).frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.card))
+            }
+            ForEach(portCards) { ActionCard(action: $0, core: core) }
         }
     }
 
