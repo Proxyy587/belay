@@ -18,7 +18,7 @@ struct ConnectorsPage: View {
     @State private var excludeText = ""
 
     var body: some View {
-        SPage(title: "Connectors", subtitle: "Tools from outside Belay, such as files, the web or a database, through MCP servers you add. They are off for every buddy until you switch them on.") {
+        SPage(title: "Connectors", subtitle: "Tools from outside Belay, such as files, the web or a database, through MCP servers you add. They are off for every Crew buddy until you switch them on.") {
             if extras.connectors.isEmpty {
                 SGroup { SRow(title: "No connectors yet", detail: "Add one below, or start from a template. Nothing is installed for you.") { EmptyView() } }
             }

@@ -358,7 +358,7 @@ struct CampTitleBar: View {
             return (b?.name ?? id, b?.sprite ?? .beepo, b?.state.bcDot)
         case .room(let id):
             let r = CampExtras.shared.rooms.first { $0.id == id }
-            return (r?.name ?? "Room", r.flatMap { $0.members.first }.map { store.sprite(of: $0.buddy) } ?? .beepo, nil)
+            return (r?.name ?? "Crew room", r.flatMap { $0.members.first }.map { store.sprite(of: $0.buddy) } ?? .beepo, nil)
         case .race(let id):
             let r = CoreLink.shared.race(id)
             return (r?.title ?? "Race", .beepo, r?.status == "running" ? Tok.live : nil)
@@ -377,8 +377,8 @@ struct CampRail: View {
     var body: some View {
         VStack(spacing: 6) {
             item(.workspaces, "square.stack.3d.up", "Workspaces", badge: false)
-            item(.buddies, "beepo", "Buddies", badge: false)
-            item(.rooms, "bubble.left.and.bubble.right", "Rooms", badge: false)
+            item(.buddies, "beepo", "Crew buddies", badge: false)
+            item(.rooms, "bubble.left.and.bubble.right", "Crew rooms", badge: false)
             item(.tasks, "checklist", "Tasks", badge: store.needsYouCount > 0)
             item(.routines, "clock.arrow.circlepath", "Routines", badge: false)
             item(.automations, "bolt.horizontal", "Automations", badge: false)

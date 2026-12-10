@@ -25,9 +25,9 @@ struct RoomScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { extras.loadRoom(id) }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Room: \(room.name)")
+            .accessibilityLabel("Crew room: \(room.name)")
         } else {
-            Text("This room is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("This Crew room is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -37,14 +37,14 @@ struct RoomScreen: View {
         HStack(spacing: 8) {
             Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 12)).foregroundStyle(Tok.ink2)
             Text(room.name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
-            Text("\(room.members.count) \(room.members.count == 1 ? "buddy" : "buddies")").font(BC.text(12)).foregroundStyle(Tok.ink3)
+            Text("\(room.members.count) \(room.members.count == 1 ? "Crew buddy" : "Crew buddies")").font(BC.text(12)).foregroundStyle(Tok.ink3)
             Spacer(minLength: 8)
             if confirmRemove {
                 Button { withAnimation(Tok.open) { extras.removeRoom(room.id) } } label: {
-                    Text("Delete room?").font(BC.text(12, .medium)).foregroundStyle(Tok.notch).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(Tok.danger))
+                    Text("Delete Crew room?").font(BC.text(12, .medium)).foregroundStyle(Tok.notch).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(Tok.danger))
                 }.buttonStyle(.plain)
             } else {
-                BCIconButton(symbol: "trash", label: "Delete this room") { withAnimation(Tok.hover) { confirmRemove = true } }
+                BCIconButton(symbol: "trash", label: "Delete this Crew room") { withAnimation(Tok.hover) { confirmRemove = true } }
             }
         }
         .padding(.leading, 16).padding(.trailing, 10).frame(height: 44)
@@ -59,7 +59,7 @@ struct RoomScreen: View {
                     Text(name(m.buddy)).font(BC.text(12, .medium)).foregroundStyle(m.muted ? Tok.ink3 : Tok.ink)
                     if m.muted { Text("muted").font(BC.text(11)).foregroundStyle(Tok.ink3) }
                     BCIconButton(symbol: m.muted ? "speaker.slash" : "speaker.wave.1", label: m.muted ? "Unmute \(name(m.buddy))" : "Mute \(name(m.buddy))", size: 22) { extras.mute(room.id, m.buddy, !m.muted) }
-                    BCIconButton(symbol: "xmark", label: "Remove \(name(m.buddy)) from the room", size: 22) { extras.removeMember(room.id, m.buddy) }
+                    BCIconButton(symbol: "xmark", label: "Remove \(name(m.buddy)) from the Crew room", size: 22) { extras.removeMember(room.id, m.buddy) }
                 }
                 .padding(.leading, 8).padding(.trailing, 2).frame(height: 28)
                 .background(Capsule().fill(BC.hover))
@@ -69,7 +69,7 @@ struct RoomScreen: View {
                 Button { withAnimation(Tok.hover) { adding.toggle() } } label: {
                     Label("Add", systemImage: adding ? "minus" : "plus").font(BC.text(12)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28)
                         .background(Capsule().fill(BC.hover))
-                }.buttonStyle(.plain).accessibilityLabel("Add a buddy to the room")
+                }.buttonStyle(.plain).accessibilityLabel("Add a Crew buddy to the Crew room")
                 if adding {
                     ForEach(rest) { b in
                         Button { extras.addMember(room.id, b.id); adding = false } label: {
@@ -91,7 +91,7 @@ struct RoomScreen: View {
                 if log.isEmpty && live.isEmpty {
                     VStack(spacing: 8) {
                         Text("Nothing yet").font(BC.text(14, .medium)).foregroundStyle(Tok.ink2)
-                        Text("Write to the room and \(name(room.members.first(where: { !$0.muted })?.buddy ?? "the first buddy")) answers. Use @name for one buddy, or @all for everyone.")
+                        Text("Write to the Crew room and \(name(room.members.first(where: { !$0.muted })?.buddy ?? "the first Crew buddy")) answers. Use @name for one Crew buddy, or @all for everyone.")
                             .font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity).padding(.top, 48)
                 }
@@ -171,7 +171,7 @@ struct RoomScreen: View {
                 TextField("Write to \(room.name)…  @name or @all", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...8).focused($focused)
                     .onSubmit { send(room, pick) }
-                    .accessibilityLabel("Message to the room")
+                    .accessibilityLabel("Message to the Crew room")
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     AgentPickerBar(thread: room.id)
@@ -241,11 +241,11 @@ struct RoomsList: View {
             HStack(spacing: 6) {
                 Text("Rooms").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                 Spacer(minLength: 0)
-                BCIconButton(symbol: making ? "minus" : "plus", label: making ? "Cancel" : "New room", size: 24) { withAnimation(Tok.open) { making.toggle() } }
+                BCIconButton(symbol: making ? "minus" : "plus", label: making ? "Cancel" : "New Crew room", size: 24) { withAnimation(Tok.open) { making.toggle() } }
             }.padding(.horizontal, 8).padding(.bottom, 3)
             if making { form }
             if extras.rooms.isEmpty && !making {
-                Text("No rooms. A room puts several buddies in one thread so they can work together.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).fixedSize(horizontal: false, vertical: true)
+                Text("No Crew rooms. A Crew room puts several Crew buddies in one thread so they can work together.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(extras.rooms) { r in
                 let on = nav.current == .room(r.id)
@@ -257,14 +257,14 @@ struct RoomsList: View {
                     }
                     .padding(.horizontal, 8).frame(height: BC.rowHeight)
                     .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear)).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Room \(r.name)").accessibilityAddTraits(on ? .isSelected : [])
+                }.buttonStyle(.plain).accessibilityLabel("Crew room \(r.name)").accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Room name", text: $name).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+            TextField("Crew room name", text: $name).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
                 .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
             FlowLayout(spacing: 6) {
                 ForEach(store.buddies) { b in
@@ -280,7 +280,7 @@ struct RoomsList: View {
                 extras.createRoom(name: name.trimmingCharacters(in: .whitespaces), members: members)
                 name = ""; chosen = []; making = false
             } label: {
-                Text("Create room").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.field))
+                Text("Create Crew room").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.field))
             }.buttonStyle(.plain).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || chosen.isEmpty)
             if let n = extras.roomNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning) }
         }

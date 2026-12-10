@@ -112,7 +112,7 @@ struct CampSidebar: View {
         if live.isEmpty && settled.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(work.projects.isEmpty ? "No projects yet" : "No workspaces yet").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                Text(work.projects.isEmpty ? "Add a project from the new workspace screen, then give a buddy a task." : "Press the pencil to give a buddy a task in its own worktree.")
+                Text(work.projects.isEmpty ? "Add a project from the new workspace screen, then give a Crew buddy a task." : "Press the pencil to give a Crew buddy a task in its own worktree.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }.padding(.horizontal, 10).padding(.top, 6)
         }
@@ -224,14 +224,14 @@ struct CampSidebar: View {
                 BuddyRow(entry: e, preview: store.preview(e), selected: nav.current == .buddy(e.id), main: e.id == "beepo") { withAnimation(Tok.hover) { nav.open(.buddy(e.id)) } }
             }
         }
-        if buddyGroups.isEmpty { Text("No buddy called that").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        if buddyGroups.isEmpty { Text("No Crew buddy called that").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
     }
 
     // MARK: tasks, routines
 
     @ViewBuilder private var tasks: some View {
         let list = store.tasks.sorted { $0.state.urgency < $1.state.urgency }
-        if list.isEmpty { Text("No tasks. Switch a buddy's box to Task and give it a goal.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        if list.isEmpty { Text("No tasks. Switch a Crew buddy's box to Task and give it a goal.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
         ForEach(list) { t in
             Button { nav.open(.buddy(t.buddy)) } label: {
                 HStack(alignment: .top, spacing: 10) {
@@ -249,7 +249,7 @@ struct CampSidebar: View {
     }
 
     @ViewBuilder private var routines: some View {
-        if store.routines.isEmpty { Text("Nothing scheduled. Open a buddy, then Routines, then +.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        if store.routines.isEmpty { Text("Nothing scheduled. Open a Crew buddy, then Routines, then +.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
         TimelineView(.everyMinute) { ctx in
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(store.routines) { r in
@@ -340,7 +340,7 @@ private struct WorkspaceRow: View {
         .buttonStyle(.plain)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .help("\(workspace.title)\n\(workspace.branch)")
-        .accessibilityLabel("\(workspace.title), \(b?.name ?? "no buddy"), \(b?.state.label ?? "")")
+        .accessibilityLabel("\(workspace.title), \(b?.name ?? "no Crew buddy"), \(b?.state.label ?? "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

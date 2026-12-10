@@ -6,7 +6,7 @@
 
 **Companion docs:** `product.md` (concept, hero moment), `build-plan.md` (2-week build), `launch.md`.
 
-**What we're making:** a free, open-source (MIT) Mac companion that lives in the notch. It supervises your coding agents, keeps your music and system one glance away, and turns the waiting time between agent runs into something pleasant. Heyclicky and Aria are the benchmarks. The goal is **not to copy them, but to make the better, free, open version with its own brand**: a climbing world, not a cursor buddy and not an orb.
+**What we're making:** a free, open-source (MIT) Mac companion that lives in the notch. It supervises your coding agents, keeps your music and system one glance away, and turns the waiting time between agent runs into something pleasant. Heyclicky and Aria are the benchmarks. The goal is **not to copy them, but to make the better, free, open version with its own brand**: a climbing world, not a cursor Crew buddy and not an orb.
 
 ---
 
@@ -73,7 +73,7 @@ Sources: https://joinariapp.com, /pricing, /updates, /what-aria-reads.
 | Free forever, open source | ✗ (paid usage, closed) | ✗ (closed, paid tiers coming) | **MIT, no account, no servers** |
 | Coding-agent supervision done properly | ✗ (general assistant) | Built, but self-described as **not verified end to end** | **Tested end to end on every release, with a public test matrix** |
 | Costs nothing to run | ✗ (cloud voice and LLM) | Partly (bring your own key) | **On-device everything by default**; bring-your-own-key optional |
-| A world and character people love | The cursor buddy is charming | An orb | **A climber with a whole climbing language** (§2) |
+| A world and character people love | The cursor Crew buddy is charming | An orb | **A climber with a whole climbing language** (§2) |
 | Extensible by the community | ✗ | ✗ | **TypeScript plugin API** for holds, quests and rule packs (§9) |
 | Haptics, physicality | Not mentioned | Not mentioned | **Trackpad haptics as a first-class design layer** (§7) |
 

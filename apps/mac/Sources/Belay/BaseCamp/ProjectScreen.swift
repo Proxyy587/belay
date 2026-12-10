@@ -179,7 +179,7 @@ struct ProjectScreen: View {
         let mine = work.workspaces.filter { $0.projectId == p.id }.sorted { $0.createdAt > $1.createdAt }
         return SGroup(title: "Workspaces") {
             if mine.isEmpty {
-                Text("None yet. Press the pencil to give a buddy a task here.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                Text("None yet. Press the pencil to give a Crew buddy a task here.").font(BC.text(12)).foregroundStyle(Tok.ink3)
                     .padding(.horizontal, 14).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
             }
             ForEach(mine) { w in

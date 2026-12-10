@@ -101,7 +101,7 @@ Why this works technically, using documented interfaces only:
 - **Keyboard-first:** every voice action has a key. The card is focusable without stealing focus from your editor until it appears.
 - **One voice, one personality:** calm, dry, short sentences. Write the lines yourself, about 30 of them, as a sprite sheet of words: "Rope's yours." "Caught one." "Summit." "Hold on."
 - **Never block when Belay is down.** Fail open to the normal prompt, never to allow.
-- **Privacy line on the homepage:** "Everything runs on your Mac. No account. No servers. Speech recognised on-device." That's true by design (§7) and is a selling point against cloud buddies.
+- **Privacy line on the homepage:** "Everything runs on your Mac. No account. No servers. Speech recognised on-device." That's true by design (§7) and is a selling point against cloud Crew buddies.
 - **Character constraints:** 5 states (idle, climbing, rope dropped, catch, summit), about 4 frames each, pixel art at 2× and 3×. **Don't use Claude or Codex logos or mascots** for agents. Use neutral coloured dots and labels.
 
 ## 7. Technology choices (detail in `build-plan.md`)

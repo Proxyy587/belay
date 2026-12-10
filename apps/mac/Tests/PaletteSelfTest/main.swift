@@ -48,7 +48,7 @@ MainActor.assumeIsolated {
     check(PaletteRanker.rank(many, query: "item", recents: []).count == PaletteRanker.resultLimit, "results are capped")
     check(PaletteRanker.rank(many, query: "", recents: []).count == PaletteRanker.emptyLimit, "suggestions are capped")
 
-    check(PaletteGroup.singular("Buddies") == "Buddy" && PaletteGroup.singular("Workspaces") == "Workspace" && PaletteGroup.singular("Pull requests") == "Pull request", "group labels are singular")
+    check(PaletteGroup.singular("Crew buddies") == "Crew buddy" && PaletteGroup.singular("Workspaces") == "Workspace" && PaletteGroup.singular("Pull requests") == "Pull request", "group labels are singular")
 
     // Keys and recents
     check(PaletteRanker.move(0, by: -1, count: 5) == 4, "up from the top wraps to the bottom")
