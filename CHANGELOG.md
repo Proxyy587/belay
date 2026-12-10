@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Tests and docs (test/live-more)
+- `e2e/live-hooks.ts` verifies the session bus live: a real Claude Code run, its permission question held by Belay, Allow and Deny both honoured, and the shim fails open in 33 ms (B-016 was UNVERIFIED). `e2e/live-smoke2.ts`: crew, notes, rooms, routing, automations, `gh`, plugins, connectors and pairing, 11/11. Findings F7 (misleading "unknown request" error) and F8 (stale usage) added to `docs/gap/LIVE-TEST-2026-12-11.md`.
+
 ### Tests and docs (test/live-smoke)
 - `e2e/live-smoke.ts`: 24 live checks against a real `belayd` and the user's own Claude Code (cards before edits, deny holds, steer, stop, fork, race with a verify command, terminal, backup, vault). All pass. Report and five findings (no failover when an agent is signed out, no per-message footer, no "on it" line, no git identity offer, `belay send` waits silently with no app) in `docs/gap/LIVE-TEST-2026-12-11.md`.
 
