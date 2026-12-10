@@ -5,6 +5,7 @@ import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
 import { withResetNote } from "./usage-limit";
 import { claudeMcpConfig,type McpServerSpec } from "../connectors/connectors";
+import { subagentName } from "./subagents";
 
 type Json = Record<string, any>;
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -159,11 +160,13 @@ export class ClaudeAdapter implements Adapter {
   private proc: Proc | null = null;
   private session: string | null;
   private pending = new Map<string, { resolve(v: Json): void; reject(e: Error): void }>();
-  private approvals = new Map<string, { requestId: string; input: Json; tool?: string; connector?: string; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
+  private approvals = new Map<string, { requestId: string; input: Json; tool?: string; connector?: string; sub?: string; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
   /** Connectors the user allowed for the rest of this chat. Memory only: a new chat asks again. */
   private trusted = new Set<string>();
   private turn: { finish(e: Extract<AgentEvent, { kind: "done" }>): void } | null = null;
   private streamed = new Set<string>();
+  /** Sub-agents started this session: the Task tool call's id and the name its row shows. */
+  private subs = new Map<string, string>();
   private announced = false;
   private mode: string | null;
   private model: string | null;
@@ -258,7 +261,14 @@ export class ClaudeAdapter implements Adapter {
         break;
       }
       case "assistant": {
-        if (sub) break;
+        // Work inside a sub-agent is not shown as the agent's own rows: it becomes the sub-agent's one latest line.
+        if (sub) {
+          const name = this.subs.get(String(sub));
+          if (name) for (const b of (Array.isArray(m.message?.content) ? m.message.content : []) as Json[]) {
+            if (b.type === "tool_use") this.o.sink({ kind: "subagent", id: cap(sub, 200), name, state: "running", last: cap(toolTitle(cap(b.name, 80), b.input ?? {}, this.o.cwd), 300) });
+          }
+          break;
+        }
         const msg = m.message ?? {};
         for (const b of (Array.isArray(msg.content) ? msg.content : []) as Json[]) {
           if (b.type === "tool_use") {
@@ -268,6 +278,13 @@ export class ClaudeAdapter implements Adapter {
             if (this.toolNames.size > 400) this.toolNames.delete(this.toolNames.keys().next().value!);
             if (this.inputs.size > 400) this.inputs.delete(this.inputs.keys().next().value!);
             this.o.sink({ kind: "tool", id: cap(b.id, 200), title: toolTitle(cap(b.name, 80), b.input ?? {}, this.o.cwd), status: "running", ...(detail ? { detail } : {}) });
+            if (b.name === "Task" || b.name === "Agent") {
+              const name = subagentName(b.input ?? {});
+              this.subs.set(cap(b.id, 200), name);
+              if (this.subs.size > 200) this.subs.delete(this.subs.keys().next().value!);
+              const d = typeof b.input?.description === "string" ? cap(b.input.description.replace(/\s+/g, " ").trim(), 300) : "";
+              this.o.sink({ kind: "subagent", id: cap(b.id, 200), name, state: "running", last: d || null });
+            }
           }
           // Text arrives as deltas; only a message that streamed none is shown from here, so nothing appears twice.
           else if (b.type === "text" && b.text && !this.streamed.has(String(msg.id))) this.o.sink({ kind: "text", text: cap(b.text, 100_000) });
@@ -287,6 +304,8 @@ export class ClaudeAdapter implements Adapter {
             const saved = wasReport && !b.is_error ? savedReportTitle(out) : null;
             const detail = [input, out && (input ? "\n— result —\n" + out : out)].filter(Boolean).join("\n").slice(0, 8000);
             this.o.sink({ kind: "tool", id, title: saved ?? "", status: b.is_error ? "failed" : "done", ...(detail ? { detail } : {}) });
+            const subName = this.subs.get(id);
+            if (subName) this.o.sink({ kind: "subagent", id, name: subName, state: b.is_error ? "failed" : "done", last: cap(out.split("\n").find((l) => l.trim()) ?? "", 300) || null });
           }
         }
         break;
@@ -352,14 +371,18 @@ export class ClaudeAdapter implements Adapter {
       return;
     }
     const id = `ap-${++this.n}`;
-    this.approvals.set(id, { requestId: String(m.request_id), input, tool: typeof r.tool_name === "string" ? r.tool_name : undefined, connector });
+    // A sub-agent's request names it, so the card says whose it is. Where Claude Code puts the parent id is UNVERIFIED live: both places are read.
+    const parent = typeof r.parent_tool_use_id === "string" ? r.parent_tool_use_id : typeof m.parent_tool_use_id === "string" ? m.parent_tool_use_id : null;
+    const subName = parent ? this.subs.get(cap(parent, 200)) : undefined;
+    this.approvals.set(id, { requestId: String(m.request_id), input, tool: typeof r.tool_name === "string" ? r.tool_name : undefined, connector, ...(subName && parent ? { sub: cap(parent, 200) } : {}) });
+    if (subName && parent) this.o.sink({ kind: "subagent", id: cap(parent, 200), name: subName, state: "waiting", last: "waiting for your answer" });
     if (r.tool_name === "ExitPlanMode" && typeof input.plan === "string") {
       this.o.sink({ kind: "approval", id, title: "Approve this plan?", detail: cap(input.plan, 8000), options: [{ id: "allow", label: "Approve and start", allow: true }, { id: "deny", label: "Keep planning", allow: false }] });
       return;
     }
     const offer = !connector && typeof r.tool_name === "string" ? this.o.always?.offer(r.tool_name, input) : null;
     this.o.sink({
-      kind: "approval", id, title: toolTitle(cap(r.tool_name, 80), input, this.o.cwd),
+      kind: "approval", id, title: cap(`${subName ? `${subName}: ` : ""}${toolTitle(cap(r.tool_name, 80), input, this.o.cwd)}`, 300),
       detail: connector ? `Outward: this reaches a connector you added, and what comes back is untrusted. ${JSON.stringify(input).slice(0, 400)}`.slice(0, 600) : cap(r.description, 600) || null,
       options: [
         { id: "allow", label: "Allow", allow: true },
@@ -399,6 +422,8 @@ export class ClaudeAdapter implements Adapter {
       response: { subtype: "success", request_id: a.requestId, response: allow ? { behavior: "allow", updatedInput: a.input } : { behavior: "deny", message: "The user did not allow this." } },
     });
     this.o.sink({ kind: "approval.resolved", id, allowed: allow });
+    const subName = a.sub ? this.subs.get(a.sub) : undefined;
+    if (a.sub && subName) this.o.sink({ kind: "subagent", id: a.sub, name: subName, state: "running", last: allow ? "carrying on" : "told no" });
     return true;
   }
 

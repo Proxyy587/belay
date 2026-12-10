@@ -41,6 +41,12 @@ final class AgentPrefs: ObservableObject {
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "agent.threads"), let t = try? JSONDecoder().decode([String: AgentPick].self, from: data) { threads = t } else { threads = [:] }
+        // A thread that carried on with another agent shows that agent in its box, on that agent's own saved model (B-092).
+        CoreLink.shared.onAgentSwitched = { [weak self] thread, engine in
+            guard let self else { return }
+            let d = UserDefaults.standard
+            self.setForChatOnly(AgentPick(engine: engine, model: d.string(forKey: "agent.model.\(engine)"), mode: d.string(forKey: "agent.mode.\(engine)"), effort: d.string(forKey: "agent.effort.\(engine)")), thread: thread)
+        }
     }
 
     /// The agents that can chat now: installed and not known to be signed out, then the ones you added.

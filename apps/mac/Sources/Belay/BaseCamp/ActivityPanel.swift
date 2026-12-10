@@ -16,6 +16,7 @@ struct ActivityPanel: View {
     private var helpers: [WorkspaceEntry] { work.workspaces.filter { $0.parent == workspace.id && !$0.archived } }
     private var mine: [TerminalDTO] { core.terminals.filter { $0.workspaceId == workspace.id } }
     private var rules: [AlwaysRuleDTO] { core.alwaysRules[workspace.id] ?? [] }
+    private var subs: [SubagentDTO] { core.subagents[workspace.id] ?? [] }
     private var lines: [ActivityLine] { (core.activity[workspace.id] ?? []).reversed() }
     private var ports: [PortEntry] { core.workspacePorts[workspace.id] ?? [] }
     private var portCards: [PendingActionEntry] { core.pendingActions.filter { $0.workspaceId == workspace.id && $0.kind == "port.kill" } }
@@ -25,6 +26,7 @@ struct ActivityPanel: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 if core.macLeases.contains(workspace.id) { lease }
+                if !subs.isEmpty { SubagentsSection(subagents: subs) }
                 if !helpers.isEmpty { helperList }
                 portList
                 rulesList
@@ -37,7 +39,7 @@ struct ActivityPanel: View {
                 ForEach(mine) { t in TerminalRow(terminal: t) { showTerminal(t.id) } }
                 if let b = browser { BrowserCard(view: b) { core.loadBrowser(workspace.id) } }
                 if !lines.isEmpty { feed }
-                if ActivityLogic.isEmpty(helpers: helpers.count, rules: rules.count, terminals: mine.count, hasBrowser: browser != nil, lines: lines.count, ports: ports.count, portCards: portCards.count) { empty }
+                if ActivityLogic.isEmpty(helpers: helpers.count, rules: rules.count, terminals: mine.count, hasBrowser: browser != nil, lines: lines.count, ports: ports.count, portCards: portCards.count, subagents: subs.count) { empty }
             }
             .padding(.horizontal, 12).padding(.bottom, 16)
         }
@@ -47,6 +49,7 @@ struct ActivityPanel: View {
                 core.loadTerminals()
                 core.loadPorts(workspace.id)
                 if core.alwaysRules[workspace.id] == nil { core.loadRules(workspace.id) }
+                if core.subagents[workspace.id] == nil { core.loadSubagents(workspace.id) }
                 if core.activity[workspace.id]?.contains(where: { $0.kind == "browser" }) == true { core.loadBrowser(workspace.id) }
                 // The terminal views get their bytes pushed; this look only keeps the list and "ended" marks fresh.
                 try? await Task.sleep(nanoseconds: 2_000_000_000)

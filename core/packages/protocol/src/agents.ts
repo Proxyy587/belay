@@ -10,6 +10,12 @@ export const ThreadKey = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
 export const Effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
 export type Effort = z.infer<typeof Effort>;
 
+/** A sub-agent's state: `waiting` means it asked for your permission. */
+export const SubagentState = z.enum(["running", "waiting", "done", "failed", "stopped"]);
+export type SubagentState = z.infer<typeof SubagentState>;
+export const SubagentRow = z.object({ id: z.string().max(200), name: z.string().max(120), state: SubagentState, last: z.string().max(300).nullable() });
+export type SubagentRow = z.infer<typeof SubagentRow>;
+
 export const SlashCommand = z.object({ name: z.string().max(120), description: z.string().max(400), hint: z.string().max(120).nullable() });
 export type SlashCommand = z.infer<typeof SlashCommand>;
 /** A file or picture sent with a message: a path on this Mac, or the bytes (a pasted picture) which Belay saves in its own folder. */
@@ -76,6 +82,10 @@ export const AgentEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("queued"), position: z.number().int().nonnegative() }),
   /** Belay picked this thread's interrupted turn up again after a restart. */
   z.object({ kind: z.literal("resumed"), message: z.string().max(400) }),
+  /** A sub-agent the agent started (Claude Code's Task tool): one row per `id`, updated as it works. `last` is its latest step in words. */
+  z.object({ kind: z.literal("subagent"), id: z.string().max(200), name: z.string().max(120), state: z.lazy(() => SubagentState), last: z.string().max(300).nullable() }),
+  /** One calm plain-words line about what the agent is doing now (B-090). Built from tool names only, never file contents or command output. */
+  z.object({ kind: z.literal("narration"), text: z.string().max(200) }),
   /** The turn is over. `error` carries the agent's own words. */
   z.object({ kind: z.literal("done"), reason: z.enum(["end", "cancelled", "error"]), message: z.string().max(2000).nullable() }),
 ]);
@@ -162,6 +172,11 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.fork"), workspaceId: ThreadKey, turn: z.number().int().min(0).max(1000),
     /** The first words of that message, so a shell whose list has drifted from the saved one (a refused send it still shows) forks the right turn. */
     expect: z.string().max(200).optional(), engine: AgentId.optional(), title: z.string().max(200).optional() }),
+  /** The sub-agents this thread's agent started (kept across restarts). */
+  z.object({ type: z.literal("agent.subagents"), workspaceId: ThreadKey }),
+  /** Carry on this thread with another agent: a fresh session on `engine` whose first message carries a bounded summary (at most 16k characters)
+   *  of the conversation, marked as untrusted history. The old session stays readable under `agent.sessions`. Refused while a turn runs. */
+  z.object({ type: z.literal("agent.switch"), workspaceId: ThreadKey, engine: AgentId }),
   /** Which reaches agents may use (helpers, terminal, browser, computer, git). */
   z.object({ type: z.literal("tools.config.get") }),
   /** Tool selection for one buddy: `only` offers just `allow`; otherwise everything but `exclude`. Selectors are names, or a prefix ending in `*`. */
@@ -211,6 +226,8 @@ export const AgentReply = z.discriminatedUnion("type", [
   /** How busy the agents are: turns running, the limit, and the threads whose message waits for a place (first in line first). */
   z.object({ type: z.literal("agent.load.result"), running: z.number().int().nonnegative(), limit: z.number().int().min(1).max(16), queued: z.array(z.string().max(40)).max(100), autoResume: z.boolean() }),
   z.object({ type: z.literal("agent.fork.result"), from: z.string().max(40), workspace: z.lazy(() => Workspace), engine: AgentId, turn: z.number().int().nonnegative() }),
+  z.object({ type: z.literal("agent.subagents.result"), workspaceId: z.string(), items: z.array(SubagentRow).max(60) }),
+  z.object({ type: z.literal("agent.switch.result"), workspaceId: z.string(), engine: AgentId, from: AgentId.nullable(), summarised: z.number().int().nonnegative() }),
   z.object({ type: z.literal("tools.config.result"), reaches: z.record(ToolReach, z.boolean()) }),
   z.object({ type: z.literal("terminal.list.result"), terminals: z.array(TerminalRow) }),
   z.object({ type: z.literal("terminal.read.result"), id: z.string(), text: z.string().max(100_000), exit: z.number().int().nullable() }),

@@ -32,6 +32,12 @@ export class Transcripts {
     this.save();
   }
 
+  /** Keep a copy of the thread's words under a session's id, so that session can be reopened later (the words stay where they are). */
+  archive(key: string, id: string) {
+    this.threads.set(`${key}~${id}`, [...this.lines(key)]);
+    this.save();
+  }
+
   /** Start a thread with words that already happened elsewhere (a fork). Replaces whatever the thread had. */
   seed(key: string, lines: TranscriptLine[]) {
     this.open.delete(key);
