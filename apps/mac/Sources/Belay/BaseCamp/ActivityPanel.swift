@@ -29,7 +29,7 @@ struct ActivityPanel: View {
                 portList
                 rulesList
                 HStack {
-                    Text("TERMINALS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                    Text("Terminals").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
                     Spacer(minLength: 0)
                     BCIconButton(symbol: "arrow.up.forward", label: "Open the Terminal tab", size: 24) { showTerminal(nil) }
                 }
@@ -87,7 +87,7 @@ struct ActivityPanel: View {
     /// What you told the agent it may always do here. Each can be taken back; anything else still asks.
     private var rulesList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("ALWAYS ALLOWED HERE").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+            Text("Always allowed here").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
             // Custom level: type one exact command line. Only that exact line skips the question.
             HStack(spacing: 8) {
                 TextField("Allow one exact command, then Return", text: $customCommand).textFieldStyle(.plain)
@@ -137,7 +137,7 @@ struct ActivityPanel: View {
 
     private var helperList: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("HELPERS").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+            Text("Helpers").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
             ForEach(helpers) { h in
                 let waiting = store.approvals[h.id] != nil
                 let running = store.agentRunning.contains(h.id)
@@ -158,7 +158,7 @@ struct ActivityPanel: View {
 
     private var feed: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("ACTIVITY").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+            Text("Activity").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
             ForEach(lines.prefix(12)) { l in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(l.title).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)

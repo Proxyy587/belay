@@ -204,6 +204,7 @@ struct AgentPickerBar: View {
             prefs.set(p, thread: thread)
         }
         .help("How much it may do without asking")
+        .fixedSize()   // never squeezed to "B…" beside the model pill: the mode names are short
         .opacity(modes.isEmpty ? 0 : 1).frame(width: modes.isEmpty ? 0 : nil)
     }
 

@@ -42,7 +42,7 @@ struct OutsideSessions: View {
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text("ON YOUR MAC").font(BC.text(10, .medium)).tracking(0.6).foregroundStyle(Tok.ink3)
+                    Text("On your Mac").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
                     Text("\(list.count)").font(BC.text(11)).foregroundStyle(Tok.ink3)
                     Spacer(minLength: 0)
                 }
