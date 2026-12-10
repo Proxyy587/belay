@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 ### Cluster A: hosts, PRs, issues (feat/cluster-a-git-hosts)
 - **B-085 git hosts.** Projects on GitLab, Bitbucket, Forgejo/Gitea and Azure DevOps get a pull request list, create, checks and merge through a small host interface, with a token you paste under Pull requests, Git hosts (a private 0600 file, never shown again, never logged). Create and merge are cards; nothing falls back to `gh` on a non-GitHub remote. Tested against local fake servers; live behaviour and the UI are UNVERIFIED.
 - **B-088 fix checks and address comments.** One tap "Fix failing checks" sends the scrubbed tails of up to three failing GitHub Actions logs to the workspace's agent as output to read. The Changes tab now lists the pull request's review threads (read through your own `gh`); "Address comments" sends the open ones as quoted feedback; Reply and Resolve each make a card and only post to GitHub after you Allow. Built and unit-tested against a fake `gh`; GraphQL shapes and the UI are UNVERIFIED live.
@@ -26,6 +27,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Diff polish (B-107).** The Changes tab has Working tree and Commits sources; Commits lists what the branch committed since its base (`workspace.commits`, `workspace.commits.diff`) and a click opens that commit's diff. Unified or side-by-side (kept across launches), find in the diff (Cmd+F, Return or the arrows jump and open the file), and Settings → Look → Diff colours switches green/red to blue/orange (contrast checked at 4.5:1). Not yet seen on screen.
 - **Composer flow (B-105).** Cmd+Enter sends and opens the next workspace that needs you; Up on an empty box recalls your last prompt (Up again goes older, Down comes back); Cmd+S stashes the draft and the plus menu lists stashed drafts (kept across restarts); `@` also completes workspaces (written as their branch) and models; `#` completes your open pull requests; Cmd+Shift+C quotes the selected words of a reply. Pure logic in `ComposerFlow.swift` with `apps/mac/scripts/composer-selftest.sh`. Not yet seen on screen. The `agent.mentions` message the ticket suggests was not needed: workspaces, models and pulls are already in the app.
 =======
+=======
+### Workspace board (B-109)
+- **Board**: every workspace as a card in Idle, Working, Needs you, Needs review or Merged (button in the sidebar's Projects header). Pin workspaces (they lead the sidebar), put them in named groups, select several and Archive or Delete. Both first show a preview of what each holds (uncommitted files, commits no remote has) and act only after Confirm; a folder with uncommitted work is left alone and a branch with unpushed commits is kept. Pins and groups are kept by belayd (`board.json`). New protocol file `board.ts`. Built and tested in code; not yet seen on screen (UNVERIFIED).
+
+>>>>>>> 2fa2f78 (feat: workspace board with pin, groups and previewed bulk actions (B-109))
 ### Keyboard and VoiceOver (B-113)
 - Switches, sliders, dropdowns and segmented tracks take focus with Tab and show a ring; Space or Return flips a switch, arrows adjust a slider, Down opens a dropdown. F6 and Shift+F6 move between the sidebar, the conversation, the side panel and the message box. VoiceOver hears an agent start, need you, fail or finish, at most once every three seconds. The rules are selftested; not yet seen or heard on a real machine (UNVERIFIED).
 >>>>>>> 28f26f2 (feat(mac): keyboard focus for custom controls, F6 regions, VoiceOver status (B-113))

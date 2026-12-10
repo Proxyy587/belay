@@ -512,6 +512,11 @@ final class CoreLink: ObservableObject {
     @Published private(set) var workspaceStatuses: [String: WorkspaceStatusEntry] = [:]
     @Published private(set) var workspaceDiffs: [String: [DiffFile]] = [:]
     @Published var workspaceNotice: String?
+    /// The board's pins and group names (belayd keeps them), the bulk preview being looked at, and the last bulk answer.
+    @Published private(set) var boardPinned: Set<String> = []
+    @Published private(set) var boardGroups: [String: String] = [:]
+    @Published private(set) var bulkPreview: BulkPreviewData?
+    @Published private(set) var bulkResult: BulkResultData?
     @Published private(set) var races: [RaceDTO] = []
     @Published private(set) var raceCompares: [String: RaceCompareDTO] = [:]
     /// One contender's diff of one file against the shared base, keyed "raceId|workspaceId|path".
@@ -700,6 +705,7 @@ final class CoreLink: ObservableObject {
             refresh()
             request("crew.list")
             request("workspace.list")
+            request("workspace.board.get")
             request("agents.custom.list")
             request("race.list")
             request("issues.links")
@@ -1218,6 +1224,13 @@ final class CoreLink: ObservableObject {
 
     func archiveWorkspace(_ id: String) { request("workspace.archive", ["id": id, "removeWorktree": true]) }
 
+    // The board (B-109). A bulk action is two requests: the preview changes nothing; the confirm carries the preview's token.
+    func pinWorkspace(_ id: String, _ pinned: Bool) { request("workspace.pin", ["id": id, "pinned": pinned]) }
+    func groupWorkspaces(_ ids: [String], _ group: String) { request("workspace.group", ["ids": ids, "group": group]) }
+    func bulkPreview(_ action: String, _ ids: [String]) { bulkResult = nil; request("workspace.bulk", ["action": action, "ids": ids]) }
+    func bulkConfirm(_ preview: BulkPreviewData) { request("workspace.bulk", ["action": preview.action, "ids": preview.items.map(\.id), "token": preview.token]) }
+    func bulkDismiss() { bulkPreview = nil; bulkResult = nil }
+
     func removeBuddy(_ id: String) { request("crew.buddy.remove", ["by": "you", "id": id]) }
     func createTask(buddy: String, goal: String, maxMoney: Double?) {
         var data: [String: Any] = ["buddy": buddy, "goal": goal]
@@ -1471,6 +1484,12 @@ final class CoreLink: ObservableObject {
             if head.type == "workspace.import.apply.result" { importPreviews.removeAll() }
             request("workspace.list")
             if head.type == "workspace.create.result", let r = try? dec.decode(Reply<WorkspaceOneData>.self, from: data) { request("workspace.status", ["id": r.data.workspace.id]) }
+        case "workspace.board.result":
+            if let r = try? dec.decode(Reply<BoardStateData>.self, from: data) { boardPinned = Set(r.data.pinned); boardGroups = r.data.groups }
+        case "workspace.bulk.preview":
+            if let r = try? dec.decode(Reply<BulkPreviewData>.self, from: data) { bulkResult = nil; bulkPreview = r.data }
+        case "workspace.bulk.result":
+            if let r = try? dec.decode(Reply<BulkResultData>.self, from: data) { bulkPreview = nil; bulkResult = r.data; request("workspace.list") }
         case "workspace.status.result":
             if let r = try? dec.decode(Reply<WorkspaceStatusData>.self, from: data) { workspaceStatuses[r.data.status.workspaceId] = Self.entry(r.data.status) }
         case "workspace.diff.result":

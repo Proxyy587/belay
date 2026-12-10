@@ -590,6 +590,28 @@ export class Workspaces {
     });
   }
 
+  /**
+   * Drop an archived workspace's record (the bulk Delete). Its folder must already be gone. The branch is deleted only when git
+   * itself says it is fully merged (`branch -d`), so a branch with commits nobody else has is always kept. A Local workspace's
+   * branch is the user's own and is never touched.
+   */
+  forget(id: string): Promise<Result<{ branchDeleted: boolean }>> {
+    return this.serial(async () => {
+      const ws = this.workspace(id);
+      if (!ws) return no("no such workspace");
+      if (!ws.archived) return no("archive it first");
+      const project = this.projects.find((p) => p.id === ws.projectId);
+      if (!ws.local && existsSync(ws.path)) return no("its folder is still there");
+      let branchDeleted = false;
+      if (!ws.local && project && validBranch(ws.branch) && !this.workspaces.some((w) => w.id !== id && !w.archived && w.branch === ws.branch)) {
+        branchDeleted = (await this.git(["branch", "-d", "--", ws.branch], project.path)).code === 0;
+      }
+      this.workspaces = this.workspaces.filter((w) => w.id !== id);
+      this.save();
+      return ok({ branchDeleted });
+    });
+  }
+
   // ---- race support: everything below works only on Belay's own worktrees (never a Local workspace, never outside the managed root)
 
   /** A live worktree workspace whose folder is inside the managed root: the only kind a race touches. */

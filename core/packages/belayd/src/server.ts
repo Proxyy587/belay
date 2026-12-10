@@ -12,6 +12,7 @@ import * as M from "./tasks/machine";
 import { ENGINES } from "./engines/catalog";
 import { connectPlan, shQuote, watchSignIn, type WatchOptions } from "./engines/connect";
 import { Workspaces } from "./workspaces/service";
+import { Board } from "./workspaces/board";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
 import { Pulls } from "./workspaces/pulls";
@@ -469,7 +470,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
+<<<<<<< HEAD
   const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
+=======
+  const board = new Board({ stateDir: stateDir ?? dirname(socketPath), ws: workspaces, run: gitRun, archive: archiveWs });
+  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
+>>>>>>> 2fa2f78 (feat: workspace board with pin, groups and previewed bulk actions (B-109))
   // Paired devices (ADR 0041): the network listener is off unless the user turned it on (or started `--headless --listen`).
   remote = new RemoteService({
     stateDir: state, override: remoteOverride,
@@ -1300,6 +1306,26 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const r = await archiveWs(req.id, req.removeWorktree);
         if (!r.ok) return refuse(r.why);
         return send(s, env.id, "workspace.archive.result", { type: "workspace.archive.result", workspace: r.value });
+      }
+      case "workspace.board.get": return send(s, env.id, "workspace.board.result", { type: "workspace.board.result", ...board.state() });
+      case "workspace.pin": {
+        const r = board.pin(req.id, req.pinned);
+        return r.ok ? push("workspace.board.result", r.value) : refuse(r.why);
+      }
+      case "workspace.group": {
+        const r = board.group(req.ids, req.group);
+        return r.ok ? push("workspace.board.result", r.value) : refuse(r.why);
+      }
+      case "workspace.bulk": {
+        // No token: a preview that changes nothing. With the token that preview returned: the action, for exactly that list.
+        if (!req.token) {
+          const p = await board.preview(req.action, req.ids);
+          return p.ok ? send(s, env.id, "workspace.bulk.preview", { type: "workspace.bulk.preview", ...p.value }) : refuse(p.why);
+        }
+        const r = await board.confirm(req.action, req.ids, req.token);
+        if (!r.ok) return refuse(r.why);
+        push("workspace.board.result", board.state());
+        return send(s, env.id, "workspace.bulk.result", { type: "workspace.bulk.result", action: req.action, ...r.value });
       }
       case "race.create": {
         const r = await races.create({ projectId: req.projectId, title: req.title, prompt: req.prompt, base: req.base, contenders: req.contenders, verify: req.verify, verifyTimeoutSec: req.verifyTimeoutSec, fromUser: true });
