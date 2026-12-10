@@ -470,12 +470,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
-<<<<<<< HEAD
-  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
-=======
   const board = new Board({ stateDir: stateDir ?? dirname(socketPath), ws: workspaces, run: gitRun, archive: archiveWs });
-  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
->>>>>>> 2fa2f78 (feat: workspace board with pin, groups and previewed bulk actions (B-109))
+  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
   // Paired devices (ADR 0041): the network listener is off unless the user turned it on (or started `--headless --listen`).
   remote = new RemoteService({
     stateDir: state, override: remoteOverride,

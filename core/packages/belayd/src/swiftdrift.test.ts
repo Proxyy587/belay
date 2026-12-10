@@ -4,12 +4,8 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-<<<<<<< HEAD
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo } from "@belay/protocol";
-=======
 import { BoardEvent, BoardRequest, BulkItem, BulkSkip } from "@belay/protocol";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState } from "@belay/protocol";
->>>>>>> 2fa2f78 (feat: workspace board with pin, groups and previewed bulk actions (B-109))
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -178,13 +174,13 @@ test("files, plugin and remote DTOs match their zod schemas", () => {
   same(swiftFields(camp, "RemoteStateDTO"), keys(RemoteState), { zodOnly: ["type"] });
 });
 
-<<<<<<< HEAD
 test("chat bridge DTOs match their zod schemas (B-101)", () => {
   const bridges = readFileSync(join(mac, "BridgesModels.swift"), "utf8");
   same(swiftFields(bridges, "BridgeRowDTO"), keys(BridgeRow), { swiftOnly: ["id"] });
   same(swiftFields(bridges, "BridgeLogDTO"), keys(BridgeLogRow), { swiftOnly: ["id"] });
   same(swiftFields(bridges, "BridgesStateDTO"), keys(BridgesState), { zodOnly: ["type"] });
-=======
+});
+
 test("board DTOs (B-109) match their zod schemas", () => {
   const board = readFileSync(join(mac, "../BaseCamp/BoardLogic.swift"), "utf8");
   same(swiftFields(board, "BulkItemDTO"), keys(BulkItem));
@@ -199,5 +195,4 @@ test("board DTOs (B-109) match their zod schemas", () => {
     const line = core.match(new RegExp(`func ${fn}\\(.*`))![0];
     for (const k of Object.keys(BoardRequest.options.find((o) => o.shape.type.value === type)!.shape)) if (k !== "type") expect(line).toContain(`"${k}"`);
   }
->>>>>>> 2fa2f78 (feat: workspace board with pin, groups and previewed bulk actions (B-109))
 });
