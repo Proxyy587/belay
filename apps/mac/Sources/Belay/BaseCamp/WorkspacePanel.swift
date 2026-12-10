@@ -223,7 +223,33 @@ struct ChangesPanel: View {
             .onDisappear { if !work.isDemo { core.watchPR(workspace.id, open: false) } }
     }
 
+    private enum ChangesSource { case working, commits }
+    @State private var source = ChangesSource.working
+    @ObservedObject private var diffPrefs = DiffViewPrefs.shared
+
     private var content: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                sourcePill("Working tree", .working)
+                sourcePill("Commits", .commits)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).padding(.bottom, 6)
+            DiffToolbar(files: work.diffs[workspace.id] ?? []).padding(.horizontal, 12).padding(.bottom, 8)
+            if source == .commits { CommitsList(core: core, workspace: workspace) } else { workingContent }
+        }
+    }
+
+    private func sourcePill(_ title: String, _ s: ChangesSource) -> some View {
+        Button { withAnimation(Tok.hover) { source = s } } label: {
+            Text(title).font(BC.text(12, .medium)).foregroundStyle(source == s ? Tok.ink : Tok.ink3)
+                .padding(.horizontal, 10).frame(height: 26)
+                .background(Capsule().fill(source == s ? BC.selected : .clear)).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(source == s ? .isSelected : [])
+    }
+
+    private var workingContent: some View {
         VStack(spacing: 0) {
             if let s = status, !s.files.isEmpty {
                 let staged = s.files.filter(\.staged)
@@ -241,12 +267,22 @@ struct ChangesPanel: View {
                     .buttonStyle(.plain)
                 }
                 .font(BC.text(12, .medium)).padding(.horizontal, 14).padding(.bottom, 8)
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(s.files) { f in file(f) }
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(s.files) { f in file(f).id(f.path) }
+                        }
+                        .padding(.horizontal, 8).padding(.bottom, 8)
+                        ReviewList(core: core, workspace: workspace).padding(.horizontal, 8).padding(.bottom, 8)
                     }
-                    .padding(.horizontal, 8).padding(.bottom, 8)
-                    ReviewList(core: core, workspace: workspace).padding(.horizontal, 8).padding(.bottom, 8)
+                    // Find in the diff: open the file the match is in, then bring the line into view.
+                    .onChange(of: diffPrefs.current) { _, m in
+                        guard let m else { return }
+                        open.insert(m.path)
+                        withAnimation(Tok.hover) { proxy.scrollTo(m.path, anchor: .top) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { withAnimation(Tok.hover) { proxy.scrollTo(m.anchor, anchor: .center) } }
+                    }
+                    .onChange(of: diffPrefs.query) { _, q in if !q.isEmpty { work.loadDiff(workspace.id) } }
                 }
                 VStack(spacing: 12) {
                     CommitBox(work: work, workspace: workspace, files: staged.count, onlyStaged: true)
@@ -320,14 +356,26 @@ struct ChangesPanel: View {
 struct DiffFileView: View {
     let file: DiffFile?
     var review: DiffReview? = nil
-    private let limit = 300
+    private let baseLimit = 300
     @State private var composing: Int?
     @State private var hovered: Int?
+    @ObservedObject private var prefs = DiffViewPrefs.shared
+
+    /// Long diffs show their first lines; a find match further down widens the window so it can be reached.
+    private func limit(_ file: DiffFile) -> Int {
+        guard let c = prefs.current, c.path == file.path, let i = file.lines.firstIndex(where: { $0.id == c.id }) else { return baseLimit }
+        return max(baseLimit, i + 60)
+    }
 
     var body: some View {
         if let file, !file.lines.isEmpty {
+            let limit = limit(file)
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(file.lines.prefix(limit)) { l in row(l, file) }
+                if prefs.split {
+                    ForEach(DiffLogic.splitRows(Array(file.lines.prefix(limit)))) { r in splitRow(r, file) }
+                } else {
+                    ForEach(file.lines.prefix(limit)) { l in row(l, file).id("\(file.path)#\(l.id)") }
+                }
                 if file.lines.count > limit {
                     Text("\(file.lines.count - limit) more lines").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(8)
                 }
@@ -353,20 +401,75 @@ struct DiffFileView: View {
     @ViewBuilder private func row(_ l: DiffLine, _ file: DiffFile) -> some View {
         let a = review == nil ? nil : anchor(l)
         VStack(alignment: .leading, spacing: 0) {
-            line(l, commentable: a != nil)
-            if let a, let review {
-                ForEach(GitFlowLogic.comments(review.comments, path: file.path, line: a.line, side: a.side)) { c in InlineComment(comment: c, review: review) }
-                if composing == l.id {
-                    CommentComposer { text in
-                        composing = nil
-                        if let text { review.add(a.line, a.side, text, l.text) }
-                    }
+            line(l, commentable: a != nil, path: file.path)
+            commentBlock(l, a, file)
+        }
+    }
+
+    @ViewBuilder private func commentBlock(_ l: DiffLine, _ a: (line: Int, side: String)?, _ file: DiffFile) -> some View {
+        if let a, let review {
+            ForEach(GitFlowLogic.comments(review.comments, path: file.path, line: a.line, side: a.side)) { c in InlineComment(comment: c, review: review) }
+            if composing == l.id {
+                CommentComposer { text in
+                    composing = nil
+                    if let text { review.add(a.line, a.side, text, l.text) }
                 }
             }
         }
     }
 
-    private func line(_ l: DiffLine, commentable: Bool) -> some View {
+    /// Side by side: removed lines on the left, the lines that replaced them on the right. Comments open under the row, full width.
+    @ViewBuilder private func splitRow(_ r: SplitRow, _ file: DiffFile) -> some View {
+        if let s = r.span {
+            line(s, commentable: false, path: file.path).id("\(file.path)#\(s.id)")
+        } else {
+            // A context line is commented on its new side only.
+            let target = r.right ?? r.left
+            let a = review == nil ? nil : target.flatMap { anchor($0) }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 1) {
+                    half(r.left, file, side: .left, commentable: review != nil && r.left?.kind == .delete)
+                    half(r.right, file, side: .right, commentable: review != nil && r.right != nil)
+                }
+                if let target { commentBlock(target, a, file) }
+            }
+            .id("\(file.path)#\((r.right ?? r.left)?.id ?? 0)")
+        }
+    }
+
+    private enum Side { case left, right }
+
+    private func half(_ l: DiffLine?, _ file: DiffFile, side: Side, commentable: Bool) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            Rectangle().fill(l?.kind == .add ? BC.add : l?.kind == .delete ? BC.remove : .clear).frame(width: 2)
+            if let l {
+                Button { composing = composing == l.id ? nil : l.id } label: {
+                    Text((side == .left ? l.old : l.new).map(String.init) ?? "").frame(width: 34, alignment: .trailing).foregroundStyle(commentable && hovered == l.id ? Tok.ink : Tok.ink3).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(!commentable)
+                .help(commentable ? "Comment on this line" : "")
+                .accessibilityLabel(commentable ? "Comment on line \((side == .left ? l.old : l.new) ?? 0)" : "").accessibilityHidden(!commentable)
+                Text(l.kind == .add ? "+" : l.kind == .delete ? "−" : " ").frame(width: 14).foregroundStyle(l.kind == .add ? BC.add : l.kind == .delete ? BC.remove : Tok.ink3)
+                diffText(l.text, query: prefs.query).foregroundStyle(Tok.ink).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(BC.mono(11)).lineLimit(2).truncationMode(.tail)
+        .padding(.vertical, 1)
+        .background(rowTint(l, file.path))
+        .onHover { inside in if commentable, let l { hovered = inside ? l.id : (hovered == l.id ? nil : hovered) } }
+    }
+
+    /// The tint behind a changed line; the find match you are on gets a stronger one.
+    private func rowTint(_ l: DiffLine?, _ path: String) -> Color {
+        guard let l else { return BC.hover.opacity(0.5) }
+        if let c = prefs.current, c.path == path, c.id == l.id { return Tok.warning.opacity(0.22) }
+        return l.kind == .add ? BC.add.opacity(0.12) : l.kind == .delete ? BC.remove.opacity(0.12) : l.kind == .hunk ? BC.hover : .clear
+    }
+
+    private func line(_ l: DiffLine, commentable: Bool, path: String) -> some View {
         HStack(alignment: .top, spacing: 0) {
             Rectangle().fill(l.kind == .add ? BC.add : l.kind == .delete ? BC.remove : .clear).frame(width: 2)
             // The gutter: click a line's numbers to comment on it.
@@ -382,11 +485,11 @@ struct DiffFileView: View {
             .accessibilityLabel(commentable ? "Comment on line \(l.new ?? l.old ?? 0)" : "")
             .accessibilityHidden(!commentable)
             Text(l.kind == .add ? "+" : l.kind == .delete ? "−" : " ").frame(width: 14).foregroundStyle(l.kind == .add ? BC.add : l.kind == .delete ? BC.remove : Tok.ink3)
-            Text(l.text.isEmpty ? " " : l.text).foregroundStyle(l.kind == .hunk || l.kind == .note ? Tok.ink3 : Tok.ink).frame(maxWidth: .infinity, alignment: .leading)
+            diffText(l.text, query: l.kind == .hunk ? "" : prefs.query).foregroundStyle(l.kind == .hunk || l.kind == .note ? Tok.ink3 : Tok.ink).frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(BC.mono(11)).lineLimit(2).truncationMode(.tail)
         .padding(.vertical, 1)
-        .background(l.kind == .add ? BC.add.opacity(0.12) : l.kind == .delete ? BC.remove.opacity(0.12) : l.kind == .hunk ? BC.hover : .clear)
+        .background(rowTint(l, path))
         .onHover { inside in if commentable { hovered = inside ? l.id : (hovered == l.id ? nil : hovered) } }
     }
 }

@@ -23,6 +23,7 @@ import { PrWatcher } from "./workspaces/prwatch";
 import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
 import { TurnDiffs } from "./workspaces/turndiffs";
+import { commitDiff, listCommits } from "./workspaces/commits";
 import { gitRun } from "./workspaces/git";
 import { Checkpoints } from "./workspaces/checkpoints";
 import { detectEngine, type Deps } from "./engines/detect";
@@ -1282,6 +1283,18 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const g = turnDiffs.get(req.id, req.turnId, req.path);
         if (!g) return refuse("that turn's changes are gone");
         return send(s, env.id, "turn.diff.get.result", { type: "turn.diff.get.result", id: req.id, turnId: req.turnId, path: req.path ?? "", diff: g.diff, truncated: g.truncated });
+      }
+      case "workspace.commits": {
+        const w = workspaces.workspace(req.id);
+        if (!w) return refuse("that workspace is gone");
+        const r = await listCommits(w.path, w.base);
+        return r.ok ? send(s, env.id, "workspace.commits.result", { type: "workspace.commits.result", id: req.id, base: w.base, commits: r.commits, truncated: r.truncated }) : refuse(r.why);
+      }
+      case "workspace.commits.diff": {
+        const w = workspaces.workspace(req.id);
+        if (!w) return refuse("that workspace is gone");
+        const r = await commitDiff(w.path, w.base, req.sha);
+        return r.ok ? send(s, env.id, "workspace.commits.diff.result", { type: "workspace.commits.diff.result", id: req.id, sha: req.sha, diff: r.diff, truncated: r.truncated }) : refuse(r.why);
       }
       case "workspace.archive": {
         const r = await archiveWs(req.id, req.removeWorktree);
