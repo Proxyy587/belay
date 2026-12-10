@@ -19,6 +19,8 @@ export const PaneRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pane.control"), workspaceId: Thread, mode: z.enum(["user", "agent"]) }),
   /** The app asks where a pane stands (on opening a workspace). */
   z.object({ type: z.literal("pane.state"), workspaceId: Thread }),
+  /** The preview deployment of the branch's pull request, when `gh` reports one (a chip in the pane). Read only, on demand. */
+  z.object({ type: z.literal("browser.preview"), workspaceId: Thread, refresh: z.boolean().optional() }),
 ]);
 
 export const PaneReply = z.discriminatedUnion("type", [
@@ -27,6 +29,7 @@ export const PaneReply = z.discriminatedUnion("type", [
     url: z.string().max(2000).optional(), selector: z.string().max(500).optional(), text: z.string().max(5000).optional(),
     x: z.number().optional(), y: z.number().optional(), submit: z.boolean().optional(),
   }),
+  z.object({ type: z.literal("browser.preview.result"), workspaceId: z.string(), url: z.string().max(2000).nullable(), label: z.string().max(80).nullable() }),
   /** Who holds the pane: `driving` while an agent acts (and shortly after), `control` is who may act. */
   z.object({ type: z.literal("pane.status"), workspaceId: z.string(), driving: z.boolean(), control: z.enum(["agent", "user"]), action: z.string().max(120).nullable() }),
 ]);

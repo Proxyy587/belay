@@ -52,6 +52,7 @@ import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
 import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
 import { PaneBridge } from "./tools/pane";
+import { PreviewUrl } from "./workspaces/preview";
 import { Computer, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { toolkitTools } from "./tools/toolkit";
@@ -260,6 +261,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
   const checkpoints = new Checkpoints({ ws: workspaces, git: gitRun });
   const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
+  const previews = new PreviewUrl({ ws: workspaces, gh: ghRun });
   const ci = new CiFix({ ws: workspaces, flow, gh: ghRun, redact: (t) => vault.redact(t) });
   const ports = new Ports({ ws: workspaces, flow });
   const linearKey = new LinearKey(join(state, "linear-key.json"));
@@ -774,6 +776,11 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "secret.sync": for (const card of secrets.pending()) send(s, "", "secret.request", card); return;
       case "pane.result": { const { type: _t, ...r } = req; pane.result(r); return; }
       case "pane.control": pane.setControl(req.workspaceId, req.mode); return send(s, env.id, "pong", { type: "pong" });
+      case "browser.preview": {
+        // Optional chip: any trouble reads as "no preview", never as an error in the pane.
+        const r = await previews.find(req.workspaceId, req.refresh === true);
+        return send(s, env.id, "browser.preview.result", { type: "browser.preview.result", workspaceId: req.workspaceId, url: r.ok ? r.value?.url ?? null : null, label: r.ok ? r.value?.label ?? null : null });
+      }
       case "pane.state": return send(s, env.id, "pane.status", pane.state(req.workspaceId));
       case "computer.revoke": computer.revoke(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.stopAll": return push("agent.stopAll.result", { stopped: agents.stopEverything() });
