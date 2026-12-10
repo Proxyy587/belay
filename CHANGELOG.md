@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Tests and docs (test/live-smoke)
+- `e2e/live-smoke.ts`: 24 live checks against a real `belayd` and the user's own Claude Code (cards before edits, deny holds, steer, stop, fork, race with a verify command, terminal, backup, vault). All pass. Report and five findings (no failover when an agent is signed out, no per-message footer, no "on it" line, no git identity offer, `belay send` waits silently with no app) in `docs/gap/LIVE-TEST-2026-12-11.md`.
+
 ### Docs and site (feat/landing-and-thesis)
 - `docs/SUPERIOR.md`: why Belay, the three promises (safe by default, local and free, glanceable), honest gaps and launch gate against T3 Code, Paradev and Grok Bot.
 - `apps/web/index.html`: a static landing page (no build step; deploys to any static host). The download button points at GitHub Releases; the comparison table says "Not compared" where we have no source.
