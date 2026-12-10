@@ -11,7 +11,7 @@ final class AttentionNotifier {
 
     private func name(_ thread: String) -> String {
         if let w = WorkspaceStore.shared.workspace(thread) { return w.title }
-        return BuddyStore.shared.buddy(thread)?.name ?? "A buddy"
+        return BuddyStore.shared.buddy(thread)?.name ?? "A Crew buddy"
     }
 
     func finished(thread: String) {

@@ -34,7 +34,7 @@ enum BuddyReviewWindow {
         }
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 900), styleMask: [.titled, .closable],
                          backing: .buffered, defer: false)
-        w.title = "Buddies"
+        w.title = "Crew buddies"
         w.isReleasedWhenClosed = false
         w.contentView = args.contains("--one")
             ? NSHostingView(rootView: AnyView(One(buddy: animator)))

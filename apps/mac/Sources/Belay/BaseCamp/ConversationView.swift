@@ -92,7 +92,7 @@ struct BuddyScreen: View {
             }
             .animation(Tok.open, value: panel)
         } else {
-            Text("This buddy is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("This Crew buddy is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -626,7 +626,7 @@ private struct LineageRow: View {
                 }
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(children.count) \(children.count == 1 ? "buddy" : "buddies") made by this one").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                Text("\(children.count) \(children.count == 1 ? "Crew buddy" : "Crew buddies") made by this one").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
                 if working > 0 { Text("\(working) working").font(BC.text(12)).foregroundStyle(Tok.live) }
                 else { Text(children.map(\.name).joined(separator: ", ")).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(1) }
             }

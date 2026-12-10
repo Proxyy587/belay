@@ -1,5 +1,40 @@
 # STATE: Belay
-Updated: 2026-12-02. Branch `feat/agent-parity` (a replacement for the terminal: slash menu, @ files, attachments, context, sessions, voice, shells that stay), on top of `feat/agent-tools` (merged). B-023 (push, PR, merge, review as cards) is merged in from `feat/pr-review`.
+Updated: 2026-12-10. Integration branch `feat/p0-merge` (merge of `feat/crew-buddy-name`, `feat/p0-foundation`, `feat/migrate` onto `feat/ux-overhaul`). Plan of record: `docs/gap/MASTER.md`.
+
+## Where we are (2026-12-10)
+
+**Direction (owner):** features first, UI polish after. Make Belay the one development kit for people who use Grok Bot, the Claude app, Paradev and T3 Code. **Local-first now; a paid cloud tier (Crew buddies running 24/7, remote access, GitHub) comes after local is complete.** Full gap research: `docs/gap/` (`t3code.md`, `paradev.md`, `duskbot.md`, `grok-claude-market.md`, `verify-live.md`); decisions, order and marketing: `docs/gap/MASTER.md`.
+
+### Done and merged on `feat/p0-merge` (build 0 warnings; `belayd` 642 pass, 1 skip, 0 fail; widgets, terminal and palette selftests pass; `verify-repo.sh` passes)
+- **Crew buddy and Crew room** names in the UI (ADR 0039). Code, protocol and JSON keys keep `buddy` and `room`.
+- **Notification policy** (B-007 part): quiet hours, per-Crew-buddy mute, silence when the asking app is focused, no empty "finished" notices, one failure notice per routine, tell/never list, "stop sending me these", deep link to the task, Settings, Notifications page, "Missed" run state. Catch-up after sleep was already correct and now has tests.
+- **Paradev migration** (P0 item 6, 7): imports `.paradev/` and `.superset/` configs as project scripts that still ask before first run; adopts existing worktrees; opens a branch or PR as a workspace (belayd side); per-workspace dev ports with Open and Stop (Stop is an approval card). Port scanner is our own, built on `lsof`.
+- **Research**: four competitor gap reports and the master plan.
+
+### Left, in order (the P0 set from `MASTER.md`)
+1. ~~Bug sweep (B-082, B-083)~~ **done 2026-12-10**; also built: open a PR or branch input, Run button for the run script (setup and teardown have no belayd request yet), per-day quiet hours, empty and error states. Three small leftovers are in the B-083 row.
+2. **Review loop** (B-070): per-turn diffs, inline comments sent to the agent, PR checks and merge on the page, checkpoints and rewind, steering a running agent.
+3. **Codex live** (B-071, B-052): first real run, `e2e/` matrix against current Claude Code and Codex.
+4. **Verify the core live** (B-016, B-023, B-055): real hooks, real `gh`, real Linear. Needs the owner (list in `docs/gap/verify-live.md` section B).
+5. **Signed, auto-updating install** (B-027, owner): Apple Developer ID, notarization, Sparkle, Homebrew cask.
+6. Onboarding (B-008), empty and error states (B-009), keyboard editor (B-006), notification sounds (B-007 rest).
+
+### Then (P1)
+Headless `belayd` and pairing, the local-first base for the cloud (B-073); phone app, push and relay (B-074, B-024); usage and cost page (B-075); fork session, continue with another agent, auto-resume (B-076); more agents (Gemini, Cursor, Copilot, Amp, Grok Build, Antigravity) (B-077); file tree, quick open, search, light editor (B-078); in-app browser pane with take-control and sign-in cards (B-079, B-059); plugin catalog (B-057 rest); provider-triggered automations live; bigger `belay` CLI.
+
+### Later (P2, and the paid tier)
+i18n and a screen-reader pass (B-080); chat channels (Telegram, Discord, Slack); attachments gallery and Mermaid; log doctor; workspace board and bulk actions; share card; **hosted cloud tier** (B-081): Crew buddies running 24/7 on a machine we host, remote access to GitHub and workspaces, billing. It needs an ADR that supersedes "never our own cloud computer" and the "Never: paid tiers" line in `features-final.md` (B-029), and is built only after the local list above is done.
+
+### Owner to-do
+Apple Developer account and notarization (B-027); the written question to Anthropic about launching the user's own `claude` (B-028); free and paid line, ADR (B-029); Expo, Cloudflare and APNs accounts (B-030); live checks only a person can do (notification banner, Finder launch, folder chooser, voice, Mac tools, real hooks, Codex install). Confirm "Grokbot" means Grok Bot (xAI's cloud teammate), not Grok Build.
+
+### Known open problems
+- Swift types for the notify and migrate protocols are **hand-mirrored** (no generator); `swiftdrift.test.ts` now fails on a renamed or missing field, but not on a changed type.
+- Never seen on screen, only compiled: Notifications page, "Import from Paradev", Ports list, macOS banner click-through, Settings Save bar, terminal looks and idle CPU.
+- Built on `feat/ui-gaps` but never seen on screen (compiled and logic-tested only): "open PR or branch" field, Run button and its inline approval, per-day quiet hours, the new empty and error states. Run only covers the run script (belayd has no setup/teardown request).
+- Not built: Paradev session import; `cli.approval` dialog never clicked.
+- Real `gh`, Linear and Codex shapes are UNVERIFIED; port scanner `lsof` format on other macOS versions is UNVERIFIED.
+- Research gaps: Codex app, Warp, Zed, Aria, Claude Cowork, xAI's own pages, Reddit and GitHub issue trackers were not read.
 
 ## How to use this file (ship-loop)
 - One ticket per fresh session. Pick the first `todo` ticket whose "Blocked by" tickets are `done`; set it to `doing`; work on its own branch (`<type>/<topic>`); one commit per task; update `CHANGELOG.md`; set it to `done` with the commit or branch.
@@ -113,6 +148,19 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 | B-029 | Owner: decide the free/paid line and write ADR 0029 (accounts and plans) | P13 | – | – | ADR accepted; nothing depends on an account before it | todo (owner) |
 | B-030 | Owner: Expo/EAS, Cloudflare and APNs accounts for the phone app | P10 | – | – | Accounts exist; keys stored outside the repo | todo (owner) |
 
+| B-070 | Review loop: per-turn diffs, inline comments sent to the agent, PR checks and merge on the page, checkpoints and rewind (edit an earlier prompt, revert files), steer a running agent | P0 | L | B-035 | Comment on a diff line and the agent acts on it; rewind restores files to a turn; a message sent mid-run steers it | todo |
+| B-071 | Codex live: first real run, approvals as cards, `e2e/` matrix for current Claude Code and Codex | P0 | M | B-052 | Real Codex answers and asks; matrix green | todo (needs Codex installed) |
+| B-073 | Headless `belayd` (runs without the app on any machine) and device pairing: the local base for the cloud tier | P1 | L | B-024 | Start `belayd` on another machine, pair, see workspaces and approve a card | todo |
+| B-074 | Phone app, push and relay (approve from the phone; direct LAN or Tailscale mode first) | P1 | L | B-073, B-030 | A card appears on the phone and approving it continues the agent | todo |
+| B-075 | Usage and cost page (90 days, per model, per workspace) and sidebar rings | P1 | M | B-021 | Totals match the agents' own numbers | todo |
+| B-076 | Fork a session, continue with another agent, auto-resume an interrupted session | P1 | M | B-035 | A fork starts from a turn; an interrupted session resumes after a restart | todo |
+| B-077 | More agents as adapters: Gemini, Cursor, Copilot, Amp, Grok Build, Antigravity | P1 | L | B-014 | Each shows status and chats, or says what it cannot do | todo |
+| B-078 | File tree, quick open (⌘P), cross-workspace search, light editor | P1 | L | – | Open, edit and save a file in a workspace | todo |
+| B-080 | i18n scaffolding and a screen-reader pass (with B-010) | P2 | L | UI settled | The UI reads in a second language; VoiceOver reads every control | todo |
+| B-081 | Hosted cloud tier (paid): Crew buddies run 24/7 on a hosted machine, remote access, GitHub | P3 | L | B-073, B-029, new ADR | A paying user's Crew buddies keep working with the Mac closed | todo, after local is complete |
+| B-082 | Rename sweep: user-visible "buddy" and "room" in Swift files added after the rename branch (39 files at merge time) | P0 | S | – | grep of visible strings finds none; code identifiers unchanged | **done** (2026-12-10, `feat/rename-sweep`; 21 Swift files, belayd messages, 3 docs; `apps/web` not checked) |
+| B-083 | Bug sweep: review of the merged diff, types drift check, UI for existing belayd features (open PR or branch, Run script), fixes | P0 | M | – | Findings fixed or listed; build and tests green | **done** (2026-12-10, `feat/bug-sweep`): 4 bugs fixed with tests first (imported fallback scripts not re-asked after an edit; empty day range cancelled overnight quiet hours; blank tell/never word matched everything; focus stuck after a crash) plus a Swift/zod drift guard (`swiftdrift.test.ts`, checked to fail on injected drift). Left: `failing` set never prunes deleted routines, Ports list shows 'Nothing yet' beside ports, stale ports after a refused `workspace.ports` reply |
+
 ## Decisions log
 - 2026-11-30: buddies are unlimited; limits are on work in progress, not on count (ADR 0027).
 - 2026-11-30: free now, sign-in and paid plans later; nothing depends on an account until a new ADR (ADR 0027).
@@ -121,6 +169,10 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 - 2026-12-01: chat runs through the user's own agent (Claude Code over stream-json, others over ACP); approvals are only the user's answer; Local workspaces (ADR 0031).
 - 2026-11-30: agents are the user's own CLIs and ACP agents; plan, usage, models and modes are read by asking the agent, never from credential files; phases A1 to A7 (ADR 0030, `docs/agent-integration.md`).
 - 2026-11-30: Paradev (MIT) is in `refs.lock` and may be vendored; dusk bot stays study-only.
+
+- 2026-12-10: the user-visible name is "Crew buddy" (plural "Crew buddies") and the group chat is "Crew room"; code and protocol names stay (ADR 0039).
+- 2026-12-10: features first, one UI pass after; local-first now, a paid hosted cloud tier later, which needs an ADR superseding "never our own cloud computer" (`docs/gap/MASTER.md`, D1 to D8).
+- 2026-12-10: Paradev's port scanner was not vendored (needs pidtree, `@superset/shared`, non-macOS paths); ours uses `lsof`.
 
 ## Open questions
 - **Session bus UNVERIFIED (B-016/B-017), check with real agents:** (1) Claude Code `async: true` on every status hook and the `Notification` types `permission_prompt`, `elicitation_dialog`; (2) Codex: that `~/.codex/hooks.json` is read, which events fire (`SessionEnd`, `Interrupt`, `SubagentStart`), that it needs `--enable hooks` and per-hook trust (Paradev passes both; Belay never adds a trust-bypass flag), and whether `async` is accepted; (3) that a held Claude `PermissionRequest` blocks the terminal prompt until released, and that its answer shape is accepted in an interactive session (A0 verified `-p` only); (4) `__CFBundleIdentifier` is inherited by shells in each terminal; (5) `CLAUDECODE=1` inside Claude's Bash tool; (6) `process.execPath`/`Bun.main` form of the installed command in the compiled belayd; (7) a killed agent sends no SessionEnd: Belay shows it idle after 15 min and forgets it after 12 h; (8) whether hooks also fire for sessions under `CLAUDE_CONFIG_DIR` accounts (Belay edits only `~/.claude` and `~/.codex`); (9) Belay-run chats are ignored through `BELAY_MANAGED_SESSION=1`, not seen end to end.
@@ -131,6 +183,7 @@ Sizes: S under half a day, M about a day, L several days. "Owner" marks items on
 - Notarization with an 89 MB bundled Bun binary: hardened-runtime entitlements needed? (UNVERIFIED, B-027)
 
 ## Handoff note
+**2026-12-10 (`feat/p0-merge`):** three branches merged onto `feat/ux-overhaul` (they were cut from `main`, 63 commits behind, so 13 files were merged by hand: kept the newer code, applied the new names, kept the built Vault docs, combined Settings, `server.ts` hooks, protocol exports and CHANGELOG). Your uncommitted edit to `apps/mac/Sources/Belay/Notch/BuddyStore.swift` in the main checkout was not touched. Agent worktrees must start with `git checkout -b <name> feat/p0-merge`, not from `main`. Nothing is pushed.
 **N-25 to N-29 (2026-12-07, `feat/run-inspector`, off `feat/newbot-parity`):** from the owner's Grok-bot notes. Built: run inspector (core `runs.json`, Library → Runs, side-panel Runs tab, rerun, compare, weekly digest), model routing by task (Settings → Models, `router.json`), nine automation recipes, work memory (a brand-new agent session is briefed on the chat's earlier runs), emergency stop ("Stop all", palette). All have self-tests (`apps/mac/scripts/{runs,router,recipes}-selftest.sh`, `bun test` 592 pass). Looked at on screen with fixture runs: Runs list, run detail, compare, Models routing group (switch off), recipes page, Stop all. **Verified live (isolated core, real Claude Haiku, 3 turns):** turns are recorded (outcome, model, words), costs are per-run deltas. Also verified live: a run with a real tool step (Read, 49 ms, input and result kept) and routing (Quick rule → Haiku, run says "Quick: haiku"). **UNVERIFIED:** routing to a second, different agent; the populated side-panel Runs list; the routing rows with the switch on. Not built: rewind to an earlier state (the CLIs offer none), a visual work graph, provider email/GitHub forwarders (recipes use the existing webhook socket). `main` is in another worktree: not merged, not pushed.
 **B-053 (2026-12-04, `feat/belay-cli`):** `belay` command, ADR 0037, `docs/cli.md`. Not done: the `cli.approval` dialog and the Settings install button were built and compile (0 warnings) but never clicked on a real launch; `wait` for sessions started outside Belay; the card is not cancelled if the caller disconnects.
 **B-050 (2026-12-04, `feat/project-page`):** project page, settings, repo `.belay/config.toml` with a per-project approval card, setup/teardown/run in terminals. Untested by eye: Save/Revert bar, the approved card, the setup terminal opening in the UI (Swift has no button for Run yet; the request exists). Repo-script approval is by fingerprint, so editing the file re-asks. Races and buddy-made helper workspaces do not run setup yet.

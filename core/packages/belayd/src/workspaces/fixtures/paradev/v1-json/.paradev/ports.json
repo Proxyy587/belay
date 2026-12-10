@@ -1,0 +1,6 @@
+{
+	"ports": [
+		{ "port": 3000, "label": "Frontend Dev Server" },
+		{ "port": 5432, "label": "PostgreSQL" }
+	]
+}

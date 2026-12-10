@@ -7,7 +7,7 @@ import Foundation
 struct PendingActionEntry: Decodable, Identifiable, Equatable {
     let id: String
     let workspaceId: String
-    /// push, pr.create, pr.compare, pr.merge, pr.close
+    /// push, pr.create, pr.compare, pr.merge, pr.close, port.kill
     let kind: String
     /// "you" (a button) or "agent" (its git tool asked): either way only your answer runs it.
     let origin: String
@@ -21,6 +21,7 @@ struct PendingActionEntry: Decodable, Identifiable, Equatable {
         case "pr.create": "Create pull request"
         case "pr.compare": "Open the page"
         case "pr.merge": "Merge"
+        case "port.kill": "Stop it"
         default: "Close pull request"
         }
     }

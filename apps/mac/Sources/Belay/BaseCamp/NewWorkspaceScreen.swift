@@ -20,6 +20,7 @@ struct NewWorkspaceScreen: View {
     @State private var base: String?
     @State private var pending: (title: String, buddy: String, text: String, known: Set<String>)?
     @FocusState private var focused: Bool
+    @State private var openingRef = false
 
     private var project: ProjectEntry? { projectId.flatMap { work.project($0) } ?? work.projects.first }
     private var buddy: BuddyEntry? { buddyId.flatMap { store.buddy($0) } ?? store.buddies.first { $0.id != "beepo" } ?? store.buddies.first }
@@ -31,7 +32,7 @@ struct NewWorkspaceScreen: View {
     private var pick: AgentPick? { AgentPrefs.shared.resolved(thread: nil) }
     /// "Describe a task for Claude Code": the line names who will do it.
     private var placeholder: String {
-        guard let p = pick, let name = core.engines.first(where: { $0.id == p.engine })?.status.name else { return "Describe a task for a buddy" }
+        guard let p = pick, let name = core.engines.first(where: { $0.id == p.engine })?.status.name else { return "Describe a task for a Crew buddy" }
         return "Describe a task for \(name)"
     }
     private var canSend: Bool {
@@ -67,7 +68,7 @@ struct NewWorkspaceScreen: View {
 
     private var column: some View {
         VStack(spacing: 10) {
-            if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips }
+            if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips; openExisting }
             if racing, let n = core.raceNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
             if let n = work.notice ?? store.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
         }
@@ -85,12 +86,12 @@ struct NewWorkspaceScreen: View {
             if racing { raceBuilder }
             HStack(spacing: 8) {
                 if !racing {
-                    BCPill(title: buddy?.name ?? "Buddy", face: buddy?.sprite,
+                    BCPill(title: buddy?.name ?? "Crew buddy", face: buddy?.sprite,
                            items: store.buddies.map { BCMenuItem(id: $0.id, title: $0.name, face: $0.sprite, detail: $0.job, checked: $0.id == buddy?.id) }) { buddyId = $0 }
-                    .help("Which buddy does it")
+                    .help("Which Crew buddy does it")
                 }
                 BCPill(symbol: racing ? "flag.2.crossed" : "person", title: racing ? "Race" : "One agent",
-                       items: [BCMenuItem(id: "one", title: "One agent", symbol: "person", detail: "one buddy, one workspace", checked: !racing),
+                       items: [BCMenuItem(id: "one", title: "One agent", symbol: "person", detail: "one Crew buddy, one workspace", checked: !racing),
                                BCMenuItem(id: "race", title: "Race", symbol: "flag.2.crossed", detail: "2 to 5 agents, one prompt, pick the best", checked: racing)], openUp: true) { id in
                     racing = (id == "race")
                     if racing, drafts.isEmpty { seedDrafts() }
@@ -117,7 +118,7 @@ struct NewWorkspaceScreen: View {
             BCPill(symbol: local ? "folder" : "arrow.triangle.branch", title: local ? "Local" : "Worktree",
                    items: [BCMenuItem(id: "worktree", title: "Worktree", symbol: "arrow.triangle.branch", detail: "own copy and branch", checked: !local),
                            BCMenuItem(id: "local", title: "Local", symbol: "folder", detail: "this folder, as it is", checked: local)]) { local = ($0 == "local") }
-            .help(local ? "The agent works in your project folder itself, on its current branch" : "Each workspace gets its own git worktree and branch, so buddies never touch each other's files")
+            .help(local ? "The agent works in your project folder itself, on its current branch" : "Each workspace gets its own git worktree and branch, so Crew buddies never touch each other's files")
             }
             if !local || racing {
                 BCPill(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: base ?? project?.startBranch ?? "main",
@@ -125,6 +126,26 @@ struct NewWorkspaceScreen: View {
                 .help("The branch it starts from")
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    /// Start from work that already exists: a pull request or a branch becomes a workspace, no prompt needed.
+    @ViewBuilder private var openExisting: some View {
+        if !racing {
+            VStack(alignment: .leading, spacing: 8) {
+                Button { withAnimation(Tok.hover) { openingRef.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text("Open a PR or branch as a workspace").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                        Image(systemName: openingRef ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Tok.ink3)
+                    }
+                    .padding(.horizontal, 4).frame(height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if openingRef {
+                    OpenRefField(projectId: project?.id) { id in withAnimation(Tok.open) { nav.open(.workspace(id)) } }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -200,7 +221,7 @@ struct NewWorkspaceScreen: View {
         VStack(spacing: 12) {
             BuddyView(id: .beepo, size: 56)
             Text("Add a project").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
-            Text("Pick a git repository. Each task you give a buddy gets its own worktree and branch in it, and nothing touches your checkout.")
+            Text("Pick a git repository. Each task you give a Crew buddy gets its own worktree and branch in it, and nothing touches your checkout.")
                 .font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Button(action: chooseFolder) {
                 Text("Choose a folder…").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32)

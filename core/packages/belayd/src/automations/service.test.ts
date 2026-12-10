@@ -216,7 +216,41 @@ describe("schedule triggers", () => {
     await svc.tick(clock);
     expect(f.sent.length).toBe(0);
     expect(svc.runsOf(a.id).length).toBe(1);
-    expect(svc.runsOf(a.id)[0]).toMatchObject({ status: "skipped", note: "missed while the Mac was asleep (catch-up is off)" });
+    expect(svc.runsOf(a.id)[0]).toMatchObject({ status: "missed", note: "missed while the Mac was asleep (catch-up is off)" });
+  });
+  test("after a restart, a long sleep makes exactly one catch-up run and a second wake adds none", async () => {
+    const a = create({ trigger: weekdays });
+    svc.close();
+    // Belay was not running (lid shut) from Friday morning to Monday 10:00; the weekday run at 08:30 Monday was missed too.
+    set("2026-11-30T10:00:00Z");
+    const woke = mk();
+    await woke.tick(clock);
+    set("2026-11-30T10:00:05Z");
+    await woke.tick(clock);
+    set("2026-11-30T10:00:10Z");
+    await woke.tick(clock);
+    const runs = woke.runsOf(a.id);
+    expect(runs.map((r) => r.source)).toEqual(["catch-up"]);
+    expect(runs[0]!.cause).toMatch(/^missed \d+ while the Mac was off or asleep/);
+    expect(f.sent.length).toBe(1);
+  });
+  test("catch-up off: the miss shows as a missed run, once, and the next real time still runs", async () => {
+    const a = create({ trigger: { ...weekdays, catchUp: "skip" } });
+    set("2026-11-27T20:00:00Z");
+    await svc.tick(clock);
+    expect(svc.row(svc.get(a.id)!).last).toMatchObject({ status: "missed", source: "schedule" });
+    expect(svc.row(svc.get(a.id)!).runsToday).toBe(0);
+    set("2026-11-30T08:30:10Z");
+    await svc.tick(clock);
+    expect(svc.runsOf(a.id).map((r) => r.status)).toEqual(["running", "missed"]);
+    expect(f.sent.length).toBe(1);
+  });
+  test("a disabled automation owes nothing after the sleep", async () => {
+    const a = create({ trigger: weekdays });
+    svc.setEnabled(a.id, false);
+    set("2026-11-30T10:00:00Z");
+    await svc.tick(clock);
+    expect(svc.runsOf(a.id).length).toBe(0);
   });
   test("an every-N schedule counts from the last run", async () => {
     const a = create({ trigger: { kind: "schedule", schedule: { kind: "every", minutes: 60 }, catchUp: "once" } });
@@ -327,6 +361,31 @@ describe("secrets", () => {
     expect(i.curl).toContain("--unix-socket '/tmp/h.sock'");
     expect(i.curl).toContain(`/hook/${a.id}`);
     expect(i.cli).toContain("belay-trigger");
+  });
+});
+
+describe("notifying", () => {
+  test("a run that finishes with words, one with none, a question and a failure", async () => {
+    const seen: any[] = [];
+    svc = new Automations({ file: join(dir, "n.json"), exec: f.exec, socketPath: "/tmp/h.sock", now: () => clock, run: async () => ({ code: 1, stdout: "", stderr: "" }), watch: () => ({ close() {} }), notify: (c) => seen.push(c) });
+    const a = create();
+    await svc.trigger(a.id, "manual");
+    agent("ws-new1", text("Found two stale branches"), done);
+    await settle();
+    expect(seen[0]).toMatchObject({ kind: "finished", routineId: a.id, result: "Found two stale branches", link: { automationId: a.id, workspaceId: "ws-new1" } });
+    await svc.trigger(a.id, "manual");
+    agent("ws-new2", done);
+    await settle();
+    expect(seen[1]).toMatchObject({ kind: "finished" });
+    expect((seen[1].result ?? "").trim()).toBe("");
+    await svc.trigger(a.id, "manual");
+    agent("ws-new3", { kind: "approval", id: "ap1", title: "Run bun test?", detail: null, options: [{ id: "y", label: "Allow", allow: true }] });
+    expect(seen[2]).toMatchObject({ kind: "approval", body: "Run bun test?", routineId: a.id });
+    expect(svc.ownsWorkspace("ws-new3")).toBe(true);
+    agent("ws-new3", { kind: "done", reason: "error", message: "it broke" });
+    await settle();
+    expect(seen[3]).toMatchObject({ kind: "failed", body: "it broke", routineId: a.id });
+    expect(svc.ownsWorkspace("ws-new3")).toBe(false);
   });
 });
 

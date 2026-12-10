@@ -21,6 +21,8 @@ import { RaceEvent, RaceRequest } from "./races";
 import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest } from "./gitflow";
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
+import { NotifyReply, NotifyRequest } from "./notify";
+import { MigrateEvent, MigrateRequest } from "./migrate";
 import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
@@ -51,11 +53,13 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...ProvidersRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
+  ...MigrateRequest.options,
   ...CliRequest.options,
   ...RaceRequest.options,
   ...GitFlowRequest.options,
   ...PullsRequest.options,
   ...SessionRequest.options,
+  ...NotifyRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -86,10 +90,12 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...SkillsReply.options,
   ...ProvidersReply.options,
   ...WorkspaceEvent.options,
+  ...MigrateEvent.options,
   ...CliReply.options,
   ...RaceEvent.options,
   ...GitFlowEvent.options,
   ...PullsEvent.options,
   ...SessionEvent.options,
+  ...NotifyReply.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

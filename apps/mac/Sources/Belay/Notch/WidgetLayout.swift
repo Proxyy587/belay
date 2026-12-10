@@ -61,7 +61,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .keepAwake: "Keep awake"
         case .moon: "Moon"
         case .roll: "Roll"
-        case .buddies: "Buddies"
+        case .buddies: "Crew buddies"
         case .routines: "Routines"
         case .tasks: "Tasks"
         case .sessions: "On your Mac"

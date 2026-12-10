@@ -2,11 +2,12 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
 import { homedir } from "node:os";
-import { Project, ProjectSettings, Workspace, type FileChange, type ProjectScripts, type WorkspaceStatus } from "@belay/protocol";
-import { readRepoConfig } from "./repoconfig";
+import { Project, ProjectSettings, Workspace, type FileChange, type ParadevImport, type ProjectScripts, type RepoConfig, type WorkspaceStatus, type WorktreeEntry } from "@belay/protocol";
+import { noRepoConfig, readRepoConfig, scriptsHash } from "./repoconfig";
+import { readParadevImport } from "./paradevimport";
 import { gitRun, type Run } from "./git";
 import { randomAlnum, slug, validBranch, validProjectId, validRef, validRelPath, validWorkspaceId } from "./names";
-import { countLines, parseNumstat, parsePorcelain } from "./parse";
+import { countLines, parseNumstat, parsePorcelain, parseWorktrees } from "./parse";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 const ok = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -18,6 +19,8 @@ export interface WorkspaceOptions {
   /** Managed worktree root. Default ~/.belay/worktrees. */
   root?: string;
   run?: Run;
+  /** The user's home, where Paradev keeps per-user overrides. Default: the real one. */
+  home?: string;
 }
 
 const MAX_DIFF = 400 * 1024;
@@ -31,6 +34,7 @@ export class Workspaces {
   private file: string;
   private dir: string;
   private run: Run;
+  private home: string;
   private projects: Project[] = [];
   private workspaces: Workspace[] = [];
   private chain: Promise<unknown> = Promise.resolve();
@@ -40,6 +44,7 @@ export class Workspaces {
     this.root = o.root ?? join(homedir(), ".belay", "worktrees");
     this.file = join(this.dir, "workspaces.json");
     this.run = o.run ?? gitRun;
+    this.home = o.home ?? homedir();
     this.load();
   }
 
@@ -68,7 +73,46 @@ export class Workspaces {
   }
 
   /** A project as the shell sees it: with what the repository's own `.belay/config.toml` says right now (read fresh, never stored). */
-  private shown(p: Project): Project { return { ...p, repo: readRepoConfig(p.path, p.approvedHash) }; }
+  private shown(p: Project): Project { return { ...p, repo: this.repoView(p, p.approvedHash) }; }
+
+  /**
+   * The repository's scripts as Belay sees them: `.belay/config.toml` if it sets any, else what the user imported from Paradev.
+   * Either way it is the repository's text, so it runs only when `approved` (the same fingerprint) is true.
+   */
+  private repoView(p: Project, approvedHash: string): RepoConfig {
+    const own = readRepoConfig(p.path, approvedHash);
+    const im = p.imported;
+    if (!im || (own.found && Object.values(own.scripts).some(Boolean))) return own;
+    const any = Object.values(im.scripts).some(Boolean);
+    const hash = any ? scriptsHash(im.scripts) : "";
+    return { ...noRepoConfig(), found: true, scripts: im.scripts, ports: im.ports.map((x) => x.port).slice(0, 16), hash, approved: any && hash === approvedHash, source: "imported", sources: im.sources };
+  }
+
+  /** Read Paradev/Superset files for a project. Reads only; stores nothing. */
+  importPreview(id: string): Result<ParadevImport> {
+    const p = this.project(id);
+    if (!p) return no("no such project");
+    return ok(readParadevImport(p.path, this.home));
+  }
+
+  /** Keep what the preview showed (`hash` must match what is on disk now). "" forgets the import. It still needs the user's approval to run. */
+  importApply(id: string, hash: string): Result<Project> {
+    const p = this.project(id);
+    if (!p) return no("no such project");
+    if (hash === "") {
+      const was = p.imported?.hash;
+      delete p.imported;
+      if (was && p.approvedHash === was) p.approvedHash = "";
+      this.save();
+      return ok(this.shown(p));
+    }
+    const r = readParadevImport(p.path, this.home);
+    if (!r.found || !r.hash || r.hash !== hash) return no("the Paradev files changed since you looked, or there is nothing to import; review them again");
+    p.imported = { from: "paradev", sources: r.sources, scripts: r.scripts, ports: r.ports, hash: r.hash, importedAt: new Date().toISOString() };
+    p.approvedHash = ""; // a new import always asks, even if the same text was allowed before
+    this.save();
+    return ok(this.shown(p));
+  }
   list() { return { projects: this.projects.map((p) => this.shown(p)), workspaces: [...this.workspaces] }; }
   shownProject(id: string): Project | undefined { const p = this.project(id); return p && this.shown(p); }
 
@@ -102,7 +146,7 @@ export class Workspaces {
     if (!p) return no("no such project");
     if (hash === "") p.approvedHash = "";
     else {
-      const repo = readRepoConfig(p.path, "");
+      const repo = this.repoView(p, "");
       if (!repo.hash || repo.hash !== hash) return no("the repository's scripts changed since you looked; review them again");
       p.approvedHash = hash;
     }
@@ -115,7 +159,7 @@ export class Workspaces {
     const p = this.project(projectId);
     const none: ProjectScripts = { install: "", setup: "", run: "", teardown: "" };
     if (!p) return { scripts: none, fromRepo: [] };
-    const repo = readRepoConfig(p.path, p.approvedHash);
+    const repo = this.repoView(p, p.approvedHash);
     const out = { ...none };
     const fromRepo: (keyof ProjectScripts)[] = [];
     for (const k of Object.keys(none) as (keyof ProjectScripts)[]) {
@@ -197,7 +241,7 @@ export class Workspaces {
       const project = this.projects.find((p) => p.id === projectId);
       if (!project) return no("no such project");
       if (!title.trim()) return no("give the workspace a title");
-      if (buddy && !/^[a-z][a-z0-9-]{1,23}$/.test(buddy)) return no("that is not a buddy id");
+      if (buddy && !/^[a-z][a-z0-9-]{1,23}$/.test(buddy)) return no("that is not a Crew buddy id");
       const repo = project.path;
       if (local) {
         // Local: the agent works in the project folder itself, on the branch it is on. No worktree, nothing to delete later.
@@ -301,6 +345,96 @@ export class Workspaces {
       project.branches = await this.branches(repo);
       this.save();
       return ok(ws);
+    });
+  }
+
+  private real(p: string): string { try { return realpathSync(p); } catch { return p; } }
+
+  /** The workspace (not archived) that already works in this folder. */
+  private workspaceAt(projectId: string, path: string): Workspace | undefined {
+    const r = this.real(path);
+    return this.workspaces.find((w) => w.projectId === projectId && !w.archived && !w.local && this.real(w.path) === r);
+  }
+
+  /** Every worktree git knows for a project, marked with the workspace that uses it and whether it can be adopted. Read only. */
+  async worktrees(projectId: string): Promise<Result<WorktreeEntry[]>> {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project) return no("no such project");
+    if (!existsSync(project.path)) return no("the project folder is missing");
+    const r = await this.git(["worktree", "list", "--porcelain"], project.path);
+    if (r.code !== 0) return no(firstLine(r.stderr));
+    return ok(parseWorktrees(r.stdout).slice(0, 200).map((w, i): WorktreeEntry => {
+      const have = i === 0 ? undefined : this.workspaceAt(projectId, w.path);
+      const note = i === 0 ? "your project folder: start a Local workspace for it" : have ? "already a workspace" : w.bare ? "a bare repository" : w.prunable || !existsSync(w.path) ? "the folder is gone (git worktree prune clears it)" : "";
+      return { path: w.path, branch: w.branch, head: w.head.slice(0, 7), main: i === 0, workspaceId: have?.id ?? null, adoptable: !note, note };
+    }));
+  }
+
+  /**
+   * Turn a worktree that already exists (made by Paradev, Superset, or by hand) into a workspace, where it is. Nothing moves and
+   * nothing runs: its setup is already done, so no scripts start. Archiving it later only hides it: Belay deletes folders
+   * only inside its own workspace folder.
+   */
+  adoptWorktree(projectId: string, path: string): Promise<Result<Workspace>> {
+    return this.serial(async () => {
+      const project = this.projects.find((p) => p.id === projectId);
+      if (!project) return no("no such project");
+      if (!isAbsolute(path)) return no("give the full path to the worktree");
+      const list = await this.worktrees(projectId);
+      if (!list.ok) return list;
+      const want = this.real(path);
+      const entry = list.value.find((w) => this.real(w.path) === want);
+      if (!entry) return no("git does not list that folder as a worktree of this project");
+      if (!entry.adoptable) return no(entry.note);
+      const branch = entry.branch || entry.head || "detached";
+      const subject = (await this.git(["log", "-1", "--format=%s"], want)).stdout.trim();
+      let id = `ws-${randomAlnum(6)}`;
+      while (this.workspaces.some((w) => w.id === id)) id = `ws-${randomAlnum(6)}`;
+      const ws: Workspace = { id, projectId, title: (entry.branch || subject || basename(want)).slice(0, 200), branch, base: project.settings.baseBranch || project.defaultBranch, path: want, buddy: "", createdAt: new Date().toISOString(), archived: false, local: false };
+      this.workspaces.push(ws);
+      this.save();
+      return ok(ws);
+    });
+  }
+
+  /**
+   * A workspace on a branch that already exists: a local one, or one only the remote has (made local, tracking it). It gets its own
+   * worktree in Belay's folder. A branch already checked out somewhere else is refused with where, since git allows only one.
+   * Reads the refs it already has; fetches nothing.
+   */
+  openBranch(projectId: string, branch: string): Promise<Result<{ workspace: Workspace; created: boolean }>> {
+    return this.serial(async () => {
+      const project = this.projects.find((p) => p.id === projectId);
+      if (!project) return no("no such project");
+      if (!validRef(branch)) return no("that branch name is not allowed");
+      const repo = project.path;
+      if (!existsSync(repo)) return no("the project folder is missing");
+      const have = this.workspaces.find((w) => w.projectId === projectId && !w.archived && !w.local && w.branch === branch && existsSync(w.path));
+      if (have) return ok({ workspace: have, created: false });
+      await this.git(["worktree", "prune"], repo);
+      const local = (await this.git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], repo)).code === 0;
+      let remoteRef = "";
+      if (!local) {
+        const refs = (await this.git(["for-each-ref", "--format=%(refname:short)", "--", "refs/remotes"], repo)).stdout.split("\n").map((s) => s.trim());
+        remoteRef = refs.find((r) => r.endsWith(`/${branch}`) && r.split("/").length === branch.split("/").length + 1) ?? "";
+        if (!remoteRef) return no(`no branch called ${branch}, here or on a remote Belay has already fetched`);
+      }
+      const where = parseWorktrees((await this.git(["worktree", "list", "--porcelain"], repo)).stdout).find((w) => w.branch === branch);
+      if (where) return no(`${branch} is already checked out at ${where.path}: adopt that worktree instead`);
+      const leaf = slug(branch, 50, "branch");
+      let dir = `belay-${leaf}`;
+      while (existsSync(join(this.root, projectId, dir))) dir = `belay-${leaf}-${randomAlnum(4)}`;
+      const path = join(this.root, projectId, dir);
+      mkdirSync(join(this.root, projectId), { recursive: true, mode: 0o700 });
+      const add = await this.git(local ? ["worktree", "add", "--", path, branch] : ["worktree", "add", "--track", "-b", branch, "--", path, remoteRef], repo);
+      if (add.code !== 0) return no(firstLine(add.stderr));
+      let id = `ws-${randomAlnum(6)}`;
+      while (this.workspaces.some((w) => w.id === id)) id = `ws-${randomAlnum(6)}`;
+      const ws: Workspace = { id, projectId, title: branch.slice(0, 200), branch, base: project.settings.baseBranch || project.defaultBranch, path: this.real(path), buddy: "", createdAt: new Date().toISOString(), archived: false, local: false };
+      this.workspaces.push(ws);
+      project.branches = await this.branches(repo);
+      this.save();
+      return ok({ workspace: ws, created: true });
     });
   }
 

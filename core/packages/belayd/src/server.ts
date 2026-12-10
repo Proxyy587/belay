@@ -2,7 +2,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
 import { Envelope, ShellRequest, type EngineId, type EngineRow } from "@belay/protocol";
-import type { Task } from "@belay/protocol";
+import type { AgentEvent, Task } from "@belay/protocol";
 import { Registry } from "./crew/registry";
 import { Routines } from "./crew/routines";
 import { Talk } from "./crew/talk";
@@ -13,6 +13,7 @@ import { Workspaces } from "./workspaces/service";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
 import { Pulls } from "./workspaces/pulls";
+import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
 import { gitRun } from "./workspaces/git";
 import { detectEngine, type Deps } from "./engines/detect";
@@ -27,6 +28,7 @@ import type { AccountAgent, AccountRow } from "@belay/protocol";
 import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
+import { NotifyPolicy, type Candidate } from "./notify/policy";
 import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
 import { Rooms } from "./rooms/rooms";
 import { ROLE_TEMPLATES, templateList } from "./packs/templates";
@@ -139,7 +141,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const registry = new Registry();
   const talk = new Talk(registry);
   const routines = new Routines();
-  const workspaces = new Workspaces({ stateDir: stateDir ?? dirname(socketPath), root: worktreeRoot });
+  const workspaces = new Workspaces({ stateDir: stateDir ?? dirname(socketPath), root: worktreeRoot, home: deps.home });
   const tasks = new Map<string, Task>();
   const clients = new Set<import("bun").Socket<Conn>>();
   const watching = new Map<EngineId, AbortController>();
@@ -176,6 +178,38 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
   const state = stateDir ?? dirname(socketPath);
+  // Notification policy: everything that might interrupt you goes through it; the shell only renders `notify.show`.
+  const notifyPolicy = new NotifyPolicy(join(state, "notifications.json"));
+  const notify = (c: Candidate) => { const d = notifyPolicy.decide(c); if (d.show) push("notify.show", { notice: d.notice }); };
+  const turnText = new Map<string, string>();
+  const noticed = new Set<string>();
+  /** A chat turn's own events: a question for you, or a turn that ended. Routine runs are announced by the routine, not here. */
+  const notifyAgent = (workspaceId: string, e: AgentEvent) => {
+    if (automations.ownsWorkspace(workspaceId)) return;
+    const w = workspaces.workspace(workspaceId);
+    const buddy = buddyOfThread(workspaceId);
+    const who = (buddy && registry.get(buddy)?.name) || w?.title || "An agent";
+    if (e.kind === "text") { turnText.set(workspaceId, ((turnText.get(workspaceId) ?? "") + e.text).slice(-4000)); return; }
+    if (e.kind === "approval") return notify({ kind: "approval", title: `${who} needs you`, body: e.title, buddy, link: { workspaceId } });
+    if (e.kind !== "done") return;
+    const text = (turnText.get(workspaceId) ?? "").trim();
+    turnText.delete(workspaceId);
+    if (e.reason === "end") notify({ kind: "finished", title: `${who} finished`, body: text.slice(-300), result: text, buddy, link: { workspaceId } });
+    else if (e.reason !== "cancelled") notify({ kind: "failed", title: `${who} stopped`, body: e.message ?? "the agent reported an error", buddy, link: { workspaceId } });
+  };
+  /** A crew task that needs you or ended; each status is announced once. */
+  const notifyTask = (t: Task) => {
+    const key = `${t.id}:${t.status}`;
+    if (noticed.has(key)) return;
+    const name = registry.get(t.buddy)?.name ?? "A Crew buddy";
+    const link = { taskId: t.id };
+    if (t.status === "needs-you" || t.status === "needs-plan-ok") notify({ kind: "approval", title: `${name} needs you`, body: t.note ?? t.goal, buddy: t.buddy, link });
+    else if (t.status === "done") { const did = t.steps.filter((x) => x.status === "done").map((x) => x.label).join(", "); notify({ kind: "finished", title: `${name} finished`, body: did || t.goal, result: did, buddy: t.buddy, link }); }
+    else if (t.status === "failed") notify({ kind: "failed", title: `${name} could not finish`, body: t.note ?? t.goal, buddy: t.buddy, link });
+    else return;
+    noticed.add(key);
+    if (noticed.size > 500) noticed.delete(noticed.values().next().value!);
+  };
   // Session bus: live sessions from the agents' hooks, wherever the agent was started.
   const sessionStore = new SessionStore({
     onChange: (session) => push("session.updated", { session, attention: sessionStore.attention() }),
@@ -191,6 +225,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const ghRun = makeGhRun(deps.env, deps.home, ghDirs);
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
   const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
+  const ports = new Ports({ ws: workspaces, flow });
   const linearKey = new LinearKey(join(state, "linear-key.json"));
   const issues = new Issues({
     gh: ghRun, git: gitRun, linearKey, linear: new LinearIssues(linearKey, linear?.fetch, linear?.url), linksFile: join(state, "issue-links.json"), cwd: deps.home,
@@ -286,7 +321,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnEnd: () => races?.turnEnded(),
@@ -353,7 +388,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
   const hooks = hooksPath ?? join(state, "hooks.sock");
   const automations: Automations = new Automations({
-    file: join(state, "automations.json"), socketPath: hooks,
+    file: join(state, "automations.json"), socketPath: hooks, notify,
     exec: {
       // An automation's workspace belongs to beepo, so a question it raises lights the same needs-you the rest of Belay uses.
       createWorkspace: async (projectId, title) => {
@@ -378,6 +413,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     // Finished tasks are forgotten oldest first, so a long-running core (or a noisy routine) can't grow without bound.
     for (const [id, old] of tasks) { if (tasks.size <= MAX_TASKS) break; if (["done", "stopped", "failed", "blocked"].includes(old.status)) tasks.delete(id); }
     push("task.updated", { task: t });
+    notifyTask(t);
     return t;
   };
   const routineState = () => ({
@@ -430,6 +466,15 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     };
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
+      case "notify.get": return send(s, env.id, "notify.settings", { type: "notify.settings", settings: notifyPolicy.settings });
+      case "notify.set": notifyPolicy.set(req.settings); return push("notify.settings", { settings: notifyPolicy.settings });
+      case "notify.focus": notifyPolicy.setFocus({ appFocused: req.appFocused, workspaceId: req.workspaceId }, s); return;
+      case "notify.never": notifyPolicy.never(req.text); return push("notify.settings", { settings: notifyPolicy.settings });
+      case "notify.tell": notifyPolicy.tell(req.text); return push("notify.settings", { settings: notifyPolicy.settings });
+      case "notify.stop-routine":
+        notifyPolicy.muteRoutine(req.routineId);
+        automations.setEnabled(req.routineId, false);
+        return push("notify.settings", { settings: notifyPolicy.settings });
       case "cli.status": return send(s, env.id, "cli.status.result", { type: "cli.status.result", protocol: 1, ...(await cli.status()) });
       case "cli.agents": return send(s, env.id, "cli.agents.result", { type: "cli.agents.result", ...(await cli.agents()) });
       case "cli.workspaces": return send(s, env.id, "cli.workspaces.result", { type: "cli.workspaces.result", workspaces: cli.workspaces(req.archived) });
@@ -683,7 +728,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "room.history": return send(s, env.id, "room.history.result", { type: "room.history.result", roomId: req.roomId, messages: rooms.history(req.roomId) });
       case "room.create": { const r = rooms.create(req.name, req.members); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.rename": { const r = rooms.rename(req.roomId, req.name); return r.ok ? undefined : roomNo(s, env.id, r.why); }
-      case "room.remove": if (!rooms.remove(req.roomId)) roomNo(s, env.id, "that room is gone"); return;
+      case "room.remove": if (!rooms.remove(req.roomId)) roomNo(s, env.id, "that Crew room is gone"); return;
       case "room.member.add": { const r = rooms.addMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.member.remove": { const r = rooms.removeMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.member.mute": { const r = rooms.mute(req.roomId, req.buddy, req.muted); return r.ok ? undefined : roomNo(s, env.id, r.why); }
@@ -721,7 +766,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       }
       case "buddy.pack.export": {
         const b = registry.get(req.buddy);
-        if (!b) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "no such buddy" });
+        if (!b) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "no such Crew buddy" });
         const mine = skills.forBuddy(b.id);
         const pack = buildPack(b, notes.list(b.id), mine);
         try { writeFileSync(req.path, JSON.stringify(pack, null, 1), { mode: 0o600 }); } catch { return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "the file could not be written there" }); }
@@ -818,6 +863,48 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "workspace.project.trust": {
         const r = workspaces.trust(req.id, req.hash);
         return r.ok ? send(s, env.id, "workspace.project.trust.result", { type: "workspace.project.trust.result", project: r.value }) : refuse(r.why);
+      }
+      case "workspace.ports": {
+        const r = await ports.list(req.id);
+        return r.ok ? send(s, env.id, "workspace.ports.result", { type: "workspace.ports.result", id: req.id, ports: r.value }) : refuse(r.why);
+      }
+      case "workspace.ports.kill": {
+        // Makes a card and pushes it; the process is stopped only by workspace.action.answer.
+        const r = await ports.proposeKill(req.id, req.pid, req.port, "you");
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
+      }
+      case "workspace.worktrees.list": {
+        const r = await workspaces.worktrees(req.projectId);
+        return r.ok ? send(s, env.id, "workspace.worktrees.result", { type: "workspace.worktrees.result", projectId: req.projectId, worktrees: r.value }) : refuse(r.why);
+      }
+      case "workspace.worktrees.adopt": {
+        const r = await workspaces.adoptWorktree(req.projectId, req.path); // already set up: no scripts run
+        if (!r.ok) return refuse(r.why);
+        send(s, env.id, "workspace.open.result", { type: "workspace.open.result", workspace: r.value, created: true, how: "adopted" });
+        return push("workspace.updated", { workspace: r.value });
+      }
+      case "workspace.open.branch": {
+        const r = await workspaces.openBranch(req.projectId, req.branch);
+        if (!r.ok) return refuse(r.why);
+        if (r.value.created) runSetup(r.value.workspace, workspaces, terminals, deps.env); // a fresh worktree gets the approved setup
+        send(s, env.id, "workspace.open.result", { type: "workspace.open.result", workspace: r.value.workspace, created: r.value.created, how: "branch" });
+        return r.value.created ? push("workspace.updated", { workspace: r.value.workspace }) : undefined;
+      }
+      case "workspace.open.pr": {
+        const r = await pulls.openRef(req.ref, req.projectId);
+        if (!r.ok) return refuse(r.why);
+        const w = workspaces.workspace(r.value.workspaceId);
+        if (!w) return refuse("that workspace is gone");
+        send(s, env.id, "workspace.open.result", { type: "workspace.open.result", workspace: w, created: r.value.created, how: "pr" });
+        return r.value.created ? push("workspace.updated", { workspace: w }) : undefined;
+      }
+      case "workspace.import.preview": {
+        const r = workspaces.importPreview(req.projectId);
+        return r.ok ? send(s, env.id, "workspace.import.preview.result", { type: "workspace.import.preview.result", projectId: req.projectId, preview: r.value }) : refuse(r.why);
+      }
+      case "workspace.import.apply": {
+        const r = workspaces.importApply(req.projectId, req.hash);
+        return r.ok ? send(s, env.id, "workspace.import.apply.result", { type: "workspace.import.apply.result", project: r.value }) : refuse(r.why);
       }
       case "workspace.script.run": {
         const ws = workspaces.live(req.id);
@@ -977,7 +1064,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socket: {
       open(s) { s.data = { buf: "" }; clients.add(s); },
       drain(s) { drain(s); },
-      close(s) { clients.delete(s); for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
+      close(s) { clients.delete(s); notifyPolicy.dropFocus(s);for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();
         if (s.data.buf.length > 16_000_000) return s.end();

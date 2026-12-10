@@ -43,8 +43,27 @@ export const RepoConfig = z.object({
   hash: z.string(),
   /** True when the user approved exactly this fingerprint for this project. */
   approved: z.boolean(),
+  /** "imported": the scripts come from an import (Paradev), not from `.belay/config.toml`. Absent: `.belay/config.toml`. */
+  source: z.enum(["belay", "imported"]).optional(),
+  /** For an import: the files it was read from. */
+  sources: z.array(z.string().max(400)).max(24).optional(),
 });
 export type RepoConfig = z.infer<typeof RepoConfig>;
+
+/** A port label found in an imported config (`ports.json`, `[ports.*]`, or a bare number). */
+export const ImportedPort = z.object({ port: z.number().int().min(1).max(65535), label: z.string().max(200) });
+export type ImportedPort = z.infer<typeof ImportedPort>;
+
+/** What the user imported from Paradev and Belay stored: a snapshot. It is as untrusted as the repo's own file until approved. */
+export const ImportedConfig = z.object({
+  from: z.literal("paradev"),
+  sources: z.array(z.string().max(400)).max(24),
+  scripts: ProjectScripts,
+  ports: z.array(ImportedPort).max(32),
+  hash: z.string().max(80),
+  importedAt: z.string(),
+});
+export type ImportedConfig = z.infer<typeof ImportedConfig>;
 
 export const Project = z.object({
   id: Slug,
@@ -55,6 +74,8 @@ export const Project = z.object({
   settings: ProjectSettings.default({ icon: "", baseBranch: "", agent: "", branchPrefix: "belay/", scripts: { install: "", setup: "", run: "", teardown: "" } }),
   /** Fingerprint of the repo scripts the user approved ("" = none). */
   approvedHash: z.string().max(80).default(""),
+  /** Scripts imported from Paradev/Superset files (migrate.ts). Need the same approval as the repo's own. */
+  imported: ImportedConfig.optional(),
   /** Filled in when listing; not stored. */
   repo: RepoConfig.optional(),
 });

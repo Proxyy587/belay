@@ -144,7 +144,7 @@ struct BCProfile: View {
             }.buttonStyle(.plain)
             NotesTab(buddy: buddy)
         } else {
-            Text("This buddy").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+            Text("This Crew buddy").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
             card {
                 navRow("Role", buddy.job, action: nil)
                 navRow("What it remembers", "Notes", action: { withAnimation(Tok.hover) { page = .memory } })
@@ -165,11 +165,11 @@ struct BCProfile: View {
                 }.buttonStyle(.plain)
             } else {
                 Button { withAnimation(Tok.hover) { confirmRemove = true } } label: {
-                    Text("Remove buddy").font(BC.text(14, .medium)).foregroundStyle(Tok.danger)
+                    Text("Remove Crew buddy").font(BC.text(14, .medium)).foregroundStyle(Tok.danger)
                         .frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(BC.hover))
                 }.buttonStyle(.plain).accessibilityLabel("Remove \(buddy.name)")
             }
-            Text("Removing a buddy also removes the tasks it is running and any buddy it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+            Text("Removing a Crew buddy also removes the tasks it is running and any Crew buddy it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
         }
     }
 

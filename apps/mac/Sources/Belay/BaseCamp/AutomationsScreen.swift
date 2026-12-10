@@ -262,7 +262,7 @@ private struct RunRow: View {
     }
     private var color: Color {
         switch run.status {
-        case "needs-you": Tok.warning
+        case "needs-you", "missed": Tok.warning
         case "running", "queued": Tok.live
         case "done": BC.add
         case "failed", "interrupted": Tok.danger
