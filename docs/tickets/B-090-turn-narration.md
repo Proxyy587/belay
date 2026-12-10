@@ -1,5 +1,5 @@
 # B-090: Plain-language turn narration and a goal-run card
-Layer: be+fe   Status: todo   Branch: feat/turn-narration   Cluster: B   Size: M   User value: 4/5
+Layer: be+fe   Status: done (built, UNVERIFIED on screen)   Branch: feat/turn-narration   Cluster: B   Size: M   User value: 4/5
 
 **Goal:** While a long turn runs, one calm line says what the agent is doing in plain words; a long task shows its goal, steps and what is left on a single card.
 **Blocked by:** none
@@ -28,4 +28,8 @@ Layer: be+fe   Status: todo   Branch: feat/turn-narration   Cluster: B   Size: M
 - LLM-written summaries.
 
 ## Log (filled by the implementing agent)
-- decisions / deviations / discovered tickets
+- 2026-12-10, `feat/cluster-b-agent-ux`. `agents/narrate.ts`: pure `narrate(events)` (table test of 27 cases incl. a leak test: no command, path, output or secret can appear because only a tool category and a count are read) and a `Narrator` (at most one line per second per thread, only when the sentence changed, newest wins, cancelled at turn end) wired into the manager sink as the `narration` AgentEvent. It is built from the same tool titles every engine already produces, so Codex and ACP agents get it too where their titles start with the same verbs; other titles read "working on the next step".
+- UI: `NarrationCard.swift` has the one-line `NarrationLine` and the `GoalRunCard` (goal, thin progress bar, "2 of 5 steps done", what it is doing now, Stop). Both sit above the composer in `ConversationView` (one small VStack) and are hidden when the Words switch is on git words (Plain-language mode off). Stop calls `agent.stop` and also `task.stop` for the task shown.
+- Deviation: the goal card reads the existing `task.*` data (goal, steps) rather than new belayd fields, so `tasks/machine.ts` is unchanged. A goal sent as an ordinary chat message has no steps and shows only the narration line.
+- UNVERIFIED: not seen on screen; sentences for real Claude Code and Codex runs were not checked live, only against recorded-shape events.
+- Tests: `bun test narrate`, `apps/mac/scripts/narration-selftest.sh`.
