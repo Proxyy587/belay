@@ -22,7 +22,7 @@ enum CampTarget: Hashable {
 
     var isProject: Bool { if case .project = self { true } else { false } }
     /// Places never get a tab.
-    var isPlace: Bool { self == .new || self == .settings || self == .automations || self == .issues || self == .pulls || self == .library || self == .usage || isProject }
+    var isPlace: Bool { self == .board || self == .new || self == .settings || self == .automations || self == .issues || self == .pulls || self == .library || self == .usage || isProject }
     /// The Issues page: a place, not a thing to keep open.
     case issues
     /// The Pull requests page: also a place.
@@ -31,6 +31,8 @@ enum CampTarget: Hashable {
     case library
     /// The Usage page: also a place.
     case usage
+    /// The workspace board: columns of workspaces, bulk actions. A place.
+    case board
 }
 
 @MainActor
@@ -100,6 +102,7 @@ struct CampView: View {
                 CampRail(section: $section, store: store, nav: nav).zIndex(2)
                 if sidebar {
                     CampSidebar(store: store, work: work, nav: nav, section: section, query: $query, searching: $searching)
+                        .bcRegion(.sidebar)
                         .frame(width: CGFloat(settings.campSidebarWidth))
                         .background(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous).fill(BC.sidebar))
                         .padding(.bottom, BC.inset)
@@ -108,6 +111,7 @@ struct CampView: View {
                 }
                 TargetScreen(store: store, work: work, nav: nav, accounts: accounts, target: shownTarget, standalone: false, openWindow: openWindow)
                     .id(shownTarget)
+                    .bcRegion(.thread)
                     .background(BC.content)
                     .clipShape(RoundedRectangle(cornerRadius: BC.rPanel, style: .continuous))
                     .padding(.leading, sidebar ? 0 : BC.inset).padding(.trailing, BC.inset).padding(.bottom, BC.inset)
@@ -150,6 +154,9 @@ struct CampView: View {
                 Button("") { withAnimation(Tok.hover) { nav.open(.new) } }.shortcut(.newWorkspace, keys)
                 Button("") { withAnimation(Tok.open) { sidebar.toggle() } }.shortcut(.toggleList, keys)
                 Button("") { nav.close(nav.current) }.shortcut(.closeTab, keys)
+                // F6 and Shift+F6 move between the sidebar, the conversation, the side panel and the message box.
+                Button("") { RegionFocus.shared.move(forward: true) }.keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF6FunctionKey)!)), modifiers: [])
+                Button("") { RegionFocus.shared.move(forward: false) }.keyboardShortcut(KeyEquivalent(Character(UnicodeScalar(NSF6FunctionKey)!)), modifiers: .shift)
             }
             .opacity(0).allowsHitTesting(false)
         }
@@ -172,6 +179,8 @@ struct CampView: View {
             prune()
         }
         .onChange(of: work.workspaces.map(\.id)) { _, _ in prune() }
+        // VoiceOver hears an agent start, need you, fail or finish (one announcement every three seconds at most).
+        .onReceive(store.$buddies) { list in for b in list { Announcer.shared.observe(id: b.id, name: b.name, state: b.state.rawValue) } }
 
         .onAppear { if nav.current == .pulls { section = .pulls } else if nav.current == .usage { section = .usage } }
         .onAppear {
@@ -229,7 +238,7 @@ extension CampView {
             case .buddy(let id): store.buddy(id) != nil
             case .room(let id): CampExtras.shared.rooms.contains { $0.id == id }
             case .race(let id): CoreLink.shared.race(id) != nil
-            case .new, .settings, .automations, .issues, .pulls, .library, .usage: true
+            case .new, .settings, .automations, .issues, .pulls, .library, .usage, .board: true
             case .project(let id): work.project(id) != nil
             }
         }
@@ -293,6 +302,7 @@ struct TargetScreen: View {
         case .pulls: PullsScreen(nav: nav)
         case .library: LibraryScreen()
         case .usage: UsageScreen(nav: nav)
+        case .board: WorkspaceBoardScreen(store: store, work: work, nav: nav)
         }
     }
 }
@@ -386,7 +396,7 @@ struct CampTitleBar: View {
         case .race(let id):
             let r = CoreLink.shared.race(id)
             return (r?.title ?? "Race", .beepo, r?.status == "running" ? Tok.live : nil)
-        case .new, .settings, .automations, .issues, .pulls, .library, .usage, .project: return ("New workspace", .beepo, nil)
+        case .new, .settings, .automations, .issues, .pulls, .library, .usage, .project, .board: return ("New workspace", .beepo, nil)
         }
     }
 }

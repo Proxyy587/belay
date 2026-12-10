@@ -107,7 +107,9 @@ struct CampSidebar: View {
 
     @ViewBuilder private var workspaces: some View {
         OutsideSessions()
-        let live = work.workspaces.filter { !$0.archived && matches($0) }
+        // Pinned workspaces (belayd keeps the pins) lead their list; the rest keep their order.
+        let live = work.workspaces.filter { !$0.archived && matches($0) }.enumerated()
+            .sorted { a, b in let pa = core.boardPinned.contains(a.element.id), pb = core.boardPinned.contains(b.element.id); return pa != pb ? pa : a.offset < b.offset }.map(\.element)
         let needs = live.filter { state($0) == .waiting || state($0) == .error }
         let working = live.filter { state($0) == .working }
         let rest = live.filter { !needs.contains($0) && !working.contains($0) }
@@ -165,6 +167,7 @@ struct CampSidebar: View {
             HStack(spacing: 6) {
                 Text("Projects").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                 Spacer(minLength: 0)
+                BCIconButton(symbol: "rectangle.split.3x1", label: "Board: every workspace by what it needs", size: 24, active: nav.current == .board) { withAnimation(Tok.hover) { nav.open(.board) } }
                 BCIconButton(symbol: "folder.badge.plus", label: "Add a project", size: 24) { nav.open(.new) }
             }
             .padding(.horizontal, 8).padding(.top, 2)

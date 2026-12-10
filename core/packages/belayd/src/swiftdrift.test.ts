@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
+import { BoardEvent, BoardRequest, BulkItem, BulkSkip } from "@belay/protocol";
 import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
@@ -178,4 +179,20 @@ test("chat bridge DTOs match their zod schemas (B-101)", () => {
   same(swiftFields(bridges, "BridgeRowDTO"), keys(BridgeRow), { swiftOnly: ["id"] });
   same(swiftFields(bridges, "BridgeLogDTO"), keys(BridgeLogRow), { swiftOnly: ["id"] });
   same(swiftFields(bridges, "BridgesStateDTO"), keys(BridgesState), { zodOnly: ["type"] });
+});
+
+test("board DTOs (B-109) match their zod schemas", () => {
+  const board = readFileSync(join(mac, "../BaseCamp/BoardLogic.swift"), "utf8");
+  same(swiftFields(board, "BulkItemDTO"), keys(BulkItem));
+  same(swiftFields(board, "BulkSkipDTO"), keys(BulkSkip));
+  const ev = (t: string) => BoardEvent.options.find((o) => o.shape.type.value === t)!;
+  same(swiftFields(board, "BoardStateData"), keys(ev("workspace.board.result")), { zodOnly: ["type"] });
+  same(swiftFields(board, "BulkPreviewData"), keys(ev("workspace.bulk.preview")), { zodOnly: ["type"] });
+  same(swiftFields(board, "BulkResultData"), keys(ev("workspace.bulk.result")), { zodOnly: ["type"] });
+  // The requests the shell sends carry every field the schema has.
+  const core = readFileSync(join(mac, "CoreLink.swift"), "utf8");
+  for (const [fn, type] of [["pinWorkspace", "workspace.pin"], ["groupWorkspaces", "workspace.group"], ["bulkConfirm", "workspace.bulk"]] as const) {
+    const line = core.match(new RegExp(`func ${fn}\\(.*`))![0];
+    for (const k of Object.keys(BoardRequest.options.find((o) => o.shape.type.value === type)!.shape)) if (k !== "type") expect(line).toContain(`"${k}"`);
+  }
 });

@@ -38,6 +38,7 @@ struct WorkspaceScreen: View {
                     BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 372)
                     EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) }, openWorkspace: { openWindow(.workspace($0)) })
                         .frame(width: CGFloat(min(hi, max(lo, settings.campPanelWidth))))
+                        .bcRegion(.sidePanel)
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -951,6 +952,10 @@ struct Composer: View {
                         TextField(task ? "Tell \(buddy.name) what to do" : "Message \(buddy.name)", text: draft, axis: .vertical)
                             .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
                             .lineLimit(1...8).focused($focused)
+                            .onAppear { RegionFocus.shared.appear(.composer) }
+                            .onDisappear { RegionFocus.shared.disappear(.composer) }
+                            .onChange(of: RegionFocus.shared.request?.n) { _, _ in if RegionFocus.shared.request?.region == .composer { focused = true } }
+                            .onChange(of: focused) { _, f in if f { RegionFocus.shared.entered(.composer) } }
                             .onSubmit { if !empty { send(draft) } }
                             .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + extra.count + hits.count) == .handled ? .handled : recallKey(up: true, draft) }
                             .onKeyPress(.downArrow) { menuKey(1, slashItems.count + extra.count + hits.count) == .handled ? .handled : recallKey(up: false, draft) }
