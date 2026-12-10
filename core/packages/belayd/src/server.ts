@@ -393,7 +393,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     runs, router, prefsFile: join(state, "agent-prefs.json"),
     onLoad: () => push("agent.load.result", agents.load()),
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
-    custom, providers, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
+    custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
@@ -671,6 +671,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return push("agent.history.result", { workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       }
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
+      case "agent.subagents": return send(s, env.id, "agent.subagents.result", { type: "agent.subagents.result", workspaceId: req.workspaceId, items: agents.subagents.list(req.workspaceId) });
+      case "agent.switch": {
+        const r = await agents.switchEngine(req.workspaceId, req.engine);
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
+        push("agent.sessions.result", { workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
+        return send(s, env.id, "agent.switch.result", { type: "agent.switch.result", workspaceId: req.workspaceId, engine: req.engine, from: r.from, summarised: r.summarised });
+      }
       case "agent.rules": return send(s, env.id, "agent.event", { type: "agent.event", workspaceId: req.workspaceId, event: { kind: "rules", rules: agents.rulesOf(req.workspaceId) } });
       case "agent.rule.add":
         agents.addExactRule(req.workspaceId, req.command);

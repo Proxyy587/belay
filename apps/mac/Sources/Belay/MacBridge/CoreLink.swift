@@ -117,9 +117,15 @@ struct AgentEventDTO: Decodable, Equatable {
     let waiting: [SteerItemDTO]?
     let returned: [SteerItemDTO]?
     let why: String?
+    // subagent (a helper the agent started: its name, its state and its latest line)
+    let name: String?
+    let state: String?          // running | waiting | done | failed | stopped
+    let last: String?
 }
 struct SteerItemDTO: Decodable, Equatable { let id: String; let text: String }
 /// A workspace made from an earlier turn of another (protocol `agent.fork.result`).
+struct SubagentsData: Decodable { let workspaceId: String; let items: [SubagentDTO] }
+struct SwitchResultDTO: Decodable { let workspaceId: String; let engine: String; let from: String?; let summarised: Int }
 struct ForkResultDTO: Decodable, Equatable {
     let from: String; let workspace: WorkspaceDTO; let engine: String; let turn: Int
     static func == (a: ForkResultDTO, b: ForkResultDTO) -> Bool { a.workspace.id == b.workspace.id && a.from == b.from && a.turn == b.turn }
@@ -456,6 +462,8 @@ final class CoreLink: ObservableObject {
     /// Called each time the connection to belayd is (re)established.
     var onConnected: (() -> Void)?
     var onAgentRefused: ((String, String) -> Void)?
+    /// A thread now answers with another agent (its box should show that agent).
+    var onAgentSwitched: ((String, String) -> Void)?
     /// A thread's saved conversation, to put back when the app starts again.
     var onAgentHistory: ((String, [TranscriptLineDTO]) -> Void)?
     /// A workspace's saved points changed: the chat asks for its history again to learn which message is which.
@@ -613,6 +621,9 @@ final class CoreLink: ObservableObject {
     @Published private(set) var sessions: [String: [SessionRowDTO]] = [:]
     /// What the user said "always allow" to, per thread.
     @Published private(set) var alwaysRules: [String: [AlwaysRuleDTO]] = [:]
+    /// The sub-agents each thread's agent started (B-092), and the last answer to a switch of agent.
+    @Published private(set) var subagents: [String: [SubagentDTO]] = [:]
+    @Published private(set) var switchNotice: [String: String] = [:]
     @Published private(set) var contexts: [String: ContextDTO] = [:]
     /// Threads that hold a Mac lease right now.
     @Published private(set) var macLeases: Set<String> = []
@@ -874,6 +885,10 @@ final class CoreLink: ObservableObject {
     func searchFiles(_ thread: String, query: String) { request("agent.files", ["workspaceId": thread, "query": query]) }
     func loadSessions(_ thread: String) { request("agent.sessions", ["workspaceId": thread]) }
     func useSession(_ thread: String, id: String?) { request("agent.session.use", ["workspaceId": thread, "sessionId": id as Any? ?? NSNull()]) }
+    func loadSubagents(_ thread: String) { request("agent.subagents", ["workspaceId": thread]) }
+    /// Carry this thread on with another agent: belayd starts a fresh session there with a bounded summary of the conversation.
+    func switchAgent(_ thread: String, to engine: String) { request("agent.switch", ["workspaceId": thread, "engine": engine]) }
+    func clearSwitchNotice(_ thread: String) { switchNotice[thread] = nil }
     func loadRules(_ thread: String) { request("agent.rules", ["workspaceId": thread]) }
     func addExactRule(_ thread: String, command: String) { request("agent.rule.add", ["workspaceId": thread, "command": command]) }
     func removeRule(_ thread: String, id: String) { request("agent.rule.remove", ["workspaceId": thread, "ruleId": id]) }
@@ -1235,13 +1250,27 @@ final class CoreLink: ObservableObject {
                 if e.kind == "context", let u = e.used, let m = e.max { contexts[r.data.workspaceId] = ContextDTO(used: u, max: m, percent: e.percent ?? 0, cost: e.cost, autoCompactAt: e.autoCompactAt) }
                 if e.kind == "rules" { alwaysRules[r.data.workspaceId] = e.rules ?? [] }
                 if e.kind == "compacted" { loadContext(r.data.workspaceId) }
-                if e.kind == "done" { loadSessions(r.data.workspaceId) }
+                if e.kind == "subagent", let id = e.id, let state = e.state {
+                    subagents[r.data.workspaceId] = SubagentsLogic.apply(subagents[r.data.workspaceId] ?? [], id: id, name: e.name ?? "", state: state, last: e.last)
+                }
+                if e.kind == "done" {
+                    loadSessions(r.data.workspaceId)
+                    if let list = subagents[r.data.workspaceId] { subagents[r.data.workspaceId] = SubagentsLogic.endTurn(list, reason: e.reason ?? "end") }
+                }
                 onAgentEvent?(r.data.workspaceId, e)
             }
         case "agent.load.result":
             if let r = try? dec.decode(Reply<AgentLoadDTO>.self, from: data), r.data != agentLoad { agentLoad = r.data }
         case "usage.report.result":
             if let r = try? dec.decode(Reply<UsageReportData>.self, from: data) { usageReport = r.data.report }
+        case "agent.subagents.result":
+            if let r = try? dec.decode(Reply<SubagentsData>.self, from: data) { subagents[r.data.workspaceId] = r.data.items }
+        case "agent.switch.result":
+            if let r = try? dec.decode(Reply<SwitchResultDTO>.self, from: data) {
+                func nice(_ id: String) -> String { engines.first { $0.id == id }?.status.name ?? customAgents.first { $0.id == id }?.name ?? id }
+                switchNotice[r.data.workspaceId] = SubagentsLogic.switchNote(from: r.data.from.map(nice), to: nice(r.data.engine), turns: r.data.summarised)
+                onAgentSwitched?(r.data.workspaceId, r.data.engine)
+            }
         case "agent.fork.result":
             if let r = try? dec.decode(Reply<ForkResultDTO>.self, from: data) { forkCreated = r.data }
         case "agent.commands.result":

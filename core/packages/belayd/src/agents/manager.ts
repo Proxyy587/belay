@@ -15,6 +15,8 @@ import type { Providers } from "../providers/providers";
 import type { CustomAgents } from "./custom";
 import type { Accounts } from "../accounts/accounts";
 import { Transcripts } from "./transcript";
+import { Subagents } from "./subagents";
+import { buildSwitchBriefing } from "./fork";
 import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
 import { AlwaysRules } from "./rules";
@@ -42,6 +44,8 @@ export interface ManagerDeps {
   accounts?: Accounts;
   /** Where each conversation's words are kept, so they survive a restart. */
   transcriptFile?: string;
+  /** Where the sub-agent panel is kept between restarts (B-092). */
+  subagentsFile?: string;
   /** The run inspector's record: each turn, its steps and timing. */
   runs?: RunLog;
   /** Model routing by kind of task: applied to a message sent with `auto`. */
@@ -123,6 +127,7 @@ export class AgentManager {
   private sessions = new Map<string, Session>();
   private saved: Record<string, { engine: AgentId; sessionId: string; account?: string | null }> = {};
   readonly transcripts: Transcripts;
+  readonly subagents: Subagents;
   private rules?: AlwaysRules;
   private spawn: Spawn;
   private max: number;
@@ -156,6 +161,7 @@ export class AgentManager {
     this.spawn = d.spawn ?? realSpawn;
     this.max = d.maxRunning ?? 6;
     this.transcripts = new Transcripts(d.transcriptFile);
+    this.subagents = new Subagents(d.subagentsFile);
     this.steering = new Steering({
       running: (ws) => this.sessions.get(ws)?.running === true,
       cancel: (ws) => this.cancelTurn(ws),
@@ -359,6 +365,7 @@ export class AgentManager {
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
         if (e.kind === "done") this.lastDone.set(ws, e.reason);
         this.transcripts.event(ws, e);
+        this.subagents.event(ws, e);
         this.d.runs?.observe(ws, e);
         this.d.push(ws, e);
       };
@@ -558,6 +565,29 @@ export class AgentManager {
     this.lastUser.delete(ws);
     if (this.d.stateFile) { try { writeFileSync(this.d.stateFile, JSON.stringify(this.saved), { mode: 0o600 }); } catch { /* resume is a convenience */ } }
     return { ok: true };
+  }
+
+  /**
+   * Carry on this thread with another agent (B-092). The words stay on screen; the old session is kept in the session list (its words saved under
+   * its id) so it can be reopened. The first message to the new agent carries a bounded summary marked as untrusted history. Refused while a turn runs.
+   */
+  async switchEngine(ws: string, engine: AgentId): Promise<{ ok: true; from: AgentId | null; summarised: number } | { ok: false; why: string }> {
+    const s = this.sessions.get(ws);
+    if (s?.running || s?.settling) return { ok: false, why: "it is still working: stop it first" };
+    if (this.queue.some((q) => q.workspaceId === ws)) return { ok: false, why: "a message is waiting for a free place: stop it first" };
+    const from = this.engineFor(ws);
+    if (from === engine) return { ok: false, why: "that agent is already answering here" };
+    if (!(await this.canAnswer(engine))) return { ok: false, why: "that agent is not ready to chat: check Settings, Agents" };
+    const oldId = this.saved[ws]?.sessionId ?? null;
+    if (oldId) this.transcripts.archive(ws, oldId);
+    if (s) this.drop(ws, s);
+    delete this.saved[ws];
+    if (this.d.stateFile) { try { writeFileSync(this.d.stateFile, JSON.stringify(this.saved), { mode: 0o600 }); } catch { /* resume is a convenience */ } }
+    this.lastUser.delete(ws);
+    const b = buildSwitchBriefing(this.transcripts.lines(ws), { fromEngine: from ?? "another agent", toEngine: engine });
+    this.briefings[ws] = b.text;
+    this.saveSide("forks", this.briefings);
+    return { ok: true, from, summarised: b.turns };
   }
 
   private track(ws: string): Map<string, string> {

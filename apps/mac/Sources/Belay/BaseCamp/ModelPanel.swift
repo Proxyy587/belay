@@ -38,6 +38,7 @@ struct ModelPanel: View {
                 if let m = model, !m.efforts.isEmpty { Rectangle().fill(BC.line).frame(height: 1); EffortCard(levels: m.efforts, level: pick.effort) { set(effort: $0) } }
                 if accounts.count > 1 { Rectangle().fill(BC.line).frame(height: 1); accountRows(pick) }
                 if isBuddyChat { Rectangle().fill(BC.line).frame(height: 1); scopeRow }
+                if let thread, !isBuddyChat { Rectangle().fill(BC.line).frame(height: 1); SwitchAgentRows(thread: thread, current: pick.engine, dismiss: dismiss) }
                 Rectangle().fill(BC.line).frame(height: 1)
                 footer(choice)
             }
