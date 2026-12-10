@@ -8,6 +8,7 @@ struct ProjectScreen: View {
     @ObservedObject var work: WorkspaceStore
     @ObservedObject var nav: CampNav
     @ObservedObject private var prefs = AgentPrefs.shared
+    @ObservedObject private var core = CoreLink.shared
     let id: String
     @State private var draft = ProjectSettingsEntry()
     @State private var loaded: String?
@@ -38,6 +39,7 @@ struct ProjectScreen: View {
         return SPage(title: p.name, subtitle: (p.path as NSString).abbreviatingWithTildeInPath) {
             VStack(alignment: .leading, spacing: 22) {
                 if p.repo.found { repoCard(p) }
+                importCard(p)
                 SGroup(title: "New workspaces", footer: "Each one starts from the base branch, on a branch named with the prefix.") {
                     SRow(title: "Icon", detail: "An emoji or a letter") {
                         field($draft.icon, "\(p.mark)", width: 56, mono: false)
@@ -122,7 +124,9 @@ struct ProjectScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: r.approved ? "checkmark.seal" : "exclamationmark.shield").font(.system(size: 13)).foregroundStyle(r.approved ? BC.add : Tok.warning)
-                Text(r.approved ? "Repository scripts are allowed" : r.error != nil || r.scripts.isEmpty ? "This repository has a .belay/config.toml" : "This repository wants to run scripts")
+                Text(r.approved ? (r.imported ? "Imported scripts are allowed" : "Repository scripts are allowed")
+                     : r.imported ? "Imported scripts want to run"
+                     : r.error != nil || r.scripts.isEmpty ? "This repository has a .belay/config.toml" : "This repository wants to run scripts")
                     .font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
                 Spacer(minLength: 0)
             }
@@ -173,6 +177,76 @@ struct ProjectScreen: View {
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
         .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(r.approved || r.error != nil || r.scripts.isEmpty ? BC.line : Tok.warning.opacity(0.5), lineWidth: 1))
+    }
+
+    /// Bring this repository's Paradev (or Superset) setup over. Looking reads files only. Importing keeps what you saw, and it still asks
+    /// (the card above) before anything runs. belayd reads and decides; this only shows it.
+    @ViewBuilder private func importCard(_ p: ProjectEntry) -> some View {
+        let preview = core.importPreviews[p.id]
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Import from Paradev").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
+                Spacer(minLength: 0)
+                if preview == nil {
+                    Button { core.previewImport(p.id) } label: {
+                        Text(p.repo.imported ? "Look again" : "Look for a setup").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 14).frame(height: 28)
+                            .background(Capsule().fill(BC.selected)).contentShape(Capsule())
+                    }.buttonStyle(.plain)
+                    if p.repo.imported {
+                        Button { core.applyImport(p.id, hash: "") } label: {
+                            Text("Forget the import").font(BC.text(12)).foregroundStyle(Tok.ink2)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            if let i = preview {
+                if !i.found {
+                    Text("No .paradev or .superset setup was found in this repository.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                } else {
+                    Text("Read from \(i.sources.joined(separator: ", ")). Nothing has run. Importing keeps these scripts, and you still allow them before they run.")
+                        .font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(i.scriptRows, id: \.name) { s in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(s.name).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3).frame(width: 62, alignment: .leading)
+                                Text(s.text).font(BC.mono(12)).foregroundStyle(Tok.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        if !i.ports.isEmpty {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text("ports").font(BC.text(11, .medium)).foregroundStyle(Tok.ink3).frame(width: 62, alignment: .leading)
+                                Text(i.ports.map { $0.label.isEmpty ? "\($0.port)" : "\($0.port) \($0.label)" }.joined(separator: ", ")).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                            }
+                        }
+                    }
+                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                    let aliases = i.envVars.filter { !$0.becomes.isEmpty }
+                    if !aliases.isEmpty {
+                        Text("Variables map across: " + aliases.map { "\($0.name) is \($0.becomes)" }.joined(separator: ", ") + ".").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(i.notes, id: \.self) { Text($0).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
+                }
+                HStack(spacing: 8) {
+                    if i.found && !i.hash.isEmpty {
+                        Button { core.applyImport(p.id, hash: i.hash) } label: {
+                            Text("Import \(MigrateLogic.summary(i))").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28)
+                                .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                    Button { core.dropImportPreview(p.id) } label: {
+                        Text(i.found ? "Not now" : "Close").font(BC.text(12)).foregroundStyle(Tok.ink2)
+                    }.buttonStyle(.plain)
+                    if let n = core.workspaceNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2) }
+                }
+            } else {
+                Text(p.repo.imported ? "Imported from \(p.repo.sources.joined(separator: ", ")). Use Look again to read the files afresh." : "Reads .paradev or .superset in this repository: setup, run and teardown scripts and port labels. Reading never runs anything.")
+                    .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
+        .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
     }
 
     private func workspaces(_ p: ProjectEntry) -> some View {

@@ -1,0 +1,4 @@
+{
+	"setup": { "before": ["echo 'running pre-setup'"], "after": ["./.paradev/my-post-setup.sh"] },
+	"teardown": ["my-custom-teardown.sh"]
+}

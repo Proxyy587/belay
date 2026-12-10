@@ -1,0 +1,4 @@
+{
+	"setup": ["npm ci"],
+	"run": ["npm start"]
+}

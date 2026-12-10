@@ -22,3 +22,4 @@ export * from "./data";
 export * from "./skills";
 export * from "./providers";
 export * from "./notify";
+export * from "./migrate";

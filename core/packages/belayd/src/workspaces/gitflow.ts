@@ -92,11 +92,13 @@ interface Pending {
   action: PendingAction;
   /** HEAD when the card was made. A card describes this commit; if it moved, the answer is refused. */
   head: string | null;
-  tool: "git" | "gh" | "none";
+  tool: "git" | "gh" | "none" | "exec";
   argv: string[];
   cwd: string;
   url?: string;
   timeoutMs?: number;
+  /** tool "exec": what runs on Allow (ports.ts stops a process). It re-checks its own facts. */
+  exec?: () => Promise<{ ok: boolean; message: string }>;
 }
 
 export interface GitFlowOptions {
@@ -206,6 +208,13 @@ export class GitFlow {
     return action;
   }
 
+  /** A card for something that is not git or gh (stopping a dev server). Same gate: `exec` runs only from `answer(allow)`. */
+  proposeExec(id: string, kind: PendingKind, origin: "you" | "agent", title: string, lines: string[], exec: () => Promise<{ ok: boolean; message: string }>): Result<PendingAction> {
+    const w = this.o.ws.live(id);
+    if (!w.ok) return w;
+    try { return ok(this.card(w.value, kind, origin, title, lines, { head: null, tool: "exec", argv: [], cwd: w.value.path, exec })); } catch (e) { return no(e instanceof Error ? e.message : "could not make the card"); }
+  }
+
   /** Build the card. Nothing runs. The only side effects are read-only git/gh questions. */
   async propose(id: string, req: Proposal, origin: "you" | "agent"): Promise<Result<PendingAction>> {
     const w = this.o.ws.live(id);
@@ -289,6 +298,7 @@ export class GitFlow {
       if (!w.ok) return done(false, w.why);
       if (p.head && (await this.head(p.cwd)) !== p.head) return done(false, "The branch changed since this card was shown. Nothing was sent: ask again.");
       if (p.tool === "none") return done(true, "Opened the compare page.", p.url);
+      if (p.tool === "exec" && p.exec) { const x = await p.exec(); return done(x.ok, x.message); }
       const run = p.tool === "git" ? this.o.git : this.o.gh;
       const r: RunResult = await run(p.argv, p.cwd, p.timeoutMs);
       if (r.code !== 0) return done(false, first(r.stderr || r.stdout));

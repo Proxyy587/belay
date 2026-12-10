@@ -22,6 +22,7 @@ import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest } from "./gitflo
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 import { NotifyReply, NotifyRequest } from "./notify";
+import { MigrateEvent, MigrateRequest } from "./migrate";
 import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
@@ -52,6 +53,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...ProvidersRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
+  ...MigrateRequest.options,
   ...CliRequest.options,
   ...RaceRequest.options,
   ...GitFlowRequest.options,
@@ -88,6 +90,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...SkillsReply.options,
   ...ProvidersReply.options,
   ...WorkspaceEvent.options,
+  ...MigrateEvent.options,
   ...CliReply.options,
   ...RaceEvent.options,
   ...GitFlowEvent.options,
