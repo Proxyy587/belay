@@ -22,11 +22,13 @@ enum CampTarget: Hashable {
 
     var isProject: Bool { if case .project = self { true } else { false } }
     /// Places never get a tab.
-    var isPlace: Bool { self == .new || self == .settings || self == .automations || self == .issues || self == .pulls || isProject }
+    var isPlace: Bool { self == .new || self == .settings || self == .automations || self == .issues || self == .pulls || self == .usage || isProject }
     /// The Issues page: a place, not a thing to keep open.
     case issues
     /// The Pull requests page: also a place.
     case pulls
+    /// The Usage page: also a place.
+    case usage
 }
 
 @MainActor
@@ -41,6 +43,8 @@ final class CampNav: ObservableObject {
     @Published var automationId: String?
     /// Which Pull requests list is showing.
     @Published var pullsFilter = PullsFilter.mine
+    /// How many days the Usage page adds up (7, 30 or 90).
+    @Published var usageDays = 30
 
     func open(_ t: CampTarget) {
         if !t.isPlace, !tabs.contains(t) { tabs.append(t) }
@@ -60,7 +64,7 @@ final class CampNav: ObservableObject {
     }
 }
 
-enum CampSection: String, CaseIterable { case workspaces, buddies, rooms, tasks, routines, automations, issues, pulls }
+enum CampSection: String, CaseIterable { case workspaces, buddies, rooms, tasks, routines, automations, issues, pulls, usage }
 
 struct CampView: View {
     @ObservedObject var store = BuddyStore.shared
@@ -122,11 +126,11 @@ struct CampView: View {
 
     var body: some View {
         windowView
-        .onChange(of: nav.current) { _, t in settingsVisible(t == .settings); if t == .pulls { section = .pulls } else if t == .issues { section = .issues } else if t == .automations { section = .automations } }
+        .onChange(of: nav.current) { _, t in settingsVisible(t == .settings); if t == .pulls { section = .pulls } else if t == .issues { section = .issues } else if t == .automations { section = .automations } else if t == .usage { section = .usage } }
         .onChange(of: store.buddies.map(\.id)) { _, _ in prune() }
         .onChange(of: work.workspaces.map(\.id)) { _, _ in prune() }
 
-        .onAppear { if nav.current == .pulls { section = .pulls } }
+        .onAppear { if nav.current == .pulls { section = .pulls } else if nav.current == .usage { section = .usage } }
         .onAppear {
             #if DEBUG
             // `--demo-palette [text]`: open the palette (typing `text`) so it can be looked at without keys.
@@ -156,6 +160,7 @@ struct CampView: View {
             #endif
         }
         .modifier(OpenCreatedRace(nav: nav))
+        .modifier(OpenForkedWorkspace(nav: nav))
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Belay")
@@ -176,7 +181,7 @@ extension CampView {
             case .buddy(let id): store.buddy(id) != nil
             case .room(let id): CampExtras.shared.rooms.contains { $0.id == id }
             case .race(let id): CoreLink.shared.race(id) != nil
-            case .new, .settings, .automations, .issues, .pulls: true
+            case .new, .settings, .automations, .issues, .pulls, .usage: true
             case .project(let id): work.project(id) != nil
             }
         }
@@ -192,6 +197,22 @@ private struct OpenCreatedRace: ViewModifier {
             guard let id else { return }
             core.consumeRaceCreated()
             withAnimation(Tok.open) { nav.open(.race(id)) }
+        }
+    }
+}
+
+/// A workspace forked from a turn opens as a tab, on the agent chosen for it (its model and mode are that agent's own, so they are kept only when it is the same agent).
+private struct OpenForkedWorkspace: ViewModifier {
+    @ObservedObject private var core = CoreLink.shared
+    let nav: CampNav
+    func body(content: Content) -> some View {
+        content.onChange(of: core.forkCreated) { _, f in
+            guard let f else { return }
+            core.consumeFork()
+            let was = AgentPrefs.shared.resolved(thread: f.from)
+            let pick = was?.engine == f.engine ? was! : AgentPick(engine: f.engine)
+            AgentPrefs.shared.adopt(pick, thread: f.workspace.id)
+            withAnimation(Tok.open) { nav.open(.workspace(f.workspace.id)) }
         }
     }
 }
@@ -222,6 +243,7 @@ struct TargetScreen: View {
         case .project(let id): ProjectScreen(work: work, nav: nav, id: id)
         case .issues: IssuesScreen(store: store, work: work, nav: nav)
         case .pulls: PullsScreen(nav: nav)
+        case .usage: UsageScreen(nav: nav)
         }
     }
 }
@@ -314,7 +336,7 @@ struct CampTitleBar: View {
         case .race(let id):
             let r = CoreLink.shared.race(id)
             return (r?.title ?? "Race", .beepo, r?.status == "running" ? Tok.live : nil)
-        case .new, .settings, .automations, .issues, .pulls, .project: return ("New workspace", .beepo, nil)
+        case .new, .settings, .automations, .issues, .pulls, .usage, .project: return ("New workspace", .beepo, nil)
         }
     }
 }
@@ -336,6 +358,7 @@ struct CampRail: View {
             item(.automations, "bolt.horizontal", "Automations", badge: false)
             item(.issues, "tray.full", "Issues", badge: false)
             item(.pulls, "arrow.triangle.branch", "Pull requests", badge: false)
+            item(.usage, "chart.bar", "Usage", badge: false)
             Spacer(minLength: 0)
             BCIconButton(symbol: "gearshape", label: "Settings  ⌘,", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
         }
@@ -344,8 +367,8 @@ struct CampRail: View {
     }
 
     private func item(_ s: CampSection, _ symbol: String, _ label: String, badge: Bool) -> some View {
-        let place: CampTarget? = s == .automations ? .automations : s == .issues ? .issues : s == .pulls ? .pulls : nil
-        let isPlace = nav.current == .automations || nav.current == .issues || nav.current == .pulls
+        let place: CampTarget? = s == .automations ? .automations : s == .issues ? .issues : s == .pulls ? .pulls : s == .usage ? .usage : nil
+        let isPlace = nav.current == .automations || nav.current == .issues || nav.current == .pulls || nav.current == .usage
         let on = section == s && nav.current != .settings && (place != nil ? nav.current == place! : !isPlace)
         return Button { withAnimation(Tok.hover) { section = s; if let place { nav.open(place) } else if isPlace || nav.current == .settings || nav.current.isProject { nav.current = nav.tabs.last ?? .new } } } label: {
             Image(systemName: symbol).font(.system(size: 17, weight: .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2)

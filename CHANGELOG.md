@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-021, B-075, B-076: usage, waiting turns, fork, resume; Base camp)
+- **Usage page** (rail item "Usage", ⌘K "Open usage and cost"): turns, cost, tokens in and out, a bar per day, and tables per model and per workspace for the last 7, 30 or 90 days. A cost nobody reported says "not reported", and the page says how many figures it left out. The sidebar keeps the range and each signed-in agent's own plan windows as rings; the list footer shows the same rings for the first agent that reports them.
+- **Waiting turns.** A message over the limit shows "Waiting for a free place, next in line" in its conversation; the list header reads "2 working of 2, 1 waiting".
+- **Fork from here** under each of your messages in a workspace: pick an agent and a new workspace opens with the conversation up to that turn. Settings, Agents: "Pick up interrupted work after a restart".
+
 ### Added (B-021, B-075, B-076: usage, waiting turns, fork, resume; engine side)
 - **Usage records (`runs.json`).** Every finished turn is filed with what the agent itself reported: Claude Code's result message (`model_usage_since_last_result`, per model, with its own `costUSD`; verified on one real call), Codex's token counters (tokens only, field names UNVERIFIED live). A cost an agent did not give stays `null` and is counted as unreported, never estimated. New `usage.report` (90 days at most: totals, per model, per workspace, per day; each set adds up to the totals, tested) and an `AgentEvent` `usage` sent before `done`.
 - **Agents working at once now queues.** Over the limit, a message from the shell waits (`queued` events with its place, `agent.load` with running, limit and who waits), starts by itself when a place frees or the limit is raised, and Stop takes it back. Races, rooms and helpers keep the plain refusal.

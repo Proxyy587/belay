@@ -200,7 +200,10 @@ struct ConversationPanel: View {
                 ForEach(helperKeys, id: \.self) { k in
                     if let a = store.approvals[k] { AgentApprovalCard(store: store, threadKey: k, approval: a, more: store.queued[k] ?? 0, from: WorkspaceStore.shared.workspace(k)?.title).transition(.opacity) }
                 }
-                if buddy.state == .working { ThinkingRow(label: "Working" + (buddy.detail.map { " · \($0)" } ?? "")) }
+                if let place = store.queuePosition[threadKey] {
+                    // Over the limit on agents working at once: the message waits, and Stop takes it back.
+                    Text(UsageLogic.place(place)).font(BC.text(13)).foregroundStyle(Tok.ink3).accessibilityLabel(UsageLogic.place(place))
+                } else if buddy.state == .working { ThinkingRow(label: "Working" + (buddy.detail.map { " · \($0)" } ?? "")) }
             }
             .animation(Tok.reveal, value: lines.count)
             .frame(maxWidth: 720, alignment: .leading)
@@ -211,14 +214,24 @@ struct ConversationPanel: View {
         .frame(maxHeight: .infinity)
     }
 
+    /// Which of your messages this is, counting from 0 (what `agent.fork` calls a turn). nil when the thread is not a workspace (a buddy's own chat).
+    private func turnIndex(of line: ChatLine) -> Int? {
+        guard WorkspaceStore.shared.workspace(threadKey) != nil else { return nil }
+        let mine = store.thread(threadKey).filter { $0.from == nil }
+        return mine.firstIndex { $0.id == line.id }
+    }
+
     private func youRun(_ run: Run) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
             ForEach(run.lines) { line in
-                Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
-                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BC.field))
-                    .frame(maxWidth: 540, alignment: .trailing)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(inline(line.text)).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled)
+                        .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BC.field))
+                        .frame(maxWidth: 540, alignment: .trailing)
+                    if let turn = turnIndex(of: line) { ForkAction(workspace: threadKey, turn: turn, text: line.text) }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -250,6 +263,44 @@ struct ConversationPanel: View {
                 .padding(.top, 6).frame(maxWidth: 520)
         }
         .frame(maxWidth: .infinity).padding(.top, 48)
+    }
+}
+
+/// "Fork from here", under one of your messages, shown on hover: a new workspace that opens with the conversation up to this turn and carries a
+/// briefing of it, so the same agent or another one can carry on a different way. belayd does the work; this only asks.
+private struct ForkAction: View {
+    let workspace: String
+    let turn: Int
+    let text: String
+    @EnvironmentObject private var host: BCMenuHost
+    @ObservedObject private var prefs = AgentPrefs.shared
+    @State private var hover = false
+    @State private var frame: CGRect = .zero
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.triangle.branch").font(.system(size: 11))
+                Text("Fork from here").font(BC.text(12))
+            }
+            .foregroundStyle(Tok.ink3).padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).bcAnchor($frame)
+        .opacity(hover ? 1 : 0)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .contentShape(Rectangle())
+        .onHover { h in withAnimation(Tok.hover) { hover = h } }
+        .accessibilityLabel("Fork from this message")
+    }
+
+    private func open() {
+        let current = prefs.resolved(thread: workspace)?.engine
+        var items: [BCMenuItem] = [BCMenuItem(id: "h", title: "Continue in a new workspace with", header: true)]
+        for a in prefs.usable { items.append(BCMenuItem(id: a.id, title: a.name, detail: a.id == current ? "same agent" : nil)) }
+        guard items.count > 1 else { return }
+        host.show(anchor: frame, items: items, trailing: true, minWidth: 220) { id in
+            CoreLink.shared.forkWorkspace(workspace, turn: turn, expect: String(text.prefix(80)), engine: id)
+        }
     }
 }
 

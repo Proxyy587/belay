@@ -51,6 +51,7 @@ struct CampSidebar: View {
                     case .automations: AutomationsSidebarList(nav: nav)
                     case .issues: IssuesSidebarList()
                     case .pulls: PullsSidebarList(nav: nav)
+                    case .usage: UsageSidebarList(nav: nav)
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 12)
@@ -62,8 +63,13 @@ struct CampSidebar: View {
     private var footer: some View {
         let n = store.buddies.count
         let working = store.buddies.filter { $0.state == .working }.count
-        return Text("\(n) \(n == 1 ? "buddy" : "buddies")" + (working > 0 ? " · \(working) working" : "") + (work.isDemo || store.isDemo ? " · demo" : ""))
-            .font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 14).padding(.vertical, 10)
+        return VStack(alignment: .leading, spacing: 8) {
+            // The plan windows the agent itself reports, as rings; nothing here when none is reported.
+            UsageRingsRow(nav: nav)
+            Text("\(n) \(n == 1 ? "buddy" : "buddies")" + (working > 0 ? " · \(working) working" : "") + (work.isDemo || store.isDemo ? " · demo" : ""))
+                .font(BC.text(11)).foregroundStyle(Tok.ink3)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
     private func label(_ s: String, count: Int? = nil) -> some View {
@@ -163,7 +169,8 @@ struct CampSidebar: View {
     }
 
     /// "2 working of 6", against the limit set in Settings → Agents.
-    private func runningSummary(_ n: Int) -> String { n == 0 ? "none working" : "\(n) working of \(AppSettings.shared.agentLimit)" }
+    /// The core's own count (turns running, and messages waiting for a place), not a guess from the list.
+    private func runningSummary(_ n: Int) -> String { core.agentLoad.queued.isEmpty && core.agentLoad.running == 0 ? "none working" : UsageLogic.load(core.agentLoad) }
 
     private func projectGroup(_ p: ProjectEntry, _ items: [WorkspaceEntry]) -> some View {
         VStack(alignment: .leading, spacing: 1) {
