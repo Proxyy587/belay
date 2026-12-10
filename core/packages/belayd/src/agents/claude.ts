@@ -3,7 +3,8 @@
 // only the user's answer settles. One process per workspace, kept between turns so the conversation continues.
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
-import { claudeMcpConfig, type McpServerSpec } from "../connectors/connectors";
+import { withResetNote } from "./usage-limit";
+import { claudeMcpConfig,type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -282,7 +283,7 @@ export class ClaudeAdapter implements Adapter {
       case "result": {
         const failed = m.is_error === true || (typeof m.subtype === "string" && m.subtype.startsWith("error"));
         const cancelled = this.stopped;
-        this.turn?.finish({ kind: "done", reason: cancelled ? "cancelled" : failed ? "error" : "end", message: failed && !cancelled ? cap(m.result, 1000) || "Claude Code could not finish." : null });
+        this.turn?.finish({ kind: "done", reason: cancelled ? "cancelled" : failed ? "error" : "end", message: failed && !cancelled ? withResetNote(cap(m.result, 1000) || "Claude Code could not finish.") : null });
         break;
       }
       default: break;

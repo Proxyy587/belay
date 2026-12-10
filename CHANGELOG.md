@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### T3 parity, small ones (feat/t3-parity)
+- When Claude Code stops on a usage limit, the error now also says when it can go on ("It can go on in 1 h 30 min"). `agents/usage-limit.ts` reads the epoch form (`limit reached|1760000000`) and "resets 3pm (Europe/London)"; any other text is left unchanged. Tests: `usage-limit.test.ts`. Real limit messages not seen live, UNVERIFIED.
+
 ### Mic and call fix, Discord-style call screen (feat/ux-overhaul)
 - Fixed: pressing the call (or mic) button closed Belay. Speech permission, the audio tap and the recognition callback all ran as main-actor closures on background threads, so Swift 6 trapped (`EXC_BREAKPOINT`, `dispatch_assert_queue_fail`, seen in two crash reports on 2026-12-10). They now live in nonisolated helpers in `Voice/Dictation.swift`.
 - Call screen redrawn like a voice call: large face with a green ring while someone talks, "Calling…" rings for a beat, a timer, round mute/settings buttons and a coral hang-up. Live check of the mic itself is UNVERIFIED.

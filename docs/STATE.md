@@ -11,6 +11,8 @@ Updated: 2026-12-10. Integration branch `feat/p0-merge` (merge of `feat/crew-bud
 - **Paradev migration** (P0 item 6, 7): imports `.paradev/` and `.superset/` configs as project scripts that still ask before first run; adopts existing worktrees; opens a branch or PR as a workspace (belayd side); per-workspace dev ports with Open and Stop (Stop is an approval card). Port scanner is our own, built on `lsof`.
 - **Research**: four competitor gap reports and the master plan.
 
+- 2026-12-10 `feat/t3-parity`: usage-limit reset time in the error text (unit-tested; real Claude limit message wording UNVERIFIED live).
+
 ### Left, in order (the P0 set from `MASTER.md`)
 1. ~~Bug sweep (B-082, B-083)~~ **done 2026-12-10**; also built: open a PR or branch input, Run button for the run script (setup and teardown have no belayd request yet), per-day quiet hours, empty and error states. Three small leftovers are in the B-083 row.
 2. ~~Review loop (B-070)~~ **built and merged on `feat/review-loop` 2026-12-10**, none of it seen on screen yet; needs the owner's live check.
