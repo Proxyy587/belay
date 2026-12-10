@@ -21,14 +21,14 @@ enum PaletteSources {
         var out: [PaletteEntry] = []
 
         // Actions that always make sense.
-        out.append(PaletteEntry(id: "act.new", title: "New workspace", group: "Actions", keywords: ["create", "task", "start"], symbol: "square.and.pencil", shortcut: "⌘N", run: { go(nav, .new) }))
+        out.append(PaletteEntry(id: "act.new", title: "New workspace", group: "Actions", keywords: ["create", "task", "start"], symbol: "square.and.pencil", shortcut: ShortcutStore.shared.label(.newWorkspace), run: { go(nav, .new) }))
         out.append(PaletteEntry(id: "act.race", title: "Start a race", group: "Actions", keywords: ["compare", "agents", "versus"], symbol: "flag.2.crossed", run: {
             PaletteHandoff.shared.race = true
             go(nav, .new)
         }))
-        out.append(PaletteEntry(id: "act.sidebar", title: "Show or hide the list", group: "Actions", keywords: ["sidebar", "toggle"], symbol: "sidebar.left", shortcut: "⌘\\", run: actions.toggleSidebar))
+        out.append(PaletteEntry(id: "act.sidebar", title: "Show or hide the list", group: "Actions", keywords: ["sidebar", "toggle"], symbol: "sidebar.left", shortcut: ShortcutStore.shared.label(.toggleList), run: actions.toggleSidebar))
         if nav.tabs.contains(nav.current) {
-            out.append(PaletteEntry(id: "act.close", title: "Close this tab", group: "Actions", symbol: "xmark", shortcut: "⌘⇧W", run: { withAnimation(Tok.hover) { nav.close(nav.current) } }))
+            out.append(PaletteEntry(id: "act.close", title: "Close this tab", group: "Actions", symbol: "xmark", shortcut: ShortcutStore.shared.label(.closeTab), run: { withAnimation(Tok.hover) { nav.close(nav.current) } }))
         }
         out.append(PaletteEntry(id: "act.automations", title: "Open automations", group: "Actions", keywords: ["schedule", "routines"], symbol: "clock.arrow.circlepath", suggested: false, run: { go(nav, .automations) }))
         out.append(PaletteEntry(id: "act.pulls", title: "Open pull requests", group: "Actions", keywords: ["github", "review", "checks", "pr"], symbol: "arrow.triangle.branch", run: { go(nav, .pulls) }))
@@ -36,7 +36,7 @@ enum PaletteSources {
         for p in work.projects {
             out.append(PaletteEntry(id: "project.\(p.id)", title: p.name, subtitle: "Project settings", group: "Actions", keywords: ["scripts", "branch", "project"], symbol: "folder", suggested: false, run: { go(nav, .project(p.id)) }))
         }
-        out.append(PaletteEntry(id: "act.settings", title: "Open settings", group: "Actions", symbol: "gearshape", suggested: false, shortcut: "⌘,", run: { go(nav, .settings) }))
+        out.append(PaletteEntry(id: "act.settings", title: "Open settings", group: "Actions", symbol: "gearshape", suggested: false, shortcut: ShortcutStore.shared.label(.settings), run: { go(nav, .settings) }))
 
         // What can be done to the workspace on screen.
         if case .workspace(let id) = nav.current, let w = work.workspace(id) {

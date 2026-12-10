@@ -36,7 +36,7 @@ struct CampSidebar: View {
                 }
                 .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                 .accessibilityElement(children: .contain)
-                BCIconButton(symbol: "square.and.pencil", label: "New workspace  ⌘N", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
+                BCIconButton(symbol: "square.and.pencil", label: "New workspace  \(ShortcutStore.shared.label(.newWorkspace))", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
             }
             .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 8)
 

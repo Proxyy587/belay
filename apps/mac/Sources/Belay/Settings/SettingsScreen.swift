@@ -422,12 +422,19 @@ private struct GeneralPage: View {
                          options: AppSettings.PerformanceMode.allCases.map { ($0, $0.name) })
                 LiveCost()
             }
+            SGroup(title: "Notifications", footer: "A sound plays when an agent finishes or needs you, and only when its status really changes. The Dock badge counts the agents that need you.") {
+                SChoice(title: "When an agent finishes", selection: Binding(get: { s.soundFinished }, set: { s.soundFinished = $0; LiveSessions.play($0) }), options: soundOptions, width: 160)
+                SChoice(title: "When an agent needs you", selection: Binding(get: { s.soundNeedsYou }, set: { s.soundNeedsYou = $0; LiveSessions.play($0) }), options: soundOptions, width: 160)
+                SToggle(title: "Dock badge", detail: "The number of agents that need you.", isOn: $s.attentionBadge)
+            }
             SGroup(title: "Screenshots", footer: "Works wherever macOS saves your screenshots. The file is kept.") {
                 SToggle(title: "Copy new screenshots to the clipboard", isOn: $s.screenshotAutoCopy)
             }
         }
         .onAppear { login = LoginItem.isOn; approval = LoginItem.needsApproval; cliState = CommandLineTool.state() }
     }
+
+    private var soundOptions: [(value: String, title: String)] { [("", "No sound")] + LiveSessions.systemSounds.map { ($0, $0) } }
 
     private var performanceFooter: String {
         let p = s.performance
@@ -793,19 +800,90 @@ private struct PrivacyPage: View {
 
 private struct KeyboardPage: View {
     @ObservedObject var s = AppSettings.shared
-    private let rows: [(String, [String])] = [
-        ("Search", ["⌘", "K"]), ("New workspace", ["⌘", "N"]), ("Show or hide the list", ["⌘", "\\"]),
-        ("Close the tab", ["⌘", "⇧", "W"]), ("Settings", ["⌘", ","]), ("Belay Home", ["⌘", "0"]), ("Close the window", ["⌘", "W"]),
-    ]
+    @ObservedObject var keys = ShortcutStore.shared
+    /// The row being recorded, and a chord that collides with another shortcut, waiting for the user's answer.
+    @State private var recording: ShortcutID?
+    @State private var pending: (id: ShortcutID, combo: KeyCombo, owner: ShortcutID)?
+    @State private var note: String?
+    @State private var monitor: Any?
+
     var body: some View {
-        SPage(title: "Keyboard", subtitle: "Shortcuts in Belay and the notch.") {
-            SGroup(title: "Belay") {
-                ForEach(rows, id: \.0) { r in SRow(title: r.0) { KeyChips(keys: r.1) } }
+        SPage(title: "Keyboard", subtitle: "Click a shortcut, then press the keys you want. Esc cancels.") {
+            ForEach(ShortcutID.Group.allCases, id: \.self) { g in
+                let ids = ShortcutID.allCases.filter { $0.group == g }
+                SGroup(title: g.rawValue, footer: g == .belay ? "A shortcut needs ⌘, ⌃ or ⌥. Keys macOS uses for editing (copy, paste) are kept." : nil,
+                       onReset: g == .belay ? { keys.resetAll(); stop() } : nil, isDefault: g != .belay || keys.overrides.isEmpty) {
+                    ForEach(ids, id: \.self) { id in row(id) }
+                }
+            }
+            if let note { Text(note).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
+            if let p = pending {
+                SGroup {
+                    SRow(title: "\(p.combo.text) is already \(p.owner.title)", detail: p.owner.rebindable ? "Swap them, or keep what you had." : "That one can't be changed.") {
+                        HStack(spacing: 8) {
+                            if p.owner.rebindable { pill("Swap") { keys.assign(p.combo, to: p.id, swap: true); pending = nil } }
+                            pill("Keep") { pending = nil }
+                        }
+                    }
+                }
             }
             SGroup(title: "Notch", footer: "Opens the notch on Notes with the field ready. Needs no extra permission.") {
                 SToggle(title: "Capture a note", detail: s.notesShortcut && s.notesShortcutTaken ? "⌃⌥N is taken by another app." : nil, isOn: $s.notesShortcut)
             }
         }
+        .onDisappear { stop() }
+    }
+
+    private func row(_ id: ShortcutID) -> some View {
+        SRow(title: id.title, detail: id.fixedNote) {
+            if id.rebindable {
+                HStack(spacing: 8) {
+                    if keys.isCustom(id) { pill("Reset") { keys.reset(id); note = nil; pending = nil } }
+                    Button { if recording == id { stop() } else { start(id) } } label: {
+                        if recording == id {
+                            Text("Press keys…").font(BC.text(12)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 22)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(BC.field))
+                        } else { KeyChips(keys: keys.combo(id).chips) }
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("\(id.title), \(keys.label(id)). Change")
+                }
+            } else {
+                KeyChips(keys: ShortcutID.defaults[id]?.chips ?? []).opacity(0.7)
+            }
+        }
+    }
+
+    private func pill(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(BC.field)).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private func start(_ id: ShortcutID) {
+        stop(); note = nil; pending = nil; recording = id
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            let esc = e.keyCode == 53
+            let c = ShortcutStore.combo(from: e)
+            MainActor.assumeIsolated { handle(id, esc: esc, combo: c) }
+            return nil
+        }
+    }
+
+    private func handle(_ id: ShortcutID, esc: Bool, combo c: KeyCombo?) {
+        if esc { stop(); return }
+        guard let c else { return }
+        switch ShortcutLogic.check(c, for: id, in: keys.overrides) {
+        case .ok: keys.assign(c, to: id, swap: false); note = nil; stop()
+        case .needsModifier: note = "Add ⌘, ⌃ or ⌥ so it doesn't catch normal typing."
+        case .reserved: note = "\(c.text) is used by macOS for editing."
+        case .conflict(let owner): pending = (id, c, owner); note = nil; stop()
+        }
+    }
+
+    private func stop() {
+        if let m = monitor { NSEvent.removeMonitor(m) }
+        monitor = nil; recording = nil
     }
 }
 
