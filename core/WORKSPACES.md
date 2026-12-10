@@ -37,3 +37,14 @@ removal only happens (via `git worktree remove`, no force) when the realpath is 
 Branch `belay/<slug(title)>`, with a 4-char suffix if taken. Archiving keeps the branch.
 
 Project scripts: a project's own scripts (typed by the user) run as written; scripts from `.belay/config.toml` run only after `workspace.project.trust` for exactly that text (sha256 fingerprint in `project.repo.hash`). Setup (install, then setup) runs in a terminal named `setup` in a new worktree workspace; teardown runs before archive. Local workspaces never run scripts. Branch = `settings.branchPrefix` + slug.
+
+### Migration from Paradev (`workspaces/paradevimport.ts`; schemas `protocol/src/migrate.ts`)
+
+| Request | Fields | Reply |
+|---|---|---|
+| `workspace.import.preview` | `projectId` | `workspace.import.preview.result {projectId, preview {found, sources, scripts, ports, hash, envVars, notes}}`. Reads only; stores nothing. |
+| `workspace.import.apply` | `projectId, hash` | `workspace.import.apply.result {project}`; `hash` must be the preview's (refused if the files changed). `""` forgets the import. |
+
+Sources, in Paradev's order: `~/.paradev/projects/<repo path>/config.json` (user override, also under `~/.superset`), then `<repo>/.paradev/` or `.superset/` `config.toml` (wins) or `config.json`, then `config.local.toml|json` (`before`/`after` wrap, a list replaces), then `<slot>.sh` as a fallback; `ports.json` gives port labels. Per-slot `cwd` becomes a `cd` in a subshell. Cloud-only keys (`[*.cloud]`, `start`) and extra terminals are left out and listed in `notes`. A script over 4000 characters is not imported (never cut off).
+An import is stored on the project (`project.imported`) and shown as `project.repo` with `source: "imported"`. It is repository text: it runs only after `workspace.project.trust` for its exact fingerprint, and importing again clears that approval. `.belay/config.toml` wins when it sets any script; the user's own scripts win over both.
+Scripts get `BELAY_*` plus `PARADEV_*` and `SUPERSET_*` copies of `WORKSPACE_PATH`, `ROOT_PATH`, `WORKSPACE_NAME`, `WORKSPACE_ID`.

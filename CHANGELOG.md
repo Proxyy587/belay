@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (migrate from Paradev, step 1: import config)
+- **Import Paradev and Superset setup** (`workspace.import.preview` / `.apply`): reads `.paradev/` or `.superset/` (`config.toml`, `config.json`, `config.local.*` before/after, `ports.json`, `setup|teardown|run.sh`) and the per-user `~/.paradev/projects/<repo path>/config.json` into the project's install, setup, run and teardown scripts. Reading never runs anything. An import is stored as a snapshot and asks before its first run, with the same fingerprint as `.belay/config.toml`; importing again asks again.
+- Scripts now also see `PARADEV_*` and `SUPERSET_*` copies of the workspace variables (and `BELAY_WORKSPACE_NAME`), so imported scripts keep working. Variables Belay has no equivalent for are listed in the preview.
+
 ### Added (B-052: Codex chat)
 - **Codex in chat mode.** belayd drives the user's own `codex app-server` (JSON-RPC over stdio) behind the same `agent.send/stop/approve` surface as Claude Code: streamed words and thoughts, command/edit/tool rows with diffs, the plan, a context meter, resume by thread id, Stop (refuses a waiting card, then interrupts), and every command or file-change request as an approval card that only your answer settles. Modes are Ask first, Auto-accept edits and Read only; "never ask" and full access are not offered and no bypass flag is used. Models and their effort levels are read from Codex's own `model/list`. Protocol: new `plan` agent event. Mac: Codex joins the agents that can chat (Settings, Agents), and a plan shows as one updating row. UNVERIFIED live: tested against a fake process using frames Paradev recorded (MIT, read-only reference); Codex is not installed on the dev Mac.
 

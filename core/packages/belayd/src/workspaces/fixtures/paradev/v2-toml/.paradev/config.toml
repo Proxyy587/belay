@@ -1,0 +1,29 @@
+# How Paradev sets up, runs and archives this repository's workspaces.
+
+[install]
+run = "bun install"
+
+[setup]
+run = ["./.paradev/setup.sh", "bun run db:migrate"]
+cwd = "packages/api"
+
+[setup.cloud]
+run = ["./.paradev/setup.cloud.sh"]
+
+[terminals.dev]
+run = "bun dev"
+default = true
+
+[terminals.logs]
+run = "tail -f log/dev.log"
+
+[archive]
+run = ["./.paradev/teardown.sh"]
+
+[ports.web]
+default = 3000
+label = "Web"
+preview = true
+
+[ports.db]
+default = 5432

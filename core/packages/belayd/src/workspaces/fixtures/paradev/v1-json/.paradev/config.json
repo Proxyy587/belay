@@ -1,0 +1,8 @@
+{
+	"setup": ["bun install", "cp \"$SUPERSET_ROOT_PATH/.env\" .env", "echo \"workspace $PARADEV_WORKSPACE_NAME at $SUPERSET_WORKSPACE_PATH\""],
+	"teardown": ["docker-compose down"],
+	"run": ["bun dev"],
+	"start": ["./.paradev/setup.cloud.sh"],
+	"cwd": "apps/web",
+	"ports": [3000, 8080]
+}

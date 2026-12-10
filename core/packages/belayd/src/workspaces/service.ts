@@ -2,8 +2,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
 import { homedir } from "node:os";
-import { Project, ProjectSettings, Workspace, type FileChange, type ProjectScripts, type WorkspaceStatus } from "@belay/protocol";
-import { readRepoConfig } from "./repoconfig";
+import { Project, ProjectSettings, Workspace, type FileChange, type ParadevImport, type ProjectScripts, type RepoConfig, type WorkspaceStatus } from "@belay/protocol";
+import { noRepoConfig, readRepoConfig, scriptsHash } from "./repoconfig";
+import { readParadevImport } from "./paradevimport";
 import { gitRun, type Run } from "./git";
 import { randomAlnum, slug, validBranch, validProjectId, validRef, validRelPath, validWorkspaceId } from "./names";
 import { countLines, parseNumstat, parsePorcelain } from "./parse";
@@ -18,6 +19,8 @@ export interface WorkspaceOptions {
   /** Managed worktree root. Default ~/.belay/worktrees. */
   root?: string;
   run?: Run;
+  /** The user's home, where Paradev keeps per-user overrides. Default: the real one. */
+  home?: string;
 }
 
 const MAX_DIFF = 400 * 1024;
@@ -31,6 +34,7 @@ export class Workspaces {
   private file: string;
   private dir: string;
   private run: Run;
+  private home: string;
   private projects: Project[] = [];
   private workspaces: Workspace[] = [];
   private chain: Promise<unknown> = Promise.resolve();
@@ -40,6 +44,7 @@ export class Workspaces {
     this.root = o.root ?? join(homedir(), ".belay", "worktrees");
     this.file = join(this.dir, "workspaces.json");
     this.run = o.run ?? gitRun;
+    this.home = o.home ?? homedir();
     this.load();
   }
 
@@ -68,7 +73,46 @@ export class Workspaces {
   }
 
   /** A project as the shell sees it: with what the repository's own `.belay/config.toml` says right now (read fresh, never stored). */
-  private shown(p: Project): Project { return { ...p, repo: readRepoConfig(p.path, p.approvedHash) }; }
+  private shown(p: Project): Project { return { ...p, repo: this.repoView(p, p.approvedHash) }; }
+
+  /**
+   * The repository's scripts as Belay sees them: `.belay/config.toml` if it sets any, else what the user imported from Paradev.
+   * Either way it is the repository's text, so it runs only when `approved` (the same fingerprint) is true.
+   */
+  private repoView(p: Project, approvedHash: string): RepoConfig {
+    const own = readRepoConfig(p.path, approvedHash);
+    const im = p.imported;
+    if (!im || (own.found && Object.values(own.scripts).some(Boolean))) return own;
+    const any = Object.values(im.scripts).some(Boolean);
+    const hash = any ? scriptsHash(im.scripts) : "";
+    return { ...noRepoConfig(), found: true, scripts: im.scripts, ports: im.ports.map((x) => x.port).slice(0, 16), hash, approved: any && hash === approvedHash, source: "imported", sources: im.sources };
+  }
+
+  /** Read Paradev/Superset files for a project. Reads only; stores nothing. */
+  importPreview(id: string): Result<ParadevImport> {
+    const p = this.project(id);
+    if (!p) return no("no such project");
+    return ok(readParadevImport(p.path, this.home));
+  }
+
+  /** Keep what the preview showed (`hash` must match what is on disk now). "" forgets the import. It still needs the user's approval to run. */
+  importApply(id: string, hash: string): Result<Project> {
+    const p = this.project(id);
+    if (!p) return no("no such project");
+    if (hash === "") {
+      const was = p.imported?.hash;
+      delete p.imported;
+      if (was && p.approvedHash === was) p.approvedHash = "";
+      this.save();
+      return ok(this.shown(p));
+    }
+    const r = readParadevImport(p.path, this.home);
+    if (!r.found || !r.hash || r.hash !== hash) return no("the Paradev files changed since you looked, or there is nothing to import; review them again");
+    p.imported = { from: "paradev", sources: r.sources, scripts: r.scripts, ports: r.ports, hash: r.hash, importedAt: new Date().toISOString() };
+    p.approvedHash = ""; // a new import always asks, even if the same text was allowed before
+    this.save();
+    return ok(this.shown(p));
+  }
   list() { return { projects: this.projects.map((p) => this.shown(p)), workspaces: [...this.workspaces] }; }
   shownProject(id: string): Project | undefined { const p = this.project(id); return p && this.shown(p); }
 
@@ -102,7 +146,7 @@ export class Workspaces {
     if (!p) return no("no such project");
     if (hash === "") p.approvedHash = "";
     else {
-      const repo = readRepoConfig(p.path, "");
+      const repo = this.repoView(p, "");
       if (!repo.hash || repo.hash !== hash) return no("the repository's scripts changed since you looked; review them again");
       p.approvedHash = hash;
     }
@@ -115,7 +159,7 @@ export class Workspaces {
     const p = this.project(projectId);
     const none: ProjectScripts = { install: "", setup: "", run: "", teardown: "" };
     if (!p) return { scripts: none, fromRepo: [] };
-    const repo = readRepoConfig(p.path, p.approvedHash);
+    const repo = this.repoView(p, p.approvedHash);
     const out = { ...none };
     const fromRepo: (keyof ProjectScripts)[] = [];
     for (const k of Object.keys(none) as (keyof ProjectScripts)[]) {

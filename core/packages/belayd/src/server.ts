@@ -121,7 +121,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const registry = new Registry();
   const talk = new Talk(registry);
   const routines = new Routines();
-  const workspaces = new Workspaces({ stateDir: stateDir ?? dirname(socketPath), root: worktreeRoot });
+  const workspaces = new Workspaces({ stateDir: stateDir ?? dirname(socketPath), root: worktreeRoot, home: deps.home });
   const tasks = new Map<string, Task>();
   const clients = new Set<import("bun").Socket<Conn>>();
   const watching = new Map<EngineId, AbortController>();
@@ -652,6 +652,14 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "workspace.project.trust": {
         const r = workspaces.trust(req.id, req.hash);
         return r.ok ? send(s, env.id, "workspace.project.trust.result", { type: "workspace.project.trust.result", project: r.value }) : refuse(r.why);
+      }
+      case "workspace.import.preview": {
+        const r = workspaces.importPreview(req.projectId);
+        return r.ok ? send(s, env.id, "workspace.import.preview.result", { type: "workspace.import.preview.result", projectId: req.projectId, preview: r.value }) : refuse(r.why);
+      }
+      case "workspace.import.apply": {
+        const r = workspaces.importApply(req.projectId, req.hash);
+        return r.ok ? send(s, env.id, "workspace.import.apply.result", { type: "workspace.import.apply.result", project: r.value }) : refuse(r.why);
       }
       case "workspace.script.run": {
         const ws = workspaces.live(req.id);
