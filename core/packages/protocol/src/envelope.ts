@@ -14,6 +14,7 @@ import { RaceEvent, RaceRequest } from "./races";
 import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest } from "./gitflow";
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
+import { FilesReply, FilesRequest } from "./files";
 import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
@@ -42,6 +43,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...GitFlowRequest.options,
   ...PullsRequest.options,
   ...SessionRequest.options,
+  ...FilesRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -70,5 +72,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...GitFlowEvent.options,
   ...PullsEvent.options,
   ...SessionEvent.options,
+  ...FilesReply.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
