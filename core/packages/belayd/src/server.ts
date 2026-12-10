@@ -51,6 +51,8 @@ import { ToolServer } from "./tools/socket";
 import { CliService } from "./cli/service";
 import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
+import { Bridges } from "./bridges/service";
+import { openScript } from "./cli/scriptrun";
 import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
 import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
@@ -131,6 +133,8 @@ export interface ServerOptions {
   ptyd?: boolean;
   /** Start the paired-device listener now, whatever remote.json says (`belayd --headless --listen`). */
   remoteOverride?: import("./remote/service").RemoteConfig;
+  /** Test seams for the chat bridges (B-101): where the bot APIs are and how fast to poll. */
+  bridgesOptions?: Pick<import("./bridges/service").BridgesDeps, "apiBase" | "pollSeconds" | "pollMs" | "fetch">;
 }
 
 /** How the installed hook starts belayd: the compiled binary itself, or `bun <main.ts>` in development. UNVERIFIED for a compiled binary. */
@@ -151,7 +155,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -202,7 +206,9 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const state = stateDir ?? dirname(socketPath);
   // Notification policy: everything that might interrupt you goes through it; the shell only renders `notify.show`.
   const notifyPolicy = new NotifyPolicy(join(state, "notifications.json"));
-  const notify = (c: Candidate) => { const d = notifyPolicy.decide(c); if (d.show) push("notify.show", { notice: d.notice }); };
+  const notify = (c: Candidate) => { const d = notifyPolicy.decide(c); if (d.show) push("notify.show", { notice: d.notice }); return d.show ? d.notice : null; };
+  /** Chat bridges (B-101): they only ever get what the policy above let through. */
+  let bridges: Bridges | undefined;
   const turnText = new Map<string, string>();
   const noticed = new Set<string>();
   /** A chat turn's own events: a question for you, or a turn that ended. Routine runs are announced by the routine, not here. */
@@ -212,12 +218,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     const buddy = buddyOfThread(workspaceId);
     const who = (buddy && registry.get(buddy)?.name) || w?.title || "An agent";
     if (e.kind === "text") { turnText.set(workspaceId, ((turnText.get(workspaceId) ?? "") + e.text).slice(-4000)); return; }
-    if (e.kind === "approval") return notify({ kind: "approval", title: `${who} needs you`, body: e.title, buddy, link: { workspaceId } });
+    if (e.kind === "approval") { const n = notify({ kind: "approval", title: `${who} needs you`, body: e.title, buddy, link: { workspaceId } }); if (n) void bridges?.card(workspaceId, e, n, buddy); return; }
     if (e.kind !== "done") return;
     const text = (turnText.get(workspaceId) ?? "").trim();
     turnText.delete(workspaceId);
-    if (e.reason === "end") notify({ kind: "finished", title: `${who} finished`, body: text.slice(-300), result: text, buddy, link: { workspaceId } });
-    else if (e.reason !== "cancelled") notify({ kind: "failed", title: `${who} stopped`, body: e.message ?? "the agent reported an error", buddy, link: { workspaceId } });
+    const n = e.reason === "end" ? notify({ kind: "finished", title: `${who} finished`, body: text.slice(-300), result: text, buddy, link: { workspaceId } })
+      : e.reason !== "cancelled" ? notify({ kind: "failed", title: `${who} stopped`, body: e.message ?? "the agent reported an error", buddy, link: { workspaceId } }) : null;
+    if (n) void bridges?.text(n, buddy);
   };
   /** A crew task that needs you or ended; each status is announced once. */
   const notifyTask = (t: Task) => {
@@ -389,7 +396,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnStart: (ws, turnId, prompt) => turnDiffs.begin(ws, turnId, prompt),
@@ -461,13 +468,19 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
-  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
+  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
   // Paired devices (ADR 0041): the network listener is off unless the user turned it on (or started `--headless --listen`).
   remote = new RemoteService({
     stateDir: state, override: remoteOverride,
     workspaces: () => cli.workspaces(false).map((w) => ({ id: w.id, title: w.title, project: w.project, branch: w.branch, state: w.state, waiting: w.waiting })),
     approve: (ws, id, option) => agents.approve(ws, id, option),
     changed: () => push("remote.state", remote.state()),
+  });
+  bridges = new Bridges({
+    file: join(state, "bridges.json"), ...bridgesOptions,
+    answer: (w, id, o) => remote.answer(w, id, o),
+    status: () => { const l = cli.workspaces(false); return `${l.length} open workspace${l.length === 1 ? "" : "s"}: ${l.filter((w) => w.state === "working").length} working, ${l.filter((w) => w.state === "blocked").length} waiting for you.`; },
+    changed: () => push("bridges.state", bridges!.state()),
   });
   const plugins = new Plugins({ stateDir: state, home: hooksHome ?? deps.home });
   const hooks = hooksPath ?? join(state, "hooks.sock");
@@ -570,6 +583,11 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
           : req.type === "plugin.disable" ? plugins.disable(req.id, req.agent) : plugins.remove(req.id);
         return r.ok ? push("plugin.state", { plugins: r.value }) : send(s, env.id, "plugin.refused", { type: "plugin.refused", why: r.why });
       }
+      case "bridges.state.get": return send(s, env.id, "bridges.state", bridges!.state());
+      case "bridges.configure": bridges!.configure(req.kind, req.enabled, req.token, req.allow); return push("bridges.state", bridges!.state());
+      case "bridges.token.clear": bridges!.clearToken(req.kind); return;
+      case "bridges.buddy.set": bridges!.setBuddy(req.buddy, req.off); return;
+      case "bridges.test": await bridges!.test(req.kind); return;
       case "remote.state.get": return send(s, env.id, "remote.state", remote.state());
       case "remote.config.set": remote.configure({ enabled: req.enabled, host: req.host, port: req.port }); return push("remote.state", remote.state());
       case "remote.pair.start": remote.startPairing(); return push("remote.state", remote.state());
@@ -594,6 +612,16 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         gone.delete(ac);
         if (ac.signal.aborted) return;
         return r.ok ? send(s, env.id, "cli.wait.result", { type: "cli.wait.result", workspaceId: r.value.id, outcome: r.value.outcome, state: r.value.state, waiting: r.value.waiting, changed: r.value.changed }) : send(s, env.id, "cli.refused", { type: "cli.refused", code: r.code, why: r.why });
+      }
+      case "cli.terminals": case "cli.terminal.read": case "cli.terminal.send": case "cli.ports": case "cli.script.run": case "cli.replies": {
+        const no = (r: { code: string; why: string }) => send(s, env.id, "cli.refused", { type: "cli.refused", code: r.code, why: r.why });
+        if (req.type === "cli.terminals") { const r = cli.terminals(req.workspace); return r.ok ? send(s, env.id, "cli.terminals.result", { type: "cli.terminals.result", workspaceId: r.value.id, terminals: r.value.rows }) : no(r); }
+        if (req.type === "cli.terminal.read") { const r = cli.readTerminal(req.workspace, req.id, req.lines); return r.ok ? send(s, env.id, "cli.terminal.read.result", { type: "cli.terminal.read.result", id: req.id, ...r.value }) : no(r); }
+        if (req.type === "cli.terminal.send") { const r = await cli.sendTerminal(req.workspace, req.id, req.text, req.enter); return r.ok ? send(s, env.id, "cli.terminal.send.result", { type: "cli.terminal.send.result", id: r.value.id }) : no(r); }
+        if (req.type === "cli.ports") { const r = await cli.ports(req.workspace); return r.ok ? send(s, env.id, "cli.ports.result", { type: "cli.ports.result", workspaceId: r.value.id, ports: r.value.ports.map((p) => ({ port: p.port, pid: p.pid, process: p.process, label: p.label })) }) : no(r); }
+        if (req.type === "cli.script.run") { const r = await cli.runScript(req.workspace, req.name); return r.ok ? send(s, env.id, "cli.script.run.result", { type: "cli.script.run.result", workspaceId: r.value.id, name: r.value.name, terminalId: r.value.terminalId }) : no(r); }
+        const r = cli.replies(req.workspace, req.last);
+        return r.ok ? send(s, env.id, "cli.replies.result", { type: "cli.replies.result", workspaceId: r.value.id, replies: r.value.replies }) : no(r);
       }
       case "cli.answer": cli.answer(req.id, req.allow); return;
       case "sessions.list": return send(s, env.id, "sessions.result", sessionsResult());
@@ -1329,6 +1357,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }
