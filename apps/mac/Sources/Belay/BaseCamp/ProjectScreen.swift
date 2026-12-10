@@ -67,6 +67,7 @@ struct ProjectScreen: View {
                     script("Setup", "Runs after install", $draft.setup)
                     script("Run", "Starts when you press Run in a workspace", $draft.run)
                     script("Teardown", "Runs when a workspace is archived, before its folder goes", $draft.teardown)
+                    runRow(p)
                 }
                 workspaces(p)
             }
@@ -103,6 +104,32 @@ struct ProjectScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14).padding(.vertical, 10)
         .overlay(alignment: .top) { Rectangle().fill(BC.line).frame(height: 1) }
+    }
+
+    /// Press Run for the saved run script, in one of this project's workspaces. A repository's or an import's script stays off until the
+    /// card above is answered (belayd refuses it too).
+    @ViewBuilder private func runRow(_ p: ProjectEntry) -> some View {
+        let a = RunScriptState.availability(p)
+        let live = work.workspaces.filter { $0.projectId == p.id && !$0.archived }.sorted { $0.createdAt > $1.createdAt }
+        if a != .none {
+            let ready = a == .ready && !live.isEmpty
+            let problem = live.compactMap { core.scriptProblem[$0.id] }.first
+            let hint = problem ?? (a == .ready && live.isEmpty ? "Make a workspace first. Run starts in one." : ScriptRunLogic.hint(a))
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Run now").font(BC.text(13)).foregroundStyle(Tok.ink)
+                    Text(hint).font(BC.text(12)).foregroundStyle(problem == nil ? Tok.ink3 : Tok.warning).lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                BCPill(symbol: "play", title: "Run in…",
+                       items: live.map { BCMenuItem(id: $0.id, title: $0.title, symbol: "arrow.triangle.branch") }) { id in
+                    core.runScript(id) { _ in withAnimation(Tok.open) { nav.open(.workspace(id)) } }
+                }
+                .disabled(!ready).opacity(ready ? 1 : 0.5)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .overlay(alignment: .top) { Rectangle().fill(BC.line).frame(height: 1) }
+        }
     }
 
     /// Save and Revert show up only when something changed, so a page you only read stays quiet.

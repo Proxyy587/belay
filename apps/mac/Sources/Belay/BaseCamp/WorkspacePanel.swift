@@ -84,6 +84,11 @@ struct EnvironmentPanel: View {
                 .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
                 .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
 
+                RunScriptRow(work: work, workspace: workspace) { id in
+                    tab = .terminal
+                    TerminalSpaces.shared.space(workspace.id).reveal(id)
+                }
+
                 lineage
             }
             .padding(.horizontal, 12).padding(.bottom, 16)
