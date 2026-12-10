@@ -726,5 +726,29 @@ do {
     }
 }
 
+// Usage and load: the words and scales the Usage page, rings and waiting row use (B-075, B-021).
+do {
+    check(UsageLogic.tokens(842) == "842" && UsageLogic.tokens(12_400) == "12k" && UsageLogic.tokens(1_250) == "1.2k" && UsageLogic.tokens(3_100_000) == "3.1M", "usage: token counts are short")
+    check(UsageLogic.cost(nil) == "not reported" && UsageLogic.cost(0.004) == "<$0.01" && UsageLogic.cost(3.214) == "$3.21" && UsageLogic.cost(0) == "$0.00", "usage: a missing cost is never $0")
+    check(UsageLogic.costLine(costUsd: 3.2, unreported: 2) == "$3.20, 2 without a cost" && UsageLogic.costLine(costUsd: nil, unreported: 4) == "not reported", "usage: a cost says what is left out of it")
+    check(UsageLogic.fill(nil) == 0 && UsageLogic.fill(250) == 1 && UsageLogic.fill(42) == 0.42, "usage: a ring fill is clamped")
+    check(UsageLogic.tone(nil) == "none" && UsageLogic.tone(69.9) == "ok" && UsageLogic.tone(70) == "warn" && UsageLogic.tone(95) == "danger", "usage: rings turn warm then red")
+    check(UsageLogic.load(AgentLoadDTO(running: 0, limit: 6, queued: [], autoResume: true)) == "none working" && UsageLogic.load(AgentLoadDTO(running: 2, limit: 2, queued: ["a", "b"], autoResume: true)) == "2 working of 2, 2 waiting", "usage: load summary")
+    check(UsageLogic.place(1) == "Waiting for a free place, next in line" && UsageLogic.place(3) == "Waiting for a free place, 3 in line", "usage: place in line")
+    check(UsageLogic.dayLabel("2026-12-07") == "Dec 7" && UsageLogic.dayLabel("nope") == "", "usage: day labels")
+    let json = """
+    {"days":2,"from":"a","to":"b","note":null,
+     "totals":{"runs":2,"inputTokens":10,"outputTokens":5,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":null,"costUnreported":2},
+     "byModel":[{"engine":"codex","model":null,"runs":2,"inputTokens":10,"outputTokens":5,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":null,"costUnreported":2}],
+     "byWorkspace":[],
+     "byDay":[{"day":"2026-12-09","runs":0,"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":null,"costUnreported":0},
+              {"day":"2026-12-10","runs":2,"inputTokens":10,"outputTokens":5,"cacheReadTokens":0,"cacheWriteTokens":0,"costUsd":null,"costUnreported":2}]}
+    """
+    if let r = try? JSONDecoder().decode(UsageReportDTO.self, from: Data(json.utf8)) {
+        check(r.totals.costUsd == nil && r.byModel[0].model == nil && r.byModel[0].id == "codex/-", "usage: a report decodes with null costs and models")
+        check(!UsageLogic.canUseCost(r.byDay) && UsageLogic.peak(r.byDay, byCost: false) == 15 && UsageLogic.peak(r.byDay, byCost: true) == 1, "usage: bars fall back to tokens when no day has a cost")
+    } else { check(false, "usage: a report decodes") }
+}
+
 print(failures == 0 ? "PASS" : "FAILED: \(failures)")
 exit(failures == 0 ? 0 : 1)

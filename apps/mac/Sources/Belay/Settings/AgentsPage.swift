@@ -267,6 +267,7 @@ private struct AgentDetail: View {
 
 /// Which agent answers new chats. The box under a prompt lists only this agent's models; this is where you switch agents.
 private struct ChatAgentGroup: View {
+    @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var prefs = AgentPrefs.shared
     @ObservedObject private var core = CoreLink.shared
 
@@ -277,9 +278,10 @@ private struct ChatAgentGroup: View {
             SRow(title: "Agent for new chats", detail: agents.isEmpty ? "No agent can chat yet: install and sign in to one below." : nil) {
                 if !agents.isEmpty { BCDropdown(options: agents.map { ($0.id, $0.name) }, selection: current, width: 200) }
             }
-            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. Extra messages wait for a free place.") {
+            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. A message over the limit waits for a free place and starts by itself; Stop takes it back. Now: \(UsageLogic.load(core.agentLoad)).") {
                 LimitStepper()
             }
+            SToggle(title: "Pick up interrupted work after a restart", detail: "If Belay quits in the middle of a turn, the next start carries on from where it stopped, on the same session. It never does this for Full access, which would not ask first.", isOn: $settings.autoResume)
         }
     }
 }

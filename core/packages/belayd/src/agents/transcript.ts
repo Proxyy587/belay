@@ -32,6 +32,13 @@ export class Transcripts {
     this.save();
   }
 
+  /** Start a thread with words that already happened elsewhere (a fork). Replaces whatever the thread had. */
+  seed(key: string, lines: TranscriptLine[]) {
+    this.open.delete(key);
+    this.threads.set(key, lines.slice(-MAX_LINES).map((l) => ({ ...l, steps: l.steps.map((x) => ({ ...x })) })));
+    this.save();
+  }
+
   /** What you said. */
   user(key: string, text: string, turnId?: string) {
     this.open.delete(key);

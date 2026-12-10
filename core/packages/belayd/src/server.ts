@@ -65,6 +65,8 @@ import { Providers } from "./providers/providers";
 import { skillTools } from "./tools/skills";
 import { Reports } from "./reports/reports";
 import { RunLog, RUNS_SHOWN } from "./runs/runs";
+import { aggregate } from "./agents/usage";
+import { buildBriefing, findTurn, linesUpToTurn } from "./agents/fork";
 import { Router } from "./router/router";
 import { Reminders } from "./reminders/reminders";
 import { Web } from "./web/web";
@@ -98,6 +100,8 @@ export interface ServerOptions {
   hooksPath?: string;
   /** Milliseconds between clock ticks (default 15000); tests make it small. */
   tickMs?: number;
+  /** How long after start an interrupted turn is picked up again (default 2 s). */
+  resumeDelayMs?: number;
   /** The session bus (B-016): the hook socket the agents' hooks talk to. Default: `agent-hooks.sock` beside the socket (not the automations webhook `hooks.sock`). */
   hooksSocketPath?: string;
   /** Whose settings the hook installer edits (default: deps.home). Tests pass a temp folder, never the real home. */
@@ -142,7 +146,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, hooksSocketPath, hooksHome, shim, hold, remoteOverride }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -357,7 +361,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const runs = new RunLog(join(state, "runs.json"), undefined, () => push("runs.result", { runs: runs.list().slice(0, RUNS_SHOWN) }));
   const router = new Router(join(state, "router.json"));
   const agents: AgentManager = new AgentManager({
-    runs, router,
+    runs, router, prefsFile: join(state, "agent-prefs.json"),
+    onLoad: () => push("agent.load.result", agents.load()),
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
@@ -593,7 +598,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       }
       case "engines.insight": return send(s, env.id, "engines.insight.result", { type: "engines.insight.result", insight: await insight(req.id, req.refresh === true) });
       case "agent.send": {
-        const r = await agents.send(req);
+        // From the shell a message over the limit waits for a place instead of being refused.
+        const r = await agents.send(req, { queue: true });
         if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
         return send(s, env.id, "pong", { type: "pong" });
       }
@@ -623,6 +629,32 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         agents.removeRule(req.workspaceId, req.ruleId);
         return push("agent.event", { workspaceId: req.workspaceId, event: { kind: "rules", rules: agents.rulesOf(req.workspaceId) } });
       case "agent.limit": agents.setMax(req.max); return send(s, env.id, "pong", { type: "pong" });
+      case "agent.load": return send(s, env.id, "agent.load.result", { type: "agent.load.result", ...agents.load() });
+      case "agent.resume.set": agents.setAutoResume(req.on); return send(s, env.id, "pong", { type: "pong" });
+      case "usage.report": {
+        const info = (thread: string) => {
+          const w = workspaces.workspace(thread);
+          if (w) return { title: w.title, project: workspaces.project(w.projectId)?.name ?? "" };
+          const b = registry.get(buddyOfThread(thread) ?? "");
+          return { title: b ? `Chat with ${b.name}` : thread, project: "" };
+        };
+        return send(s, env.id, "usage.report.result", { type: "usage.report.result", report: aggregate(runs.all(), req.days ?? 90, new Date(), info) });
+      }
+      case "agent.fork": {
+        const src = workspaces.workspace(req.workspaceId);
+        if (!src || src.archived) return push("agent.refused", { workspaceId: req.workspaceId, why: "only a workspace can be forked, and not an archived one" });
+        const all = agents.transcripts.lines(src.id);
+        const at = findTurn(all, req.turn, req.expect);
+        const lines = at === null ? null : linesUpToTurn(all, at);
+        if (!lines) return push("agent.refused", { workspaceId: req.workspaceId, why: "that turn is not in the saved conversation" });
+        const engine = req.engine ?? agents.engineFor(src.id) ?? "claude";
+        const made = await workspaces.createWorkspace(src.projectId, (req.title?.trim() || `Fork of ${src.title}`).slice(0, 200), src.buddy, src.local ? undefined : src.branch, false);
+        if (!made.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: `could not make the new workspace: ${made.why}` });
+        runSetup(made.value, workspaces, terminals, deps.env);
+        agents.seedFork(made.value.id, lines, buildBriefing(lines, { fromTitle: src.title, fromEngine: agents.engineFor(src.id) ?? engine, toEngine: engine }));
+        push("workspace.updated", { workspace: made.value });
+        return send(s, env.id, "agent.fork.result", { type: "agent.fork.result", from: src.id, workspace: made.value, engine, turn: at! });
+      }
       case "accounts.list": return send(s, env.id, "accounts.result", { type: "accounts.result", accounts: await accountRows(), found: accounts.found() });
       case "accounts.add": {
         const r = accounts.add(req.agent, req.name, req.dir);
@@ -1228,12 +1260,15 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     },
   });
   chmodSync(socketPath, 0o600);
+  // A turn a restart cut short is picked up again (when switched on). Soon after start, so the shell has had time to connect.
+  const resumeTimer = setTimeout(() => { void agents.resumeInterrupted().catch(() => undefined); }, resumeDelayMs);
+  resumeTimer.unref?.();
   return {
     socketPath,
     /** For tests and the agent runtime: its git tools only ever make cards. */
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

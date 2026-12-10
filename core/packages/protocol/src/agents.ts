@@ -1,5 +1,6 @@
 // Protocol v1, agents subset: talking to a coding agent inside a workspace (docs/agent-integration.md, phase A2). Additive within v1.
 import { z } from "zod";
+import { Workspace } from "./workspaces";
 
 /** Who answers: one of Belay's known agents, or one the user added by command (`x-` and a name, ADR 0030). */
 export const AgentId = z.string().regex(/^(claude|codex|cursor|antigravity|opencode|gemini|copilot|amp|grok|x-[a-z0-9][a-z0-9-]{0,39}|p-[a-z0-9][a-z0-9-]{0,39})$/);
@@ -62,6 +63,19 @@ export const AgentEvent = z.discriminatedUnion("kind", [
     returned: z.array(SteerItem).max(8),
     why: z.string().max(400).nullable(),
   }),
+  /** What the agent reported this turn used, sent just before `done` (Claude Code: from its result; Codex: its token counters). Absent: not reported. */
+  z.object({
+    kind: z.literal("usage"), model: z.string().max(200).nullable(),
+    inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(),
+    cacheReadTokens: z.number().int().nonnegative(), cacheWriteTokens: z.number().int().nonnegative(),
+    costUsd: z.number().nonnegative().nullable(),
+    /** Per model when the agent split it (a turn can use a second, smaller model). Empty: the figures above are the whole turn. */
+    models: z.array(z.object({ model: z.string().max(200), inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(), cacheReadTokens: z.number().int().nonnegative(), cacheWriteTokens: z.number().int().nonnegative(), costUsd: z.number().nonnegative().nullable() })).max(20).default([]),
+  }),
+  /** The message is waiting for a free place (the limit on agents working at once). `position` 1 is next; 0 means it has started. */
+  z.object({ kind: z.literal("queued"), position: z.number().int().nonnegative() }),
+  /** Belay picked this thread's interrupted turn up again after a restart. */
+  z.object({ kind: z.literal("resumed"), message: z.string().max(400) }),
   /** The turn is over. `error` carries the agent's own words. */
   z.object({ kind: z.literal("done"), reason: z.enum(["end", "cancelled", "error"]), message: z.string().max(2000).nullable() }),
 ]);
@@ -137,8 +151,17 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.approve"), workspaceId: ThreadKey, approvalId: z.string().max(64), optionId: z.string().max(200) }),
   /** The saved conversation of a thread, so it is there after a restart. */
   z.object({ type: z.literal("agent.history"), workspaceId: ThreadKey }),
-  /** How many agents may work at once (protects plan rate limits). */
+  /** How many agents may work at once (protects plan rate limits). Messages over the limit wait their turn. */
   z.object({ type: z.literal("agent.limit"), max: z.number().int().min(1).max(16) }),
+  /** Ask for the load now (it is also pushed whenever it changes). */
+  z.object({ type: z.literal("agent.load") }),
+  /** Whether a turn a restart cut short is picked up again by itself (default on). */
+  z.object({ type: z.literal("agent.resume.set"), on: z.boolean() }),
+  /** Start a new workspace from an earlier turn of this thread. `turn` counts the things you said, from 0. `engine` is who continues (default: the same agent).
+   *  The new thread opens with the conversation up to that turn, and the first message you send carries a briefing of it. */
+  z.object({ type: z.literal("agent.fork"), workspaceId: ThreadKey, turn: z.number().int().min(0).max(1000),
+    /** The first words of that message, so a shell whose list has drifted from the saved one (a refused send it still shows) forks the right turn. */
+    expect: z.string().max(200).optional(), engine: AgentId.optional(), title: z.string().max(200).optional() }),
   /** Which reaches agents may use (helpers, terminal, browser, computer, git). */
   z.object({ type: z.literal("tools.config.get") }),
   /** Tool selection for one buddy: `only` offers just `allow`; otherwise everything but `exclude`. Selectors are names, or a prefix ending in `*`. */
@@ -185,6 +208,9 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.history.result"), workspaceId: z.string(), lines: z.array(TranscriptLine) }),
   z.object({ type: z.literal("tools.selection.refused"), why: z.string().max(300) }),
   z.object({ type: z.literal("tools.selection.result"), buddy: z.string().max(60), only: z.boolean(), allow: z.array(z.string()), exclude: z.array(z.string()), tools: z.array(z.string()) }),
+  /** How busy the agents are: turns running, the limit, and the threads whose message waits for a place (first in line first). */
+  z.object({ type: z.literal("agent.load.result"), running: z.number().int().nonnegative(), limit: z.number().int().min(1).max(16), queued: z.array(z.string().max(40)).max(100), autoResume: z.boolean() }),
+  z.object({ type: z.literal("agent.fork.result"), from: z.string().max(40), workspace: z.lazy(() => Workspace), engine: AgentId, turn: z.number().int().nonnegative() }),
   z.object({ type: z.literal("tools.config.result"), reaches: z.record(ToolReach, z.boolean()) }),
   z.object({ type: z.literal("terminal.list.result"), terminals: z.array(TerminalRow) }),
   z.object({ type: z.literal("terminal.read.result"), id: z.string(), text: z.string().max(100_000), exit: z.number().int().nullable() }),

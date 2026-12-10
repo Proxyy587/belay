@@ -56,6 +56,7 @@ struct CampSidebar: View {
                     case .issues: IssuesSidebarList()
                     case .pulls: PullsSidebarList(nav: nav)
                     case .library: LibrarySidebarList()
+                    case .usage: UsageSidebarList(nav: nav)
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 12)
@@ -71,6 +72,8 @@ struct CampSidebar: View {
         _ = (n, working)
         return VStack(alignment: .leading, spacing: 8) {
             UpdateCard()
+            // The plan windows the agent itself reports, as rings; nothing here when none is reported.
+            UsageRingsRow(nav: nav)
             HStack(spacing: 8) {
             Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
                 HStack(spacing: 8) {
@@ -188,7 +191,8 @@ struct CampSidebar: View {
     }
 
     /// "2 working of 6", against the limit set in Settings → Agents.
-    private func runningSummary(_ n: Int) -> String { n == 0 ? "none working" : "\(n) working of \(AppSettings.shared.agentLimit)" }
+    /// The core's own count (turns running, and messages waiting for a place), not a guess from the list.
+    private func runningSummary(_ n: Int) -> String { core.agentLoad.queued.isEmpty && core.agentLoad.running == 0 ? "none working" : UsageLogic.load(core.agentLoad) }
 
     /// A session already listed above is not repeated under its project; the project's count still includes it.
     private func projectGroup(_ p: ProjectEntry, _ items: [WorkspaceEntry], hiding shown: Set<String>) -> some View {

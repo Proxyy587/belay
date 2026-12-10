@@ -212,6 +212,30 @@ function claude(p: ReturnType<typeof claudeAgent>, extra: object = {}) {
   return { a, calls, ...c };
 }
 
+describe("Claude adapter usage", () => {
+  test("a result's own per-turn figures become a usage event before done, per model, with the cost the agent printed", async () => {
+    const mu = { "claude-opus-5": { inputTokens: 5, outputTokens: 7, cacheReadInputTokens: 100, cacheCreationInputTokens: 20, costUSD: 0.3 }, "claude-haiku-5-5": { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.01 } };
+    const p = claudeAgent({ onUser: (_m, out) => { out(init()); out(result({ model_usage_since_last_result: mu, modelUsage: { x: { inputTokens: 999, costUSD: 9 } }, total_cost_usd: 9 })); } });
+    const { a, events } = claude(p);
+    await a.prompt("hi", {});
+    const u = events.find((e) => e.kind === "usage") as any;
+    expect(u.inputTokens).toBe(6); expect(u.outputTokens).toBe(9); expect(u.cacheReadTokens).toBe(100); expect(u.cacheWriteTokens).toBe(20);
+    expect(u.costUsd).toBeCloseTo(0.31, 10);
+    expect(u.models.map((m: any) => m.model)).toEqual(["claude-opus-5", "claude-haiku-5-5"]);
+    expect(events.at(-1)!.kind).toBe("done");
+    expect(events.findIndex((e) => e.kind === "usage")).toBeLessThan(events.findIndex((e) => e.kind === "done"));
+    a.close();
+  });
+  test("an older result with only top-level usage still reports tokens; no figures at all reports nothing", async () => {
+    const p1 = claudeAgent({ onUser: (_m, out) => { out(init()); out(result({ usage: { input_tokens: 3, output_tokens: 4, cache_read_input_tokens: 5, cache_creation_input_tokens: 6 }, total_cost_usd: 0.02 })); } });
+    const c1 = claude(p1); await c1.a.prompt("hi", {});
+    expect(c1.events.find((e) => e.kind === "usage")).toMatchObject({ inputTokens: 3, outputTokens: 4, cacheReadTokens: 5, cacheWriteTokens: 6, costUsd: 0.02, model: "claude-haiku-5-5" });
+    const c2 = claude(claudeAgent()); await c2.a.prompt("hi", {});
+    expect(c2.events.some((e) => e.kind === "usage")).toBe(false);
+    c1.a.close(); c2.a.close();
+  });
+});
+
 describe("Claude adapter", () => {
   test("a turn streams text, shows tools as rows, and ends; text is never shown twice", async () => {
     const p = claudeAgent({ onUser: (_m, out) => {
