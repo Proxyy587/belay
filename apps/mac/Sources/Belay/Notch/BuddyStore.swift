@@ -252,10 +252,20 @@ final class BuddyStore: ObservableObject {
     func send(thread key: String, from buddyID: String, text raw: String, pick: AgentPick? = nil, attachments: [[String: Any]] = [], shown: [String] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, buddy(buddyID) != nil else { return }
-        // Still working on the last message: this one waits its turn, in view above the box, and goes when that turn ends normally.
+        // Still working on the last message: what you say now wins. The current turn is cancelled and this message goes the moment the
+        // core confirms the turn ended (it refuses a send while a turn is still running). Messages already waiting stay behind it.
         if !isDemo, agentRunning.contains(key) {
             guard MessageQueue.canQueue(waiting: held[key]?.count ?? 0) else { notice = "\(MessageQueue.limit) messages are already waiting."; return }
-            held[key, default: []].append(HeldMessage(buddyID: buddyID, text: text, shown: shown, attachments: attachments, pick: pick))
+            held[key, default: []].insert(HeldMessage(buddyID: buddyID, text: text, shown: shown, attachments: attachments, pick: pick), at: 0)
+            interrupting.insert(key)
+            stopAgent(key)
+            // If the engine never confirms the cancel, don't leave the chat stuck: go ahead after a short wait.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard let self, self.interrupting.remove(key) != nil else { return }
+                self.stopped.remove(key)
+                self.sendHeld(key)
+            }
             return
         }
         threads[key, default: []].append(ChatLine(from: nil, text: shown.isEmpty ? text : text + "\n\n" + shown.map { "📎 \($0)" }.joined(separator: "\n")))
@@ -295,6 +305,8 @@ final class BuddyStore: ObservableObject {
     /// Stop takes effect on screen at once: the box is free and the "working" row goes, even if the agent is slow to confirm the cancel.
     /// Whatever it still streams until it confirms is ignored; the next send starts clean.
     private var stopped = Set<String>()
+    /// Chats where a new message cut in on a running turn: it is sent once the cancelled turn reports it is done.
+    private var interrupting = Set<String>()
     #if DEBUG
     /// `--demo-chat`: a few lines in a thread so bubbles can be looked at without an agent running.
     func demoLines(_ key: String, buddy id: String) {
@@ -368,7 +380,10 @@ final class BuddyStore: ObservableObject {
         // A helper started by another agent works without you sending anything: any sign of life marks it as working.
         if stopped.contains(key) {
             // After Stop, drop what the agent still streams; its own "done" ends the quiet.
-            if e.kind == "done" { stopped.remove(key) }
+            if e.kind == "done" {
+                stopped.remove(key)
+                if interrupting.remove(key) != nil { sendHeld(key) }
+            }
             return
         }
         if e.kind != "done" && e.kind != "approval.resolved" { agentRunning.insert(key) }
