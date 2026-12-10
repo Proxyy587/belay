@@ -86,20 +86,38 @@ struct SIcon: View {
     }
 }
 
-/// On or off, as a rounded switch in the accent colour.
+/// The ring a focused custom control wears: the accent colour, outside the shape, so keyboard users can see where they are.
+private struct BCFocusRing: ViewModifier {
+    let on: Bool
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        content.overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Tok.accent.opacity(on ? 0.9 : 0), lineWidth: 2).padding(-3).allowsHitTesting(false))
+    }
+}
+extension View {
+    func bcFocusRing(_ on: Bool, radius: CGFloat = 8) -> some View { modifier(BCFocusRing(on: on, radius: radius)) }
+}
+
+/// On or off, as a rounded switch in the accent colour. Takes focus with Tab, flips with Space or Return; VoiceOver sees a switch.
 struct BCSwitch: View {
     @Binding var isOn: Bool
     var label = ""
+    @FocusState private var focused: Bool
+    private func flip() { withAnimation(Tok.hover) { isOn.toggle() } }
     var body: some View {
-        Button { withAnimation(Tok.hover) { isOn.toggle() } } label: {
-            ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule().fill(isOn ? Tok.accent : Tok.ink.opacity(0.26))
-                Circle().fill(Color.white).padding(2).shadow(color: .black.opacity(0.25), radius: 1, y: 1)
-            }
-            .frame(width: 42, height: 24).contentShape(Capsule())
+        ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule().fill(isOn ? Tok.accent : Tok.ink.opacity(0.26))
+            Circle().fill(Color.white).padding(2).shadow(color: .black.opacity(0.25), radius: 1, y: 1)
         }
-        .buttonStyle(.plain)
+        .frame(width: 42, height: 24).contentShape(Capsule())
+        .bcFocusRing(focused, radius: 12)
+        .onTapGesture { flip() }
+        .focusable().focused($focused)
+        .onKeyPress(.space) { flip(); return .handled }
+        .onKeyPress(.return) { flip(); return .handled }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(label).accessibilityAddTraits(.isButton).accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityAction(.default) { flip() }
     }
 }
 
@@ -110,6 +128,11 @@ struct BCSlider: View {
     var step: Double = 0.01
     var label = ""
     let format: (Double) -> String
+    @FocusState private var focused: Bool
+    private func press(_ k: SliderKeys.Key, shift: Bool = false) {
+        let n = SliderKeys.apply(k, to: value, range: range, step: step, shift: shift)
+        if n != value { value = n }
+    }
     var body: some View {
         HStack(spacing: 12) {
             GeometryReader { g in
@@ -124,20 +147,35 @@ struct BCSlider: View {
                 .gesture(DragGesture(minimumDistance: 0).onChanged { d in
                     let f = min(1, max(0, d.location.x / max(1, g.size.width)))
                     let raw = range.lowerBound + f * (range.upperBound - range.lowerBound)
-                    let snapped = min(range.upperBound, max(range.lowerBound, (raw / step).rounded() * step))
+                    let snapped = SliderKeys.snap(raw, range: range, step: step)
                     if snapped != value { value = snapped }
                 })
             }
             .frame(width: 150, height: 24)
             Text(format(value)).font(BC.mono(12)).foregroundStyle(Tok.ink2).frame(width: 54, alignment: .trailing)
         }
+        .bcFocusRing(focused, radius: 8)
+        .focusable().focused($focused)
+        // Arrows move one step, Shift ten, Home and End the ends: the same rules VoiceOver's adjust uses (SliderKeys).
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .pageUp, .pageDown]) { p in
+            let k: SliderKeys.Key
+            switch p.key {
+            case .leftArrow: k = .left
+            case .rightArrow: k = .right
+            case .upArrow: k = .up
+            case .downArrow: k = .down
+            case .home: k = .home
+            case .end: k = .end
+            case .pageUp: k = .pageUp
+            default: k = .pageDown
+            }
+            press(k, shift: p.modifiers.contains(.shift))
+            return .handled
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(format(value))
-        .accessibilityAdjustableAction { dir in
-            let n = value + (dir == .increment ? step : -step)
-            value = min(range.upperBound, max(range.lowerBound, n))
-        }
+        .accessibilityAdjustableAction { dir in press(dir == .increment ? .right : .left) }
     }
 }
 

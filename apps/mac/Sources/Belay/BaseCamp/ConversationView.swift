@@ -38,6 +38,7 @@ struct WorkspaceScreen: View {
                     BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 372)
                     EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) }, openWorkspace: { openWindow(.workspace($0)) })
                         .frame(width: CGFloat(min(hi, max(lo, settings.campPanelWidth))))
+                        .bcRegion(.sidePanel)
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -895,7 +896,24 @@ struct Composer: View {
                             }
                             .foregroundStyle(Tok.ink2).help("The most this task may spend. Leave empty if it spends nothing.")
                         }
+<<<<<<< HEAD
                         inputField(draft, empty: empty, slash: slash, slashItems: slashItems, mention: mention, hash: hash, extra: extra, hits: hits)
+=======
+                        TextField(task ? "Tell \(buddy.name) what to do" : "Message \(buddy.name)", text: draft, axis: .vertical)
+                            .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
+                            .lineLimit(1...8).focused($focused)
+                            .onAppear { RegionFocus.shared.appear(.composer) }
+                            .onDisappear { RegionFocus.shared.disappear(.composer) }
+                            .onChange(of: RegionFocus.shared.request?.n) { _, _ in if RegionFocus.shared.request?.region == .composer { focused = true } }
+                            .onChange(of: focused) { _, f in if f { RegionFocus.shared.entered(.composer) } }
+                            .onSubmit { if !empty { send(draft) } }
+                            .onKeyPress(.upArrow) { menuKey(-1, slashItems.count + hits.count) }
+                            .onKeyPress(.downArrow) { menuKey(1, slashItems.count + hits.count) }
+                            .onKeyPress(.tab) { accept(draft, slashItems, hits) ? .handled : .ignored }
+                            .onKeyPress(.return) { (slash != nil || mention != nil) && accept(draft, slashItems, hits) ? .handled : .ignored }
+                            .onKeyPress(.escape) { if resumeOpen { resumeOpen = false; return .handled }; return .ignored }
+                            .accessibilityLabel(task ? "Task for \(buddy.name)" : "Reply to \(buddy.name)")
+>>>>>>> 28f26f2 (feat(mac): keyboard focus for custom controls, F6 regions, VoiceOver status (B-113))
                     }
                     .frame(minHeight: 32, alignment: .center)
                     if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }

@@ -194,6 +194,20 @@ struct BCSegmented<T: Hashable>: View {
                 .bcTip(BCSegmented.name(item.1))
             }
         }
+        // One Tab stop for the whole track; Left and Right choose the neighbour, the way a system segmented control does.
+        .bcFocusRing(focused, radius: 14)
+        .focusable().focused($focused)
+        .onKeyPress(.leftArrow) { move(-1) }
+        .onKeyPress(.rightArrow) { move(1) }
+    }
+
+    @FocusState private var focused: Bool
+    private func move(_ d: Int) -> KeyPress.Result {
+        guard let i = items.firstIndex(where: { $0.0 == selection }) else { return .ignored }
+        let j = i + d
+        guard items.indices.contains(j) else { return .handled }
+        withAnimation(Tok.hover) { selection = items[j].0 }
+        return .handled
     }
 }
 
