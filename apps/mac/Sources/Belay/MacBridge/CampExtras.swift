@@ -137,6 +137,7 @@ final class CampExtras: ObservableObject {
         core.request("connectors.list")
         core.request("connectors.catalog")
         core.request("remote.state.get")
+        core.request("bridges.state.get")
         core.request("plugin.list")
     }
 
@@ -287,6 +288,7 @@ final class CampExtras: ObservableObject {
         case "plugin.refused":
             if let r = try? dec.decode(Env<Why>.self, from: data) { pluginNotice = r.data.why; pluginBusy = false; plan = nil }
         case "remote.state": if let r = try? dec.decode(Env<RemoteStateDTO>.self, from: data) { remote = r.data }
+        case "bridges.state": BridgesStore.shared.apply(data)
         case "connectors.refused": if let r = try? dec.decode(Env<Why>.self, from: data) { connectorNotice = r.data.why }
         default: break
         }

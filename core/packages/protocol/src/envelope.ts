@@ -26,6 +26,7 @@ import { NotifyReply, NotifyRequest } from "./notify";
 import { MigrateEvent, MigrateRequest } from "./migrate";
 import { FilesReply, FilesRequest } from "./files";
 import { RemoteReply, RemoteRequest } from "./remote";
+import { BridgesReply, BridgesRequest } from "./bridges";
 import { PluginReply, PluginRequest } from "./plugins";
 import { UsageReply, UsageRequest } from "./usage";
 import { SessionEvent, SessionRequest } from "./sessions";
@@ -69,6 +70,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...NotifyRequest.options,
   ...FilesRequest.options,
   ...RemoteRequest.options,
+  ...BridgesRequest.options,
   ...PluginRequest.options,
   ...UsageRequest.options,
 ]);
@@ -112,6 +114,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...NotifyReply.options,
   ...FilesReply.options,
   ...RemoteReply.options,
+  ...BridgesReply.options,
   ...PluginReply.options,
   ...UsageReply.options,
   z.object({ type: z.literal("error"), message: z.string() }),

@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -156,4 +156,11 @@ test("files, plugin and remote DTOs match their zod schemas", () => {
   same(swiftFields(camp, "PluginAgentsDTO"), keys(InstalledPlugin.shape.agents));
   same(swiftFields(camp, "RemoteDeviceDTO"), keys(RemoteDevice));
   same(swiftFields(camp, "RemoteStateDTO"), keys(RemoteState), { zodOnly: ["type"] });
+});
+
+test("chat bridge DTOs match their zod schemas (B-101)", () => {
+  const bridges = readFileSync(join(mac, "BridgesModels.swift"), "utf8");
+  same(swiftFields(bridges, "BridgeRowDTO"), keys(BridgeRow), { swiftOnly: ["id"] });
+  same(swiftFields(bridges, "BridgeLogDTO"), keys(BridgeLogRow), { swiftOnly: ["id"] });
+  same(swiftFields(bridges, "BridgesStateDTO"), keys(BridgesState), { zodOnly: ["type"] });
 });

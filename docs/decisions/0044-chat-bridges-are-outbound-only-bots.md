@@ -1,0 +1,16 @@
+# 0044: Chat bridges are outbound-only bots the user brings, and a tap only picks an option the card offered
+
+- **Status:** accepted (2026-12-10, B-101)
+- **Context:**
+  - Phone access before a native app: see the same notice in Telegram or Discord and tap a button. ADR 0041's paired devices need a network listener; a bridge needs none. Hosting a bot for everyone is out of scope (and would put approvals through our server).
+- **Decision:**
+  1. **The user brings the bot and its token.** Belay never ships a token or a hosted bot. The token is pasted in Settings, Chat bridges, sent once to belayd, and kept in `bridges.json` (0600) in belayd's state folder. It is never returned over the socket (state carries `hasToken`), never logged, and stripped from error text. Deviation from the ticket's "token stored in Vault": the Vault is addressable by agents' browser-fill tools by site name, and a bridge token should not be one tool call away from an agent.
+  2. **Outbound only.** Telegram: `getUpdates` long-poll. Discord: REST only (a direct message with numbered reactions that belayd polls), no gateway socket. No port is opened, no webhook is registered.
+  3. **Who may answer.** An allow-list of ids per service (Telegram private chat ids, Discord user ids). Telegram: group, supergroup and channel chats are refused even when listed. A message or tap from anyone else is ignored (no reply to strangers) and logged with the id, so the owner can add it on purpose. Free text is never turned into anything an agent receives; the only chat commands are `/status` and `/start` from an allowed chat.
+  4. **A tap is an index into the card's own options.** The button carries a short token that maps to the card; belayd looks up the card it sent, requires the index to be one of its options, and resolves it through the same `RemoteService.answer` path paired devices use (which checks the option again and that the card is still waiting). An unknown token, a stale card or an out-of-range index is refused and logged. There is no timeout-allow and no default: no tap, no answer.
+  5. **What leaves.** Only what the notification policy let through (quiet hours, "never" words, muted buddies, "stop sending me these", silence while focused), as the notification's own title and short body plus the card's option labels. Never the card's detail, file contents or a path beyond what the notice says. A per-buddy switch turns the bridge off for one buddy. Finished and failed notices go as plain text.
+  6. **When a card is answered anywhere else**, its chat message is edited to say so and its buttons go away; a late tap is refused, never allowed.
+- **Consequences:**
+  - Anyone who steals the bot token can read notices sent to the allowed chats and can send messages as the bot, but cannot answer a card (answers come from allow-listed ids on Telegram's/Discord's side of authentication). Anyone who takes over an allow-listed chat account can answer. The page says so.
+  - Telegram's bot messages are not end-to-end encrypted; Discord's are not either. The text is short on purpose.
+  - Discord via reactions has no buttons and a 3 second poll delay. UNVERIFIED against live Telegram and Discord: only fake servers on 127.0.0.1 were run.
