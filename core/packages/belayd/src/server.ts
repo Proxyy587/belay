@@ -975,7 +975,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const r = await flow.answer(req.actionId, req.allow);
         if (!r.ok) return refuse(r.why);
         push("workspace.action.done", { ...r.value });
-        if (r.value.kind === "checkpoint.restore") { const l = await checkpoints.list(r.value.workspaceId); if (l.ok) push("checkpoint.list.result", { id: r.value.workspaceId, checkpoints: l.value }); }
+        if (r.value.kind === "checkpoint.restore") {
+          // The files moved and, for an edited message, the chat was cut back: the shell takes both from here (history comes after done).
+          const l = await checkpoints.list(r.value.workspaceId);
+          if (l.ok) push("checkpoint.list.result", { id: r.value.workspaceId, checkpoints: l.value });
+          push("agent.history.result", { workspaceId: r.value.workspaceId, lines: agents.transcripts.lines(r.value.workspaceId) });
+        }
         const ws = workspaces.workspace(r.value.workspaceId);
         if (ws) push("workspace.updated", { workspace: ws });
         if (prWatch.has(r.value.workspaceId)) void prPush(r.value.workspaceId, true).catch(() => {});
@@ -1006,7 +1011,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
             workspaceId: req.id, engine: req.engine as never, text: req.text, model: req.model, mode: req.mode, effort: req.effort as never, account: req.account,
             preface: resumable ? REWIND_NOTE : undefined,
           });
-          push("agent.history.result", { workspaceId: req.id, lines: agents.transcripts.lines(req.id) });
           if (!sent.ok) return { ok: false, message: sent.why };
           return { ok: true, message: resumable ? "Your edited message went to the same conversation, and the agent was told the files were rewound." : "Your edited message started a fresh conversation: this agent can't pick the old one back up." };
         });

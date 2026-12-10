@@ -37,7 +37,7 @@ struct ActionCard: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(action.lines.enumerated()), id: \.offset) { i, l in
-                    Text(l).font(i == 0 && action.kind != "pr.compare" ? BC.mono(11) : BC.text(12))
+                    Text(l).font(i == 0 && action.kind != "pr.compare" && action.kind != "checkpoint.restore" ? BC.mono(11) : BC.text(12))
                         .foregroundStyle(i == 0 ? Tok.ink : Tok.ink2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
             }

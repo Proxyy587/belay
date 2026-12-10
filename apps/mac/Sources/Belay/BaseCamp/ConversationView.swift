@@ -142,6 +142,9 @@ struct ConversationPanel: View {
 
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var extras = CampExtras.shared
+    @ObservedObject private var core = CoreLink.shared
+    /// The message whose Rewind sheet is open.
+    @State private var rewinding: ChatLine?
     @State private var finding = false
     @State private var query = ""
     @State private var hit = 0
@@ -167,7 +170,13 @@ struct ConversationPanel: View {
         .clipped()
         .animation(Tok.open, value: store.tasks.map(\.state))
         .animation(Tok.open, value: store.approvals[threadKey]?.id)
-        .onAppear { store.loadHistory(threadKey); seen = ChatSeen.counts[threadKey] }
+        .onAppear {
+            store.loadHistory(threadKey); seen = ChatSeen.counts[threadKey]
+            if devChat, WorkspaceStore.shared.workspace(threadKey)?.local == false { core.listCheckpoints(threadKey) }
+        }
+        .sheet(item: $rewinding) { line in
+            RewindSheet(thread: threadKey, line: line, core: core, pick: AgentPrefs.shared.resolved(thread: threadKey)) { rewinding = nil }
+        }
         .onDisappear { ChatSeen.counts[threadKey] = store.thread(threadKey).count }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Conversation: \(crumb.title)")
@@ -308,6 +317,7 @@ struct ConversationPanel: View {
                 if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 ForEach(extras.proposals(for: buddy.id)) { NoteProposalCard(proposal: $0) }
                 ForEach(extras.suggestions(for: buddy.id)) { SuggestionCard(suggestion: $0) }
+                if devChat { RewindStatus(thread: threadKey, core: core) }
                 if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a, more: store.queued[threadKey] ?? 0).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 // A helper this agent started may be waiting on you: its question is answered here, so it is never hidden in another window.
                 ForEach(helperKeys, id: \.self) { k in
@@ -342,7 +352,8 @@ struct ConversationPanel: View {
     private func youRun(_ run: Run, _ current: UUID?) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
             ForEach(run.lines) { line in
-                YouBubble(line: line, found: current == line.id, marks: marks, thread: threadKey, tint: AppSettings.shared.messageColor == "buddy" ? BuddyArt.smooth(buddy.sprite).layers.first?.color : nil) { store.drafts[threadKey] = ChatExport.quote(line.text) }
+                YouBubble(line: line, found: current == line.id, marks: marks, thread: threadKey, tint: AppSettings.shared.messageColor == "buddy" ? BuddyArt.smooth(buddy.sprite).layers.first?.color : nil,
+                          rewind: devChat && CheckpointLogic.canRewind(turnId: line.turnId, in: core.checkpoints[threadKey] ?? [], running: store.agentRunning.contains(threadKey)) ? { rewinding = line } : nil) { store.drafts[threadKey] = ChatExport.quote(line.text) }
                     .id(line.id)
             }
         }
@@ -448,6 +459,8 @@ private struct MessageToolbar: View {
     @ObservedObject var marks: ChatMarks
     var mine = false
     var retry: (() -> Void)?
+    /// Your message only, and only when its checkpoint exists: opens the Rewind sheet.
+    var rewind: (() -> Void)? = nil
     var visible: Bool
     var quote: () -> Void
     @EnvironmentObject private var host: BCMenuHost
@@ -459,6 +472,7 @@ private struct MessageToolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             tool("arrowshape.turn.up.left", "Reply", quote)
+            if let rewind { tool("arrow.uturn.backward", "Rewind", rewind) }
             tool(copied ? "checkmark" : "square.on.square", copied ? "Copied" : "Copy") {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
                 withAnimation(Tok.hover) { copied = true }
@@ -540,13 +554,14 @@ private struct YouBubble: View {
     @ObservedObject var marks: ChatMarks
     let thread: String
     var tint: Color? = nil
+    var rewind: (() -> Void)? = nil
     var quote: () -> Void = {}
     var body: some View {
         HoverReveal { pointing in
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(alignment: .center, spacing: 6) {
                     Spacer(minLength: 0)
-                    MessageToolbar(text: line.text, key: "\(line.id)", thread: thread, marks: marks, mine: true, retry: nil, visible: pointing, quote: quote)
+                    MessageToolbar(text: line.text, key: "\(line.id)", thread: thread, marks: marks, mine: true, retry: nil, rewind: rewind, visible: pointing, quote: quote)
                     Text(inline(line.text)).font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink).textSelection(.enabled)
                         .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 14).padding(.vertical, 9)

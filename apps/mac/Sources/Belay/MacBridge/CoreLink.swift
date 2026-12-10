@@ -115,7 +115,7 @@ private struct FilesData: Decodable { let workspaceId: String; let query: String
 private struct SessionsData: Decodable { let workspaceId: String; let sessions: [SessionRowDTO] }
 /// One saved line of a conversation, replayed after a restart.
 struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String; let detail: String? }
-struct TranscriptLineDTO: Decodable, Equatable { let role: String; let text: String; let steps: [TranscriptStepDTO] }
+struct TranscriptLineDTO: Decodable, Equatable { let role: String; let turnId: String?; let text: String; let steps: [TranscriptStepDTO] }
 private struct HistoryData: Decodable { let workspaceId: String; let lines: [TranscriptLineDTO] }
 
 /// One login of Claude Code or Codex: the system login, or a profile folder you added (ADR 0032).
@@ -254,6 +254,8 @@ private struct RacePickData: Decodable { let race: RaceDTO; let kept: [RaceKept]
 struct RaceKept: Decodable, Equatable { let workspaceId: String; let why: String }
 private struct StageData: Decodable { let id: String; let status: WorkspaceStatusDTO }
 private struct PendingData: Decodable { let action: PendingActionEntry }
+private struct CheckpointListData: Decodable { let id: String; let checkpoints: [CheckpointEntryDTO] }
+private struct CheckpointPreviewData: Decodable { let preview: CheckpointPreviewDTO }
 private struct ActionDoneData: Decodable { let actionId: String; let workspaceId: String; let kind: String; let ok: Bool; let message: String; let url: String? }
 private struct PrStatusData: Decodable { let id: String; let gh: GhStateEntry; let pr: PrEntry?; let compareUrl: String?; let note: String? }
 private struct PullsData: Decodable { let items: [PullEntry]; let problem: String; let note: String?; let at: String }
@@ -422,6 +424,10 @@ final class CoreLink: ObservableObject {
     var onAgentRefused: ((String, String) -> Void)?
     /// A thread's saved conversation, to put back when the app starts again.
     var onAgentHistory: ((String, [TranscriptLineDTO]) -> Void)?
+    /// A workspace's saved points changed: the chat asks for its history again to learn which message is which.
+    var onCheckpoints: ((String) -> Void)?
+    /// An approved rewind finished: the chat takes belayd's words for the thread (they may have been cut back).
+    var onRewound: ((String) -> Void)?
     /// Replies this file does not know (rooms, notes, connectors): the type and the whole line.
     var onOther: ((String, Data) -> Void)?
     /// Called each time the socket opens, so a store can ask for what it shows.
@@ -509,6 +515,9 @@ final class CoreLink: ObservableObject {
     /// Outward steps waiting for your answer, the last result per workspace, each watched workspace's pull request, and review comments.
     @Published private(set) var pendingActions: [PendingActionEntry] = []
     @Published private(set) var actionResults: [String: ActionResultEntry] = [:]
+    /// Saved points per workspace (newest first) and the last preview of a rewind, by turn id.
+    @Published private(set) var checkpoints: [String: [CheckpointEntryDTO]] = [:]
+    @Published private(set) var checkpointPreviews: [String: CheckpointPreviewDTO] = [:]
     @Published private(set) var prStates: [String: PrStateEntry] = [:]
     @Published private(set) var reviews: [String: [ReviewCommentEntry]] = [:]
     /// The pull requests page: what belayd last listed, whether it is asking now, and the workspace a pull request was just opened into.
@@ -916,6 +925,29 @@ final class CoreLink: ObservableObject {
         if let method { d["method"] = method }
         request("workspace.action.propose", d)
     }
+    // Rewind. Each of these only asks: the files change when you allow the card belayd makes (ADR 0005).
+    /// A workspace without checkpoints (your own folder, an adopted one) refuses quietly: no shared notice.
+    func listCheckpoints(_ id: String) { request("checkpoint.list", ["id": id]) { _ in } }
+    /// `done` gets belayd's reason when it refuses (nothing to change, the agent is working), else nil.
+    func previewCheckpoint(_ id: String, turnId: String, done: @escaping (String?) -> Void) {
+        checkpointPreviews[turnId] = nil
+        request("checkpoint.preview", ["id": id, "turnId": turnId]) { line in done(Self.refusal(line)) }
+    }
+    func restoreCheckpoint(_ id: String, turnId: String, done: @escaping (String?) -> Void) {
+        request("checkpoint.restore", ["id": id, "turnId": turnId]) { line in done(Self.refusal(line)) }
+    }
+    func editCheckpoint(_ id: String, turnId: String, text: String, pick: AgentPick, done: @escaping (String?) -> Void) {
+        var d: [String: Any] = ["id": id, "turnId": turnId, "text": text, "engine": pick.engine]
+        if let m = pick.model { d["model"] = m }
+        if let m = pick.mode { d["mode"] = m }
+        if let e = pick.effort { d["effort"] = e }
+        if let a = pick.account { d["account"] = a }
+        request("checkpoint.edit", d) { line in done(Self.refusal(line)) }
+    }
+    private static func refusal(_ line: String) -> String? {
+        guard line.contains("\"workspace.refused\"") else { return nil }
+        return OpenRefLogic.calm((try? JSONDecoder().decode(Reply<RefusedData>.self, from: Data(line.utf8)))?.data.why ?? "")
+    }
     func answerAction(_ actionId: String, allow: Bool) {
         pendingActions.removeAll { $0.id == actionId }
         request("workspace.action.answer", ["actionId": actionId, "allow": allow])
@@ -1280,7 +1312,12 @@ final class CoreLink: ObservableObject {
                 // The compare page opens only after you said yes, and only if it is a GitHub address.
                 if r.data.ok, r.data.kind == "pr.compare", let s = r.data.url, let url = GitFlowLogic.safeURL(s) { NSWorkspace.shared.open(url) }
                 request("workspace.status", ["id": r.data.workspaceId])
+                if r.data.kind == "checkpoint.restore" { onRewound?(r.data.workspaceId) }
             }
+        case "checkpoint.list.result":
+            if let r = try? dec.decode(Reply<CheckpointListData>.self, from: data) { checkpoints[r.data.id] = r.data.checkpoints; onCheckpoints?(r.data.id) }
+        case "checkpoint.preview.result":
+            if let r = try? dec.decode(Reply<CheckpointPreviewData>.self, from: data) { checkpointPreviews[r.data.preview.turnId] = r.data.preview }
         case "workspace.pr.status.result":
             if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
         case "workspace.review.result":

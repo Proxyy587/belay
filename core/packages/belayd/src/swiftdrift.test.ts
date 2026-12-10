@@ -4,10 +4,11 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
-import { EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig } from "@belay/protocol";
+import { CheckpointEntry, CheckpointFile, CheckpointPreview, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, TranscriptLine } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
+const checkpoint = readFileSync(join(mac, "CheckpointModels.swift"), "utf8");
 const migrate = readFileSync(join(mac, "../BaseCamp/MigrateModels.swift"), "utf8"), notify = src("NotifyModels.swift"), link = src("CoreLink.swift");
 
 /** The stored properties of `struct <name>`: `let`/`var` lines at depth 1, minus computed (`{`) and static ones. */
@@ -59,4 +60,13 @@ test("repo config and the notify/migrate reply wrappers match", () => {
   same(swiftFields(link, "NotifyShowData"), ["notice"]);
   same(swiftFields(link, "ImportPreviewData"), ["projectId", "preview"]);
   same(swiftFields(link, "PortsData"), ["id", "ports"]);
+});
+
+test("checkpoint DTOs and the transcript line match their zod schemas", () => {
+  same(swiftFields(checkpoint, "CheckpointEntryDTO"), keys(CheckpointEntry));
+  same(swiftFields(checkpoint, "CheckpointFileDTO"), keys(CheckpointFile));
+  same(swiftFields(checkpoint, "CheckpointPreviewDTO"), keys(CheckpointPreview));
+  same(swiftFields(link, "TranscriptLineDTO"), keys(TranscriptLine));
+  same(swiftFields(link, "CheckpointListData"), ["id", "checkpoints"]);
+  same(swiftFields(link, "CheckpointPreviewData"), ["preview"]);
 });
