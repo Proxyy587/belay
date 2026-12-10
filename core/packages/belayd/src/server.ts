@@ -1,6 +1,8 @@
 // belayd's socket: newline-delimited protocol v1 over a 0600 Unix socket (ADR 0006). No TCP port.
 import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
+import { handleFiles } from "./files/handler";
+import { readRepoConfig } from "./workspaces/repoconfig";
 import { Envelope, ShellRequest, type EngineId, type EngineRow } from "@belay/protocol";
 import type { AgentEvent, Task } from "@belay/protocol";
 import { Registry } from "./crew/registry";
@@ -896,6 +898,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "connectors.remove": connectors.remove(req.id); return push("connectors.result", { connectors: connectors.view() });
       case "connectors.enable": if (!connectors.enable(req.id, req.buddy, req.enabled)) return send(s, env.id, "connectors.refused", { type: "connectors.refused", why: "That connector is gone." }); return push("connectors.result", { connectors: connectors.view() });
       case "connectors.probe": return send(s, env.id, "connectors.probe.result", { type: "connectors.probe.result", probe: await connectors.probe(req.id) });
+      case "files.list": case "files.find": case "files.search": case "files.read": case "files.write": case "ports.list": {
+        const r = await handleFiles(req, { workspace: (id) => workspaces.workspace(id), workspaces: () => workspaces.list().workspaces, declaredPorts: (w) => { const p = workspaces.project(w.projectId); return p ? readRepoConfig(p.path, p.approvedHash).ports : []; } });
+        return send(s, env.id, r.type, r.data);
+      }
       case "workspace.list": return send(s, env.id, "workspace.list.result", { type: "workspace.list.result", ...workspaces.list() });
       case "workspace.project.add": {
         const r = await workspaces.addProject(req.path);

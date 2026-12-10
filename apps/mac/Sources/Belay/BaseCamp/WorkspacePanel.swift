@@ -3,7 +3,7 @@ import SwiftUI
 // The side of a workspace (Paradev's right sidebar, T3's environment card): where it lives, how to open it, its branch,
 // a commit box, its changes with real diffs, and the lineage of buddies this one made. Git runs in belayd; this reads and asks.
 
-enum EnvTab: Hashable { case overview, changes, activity, runs, terminal, browser }
+enum EnvTab: Hashable { case overview, changes, files, activity, runs, terminal, browser }
 
 struct EnvironmentPanel: View {
     @ObservedObject var store: BuddyStore
@@ -22,7 +22,7 @@ struct EnvironmentPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollViewReader { proxy in ScrollView(.horizontal, showsIndicators: false) {
-                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.activity, "Activity"), (.runs, "Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
+                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.files, "Files"), (.activity, "Activity"), (.runs, "Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
             }
             .onChange(of: tab) { _, t in withAnimation(Tok.hover) { proxy.scrollTo(t) } }
             .onAppear { proxy.scrollTo(tab) } }
@@ -30,13 +30,14 @@ struct EnvironmentPanel: View {
             switch tab {
             case .overview: overview
             case .changes: ChangesPanel(work: work, workspace: workspace)
+            case .files: FilesPanel(workspace: workspace)
+            case .browser: BrowserPanel(workspace: workspace)
             case .activity: ActivityPanel(store: store, work: work, workspace: workspace, openWorkspace: openWorkspace, showTerminal: { id in
                 tab = .terminal
                 if let id { TerminalSpaces.shared.space(workspace.id).reveal(id) }
             })
             case .runs: ThreadRunsPane(thread: workspace.id)
             case .terminal: TerminalSpaceView(workspace: workspace.id)
-            case .browser: BrowserPane(workspace: workspace.id)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)

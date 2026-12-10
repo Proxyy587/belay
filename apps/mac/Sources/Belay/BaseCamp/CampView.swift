@@ -191,6 +191,7 @@ struct CampView: View {
             }
             #endif
             settingsVisible(nav.current == .settings)
+            FilesStore.shared.navigate = { id in withAnimation(Tok.open) { nav.open(.workspace(id)) } }
             registerPalette()
             work.refresh()
             #if DEBUG

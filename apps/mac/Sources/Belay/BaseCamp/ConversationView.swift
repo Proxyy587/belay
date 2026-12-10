@@ -12,8 +12,9 @@ struct WorkspaceScreen: View {
     @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var panel = true
+    @State private var quickOpen = false
     #if DEBUG
-    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--runs-tab") ? EnvTab.runs : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : CommandLine.arguments.contains("--browser") ? EnvTab.browser : EnvTab.overview   // screenshots
+    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--runs-tab") ? EnvTab.runs : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : CommandLine.arguments.contains("--files") ? EnvTab.files : CommandLine.arguments.contains("--browser") ? EnvTab.browser : EnvTab.overview   // screenshots
     #else
     @State private var tab = EnvTab.overview
     #endif
@@ -25,7 +26,7 @@ struct WorkspaceScreen: View {
             GeometryReader { geo in
             // A narrow window keeps the conversation and tucks the side panel away; the button in the header brings it back.
             let room = geo.size.width >= 860
-            let lo: Double = tab == .terminal ? 400 : tab == .changes ? 380 : 280
+            let lo: Double = tab == .terminal ? 400 : (tab == .changes || tab == .files || tab == .browser) ? 380 : 280
             let hi = max(lo, min(620, Double(geo.size.width) - 420))
             HStack(spacing: 0) {
                 ConversationPanel(store: store, buddy: b, threadKey: w.id,
@@ -50,7 +51,12 @@ struct WorkspaceScreen: View {
             .onChange(of: tab) { _, t in
                 if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 }
                 if t == .terminal, settings.campPanelWidth < 520 { settings.campPanelWidth = 520 }
+                if t == .files || t == .browser, settings.campPanelWidth < 480 { settings.campPanelWidth = 480 }
             }
+            .overlay { if quickOpen { QuickOpenView(workspace: id, close: { quickOpen = false }, pick: { p in quickOpen = false; FilesStore.shared.open(id, p); withAnimation(Tok.open) { tab = .files; panel = true } }).transition(.opacity) } }
+            .animation(Tok.hover, value: quickOpen)
+            .background { Button("") { quickOpen.toggle() }.keyboardShortcut("p", modifiers: .command).opacity(0).allowsHitTesting(false) }
+            .onReceive(FilesStore.shared.$wantsFiles) { w in if w == id { FilesStore.shared.wantsFiles = nil; withAnimation(Tok.open) { tab = .files; panel = true } } }
         } else {
             Text("This workspace is gone").font(BC.text(13)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
