@@ -115,3 +115,11 @@ describe("routines", () => {
     expect(p.settings.quiet.enabled).toBe(false);
   });
 });
+
+describe("bug sweep (B-083)", () => {
+  test("a day whose range is empty (start = end) does not hide the night before it", () => {
+    // Friday 22:00 to 07:00 runs into Saturday; Saturday itself has start = end (no range). 03:00 Saturday is still quiet.
+    const r = NotifySettings.parse({ quiet: { enabled: true, range: { start: "22:00", end: "07:00" }, days: { "6": { start: "08:00", end: "08:00" } } } }).quiet;
+    expect(inQuietHours(r, at(3, 0, 28))).toBe(true);
+  });
+});

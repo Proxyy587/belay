@@ -33,8 +33,7 @@ export function inQuietHours(q: NotifySettings["quiet"], at: Date): boolean {
   const today = rangeOf(at.getDay());
   if (today) {
     const s = mins(today.start), e = mins(today.end);
-    if (s === e) return false;
-    if (s < e ? t >= s && t < e : t >= s) return true;
+    if (s !== e && (s < e ? t >= s && t < e : t >= s)) return true;
   }
   const yesterday = rangeOf((at.getDay() + 6) % 7);
   if (yesterday) {
