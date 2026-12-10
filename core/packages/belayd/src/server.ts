@@ -16,6 +16,7 @@ import { Pulls } from "./workspaces/pulls";
 import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
 import { gitRun } from "./workspaces/git";
+import { Checkpoints } from "./workspaces/checkpoints";
 import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
 import { AgentManager } from "./agents/manager";
@@ -115,6 +116,9 @@ export interface ServerOptions {
 }
 
 /** How the installed hook starts belayd: the compiled binary itself, or `bun <main.ts>` in development. UNVERIFIED for a compiled binary. */
+/** Told to an agent that keeps its conversation after "edit an earlier message": what it remembers past that point did not happen. */
+const REWIND_NOTE = "Note from Belay: the user rewound the project files to how they were before an earlier message and replaced that message with the one below. Treat everything you did after that earlier message as undone: the files no longer contain it.";
+
 export function defaultShim(): string[] {
   const compiled = typeof Bun !== "undefined" && Bun.main.startsWith("/$bunfs");
   return compiled ? [process.execPath] : [process.execPath, Bun.main];
@@ -224,6 +228,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const reviews = new ReviewStore(join(state, "reviews.json"));
   const ghRun = makeGhRun(deps.env, deps.home, ghDirs);
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
+  const checkpoints = new Checkpoints({ ws: workspaces, git: gitRun });
   const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
   const ports = new Ports({ ws: workspaces, flow });
   const linearKey = new LinearKey(join(state, "linear-key.json"));
@@ -325,6 +330,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnEnd: () => races?.turnEnded(),
+    // Files are saved before your message reaches the agent. Only Belay's own worktrees have checkpoints; a buddy chat or Local workspace has none.
+    beforeTurn: async (ws, turnId, text) => {
+      if (!workspaces.managed(ws).ok) return;
+      const c = await checkpoints.take(ws, text, "turn", turnId);
+      if (c.ok) { const l = await checkpoints.list(ws); if (l.ok) push("checkpoint.list.result", { id: ws, checkpoints: l.value }); }
+    },
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
     stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
   });
@@ -382,6 +393,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     const before = workspaces.workspace(id);
     if (before && !before.archived) await runTeardown(before, workspaces, terminals, deps.env);
     const r = await workspaces.archive(id, removeWorktree);
+    if (r.ok) { void checkpoints.forget(id).catch(() => {}); }
     if (r.ok) { terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
@@ -963,10 +975,42 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const r = await flow.answer(req.actionId, req.allow);
         if (!r.ok) return refuse(r.why);
         push("workspace.action.done", { ...r.value });
+        if (r.value.kind === "checkpoint.restore") { const l = await checkpoints.list(r.value.workspaceId); if (l.ok) push("checkpoint.list.result", { id: r.value.workspaceId, checkpoints: l.value }); }
         const ws = workspaces.workspace(r.value.workspaceId);
         if (ws) push("workspace.updated", { workspace: ws });
         if (prWatch.has(r.value.workspaceId)) void prPush(r.value.workspaceId, true).catch(() => {});
         return;
+      }
+      case "checkpoint.list": {
+        const r = await checkpoints.list(req.id);
+        return r.ok ? send(s, env.id, "checkpoint.list.result", { type: "checkpoint.list.result", id: req.id, checkpoints: r.value }) : refuse(r.why);
+      }
+      case "checkpoint.preview": {
+        const r = await checkpoints.preview(req.id, req.turnId);
+        return r.ok ? send(s, env.id, "checkpoint.preview.result", { type: "checkpoint.preview.result", preview: r.value }) : refuse(r.why);
+      }
+      case "checkpoint.restore": {
+        // Makes the card only. The files change when the card is allowed (workspace.action.answer).
+        if (agents.isRunning(req.id)) return refuse("the agent is still working: stop it before rewinding");
+        const r = await checkpoints.propose(req.id, req.turnId, flow, "you");
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
+      }
+      case "checkpoint.edit": {
+        if (agents.isRunning(req.id)) return refuse("the agent is still working: stop it before editing an earlier message");
+        const r = await checkpoints.propose(req.id, req.turnId, flow, "you", async () => {
+          const resumable = agents.canResume(req.id);
+          agents.transcripts.truncateFrom(req.id, req.turnId);
+          // An agent that can pick its conversation up keeps it, and is told the files moved back. One that can't starts clean, and we say so.
+          if (!resumable) agents.startClean(req.id);
+          const sent = await agents.send({
+            workspaceId: req.id, engine: req.engine as never, text: req.text, model: req.model, mode: req.mode, effort: req.effort as never, account: req.account,
+            preface: resumable ? REWIND_NOTE : undefined,
+          });
+          push("agent.history.result", { workspaceId: req.id, lines: agents.transcripts.lines(req.id) });
+          if (!sent.ok) return { ok: false, message: sent.why };
+          return { ok: true, message: resumable ? "Your edited message went to the same conversation, and the agent was told the files were rewound." : "Your edited message started a fresh conversation: this agent can't pick the old one back up." };
+        });
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
       }
       case "workspace.pr.status": {
         const r = await flow.prStatus(req.id);

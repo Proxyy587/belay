@@ -24,6 +24,7 @@ import { searchDirs, subscriptionEnv } from "../engines/detect";
 import type { McpServerSpec } from "../connectors/connectors";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
+import { newTurnId } from "../workspaces/checkpoints";
 import { PROVIDER_PROMPT, TOOLS_PROMPT } from "../tools/prompt";
 
 export interface ManagerDeps {
@@ -44,6 +45,8 @@ export interface ManagerDeps {
   /** Model routing by kind of task: applied to a message sent with `auto`. */
   router?: Router;
   push(workspaceId: string, event: AgentEvent): void;
+  /** Called before each message reaches the agent (a checkpoint is saved here). A failure is ignored: your message still goes. */
+  beforeTurn?(workspaceId: string, turnId: string, text: string): Promise<void>;
   /** A turn ended and its slot is free again (a race starts its next queued contender here). */
   onTurnEnd?(workspaceId: string): void;
   env: Record<string, string | undefined>;
@@ -174,7 +177,7 @@ export class AgentManager {
     return st.installed && !!st.path && st.auth !== "signed-out";
   }
 
-  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean }): Promise<SendResult> {
+  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean; /** Put before the message for the agent only (the words you see are yours). */ preface?: string }): Promise<SendResult> {
     const ws = req.workspaceId;
     // Routing by kind of task (Settings, Model routing): only when asked for, and only if the chosen agent can really answer.
     let route: string | null = null;
@@ -270,20 +273,24 @@ export class AgentManager {
     if (!att.ok) return { ok: false, why: att.why };
     const shown = att.value.length ? `${req.text}\n\n${att.value.map((a) => `📎 ${a.name}`).join("\n")}` : req.text;
     this.lastUser.set(ws, req.text.replace(/\s+/g, " ").trim().slice(0, 80));
-    this.transcripts.user(ws, shown);
+    const turnId = newTurnId();
+    this.transcripts.user(ws, shown, turnId);
     // The engine check above awaited: the room may have been taken meanwhile, so the limit is checked again where it counts.
     if (this.running() >= this.max) return { ok: false, why: `${this.max} agents are already working: wait for one to finish` };
     const session = s;
+    // Hold the slot while the checkpoint is saved, so a second message cannot slip in between.
+    session.running = true;
+    try { await this.d.beforeTurn?.(ws, turnId, req.text); } catch { /* no checkpoint is better than no message */ }
     if (req.mode) session.mode = req.mode;
     // The buddy's notes go in front of the message when this session has not seen them (or they changed). The words you see are yours.
     const ctx = this.d.context?.(ws) ?? null;
     let text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
+    if (req.preface) text = `${req.preface}\n\n---\n${text}`;
     session.ctx = ctx;
     // A new session knows nothing of this chat's earlier turns (a restart, a new login, another agent): once, give it Belay's own notes on them.
     if (session.fresh && !session.briefed) { const b = this.d.runs?.brief(ws); if (b) text = `${b}\n\n---\n${text}`; }
     session.briefed = true;
     this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route);
-    session.running = true;
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {
       session.running = false;
@@ -516,6 +523,23 @@ export class AgentManager {
   }
 
   /** The agent this thread last used (live session, else the saved one), or null if it never ran. */
+  /** A turn is running in this thread. */
+  isRunning(ws: string): boolean { return this.sessions.get(ws)?.running === true; }
+
+  /** Whether the agent of this thread can pick its conversation up again (it has a session id and is not a bare model endpoint). */
+  canResume(ws: string): boolean {
+    const engine = this.engineFor(ws);
+    return !!engine && !engine.startsWith("p-") && !!(this.sessions.get(ws)?.adapter.sessionId() ?? this.saved[ws]?.sessionId);
+  }
+
+  /** Forget the agent's side of this thread (the next message starts a new session). The words you see stay. */
+  startClean(ws: string) {
+    const s = this.sessions.get(ws);
+    if (s) this.drop(ws, s);
+    delete this.saved[ws];
+    if (this.d.stateFile) { try { writeFileSync(this.d.stateFile, JSON.stringify(this.saved), { mode: 0o600 }); } catch { /* resume is a convenience */ } }
+  }
+
   engineFor(ws: string): AgentId | null { return this.sessions.get(ws)?.engine ?? this.saved[ws]?.engine ?? null; }
 
   /** The agent's last answer in this thread (what a coordinator reads when a helper finishes). */

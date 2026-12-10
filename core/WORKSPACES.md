@@ -38,6 +38,17 @@ Branch `belay/<slug(title)>`, with a 4-char suffix if taken. Archiving keeps the
 
 Project scripts: a project's own scripts (typed by the user) run as written; scripts from `.belay/config.toml` run only after `workspace.project.trust` for exactly that text (sha256 fingerprint in `project.repo.hash`). Setup (install, then setup) runs in a terminal named `setup` in a new worktree workspace; teardown runs before archive. Local workspaces never run scripts. Branch = `settings.branchPrefix` + slug.
 
+### Checkpoints and rewind (B-070, `workspaces/checkpoints.ts`; schemas `protocol/src/checkpoints.ts`)
+
+| Request | Fields | Reply |
+|---|---|---|
+| `checkpoint.list` | `id` | `checkpoint.list.result {id, checkpoints[{turnId, kind: turn\|undo, label, at, commit}]}` (newest first); also pushed after each new checkpoint and each restore |
+| `checkpoint.preview` | `id, turnId` | `checkpoint.preview.result {preview {id, turnId, label, files[{path, change: added\|deleted\|modified\|typechange, binary}], diff, truncated}}`; reads only. `added` is a file the rewind brings back, `deleted` one it removes |
+| `checkpoint.restore` | `id, turnId` | `pong`; pushes `workspace.action.pending` (kind `checkpoint.restore`, lines = the files it would change). Refused while the agent is working or when nothing would change. |
+| `checkpoint.edit` | `id, turnId, text, engine, model?, mode?, effort?, account?` | same card; once allowed: files restored, the chat cut back to that message, `text` sent (the same conversation if the agent can resume it, with a note that the files were rewound; else a clean one, and the done message says so) |
+
+Before each message to a worktree workspace's agent, the folder is committed to `refs/belay/checkpoints/<workspace>/<turn>` using a throwaway copy of the index (`GIT_INDEX_FILE`): untracked files in, ignored files out; your branch, HEAD and index are not touched. The newest 50 are kept; archiving drops them. Local workspaces and adopted folders outside the managed root have none. Only `workspace.action.answer {allow:true}` writes files: it re-reads the folder, refuses if it differs from what the card described, saves an `undo` checkpoint, removes and rewrites exactly the changed paths (never ignored files, never `.git`, never a path that resolves outside the worktree), then resets the index entries of those paths to HEAD. Commits and the branch never move. Submodule entries are listed but not written.
+
 ### Migration from Paradev (`workspaces/paradevimport.ts`; schemas `protocol/src/migrate.ts`)
 
 | Request | Fields | Reply |

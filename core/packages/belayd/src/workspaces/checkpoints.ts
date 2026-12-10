@@ -83,8 +83,8 @@ export class Checkpoints {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 
-  private async commitTree(id: string, cwd: string, tree: string, kind: "turn" | "undo", label: string): Promise<Result<CheckpointEntry>> {
-    const turnId = newTurnId();
+  private async commitTree(id: string, cwd: string, tree: string, kind: "turn" | "undo", label: string, given?: string): Promise<Result<CheckpointEntry>> {
+    const turnId = given ?? newTurnId();
     const parent = await this.git(["rev-parse", "--verify", "--quiet", "HEAD"], cwd);
     const args = ["-c", "commit.gpgsign=false", "commit-tree", tree, ...(parent.code === 0 ? ["-p", parent.stdout.trim()] : []), "-m", `belay ${kind} ${turnId} ${oneLine(label, 80)}`];
     const c = await this.git(args, cwd, IDENT);
@@ -95,19 +95,20 @@ export class Checkpoints {
     return ok({ turnId, kind, label: oneLine(label, 80), at: new Date().toISOString(), commit: sha.slice(0, 12) });
   }
 
-  private async takeNow(id: string, cwd: string, label: string, kind: "turn" | "undo"): Promise<Result<CheckpointEntry>> {
+  private async takeNow(id: string, cwd: string, label: string, kind: "turn" | "undo", turnId?: string): Promise<Result<CheckpointEntry>> {
     const tree = await this.snapshotTree(cwd);
     if (!tree.ok) return tree;
-    const e = await this.commitTree(id, cwd, tree.value, kind, label);
+    const e = await this.commitTree(id, cwd, tree.value, kind, label, turnId);
     if (e.ok) await this.prune(id, cwd);
     return e;
   }
 
   /** Save the folder as it is, before a turn. Never touches your branch, HEAD or index. */
-  take(id: string, label: string, kind: "turn" | "undo" = "turn"): Promise<Result<CheckpointEntry>> {
+  take(id: string, label: string, kind: "turn" | "undo" = "turn", turnId?: string): Promise<Result<CheckpointEntry>> {
     const t = this.target(id);
     if (!t.ok) return Promise.resolve(t);
-    return this.lock(id, () => this.takeNow(id, t.value.cwd, label, kind));
+    if (turnId !== undefined && !TURN_ID.test(turnId)) return Promise.resolve(no("that is not a turn id"));
+    return this.lock(id, () => this.takeNow(id, t.value.cwd, label, kind, turnId));
   }
 
   private async listNow(id: string, cwd: string): Promise<CheckpointEntry[]> {
@@ -136,9 +137,13 @@ export class Checkpoints {
 
   /** Drop every checkpoint of a workspace (when it is archived). */
   async forget(id: string): Promise<void> {
-    const t = this.target(id);
-    if (!t.ok) return;
-    await this.lock(id, async () => { for (const e of await this.listNow(id, t.value.cwd)) await this.git(["update-ref", "-d", this.refOf(id, e.turnId)], t.value.cwd); });
+    if (!WS_ID.test(id)) return;
+    const w = this.o.ws.workspace(id);
+    if (!w || w.local) return;
+    // The refs live in the project's repository, so this works after the worktree folder is gone.
+    const cwd = this.o.ws.list().projects.find((p) => p.id === w.projectId)?.path ?? w.path;
+    if (!existsSync(cwd)) return;
+    await this.lock(id, async () => { for (const e of await this.listNow(id, cwd)) await this.git(["update-ref", "-d", this.refOf(id, e.turnId)], cwd); });
   }
 
   private async resolve(id: string, cwd: string, turnId: string): Promise<Result<{ commit: string; tree: string; entry: CheckpointEntry }>> {

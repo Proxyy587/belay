@@ -56,6 +56,8 @@ export type AgentEvent = z.infer<typeof AgentEvent>;
 /** One line of a saved conversation, in the order it happened. */
 export const TranscriptLine = z.object({
   role: z.enum(["you", "agent"]),
+  /** On your lines: the id of the turn, which names its checkpoint (Rewind). Absent on old history and on the agent's lines. */
+  turnId: z.string().max(16).optional(),
   text: z.string().max(100_000),
   steps: z.array(z.object({ id: z.string().max(200), label: z.string().max(300), status: z.enum(["running", "done", "failed"]), detail: z.string().max(8000).optional() })).max(200),
 });
