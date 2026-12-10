@@ -436,7 +436,6 @@ final class BuddyStore: ObservableObject {
             guard let id = e.id, let options = e.options else { return }
             if !(queue[key] ?? []).contains(where: { $0.id == id }) {
                 queue[key, default: []].append(AgentApproval(id: id, title: e.title ?? "The agent asks to continue", detail: e.detail, options: options))
-                AttentionNotifier.shared.asked(thread: key, title: e.title ?? "The agent asks to continue")
             }
             syncApprovals(key)
         case "approval.resolved":
@@ -451,7 +450,6 @@ final class BuddyStore: ObservableObject {
         case "done":
             queuePosition[key] = nil
             if agentRunning.contains(key) {
-                AttentionNotifier.shared.finished(thread: key)
                 if AppSettings.shared.readRepliesAloud, CallMode.shared.session == nil, let last = threads[key]?.last(where: { $0.from != nil }) { Speaker.shared.toggle("auto-\(key)", text: last.text, buddy: last.from) }
             }
             // belayd is about to send the next message: keep the working row up so the box does not flicker between turns.

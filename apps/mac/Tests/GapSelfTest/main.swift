@@ -45,4 +45,10 @@ check(!ActivityLogic.isEmpty(helpers: 0, rules: 0, terminals: 0, hasBrowser: fal
 check(ActivityLogic.isEmpty(helpers: 0, rules: 0, terminals: 0, hasBrowser: false, lines: 0, ports: 0, portCards: 0), "all empty is nothing yet")
 check(ActivityLogic.shownPorts([8080, 3000], problem: "x").isEmpty, "stale ports are hidden after a refused look")
 check(ActivityLogic.shownPorts([8080, 3000], problem: nil) == [8080, 3000], "ports show when there is no problem")
+// one notification path: belayd's policy decides, the old per-toggle switches only narrow it
+check(NoticeGate.allowed(kind: "finished", finish: false, ask: true) == false, "finish switch off hides finished notices")
+check(NoticeGate.allowed(kind: "finished", finish: true, ask: false), "ask switch does not hide finished notices")
+check(NoticeGate.allowed(kind: "approval", finish: true, ask: false) == false, "ask switch off hides approvals")
+check(NoticeGate.allowed(kind: "question", finish: true, ask: false) == false, "ask switch off hides questions")
+check(NoticeGate.allowed(kind: "failed", finish: false, ask: false), "a failure always shows")
 exit(failed == 0 ? 0 : 1)

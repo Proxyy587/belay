@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Merge bug sweep (fix/merge-bug-sweep)
+- Fixed: finishing or asking showed two macOS notifications (the old per-buddy one and belayd's policy one), and the old one ignored quiet hours, muted buddies and "never" words. One path remains: belayd's policy; the finish and needs-me switches and the alert sound now apply to it.
 - Tests: the Swift/zod drift guard now also covers the files, plugin and paired-device DTOs.
 - Fixed (security): a plugin whose skill path went through a symbolic link could copy files from outside the plugin into the skills folder; it is now refused.
 - Fixed (security): the Files tab could write through a dangling symlink that points outside the workspace; it is now refused.

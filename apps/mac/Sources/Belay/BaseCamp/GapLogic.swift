@@ -97,6 +97,19 @@ enum QuietDayLogic {
     static func setRange(_ r: QuietRangeDTO, day: Int, in s: inout NotifySettingsDTO) { s.quietDays[String(day)] = .some(r) }
 }
 
+// MARK: notices
+
+enum NoticeGate {
+    /// belayd's notification policy decides what may interrupt; Settings' two older switches (finished, needs me) can only narrow that.
+    static func allowed(kind: String, finish: Bool, ask: Bool) -> Bool {
+        switch kind {
+        case "finished": return finish
+        case "approval", "question": return ask
+        default: return true
+        }
+    }
+}
+
 // MARK: activity tab
 
 enum ActivityLogic {

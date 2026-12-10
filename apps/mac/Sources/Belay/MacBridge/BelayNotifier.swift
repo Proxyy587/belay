@@ -52,6 +52,9 @@ final class BelayNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func show(_ n: NotifyShowDTO) {
+        guard NoticeGate.allowed(kind: n.kind, finish: AppSettings.shared.notifyFinish, ask: AppSettings.shared.notifyAsk) else { return }
+        // The alert sound is part of the same notice, so quiet hours and mutes silence it too.
+        AttentionNotifier.play(AppSettings.shared.alertSound)
         guard canNotify else { return }
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
