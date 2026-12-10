@@ -167,7 +167,7 @@ struct ModelPanel: View {
     private var scopeRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Use this model for").font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
-            BCSegmented(items: [(false, "This buddy"), (true, "All buddies")], selection: $scopeAll, pad: 14)
+            BCSegmented(items: [(false, "This Crew buddy"), (true, "All Crew buddies")], selection: $scopeAll, pad: 14)
         }
         .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
     }

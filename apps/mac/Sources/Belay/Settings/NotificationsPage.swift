@@ -27,7 +27,7 @@ struct NotificationsPage: View {
             SGroup(title: "When you are looking", footer: "Silent while Belay is in front on the workspace that asked. A notice for another workspace still comes.") {
                 SToggle(title: "Stay quiet when I am already there", isOn: Binding(get: { s.silenceWhenFocused }, set: { v in edit { $0.silenceWhenFocused = v } }))
             }
-            SGroup(title: "Buddies", footer: "A muted buddy never interrupts. Its work still shows in Belay.") {
+            SGroup(title: "Crew buddies", footer: "A muted Crew buddy never interrupts. Its work still shows in Belay.") {
                 ForEach(buddies.buddies) { b in
                     SToggle(title: b.name, detail: b.job, isOn: Binding(get: { !s.mutedBuddies.contains(b.id) }, set: { on in
                         edit { if on { $0.mutedBuddies.removeAll { $0 == b.id } } else if !$0.mutedBuddies.contains(b.id) { $0.mutedBuddies.append(b.id) } }

@@ -38,7 +38,7 @@ struct RunsPane: View {
                 } else {
                     VStack(spacing: 6) {
                         Text(core.runs.isEmpty ? "No runs yet." : "Choose a run to see its steps.").font(BC.text(13)).foregroundStyle(Tok.ink2)
-                        if core.runs.isEmpty { Text("Send a buddy a message. Each answer it works on is recorded here, step by step.").font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center) }
+                        if core.runs.isEmpty { Text("Send a Crew buddy a message. Each answer it works on is recorded here, step by step.").font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center) }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(32)
                 }
             }.frame(maxWidth: .infinity)
@@ -67,7 +67,7 @@ struct RunsPane: View {
         let base = r.id
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
-            if pending?.base == base { pending = nil; notice = "Nothing started. The buddy may still be working on something: stop it or wait, then try again." }
+            if pending?.base == base { pending = nil; notice = "Nothing started. The Crew buddy may still be working on something: stop it or wait, then try again." }
         }
     }
 
@@ -356,7 +356,7 @@ struct ThreadRunsPane: View {
             } else if runs.isEmpty {
                 VStack(spacing: 6) {
                     Text("No runs yet.").font(BC.text(13)).foregroundStyle(Tok.ink2)
-                    Text("Each answer this buddy works on is recorded here, step by step.").font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
+                    Text("Each answer this Crew buddy works on is recorded here, step by step.").font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(24)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {

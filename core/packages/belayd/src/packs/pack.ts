@@ -13,11 +13,11 @@ export function buildPack(buddy: { name: string; sprite: string; job: string }, 
 }
 
 export function parsePack(text: string): { ok: true; value: Pack } | { ok: false; why: string } {
-  if (Buffer.byteLength(text) > MAX_PACK_BYTES) return { ok: false, why: "that file is too large to be a buddy" };
+  if (Buffer.byteLength(text) > MAX_PACK_BYTES) return { ok: false, why: "that file is too large to be a Crew buddy" };
   let raw: unknown;
-  try { raw = JSON.parse(text); } catch { return { ok: false, why: "that is not a buddy file" }; }
+  try { raw = JSON.parse(text); } catch { return { ok: false, why: "that is not a Crew buddy file" }; }
   const r = Pack.safeParse(raw);
-  if (!r.success) return { ok: false, why: "that is not a buddy file, or it is from a newer Belay" };
+  if (!r.success) return { ok: false, why: "that is not a Crew buddy file, or it is from a newer Belay" };
   return { ok: true, value: r.data };
 }
 

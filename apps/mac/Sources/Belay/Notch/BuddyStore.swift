@@ -300,7 +300,7 @@ final class BuddyStore: ObservableObject {
     func demoLines(_ key: String, buddy id: String) {
         threads[key] = [
             ChatLine(from: nil, text: "create a new bot which handles my gym routine"),
-            ChatLine(from: id, text: "I made a buddy called **gym**. You can open it from your buddy list."),
+            ChatLine(from: id, text: "I made a Crew buddy called **gym**. You can open it from your Crew buddy list."),
             ChatLine(from: id, text: "It will ask for your goals and schedule the first time you talk to it.", steps: [ChatStep(label: "Used create_buddy", toolId: "x", status: "done", detail: nil)]),
             ChatLine(from: nil, text: "nice"),
             ChatLine(from: id, text: "🎉"),

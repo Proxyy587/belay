@@ -1132,7 +1132,7 @@ final class CoreLink: ObservableObject {
             }
         case "notes.import.result":
             if let r = try? dec.decode(Reply<ImportDoneData>.self, from: data) {
-                importNotice = r.data.proposed == 0 ? "Nothing new to suggest." : "\(r.data.proposed) suggestions are waiting in the buddy's Notes tab" + (r.data.skipped > 0 ? " (\(r.data.skipped) skipped)." : ".")
+                importNotice = r.data.proposed == 0 ? "Nothing new to suggest." : "\(r.data.proposed) suggestions are waiting in the Crew buddy's Notes tab" + (r.data.skipped > 0 ? " (\(r.data.skipped) skipped)." : ".")
             }
         case "reminders.result":
             if let r = try? dec.decode(Reply<RemindersData>.self, from: data) { reminders = r.data.reminders; libraryNotice = nil }

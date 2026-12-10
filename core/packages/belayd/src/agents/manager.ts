@@ -215,7 +215,7 @@ export class AgentManager {
     // Connectors reach outside Belay: in a mode that never asks they are refused, not silently allowed (ADR 0005).
     const connectors = this.d.connectors?.(ws) ?? [];
     if (connectors.length && req.mode && NO_ASK_MODES.has(req.mode)) {
-      return { ok: false, why: "connectors are switched on for this buddy, and Full access would never ask before using them: pick another mode or switch them off" };
+      return { ok: false, why: "connectors are switched on for this Crew buddy, and Full access would never ask before using them: pick another mode or switch them off" };
     }
     const mcpKey = JSON.stringify(connectors.map((x) => [x.name, x.transport, x.command, x.url, Object.keys(x.env).sort()]));
     // A new login is a new session: its history is not the other account's (Claude Code keeps conversations per config folder).

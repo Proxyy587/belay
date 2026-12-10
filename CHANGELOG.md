@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- Rename sweep (B-082, ADR 0039): the last user-visible "buddy" and "room" strings now read Crew buddy and Crew room, in Settings, Base camp, notifications, the palette, refusal messages from belayd and the product docs. Identifiers, protocol keys, CLI flags and file names are unchanged.
+
 ### Fixed
 - Notifications: if the app quit or crashed while it was in front, the core kept thinking it was focused and silenced every notice; a closed connection now clears its focus (B-083; test: `policy.test.ts`).
 - Notifications: a blank word in "tell me about" or "never tell me about" (accepted by `notify.set`) matched every notice; blank words are now ignored (B-083; test: `policy.test.ts`).

@@ -86,8 +86,8 @@ struct ConnectorsPage: View {
     private var toolSelectionGroup: some View {
         let sel = extras.toolSelections[pickBuddy]
         return SGroup(title: "Tool selection", footer: extras.toolNotice ?? "One name per line, or a prefix ending in *, such as browser_*. With the switch on, only the Allow list is offered (empty offers none). Otherwise every tool is offered except Exclude. Changes apply from the next turn.") {
-            SRow(title: "Buddy") {
-                BCDropdown(options: store.buddies.map { ($0.id, $0.name) }, selection: $pickBuddy, width: 180, placeholder: "Choose a buddy")
+            SRow(title: "Crew buddy") {
+                BCDropdown(options: store.buddies.map { ($0.id, $0.name) }, selection: $pickBuddy, width: 180, placeholder: "Choose a Crew buddy")
             }
             SRow(title: "Only allow listed tools") { BCSwitch(isOn: $only) }
             SRow(title: "Allow") { editor($allowText) }

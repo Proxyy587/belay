@@ -117,7 +117,7 @@ test("buddy pack: export one, import it as a new careful buddy with suggestions 
   expect(skills.skills.some((x: any) => x.name === "Brief 2" && x.buddies.length === 0)).toBe(true);
   expect(c.got.some((m) => m.type === "notes.proposal" && m.data.proposal.buddy === "nova-2")).toBe(true);
   writeFileSync(join(tmp, "junk.belaybuddy"), '{"format":"belay-buddy","v":1,"buddy":{"name":"x","sprite":"pip","job":""},"notes":"no"}');
-  expect((await c.call("buddy.pack.import", { path: join(tmp, "junk.belaybuddy") }, "buddy.pack.refused")).why).toContain("not a buddy file");
+  expect((await c.call("buddy.pack.import", { path: join(tmp, "junk.belaybuddy") }, "buddy.pack.refused")).why).toContain("not a Crew buddy file");
   c.close();
 });
 

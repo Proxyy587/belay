@@ -201,7 +201,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const notifyTask = (t: Task) => {
     const key = `${t.id}:${t.status}`;
     if (noticed.has(key)) return;
-    const name = registry.get(t.buddy)?.name ?? "A buddy";
+    const name = registry.get(t.buddy)?.name ?? "A Crew buddy";
     const link = { taskId: t.id };
     if (t.status === "needs-you" || t.status === "needs-plan-ok") notify({ kind: "approval", title: `${name} needs you`, body: t.note ?? t.goal, buddy: t.buddy, link });
     else if (t.status === "done") { const did = t.steps.filter((x) => x.status === "done").map((x) => x.label).join(", "); notify({ kind: "finished", title: `${name} finished`, body: did || t.goal, result: did, buddy: t.buddy, link }); }
@@ -728,7 +728,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "room.history": return send(s, env.id, "room.history.result", { type: "room.history.result", roomId: req.roomId, messages: rooms.history(req.roomId) });
       case "room.create": { const r = rooms.create(req.name, req.members); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.rename": { const r = rooms.rename(req.roomId, req.name); return r.ok ? undefined : roomNo(s, env.id, r.why); }
-      case "room.remove": if (!rooms.remove(req.roomId)) roomNo(s, env.id, "that room is gone"); return;
+      case "room.remove": if (!rooms.remove(req.roomId)) roomNo(s, env.id, "that Crew room is gone"); return;
       case "room.member.add": { const r = rooms.addMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.member.remove": { const r = rooms.removeMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.member.mute": { const r = rooms.mute(req.roomId, req.buddy, req.muted); return r.ok ? undefined : roomNo(s, env.id, r.why); }
@@ -766,7 +766,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       }
       case "buddy.pack.export": {
         const b = registry.get(req.buddy);
-        if (!b) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "no such buddy" });
+        if (!b) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "no such Crew buddy" });
         const mine = skills.forBuddy(b.id);
         const pack = buildPack(b, notes.list(b.id), mine);
         try { writeFileSync(req.path, JSON.stringify(pack, null, 1), { mode: 0o600 }); } catch { return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "the file could not be written there" }); }

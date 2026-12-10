@@ -20,7 +20,7 @@ struct SkillsPage: View {
     @State private var history: String?
 
     var body: some View {
-        SPage(title: "Skills", subtitle: "Instructions you write once for your buddies, like how you want a weekly report or a research brief done.") {
+        SPage(title: "Skills", subtitle: "Instructions you write once for your Crew buddies, like how you want a weekly report or a research brief done.") {
             if core.skills.isEmpty && editing == nil {
                 SGroup { SRow(title: "No skills yet", detail: "Start from a template below, or write your own.") { EmptyView() } }
             }
@@ -68,7 +68,7 @@ struct SkillsPage: View {
     private var editor: some View {
         SGroup(title: editing == "new" ? "New skill" : "Edit skill", footer: core.skillNotice) {
             SRow(title: "Name") { field("Weekly report", $name) }
-            SRow(title: "When to use it", detail: "One line. A buddy sees this up front.") { field("when asked for a weekly summary", $summary) }
+            SRow(title: "When to use it", detail: "One line. A Crew buddy sees this up front.") { field("when asked for a weekly summary", $summary) }
             TextEditor(text: $text).font(BC.text(12)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden)
                 .frame(height: 180).padding(8).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                 .accessibilityLabel("Skill instructions")

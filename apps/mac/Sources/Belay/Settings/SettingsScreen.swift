@@ -302,8 +302,8 @@ struct SettingsNav: View {
     /// Paradev groups its settings under small headings and has a search over them; so does this. Words beside each section are what the
     /// search also matches ("model" finds Agents).
     private static let groups: [(title: String, sections: [(SettingsSection, String)])] = [
-        ("You", [(.general, "startup login dock menu bar language notifications sound"), (.voice, "voice speak read aloud call microphone speed pause talk"), (.artifacts, "reports documents library files made saved"), (.aboutMe, "memory name city work diet people family preferences remember"), (.basecamp, "sidebar width comfortable text size diff chat"), (.notifications, "quiet hours mute buddy focus tell never routine banner sound")]),
-        ("Your buddies", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.models, "model models search all provider context price reasoning default"), (.connectors, "mcp server tool connector files web database apps connect"), (.skills, "skill skills instructions how-to template prompt playbook"), (.data, "vault login password backup export restore import memory memories buddy share file encrypted")]),
+        ("You", [(.general, "startup login dock menu bar language notifications sound"), (.voice, "voice speak read aloud call microphone speed pause talk"), (.artifacts, "reports documents library files made saved"), (.aboutMe, "memory name city work diet people family preferences remember"), (.basecamp, "sidebar width comfortable text size diff chat"), (.notifications, "quiet hours mute Crew buddy focus tell never routine banner sound")]),
+        ("Your Crew buddies", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.models, "model models search all provider context price reasoning default"), (.connectors, "mcp server tool connector files web database apps connect"), (.skills, "skill skills instructions how-to template prompt playbook"), (.data, "vault login password backup export restore import memory memories Crew buddy share file encrypted")]),
         ("This app", [(.notch, "smart notch hover open close delay screen island"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius"), (.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
     ]
 
@@ -408,12 +408,12 @@ private struct GeneralPage: View {
     var body: some View {
         SPage(title: "General", subtitle: "How Belay starts and how hard it works.") {
             SGroup(title: "Look") {
-                SSegment(title: "Your message colour", detail: "Whether your messages wear your buddy's colour.", symbol: "drop", selection: $s.messageColor, options: [("buddy", "Buddy colour"), ("neutral", "Neutral")])
-                SChoice(title: "Buddy order", detail: "Needs-you groups stay on top, or list buddies by name.", symbol: "arrow.up.arrow.down", selection: $s.buddyOrder, options: [("state", "By what needs you"), ("name", "By name")], width: 180)
+                SSegment(title: "Your message colour", detail: "Whether your messages wear your Crew buddy's colour.", symbol: "drop", selection: $s.messageColor, options: [("buddy", "Crew buddy colour"), ("neutral", "Neutral")])
+                SChoice(title: "Crew buddy order", detail: "Needs-you groups stay on top, or list Crew buddies by name.", symbol: "arrow.up.arrow.down", selection: $s.buddyOrder, options: [("state", "By what needs you"), ("name", "By name")], width: 180)
             }
-            SGroup(title: "Notifications", footer: "Only when Belay is in the background. A notice names the buddy and what happened, never the conversation. If macOS notifications are off, the Dock icon bounces instead.") {
-                SToggle(title: "A buddy finishes", symbol: "bell", isOn: $s.notifyFinish)
-                SToggle(title: "A buddy needs me", detail: "A question, or a step that needs your yes.", symbol: "exclamationmark.bubble", isOn: $s.notifyAsk)
+            SGroup(title: "Notifications", footer: "Only when Belay is in the background. A notice names the Crew buddy and what happened, never the conversation. If macOS notifications are off, the Dock icon bounces instead.") {
+                SToggle(title: "A Crew buddy finishes", symbol: "bell", isOn: $s.notifyFinish)
+                SToggle(title: "A Crew buddy needs me", detail: "A question, or a step that needs your yes.", symbol: "exclamationmark.bubble", isOn: $s.notifyAsk)
                 SChoice(title: "Sound", symbol: "speaker.wave.2", selection: $s.alertSound, options: [("", "None")] + AttentionNotifier.sounds.map { ($0, $0) }, width: 160)
             }
             SGroup(title: "Startup") {
@@ -892,15 +892,15 @@ struct SettingsModal: View {
 private struct VoicePage: View {
     @ObservedObject var s = AppSettings.shared
     var body: some View {
-        SPage(title: "Voice", subtitle: "How your buddies sound, and how a call with them works.") {
+        SPage(title: "Voice", subtitle: "How your Crew buddies sound, and how a call with them works.") {
             SGroup(title: "Reading aloud", footer: "Uses a voice installed on this Mac; nothing is sent anywhere. Add better voices in System Settings, Accessibility, Spoken Content.") {
                 SChoice(title: "Voice", symbol: "person.wave.2", selection: Binding(get: { s.speechVoice ?? "" }, set: { s.speechVoice = $0.isEmpty ? nil : $0 }),
                         options: [("", "System default")] + Speaker.voices().map { ($0.id, $0.name) }, width: 240)
                 SSlider(title: "Speed", symbol: "hare", value: $s.speechRate, range: 0.3...0.65, step: 0.01, format: { String(format: "%.0f%%", $0 / 0.5 * 100) })
                 SToggle(title: "Read replies aloud", detail: "Every finished reply is read, without pressing the speaker.", symbol: "speaker.wave.2", isOn: $s.readRepliesAloud)
-                SButton(title: "Try the voice", symbol: "play", label: "Say hello") { Speaker.shared.toggle("try", text: "Hi, I'm your buddy. Hand me one real job and I'll get it done.") }
+                SButton(title: "Try the voice", symbol: "play", label: "Say hello") { Speaker.shared.toggle("try", text: "Hi, I'm your Crew buddy. Hand me one real job and I'll get it done.") }
             }
-            SGroup(title: "Calls", footer: "Press the round wave button in a chat to talk hands-free. Speech is recognised on this Mac. Press the face while a buddy talks to cut in.") {
+            SGroup(title: "Calls", footer: "Press the round wave button in a chat to talk hands-free. Speech is recognised on this Mac. Press the face while a Crew buddy talks to cut in.") {
                 SSlider(title: "Pause before sending", detail: "How long you stay quiet before your words go.", symbol: "timer", value: $s.callPause, range: 0.8...3, step: 0.1, format: { String(format: "%.1f s", $0) })
             }
         }
@@ -912,7 +912,7 @@ private struct VoicePage: View {
 private struct ArtifactsPage: View {
     @ObservedObject private var core = CoreLink.shared
     var body: some View {
-        SPage(title: "Artifacts", subtitle: "What your buddies make for you: reports and documents, kept on this Mac.") {
+        SPage(title: "Artifacts", subtitle: "What your Crew buddies make for you: reports and documents, kept on this Mac.") {
             SGroup(title: "Reports", footer: "A report is plain text the engine keeps in its own folder. Belay reads it, never runs it. Open the Library to read, copy or delete one.") {
                 SInfo(title: "Saved reports", value: "\(core.reports.count)")
             }
