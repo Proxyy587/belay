@@ -129,7 +129,7 @@ struct CampView: View {
             if welcome {
                 ZStack {
                     Color.black.opacity(0.45).ignoresSafeArea()
-                    OnboardingCard(newTask: { nav.open(.new) }, openSettings: { nav.open(.settings) }, dismiss: { OnboardingState.done = true; withAnimation(Tok.open) { welcome = false } })
+                    OnboardingCard(newTask: { nav.open(.new) }, openSettings: { nav.settingsSection = .agents; nav.open(.settings) }, dismiss: { OnboardingState.done = true; withAnimation(Tok.open) { welcome = false } })
                 }.transition(.opacity)
             }
         }

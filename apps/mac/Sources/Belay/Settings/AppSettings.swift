@@ -47,6 +47,8 @@ final class AppSettings: ObservableObject {
     @Published var notifyFinish: Bool { didSet { save(notifyFinish, "notifyFinish") } }
     @Published var notifyAsk: Bool { didSet { save(notifyAsk, "notifyAsk") } }
     @Published var alertSound: String { didSet { save(alertSound, "alertSound") } }
+    /// Plain-language mode (B-011): off says "task" and "its own copy"; on shows worktree and branch.
+    @Published var gitWords: Bool { didSet { save(gitWords, PlainWords.key) } }
     @Published var campShowDiffStats: Bool { didSet { save(campShowDiffStats, "campShowDiffStats") } }
     /// How many agents may work at once (Settings → Agents). Each running turn uses your plan, so the engine caps them (default 6).
     @Published var agentLimit: Int { didSet { save(agentLimit, "agentLimit"); CoreLink.shared.setAgentLimit(agentLimit) } }
@@ -238,6 +240,7 @@ final class AppSettings: ObservableObject {
         campChatSize = d.object(forKey: "campChatSize") as? Double ?? 14
         campAppearance = d.string(forKey: "campAppearance") ?? "system"
         checkForUpdates = d.object(forKey: "checkForUpdates") as? Bool ?? true
+        gitWords = d.bool(forKey: PlainWords.key)
         campShowDiffStats = d.object(forKey: "campShowDiffStats") as? Bool ?? true
         notifyFinish = d.object(forKey: "notifyFinish") as? Bool ?? true
         notifyAsk = d.object(forKey: "notifyAsk") as? Bool ?? true

@@ -244,7 +244,7 @@ struct IssuesScreen: View {
             VStack(spacing: 8) {
                 Spacer()
                 Text(core.issues.isEmpty ? (core.issuesLoading ? "Loading issues…" : "No issues to show") : "Pick an issue").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
-                Text("Starting one makes its own worktree and gives your agent the issue to work from.").font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).frame(maxWidth: 360)
+                Text(PlainWords.t("Starting one makes its own worktree and gives your agent the issue to work from.")).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).frame(maxWidth: 360)
                 Spacer(); Spacer()
             }.frame(maxWidth: .infinity)
         }
@@ -299,7 +299,7 @@ struct IssuesScreen: View {
             if work.projects.isEmpty {
                 Text("Add a project first (New workspace, Add a project). A workspace needs a repository to work in.").font(BC.text(12)).foregroundStyle(Tok.ink2)
             } else {
-                Text("Its own worktree, named from the issue. The issue text goes to your agent as outside data: it asks before it acts, and nothing in the issue can approve anything.")
+                Text(PlainWords.t("Its own worktree, named from the issue. The issue text goes to your agent as outside data: it asks before it acts, and nothing in the issue can approve anything."))
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
         }

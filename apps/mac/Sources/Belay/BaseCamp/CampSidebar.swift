@@ -111,9 +111,9 @@ struct CampSidebar: View {
         let settled = work.workspaces.filter { $0.archived && matches($0) }
         if live.isEmpty && settled.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(work.projects.isEmpty ? "No projects yet" : "No workspaces yet").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                Text(work.projects.isEmpty ? "Add a project from the new workspace screen, then give a Crew buddy a task." : "Press the pencil to give a Crew buddy a task in its own worktree.")
-                    .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                let calm = work.projects.isEmpty ? CalmStates.noProject() : CalmStates.noTask()
+                Text(PlainWords.t(work.projects.isEmpty ? "No projects yet" : "No workspaces yet")).font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+                Text(PlainWords.t(calm.line)).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }.padding(.horizontal, 10).padding(.top, 6)
         }
         let shownRaces = core.races.filter { q.isEmpty || $0.title.lowercased().contains(q) }

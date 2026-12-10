@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### First-run clarity (feat/first-run-clarity, B-008, B-009, B-011)
+- Welcome card: finds the agents on this Mac, explains the rope and what hooks are (never installed from the card), and offers exactly one next step: See agents, Add a project or Start a first task. Nothing runs unasked. Logic in `CalmStates.swift` (`OnboardingPlan`).
+- Empty and error states are one calm line plus at most one action (no project, no tasks, engine down, no agent, offline, permission denied); voice input uses the same denied wording. Listed in `docs/ui-inventory.md`.
+- Plain-language mode: Belay says "task" and "its own copy" by default; Settings, General, Words, "Show git words" brings back workspace, worktree and branch. Applied to the main screens, not every string yet.
+- Self-test `apps/mac/scripts/calm-selftest.sh` (46 checks).
+
 ### T3 parity, small ones (feat/t3-parity)
 - When Claude Code stops on a usage limit, the error now also says when it can go on ("It can go on in 1 h 30 min"). `agents/usage-limit.ts` reads the epoch form (`limit reached|1760000000`) and "resets 3pm (Europe/London)"; any other text is left unchanged. Tests: `usage-limit.test.ts`. Real limit messages not seen live, UNVERIFIED.
 - A message of 32 KiB or more (a pasted log or file) is sent to an agent chat as the attachment `pasted-text.txt`, with a one-line pointer as the message, instead of one huge chat line. Decided at send time, so normal pasting is untouched. Logic `PasteLogic.swift`; self-test `apps/mac/scripts/paste-selftest.sh`. Not tried in the running app, UNVERIFIED.

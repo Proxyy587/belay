@@ -31,8 +31,8 @@ final class Dictation: ObservableObject {
 
     private func start(thread: String, onText: @escaping @MainActor (String) -> Void) async {
         let speech = await Self.speechStatus()
-        guard speech == .authorized else { state = .failed(speech == .denied ? "Speech recognition is off for Belay. Turn it on in System Settings, Privacy & Security." : "Speech recognition isn't available."); return }
-        guard await Self.micAllowed() else { state = .failed("The microphone is off for Belay. Turn it on in System Settings, Privacy & Security."); return }
+        guard speech == .authorized else { state = .failed(speech == .denied ? CalmStates.denied("Speech recognition", pane: "Privacy_SpeechRecognition").line : "Speech recognition isn't available."); return }
+        guard await Self.micAllowed() else { state = .failed(CalmStates.denied("The microphone", pane: "Privacy_Microphone").line); return }
         guard let rec = SFSpeechRecognizer(locale: .current), rec.isAvailable else { state = .failed("Speech recognition isn't available for your language."); return }
         guard rec.supportsOnDeviceRecognition else {
             state = .failed("Your language's on-device speech model isn't installed. Add it in System Settings, Keyboard, Dictation. Belay won't send your voice to a server.")
