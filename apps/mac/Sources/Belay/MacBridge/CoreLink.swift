@@ -1480,7 +1480,7 @@ final class CoreLink: ObservableObject {
         case "pr.review.open.result":
             if let r = try? dec.decode(Reply<PullOpenedData>.self, from: data) { pullOpened = r.data.workspaceId; request("pr.list", [:]) }
             openingPull = nil
-        case "files.list.result", "files.find.result", "files.search.result", "files.read.result", "files.write.result", "files.conflict", "files.refused", "ports.result":
+        case "files.list.result", "files.find.result", "files.search.result", "files.read.result", "files.write.result", "files.conflict", "files.refused", "ports.result", "files.create.result", "files.rename.result", "files.delete.result", "files.delete.confirm", "files.status.result", "files.image.result":
             FilesStore.shared.receive(head.type, data)
         case "workspace.refused":
             openingPull = nil

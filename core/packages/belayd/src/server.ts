@@ -960,8 +960,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "connectors.remove": connectors.remove(req.id); return push("connectors.result", { connectors: connectors.view() });
       case "connectors.enable": if (!connectors.enable(req.id, req.buddy, req.enabled)) return send(s, env.id, "connectors.refused", { type: "connectors.refused", why: "That connector is gone." }); return push("connectors.result", { connectors: connectors.view() });
       case "connectors.probe": return send(s, env.id, "connectors.probe.result", { type: "connectors.probe.result", probe: await connectors.probe(req.id) });
-      case "files.list": case "files.find": case "files.search": case "files.read": case "files.write": case "ports.list": {
-        const r = await handleFiles(req, { workspace: (id) => workspaces.workspace(id), workspaces: () => workspaces.list().workspaces, declaredPorts: (w) => { const p = workspaces.project(w.projectId); return p ? readRepoConfig(p.path, p.approvedHash).ports : []; } });
+      case "files.list": case "files.find": case "files.search": case "files.read": case "files.write": case "files.create": case "files.rename": case "files.delete": case "files.status": case "files.image": case "ports.list": {
+        const r = await handleFiles(req, { workspace: (id) => workspaces.workspace(id), workspaces: () => workspaces.list().workspaces, declaredPorts: (w) => { const p = workspaces.project(w.projectId); return p ? readRepoConfig(p.path, p.approvedHash).ports : []; }, trashDir: join(deps.home, ".Trash") });
         return send(s, env.id, r.type, r.data);
       }
       case "workspace.list": return send(s, env.id, "workspace.list.result", { type: "workspace.list.result", ...workspaces.list() });

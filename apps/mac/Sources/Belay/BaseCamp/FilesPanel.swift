@@ -11,7 +11,13 @@ struct FilesPanel: View {
     @State private var query = ""
     @State private var allWorkspaces = false
     @State private var showTree = true
+    @State private var creating: Bool?          // nil: not creating; false: a file; true: a folder
+    @State private var newName = ""
+    @State private var renaming: String?
+    @State private var renameText = ""
+    @State private var mdPreview = true
     @FocusState private var searchFocused: Bool
+    @FocusState private var nameFocused: Bool
 
     private var ws: String { workspace.id }
     private var currentPath: String? { files.current[ws] }
@@ -21,8 +27,11 @@ struct FilesPanel: View {
         VStack(spacing: 0) {
             if let p = currentPath, !showTree, !searching { editor(p) } else { browser }
         }
+        .overlay { if let d = files.pendingDelete, d.ws == ws { deleteCard(d).transition(.opacity) } }
+        .animation(Tok.hover, value: files.pendingDelete)
         .onAppear {
             files.list(ws)
+            files.loadMarks(ws)
             files.recheck(ws)
             if currentPath != nil { showTree = false }
         }
@@ -55,6 +64,7 @@ struct FilesPanel: View {
             .padding(.horizontal, 12).frame(height: 36)
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.field))
             .padding(.horizontal, 12).padding(.bottom, 8)
+            if !searching { treeBar }
             if searching { results } else { tree }
             if let n = files.notices[ws] { Text(n).font(BC.text(12)).foregroundStyle(Tok.danger).padding(12).frame(maxWidth: .infinity, alignment: .leading) }
         }
