@@ -22,6 +22,7 @@ import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest, TurnDiffEvent, 
 import { CheckpointEvent, CheckpointRequest } from "./checkpoints";
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
+import { BoardEvent, BoardRequest } from "./board";
 import { NotifyReply, NotifyRequest } from "./notify";
 import { MigrateEvent, MigrateRequest } from "./migrate";
 import { FilesReply, FilesRequest } from "./files";
@@ -58,6 +59,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...ProvidersRequest.options,
   ...TaskRequest.options,
   ...WorkspaceRequest.options,
+  ...BoardRequest.options,
   ...MigrateRequest.options,
   ...CliRequest.options,
   ...RaceRequest.options,
@@ -101,6 +103,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...SkillsReply.options,
   ...ProvidersReply.options,
   ...WorkspaceEvent.options,
+  ...BoardEvent.options,
   ...MigrateEvent.options,
   ...CliReply.options,
   ...RaceEvent.options,

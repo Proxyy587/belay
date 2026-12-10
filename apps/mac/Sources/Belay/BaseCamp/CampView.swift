@@ -22,7 +22,7 @@ enum CampTarget: Hashable {
 
     var isProject: Bool { if case .project = self { true } else { false } }
     /// Places never get a tab.
-    var isPlace: Bool { self == .new || self == .settings || self == .automations || self == .issues || self == .pulls || self == .library || self == .usage || isProject }
+    var isPlace: Bool { self == .board || self == .new || self == .settings || self == .automations || self == .issues || self == .pulls || self == .library || self == .usage || isProject }
     /// The Issues page: a place, not a thing to keep open.
     case issues
     /// The Pull requests page: also a place.
@@ -31,6 +31,8 @@ enum CampTarget: Hashable {
     case library
     /// The Usage page: also a place.
     case usage
+    /// The workspace board: columns of workspaces, bulk actions. A place.
+    case board
 }
 
 @MainActor
@@ -236,7 +238,7 @@ extension CampView {
             case .buddy(let id): store.buddy(id) != nil
             case .room(let id): CampExtras.shared.rooms.contains { $0.id == id }
             case .race(let id): CoreLink.shared.race(id) != nil
-            case .new, .settings, .automations, .issues, .pulls, .library, .usage: true
+            case .new, .settings, .automations, .issues, .pulls, .library, .usage, .board: true
             case .project(let id): work.project(id) != nil
             }
         }
@@ -300,6 +302,7 @@ struct TargetScreen: View {
         case .pulls: PullsScreen(nav: nav)
         case .library: LibraryScreen()
         case .usage: UsageScreen(nav: nav)
+        case .board: WorkspaceBoardScreen(store: store, work: work, nav: nav)
         }
     }
 }
@@ -393,7 +396,7 @@ struct CampTitleBar: View {
         case .race(let id):
             let r = CoreLink.shared.race(id)
             return (r?.title ?? "Race", .beepo, r?.status == "running" ? Tok.live : nil)
-        case .new, .settings, .automations, .issues, .pulls, .library, .usage, .project: return ("New workspace", .beepo, nil)
+        case .new, .settings, .automations, .issues, .pulls, .library, .usage, .project, .board: return ("New workspace", .beepo, nil)
         }
     }
 }

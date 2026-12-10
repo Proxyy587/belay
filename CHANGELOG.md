@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Workspace board (B-109)
+- **Board**: every workspace as a card in Idle, Working, Needs you, Needs review or Merged (button in the sidebar's Projects header). Pin workspaces (they lead the sidebar), put them in named groups, select several and Archive or Delete. Both first show a preview of what each holds (uncommitted files, commits no remote has) and act only after Confirm; a folder with uncommitted work is left alone and a branch with unpushed commits is kept. Pins and groups are kept by belayd (`board.json`). New protocol file `board.ts`. Built and tested in code; not yet seen on screen (UNVERIFIED).
+
 ### Keyboard and VoiceOver (B-113)
 - Switches, sliders, dropdowns and segmented tracks take focus with Tab and show a ring; Space or Return flips a switch, arrows adjust a slider, Down opens a dropdown. F6 and Shift+F6 move between the sidebar, the conversation, the side panel and the message box. VoiceOver hears an agent start, need you, fail or finish, at most once every three seconds. The rules are selftested; not yet seen or heard on a real machine (UNVERIFIED).
 
