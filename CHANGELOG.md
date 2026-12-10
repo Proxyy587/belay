@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (B-077, B-038, B-052: more agents)
+- **Gemini CLI, Cursor, GitHub Copilot, Grok Build and Antigravity** appear in Agents and the agent picker and chat through the generic ACP path (`gemini --acp`, `cursor-agent acp`, `copilot --acp --stdio`, `grok agent stdio`, `agy acp`). **Amp** is detected and says it cannot chat yet (no ACP mode). All UNVERIFIED live: none of these CLIs is installed on the dev Mac; tests use a fake ACP server.
+- ACP agents that require `authenticate` (Cursor, Grok Build) are authenticated with the login the user already made; an API-key method is never chosen.
+- **Insight:** Codex plan limits through `account/rateLimits/read`; Cursor, Antigravity and the other ACP agents list their own models and modes (replacing the documented ones once they answer). Usage for ACP agents says "not reported" with the reason.
+- **Belay tools and connectors reach Codex** through the thread's `config.mcp_servers` and `developerInstructions` (nothing written to `~/.codex`).
+- Protocol (additive): engine ids `gemini`, `copilot`, `amp`, `grok`.
+
 ### Added (B-014: engine flags spike)
 - `docs/spikes/engine-flags.md`: non-interactive, streaming, resume, permission and ACP start commands for Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Grok Build, Antigravity, Copilot and Amp. Claude Code and OpenCode were run here; the rest are marked UNVERIFIED with their sources.
 

@@ -17,6 +17,7 @@ import { AlwaysRules } from "./rules";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
+import { ENGINES } from "../engines/catalog";
 import type { McpServerSpec } from "../connectors/connectors";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
@@ -86,8 +87,8 @@ export function fuzzyScore(path: string, query: string): number | null {
 
 export type SendResult = { ok: true } | { ok: false; why: string };
 
-/** Engines that speak ACP through a subcommand, and the subcommand. Verified: opencode. The others are UNVERIFIED and not offered yet. */
-const ACP_ARGS: Partial<Record<EngineId, string[]>> = { opencode: ["acp"] };
+/** Engines that speak ACP, and the arguments that start it (engines/catalog.ts). Verified live: opencode. The rest are UNVERIFIED (not installed here). */
+const ACP_ARGS: Partial<Record<EngineId, string[]>> = Object.fromEntries(ENGINES.filter((e) => e.acp).map((e) => [e.id, e.acp!]));
 
 export class AgentManager {
   private sessions = new Map<string, Session>();
@@ -169,7 +170,7 @@ export class AgentManager {
     if (status) {
       if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
       if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
-      if (req.engine !== "claude" && req.engine !== "codex" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet` };
+      if (req.engine !== "claude" && req.engine !== "codex" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet${ENGINES.find((e) => e.id === req.engine)?.noChat ? `: ${ENGINES.find((e) => e.id === req.engine)!.noChat}` : ""}` };
     }
 
     // Which login answers: the one asked for, else the agent's default. Only Claude Code and Codex have accounts.
@@ -223,8 +224,8 @@ export class AgentManager {
           ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: mcp ? TOOLS_PROMPT : undefined,
             always: this.rules ? { covered: (t, i) => this.rules!.covered(ws, cwd, t, i), offer: (t, i) => this.rules!.offer(cwd, t, i), add: (t, i) => { this.rules!.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules!.list(ws).map(({ id, label }) => ({ id, label })) }); } } : undefined })
           : req.engine === "codex"
-            // Codex over its app-server RPC. Belay's own tools and connectors are not lent to it yet (B-052 follow-up).
-            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model })
+            // Codex over its app-server RPC. Belay's tools and the buddy's connectors are lent through the thread's `config` (UNVERIFIED live).
+            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: mcp ? TOOLS_PROMPT : undefined })
             : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors });
       }
       s = { engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
