@@ -338,7 +338,7 @@ describe("Claude adapter", () => {
 // ---------------------------------------------------------------- Manager
 
 const status = (over: Partial<EngineStatus> = {}): EngineStatus => ({ id: "claude", name: "Claude Code", installed: true, path: "/opt/bin/claude", version: "2", auth: "signed-in", method: "claude.ai", plan: "pro", verified: true, ...over });
-function manager(over: { router?: Router; runs?: RunLog; engine?: (id: string) => EngineStatus; path?: string | null; max?: number; p?: ReturnType<typeof claudeAgent>; stateFile?: string; env?: Record<string, string> } = {}) {
+function manager(over: { router?: Router; runs?: RunLog; engine?: (id: string) => EngineStatus; path?: string | null; max?: number; p?: ReturnType<typeof claudeAgent>; stateFile?: string; env?: Record<string, string>; steerTimeoutMs?: number } = {}) {
   const pushed: [string, AgentEvent][] = [];
   const spawns: { cmd: string[]; opts: any }[] = [];
   const p = over.p ?? claudeAgent();
@@ -347,7 +347,7 @@ function manager(over: { router?: Router; runs?: RunLog; engine?: (id: string) =
   const m = new AgentManager({
     workspacePath: (id) => (id === "ws-aaaaaa" ? (over.path === undefined ? dir : over.path) : null),
     engine: async (id) => (over.engine ? over.engine(id) : status({ id })),
-    push: (ws, e) => pushed.push([ws, e]), env: over.env ?? { PATH: "/usr/bin", USER: "u", ANTHROPIC_API_KEY: "sk-secret" }, home: "/h", spawn, maxRunning: over.max, stateFile: over.stateFile, runs: over.runs, router: over.router,
+    push: (ws, e) => pushed.push([ws, e]), env: over.env ?? { PATH: "/usr/bin", USER: "u", ANTHROPIC_API_KEY: "sk-secret" }, home: "/h", spawn, maxRunning: over.max, stateFile: over.stateFile, runs: over.runs, router: over.router, steerTimeoutMs: over.steerTimeoutMs,
   });
   return { m, pushed, spawns, p, dir };
 }
@@ -700,5 +700,104 @@ describe("accounts in chat", () => {
     expect(await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x", account: "ac-gone123" })).toEqual({ ok: false, why: "that account was removed: pick another" });
     expect((await m.send({ workspaceId: "ws-aaaaaa", engine: "codex", text: "x", account: work.id })).ok).toBe(false); // Codex can't chat yet, and a Claude account is not its login
     m.closeAll();
+  });
+});
+
+// ---------------------------------------------------------------- steering (fake Claude)
+
+describe("steering a running Claude Code turn", () => {
+  const users = (p: ReturnType<typeof claudeAgent>) => p.sent.filter((x) => x.type === "user").map((x: any) => x.message.content[0].text as string);
+  const interrupts = (p: ReturnType<typeof claudeAgent>) => p.sent.filter((x) => x.type === "control_request" && x.request.subtype === "interrupt").length;
+  const steerOf = (pushed: [string, AgentEvent][]) => pushed.map(([, e]) => e).filter((e) => e.kind === "steer") as Extract<AgentEvent, { kind: "steer" }>[];
+  const req = (text: string, mode: "queue" | "interrupt") => ({ workspaceId: "ws-aaaaaa", engine: "claude" as const, text, mode });
+
+  test("interrupt while a tool runs: cancel, wait for the engine's confirmation, then send first, once", async () => {
+    const p = claudeAgent({ onUser: (m, out) => {
+      if (users(p).length === 1) { out(init()); out({ type: "assistant", message: { id: "m1", content: [{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "sleep 99" } }] } }); }
+      else { out(delta("new")); out(result()); }
+    } });
+    const { m, pushed } = manager({ p });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "long job" });
+    await until(() => pushed.some(([, e]) => e.kind === "tool"));
+    expect(await m.steer(req("do this instead", "interrupt"))).toEqual({ ok: true, how: "interrupting" });
+    expect(interrupts(p)).toBe(1);
+    expect(users(p)).toEqual(["long job"]); // not yet: the engine has not confirmed
+    p.out(result({ subtype: "error_during_execution", is_error: true, result: "interrupted" }));
+    await until(() => users(p).length === 2);
+    expect(users(p)[1]).toBe("do this instead");
+    await until(() => !m.running());
+    expect(users(p)).toHaveLength(2);
+    expect(steerOf(pushed).at(-1)).toMatchObject({ phase: "sent", waiting: [] });
+    m.closeAll();
+  });
+
+  test("interrupt while an approval is pending refuses the card, never allows it", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => { if (users(p).length === 1) { out(init()); out({ type: "control_request", request_id: "rq", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "rm x" } } }); } else out(result()); } });
+    const { m, pushed } = manager({ p });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "go" });
+    await until(() => pushed.some(([, e]) => e.kind === "approval"));
+    await m.steer(req("never mind", "interrupt"));
+    const answer = p.sent.find((x) => x.type === "control_response");
+    expect(answer.response.response.behavior).toBe("deny");
+    expect(pushed.some(([, e]) => e.kind === "approval.resolved" && (e as any).allowed === true)).toBe(false);
+    p.out(result({ subtype: "error_during_execution", is_error: true, result: "interrupted" }));
+    await until(() => users(p).length === 2);
+    m.closeAll();
+  });
+
+  test("the engine never confirms: the session is ended after the timeout and the text goes once", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => out(init()) }); // never finishes, ignores interrupt
+    const { m, pushed, spawns } = manager({ p, steerTimeoutMs: 30 });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "stuck" });
+    await until(() => pushed.some(([, e]) => e.kind === "started"));
+    await m.steer(req("hello?", "interrupt"));
+    await until(() => spawns.length === 2, 2000); // a fresh process resumed the session
+    await until(() => users(p).includes("hello?"));
+    expect(users(p).filter((t) => t === "hello?")).toHaveLength(1);
+    m.closeAll();
+  });
+
+  test("Stop during a steer sends nothing and hands the text back", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => out(init()) });
+    const { m, pushed } = manager({ p });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "work" });
+    await until(() => pushed.some(([, e]) => e.kind === "started"));
+    await m.steer(req("first", "queue"));
+    await m.steer(req("second", "interrupt"));
+    m.stop("ws-aaaaaa");
+    const back = steerOf(pushed).at(-1)!;
+    expect(back.phase).toBe("returned");
+    expect(back.returned.map((x) => x.text)).toEqual(["second", "first"]);
+    p.out(result({ subtype: "error_during_execution", is_error: true, result: "interrupted" }));
+    await until(() => !m.running());
+    await new Promise((r) => setTimeout(r, 30));
+    expect(users(p)).toEqual(["work"]);
+    m.closeAll();
+  });
+
+  test("queue goes after a normal end only", async () => {
+    let n = 0;
+    const p = claudeAgent({ onUser: (_m, out) => { n++; out(init()); if (n === 1) return; out(result()); } });
+    const { m, pushed } = manager({ p });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "one" });
+    await until(() => pushed.some(([, e]) => e.kind === "started"));
+    await m.steer(req("two", "queue"));
+    expect(users(p)).toEqual(["one"]);
+    p.out(result());
+    await until(() => users(p).length === 2);
+    expect(users(p)[1]).toBe("two");
+    m.closeAll();
+  });
+
+  test("shutdown mid-steer returns the text and sends nothing", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => out(init()) });
+    const { m, pushed } = manager({ p });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "work" });
+    await until(() => pushed.some(([, e]) => e.kind === "started"));
+    await m.steer(req("hello", "interrupt"));
+    m.closeAll();
+    expect(steerOf(pushed).at(-1)).toMatchObject({ phase: "returned", returned: [{ text: "hello" }] });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(users(p)).toEqual(["work"]);
   });
 });

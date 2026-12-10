@@ -34,7 +34,7 @@ export class ReviewStore {
   list(id: string): ReviewComment[] { return [...(this.data[id] ?? [])]; }
   open(id: string): ReviewComment[] { return this.list(id).filter((c) => !c.resolved); }
 
-  add(id: string, c: { path: string; line: number; side: "new" | "old"; text: string; lineText: string }): Result<ReviewComment> {
+  add(id: string, c: { path: string; line: number; endLine?: number; turnId?: string; side: "new" | "old"; text: string; lineText: string }): Result<ReviewComment> {
     if (!validWorkspaceId(id)) return no("no such workspace");
     if (!validRelPath(c.path)) return no("that file path is not allowed");
     const text = c.text.trim();
@@ -43,7 +43,9 @@ export class ReviewStore {
     if (list.length >= MAX_PER_WORKSPACE) return no("too many comments: resolve or delete some");
     let cid = `c-${randomAlnum(8)}`;
     while (list.some((x) => x.id === cid)) cid = `c-${randomAlnum(8)}`;
-    const comment: ReviewComment = { id: cid, path: c.path, line: c.line, side: c.side, text, lineText: oneLine(c.lineText, 400), resolved: false, createdAt: this.now().toISOString(), sentAt: null };
+    const endLine = c.endLine !== undefined && c.endLine > c.line ? c.endLine : undefined;
+    const turnId = c.turnId && /^run-[0-9a-f]{10}$/.test(c.turnId) ? c.turnId : undefined;
+    const comment: ReviewComment = { id: cid, path: c.path, line: c.line, ...(endLine ? { endLine } : {}), ...(turnId ? { turnId } : {}), side: c.side, text, lineText: oneLine(c.lineText, 400), resolved: false, createdAt: this.now().toISOString(), sentAt: null };
     list.push(comment);
     this.save();
     return ok(comment);
@@ -82,7 +84,7 @@ export class ReviewStore {
     for (const [path, list] of byFile) {
       out.push(`${path}`);
       for (const c of list.sort((a, b) => a.line - b.line)) {
-        out.push(`- line ${c.line}${c.side === "old" ? " (the old version)" : ""}: ${oneLine(c.text, 4000)}`);
+        out.push(`- ${c.endLine ? `lines ${c.line} to ${c.endLine}` : `line ${c.line}`}${c.side === "old" ? " (the old version)" : ""}: ${oneLine(c.text, 4000)}`);
         if (c.lineText.trim()) out.push(`  code: ${oneLine(c.lineText.trim(), 300)}`);
       }
       out.push("");

@@ -13,9 +13,13 @@ import { Workspaces } from "./workspaces/service";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
 import { Pulls } from "./workspaces/pulls";
+import { CiFix, ciPrompt } from "./workspaces/ci";
+import { PrWatcher } from "./workspaces/prwatch";
 import { Ports } from "./workspaces/ports";
 import { ReviewStore } from "./workspaces/review";
+import { TurnDiffs } from "./workspaces/turndiffs";
 import { gitRun } from "./workspaces/git";
+import { Checkpoints } from "./workspaces/checkpoints";
 import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
 import { AgentManager } from "./agents/manager";
@@ -115,6 +119,9 @@ export interface ServerOptions {
 }
 
 /** How the installed hook starts belayd: the compiled binary itself, or `bun <main.ts>` in development. UNVERIFIED for a compiled binary. */
+/** Told to an agent that keeps its conversation after "edit an earlier message": what it remembers past that point did not happen. */
+const REWIND_NOTE = "Note from Belay: the user rewound the project files to how they were before an earlier message and replaced that message with the one below. Treat everything you did after that earlier message as undone: the files no longer contain it.";
+
 export function defaultShim(): string[] {
   const compiled = typeof Bun !== "undefined" && Bun.main.startsWith("/$bunfs");
   return compiled ? [process.execPath] : [process.execPath, Bun.main];
@@ -222,9 +229,25 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const hookStates = () => (["claude", "codex"] as const).map((a) => stateOf(hookTargetsNow()[a]));
   const sessionsResult = () => ({ type: "sessions.result", sessions: sessionStore.list(), hold: { ...gateway.hold }, attention: sessionStore.attention() });
   const reviews = new ReviewStore(join(state, "reviews.json"));
+  const turnDiffs = new TurnDiffs({ dir: join(state, "turndiffs"), cwdOf: (id) => workspaces.workspace(id)?.path ?? null });
+  /** Review comments the user sent while the agent was working: they go as the next message, never as an interruption. */
+  const queuedReviews = new Map<string, { engine: string; model?: string; mode?: string; effort?: string; account?: string }>();
+  const flushQueuedReview = async (ws: string) => {
+    const q = queuedReviews.get(ws);
+    if (!q) return;
+    queuedReviews.delete(ws);
+    const p = reviews.prompt(ws);
+    if (!p) return;
+    const r = await agents.send({ workspaceId: ws, engine: q.engine as never, text: p.text, model: q.model, mode: q.mode, effort: q.effort as never, account: q.account });
+    if (!r.ok) return;
+    reviews.markSent(ws, p.ids);
+    push("workspace.review.result", { id: ws, comments: reviews.list(ws) });
+  };
   const ghRun = makeGhRun(deps.env, deps.home, ghDirs);
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs });
+  const checkpoints = new Checkpoints({ ws: workspaces, git: gitRun });
   const pulls = new Pulls({ ws: workspaces, git: gitRun, gh: ghRun, flow });
+  const ci = new CiFix({ ws: workspaces, flow, gh: ghRun, redact: (t) => vault.redact(t) });
   const ports = new Ports({ ws: workspaces, flow });
   const linearKey = new LinearKey(join(state, "linear-key.json"));
   const issues = new Issues({
@@ -246,7 +269,18 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     prLast.set(id, key);
     for (const c of prWatch.get(id) ?? []) send(c, "", "workspace.pr.status.result", { type: "workspace.pr.status.result", ...body });
   };
-  const prTick = () => { for (const id of prWatch.keys()) void prPush(id, false).catch(() => {}); };
+  // The open pane polls at prPollMs, and four times slower while the shell says Belay is not in front.
+  let prBeat = 0;
+  const prTick = () => { if (notifyPolicy.appBackground && ++prBeat % 4 !== 0) return; for (const id of prWatch.keys()) void prPush(id, false).catch(() => {}); };
+  // "Watch this PR": polled even with no pane open, slower in the background and when nothing changes; notices go through the policy.
+  const prWatcher = new PrWatcher({
+    file: join(state, "pr-watch.json"), baseMs: Math.max(prPollMs, 1000), background: () => notifyPolicy.appBackground,
+    status: async (id) => { const r = await flow.prStatus(id); return r.ok ? { ok: true as const, value: { pr: r.value.pr } } : r; },
+    workspace: (id) => { const w = workspaces.workspace(id); return w && !w.archived ? { id: w.id, title: w.title, buddy: w.buddy } : null; },
+    notify,
+  });
+  prWatcher.onChange = () => push("workspace.pr.notify.state", { ids: prWatcher.list() });
+  prWatcher.start();
   const prUnwatch = (s: import("bun").Socket<Conn>, id?: string) => {
     for (const [wid, set] of prWatch) if (!id || wid === id) { set.delete(s); if (set.size === 0) { prWatch.delete(wid); prLast.delete(wid); } }
     if (prWatch.size === 0 && prTimer) { clearInterval(prTimer); prTimer = null; }
@@ -324,12 +358,20 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
-    onTurnEnd: () => races?.turnEnded(),
+    onTurnStart: (ws, turnId, prompt) => turnDiffs.begin(ws, turnId, prompt),
+    onTurnEnd: async (ws, turnId) => { const t = turnId ? await turnDiffs.end(ws, turnId) : null; if (t) push("turn.diff.updated", { id: ws, turn: t }); },
+    afterTurn: (ws) => { races?.turnEnded(); void flushQueuedReview(ws); },
+    // Files are saved before your message reaches the agent. Only Belay's own worktrees have checkpoints; a buddy chat or Local workspace has none.
+    beforeTurn: async (ws, turnId, text) => {
+      if (!workspaces.managed(ws).ok) return;
+      const c = await checkpoints.take(ws, text, "turn", turnId);
+      if (c.ok) { const l = await checkpoints.list(ws); if (l.ok) push("checkpoint.list.result", { id: ws, checkpoints: l.value }); }
+    },
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
     stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
   });
   races = new Races({ workspaces, agents, file: join(state, "races.json"), env: deps.env, push: (race) => push("race.updated", { race }) });
-  agents.onStop = (thread) => computer.revoke(thread);
+  agents.onStop = (thread) => { computer.revoke(thread); queuedReviews.delete(thread); };
   const rooms: Rooms = new Rooms({
     file: join(state, "rooms.json"),
     buddyName: (id) => registry.get(id)?.name ?? null,
@@ -382,7 +424,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     const before = workspaces.workspace(id);
     if (before && !before.archived) await runTeardown(before, workspaces, terminals, deps.env);
     const r = await workspaces.archive(id, removeWorktree);
-    if (r.ok) { terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
+    if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
   const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
@@ -525,6 +567,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
         return send(s, env.id, "pong", { type: "pong" });
       }
+      case "agent.steer": {
+        const { type: _t, ...rest } = req;
+        const r = await agents.steer(rest);
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
+        return send(s, env.id, "pong", { type: "pong" });
+      }
+      case "agent.steer.drop": agents.steering.drop(req.workspaceId, req.id); return send(s, env.id, "pong", { type: "pong" });
       case "agent.commands": return send(s, env.id, "agent.commands.result", { type: "agent.commands.result", workspaceId: req.workspaceId, items: await agents.commands(req.workspaceId) });
       case "agent.files": return send(s, env.id, "agent.files.result", { type: "agent.files.result", workspaceId: req.workspaceId, query: req.query, items: await agents.files(req.workspaceId, req.query) });
       case "agent.context": await agents.context(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
@@ -963,10 +1012,48 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const r = await flow.answer(req.actionId, req.allow);
         if (!r.ok) return refuse(r.why);
         push("workspace.action.done", { ...r.value });
+        if (r.value.kind === "checkpoint.restore") {
+          // The files moved and, for an edited message, the chat was cut back: the shell takes both from here (history comes after done).
+          const l = await checkpoints.list(r.value.workspaceId);
+          if (l.ok) push("checkpoint.list.result", { id: r.value.workspaceId, checkpoints: l.value });
+          push("agent.history.result", { workspaceId: r.value.workspaceId, lines: agents.transcripts.lines(r.value.workspaceId) });
+        }
         const ws = workspaces.workspace(r.value.workspaceId);
         if (ws) push("workspace.updated", { workspace: ws });
         if (prWatch.has(r.value.workspaceId)) void prPush(r.value.workspaceId, true).catch(() => {});
         return;
+      }
+      case "checkpoint.list": {
+        const r = await checkpoints.list(req.id);
+        return r.ok ? send(s, env.id, "checkpoint.list.result", { type: "checkpoint.list.result", id: req.id, checkpoints: r.value }) : refuse(r.why);
+      }
+      case "checkpoint.preview": {
+        const r = await checkpoints.preview(req.id, req.turnId);
+        return r.ok ? send(s, env.id, "checkpoint.preview.result", { type: "checkpoint.preview.result", preview: r.value }) : refuse(r.why);
+      }
+      case "checkpoint.restore": {
+        // Makes the card only. The files change when the card is allowed (workspace.action.answer).
+        await agents.whenIdle(req.id);
+        if (agents.isRunning(req.id)) return refuse("the agent is still working: stop it before rewinding");
+        const r = await checkpoints.propose(req.id, req.turnId, flow, "you");
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
+      }
+      case "checkpoint.edit": {
+        await agents.whenIdle(req.id);
+        if (agents.isRunning(req.id)) return refuse("the agent is still working: stop it before editing an earlier message");
+        const r = await checkpoints.propose(req.id, req.turnId, flow, "you", async () => {
+          const resumable = agents.canResume(req.id);
+          agents.transcripts.truncateFrom(req.id, req.turnId);
+          // An agent that can pick its conversation up keeps it, and is told the files moved back. One that can't starts clean, and we say so.
+          if (!resumable) agents.startClean(req.id);
+          const sent = await agents.send({
+            workspaceId: req.id, engine: req.engine as never, text: req.text, model: req.model, mode: req.mode, effort: req.effort as never, account: req.account,
+            preface: resumable ? REWIND_NOTE : undefined,
+          });
+          if (!sent.ok) return { ok: false, message: sent.why };
+          return { ok: true, message: resumable ? "Your edited message went to the same conversation, and the agent was told the files were rewound." : "Your edited message started a fresh conversation: this agent can't pick the old one back up." };
+        });
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : refuse(r.why);
       }
       case "workspace.pr.status": {
         const r = await flow.prStatus(req.id);
@@ -979,6 +1066,24 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!prTimer) { prTimer = setInterval(prTick, prPollMs); prTimer.unref(); }
         await prPush(req.id, true);
         return;
+      }
+      case "workspace.pr.notify": {
+        if (req.on && !workspaces.live(req.id).ok) return refuse("no such workspace");
+        if (!prWatcher.set(req.id, req.on)) return refuse("too many pull requests are watched: stop watching one first");
+        return;
+      }
+      case "workspace.pr.notify.list": return send(s, env.id, "workspace.pr.notify.state", { type: "workspace.pr.notify.state", ids: prWatcher.list() });
+      case "workspace.pr.ci.prepare": {
+        const r = await ci.prepare(req.id, req.check);
+        return r.ok ? send(s, env.id, "workspace.pr.ci.result", { type: "workspace.pr.ci.result", ...r.value }) : refuse(r.why);
+      }
+      case "workspace.pr.ci.send": {
+        // Only this request sends, and only after your press. The log is read again here, so the shell cannot supply the text.
+        const r = await ci.prepare(req.id, req.check);
+        if (!r.ok) return refuse(r.why);
+        const a = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: ciPrompt(r.value.prNumber, r.value.check, r.value.text), model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
+        if (!a.ok) return refuse(a.why);
+        return send(s, env.id, "workspace.pr.ci.sent", { type: "workspace.pr.ci.sent", id: req.id, check: r.value.check });
       }
       case "pr.list": return send(s, env.id, "pr.list.result", { type: "pr.list.result", ...(await pulls.list()) });
       case "pr.review.open": {
@@ -1000,11 +1105,22 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "workspace.review.send": {
         const p = reviews.prompt(req.id);
         if (!p) return refuse("there are no open comments to send");
+        await agents.whenIdle(req.id);
+        if (agents.isRunning(req.id)) {
+          queuedReviews.set(req.id, { engine: req.engine, model: req.model, mode: req.mode, effort: req.effort, account: req.account });
+          return send(s, env.id, "workspace.review.sent", { type: "workspace.review.sent", id: req.id, count: p.ids.length, queued: true });
+        }
         const r = await agents.send({ workspaceId: req.id, engine: req.engine as never, text: p.text, model: req.model, mode: req.mode, effort: req.effort as never, account: req.account });
         if (!r.ok) return refuse(r.why);
         reviews.markSent(req.id, p.ids);
         send(s, env.id, "workspace.review.sent", { type: "workspace.review.sent", id: req.id, count: p.ids.length });
         return push("workspace.review.result", { id: req.id, comments: reviews.list(req.id) });
+      }
+      case "turn.diff.list": return send(s, env.id, "turn.diff.list.result", { type: "turn.diff.list.result", id: req.id, turns: turnDiffs.list(req.id) });
+      case "turn.diff.get": {
+        const g = turnDiffs.get(req.id, req.turnId, req.path);
+        if (!g) return refuse("that turn's changes are gone");
+        return send(s, env.id, "turn.diff.get.result", { type: "turn.diff.get.result", id: req.id, turnId: req.turnId, path: req.path ?? "", diff: g.diff, truncated: g.truncated });
       }
       case "workspace.archive": {
         const r = await archiveWs(req.id, req.removeWorktree);
@@ -1082,6 +1198,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socketPath,
     /** For tests and the agent runtime: its git tools only ever make cards. */
     agentGit,
-    stop() { clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

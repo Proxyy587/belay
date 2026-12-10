@@ -92,7 +92,7 @@ Status key: **Built** = exists in repo and (per STATE.md) works; **Partial** = b
 | Commit, push, create PR with AI-written text from one button | Git actions menu | Built in code (B-023), UI eyes-on UNVERIFIED | P0 | S |
 | PR page: checks, comments, reviewers, request review, merge, mark files viewed, saved views | In-app PR review | Partial: Pull requests page (B-054) lists and opens review; reviewers/saved views Gap | P1 | M |
 | Review guides (agent writes a guided tour of a PR) | Beta, needs Codex/Claude | Gap | P2 | M |
-| PR watching/babysit (poll 2 min, wake agent on failed checks) | Server poll | Partial: "pr.watch" hits in belayd; completeness UNVERIFIED | P1 | S |
+| PR watching/babysit (poll 2 min, wake agent on failed checks) | Server poll | Done in code (feat/pr-watch): watch and notices; waking the agent is a button press, never automatic. UNVERIFIED live | P1 | S |
 | GitHub stacks (merge/rebase stack) | Stack-aware ops | Gap | P2 | M |
 | Git hosts: GitHub, GitLab, Forgejo/Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin | Per-host client | Partial: `gh` optional, GitHub only (GitLab 1 hit) | P1 | M (vendorable) |
 | Issues: Linear (multi-account), Jira Cloud, link to thread, agent tools `link_issue` | API clients | Partial: Linear and GitHub issues (B-055, not run live); no Jira | P1 | M |

@@ -142,6 +142,9 @@ struct ConversationPanel: View {
 
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var extras = CampExtras.shared
+    @ObservedObject private var core = CoreLink.shared
+    /// The message whose Rewind sheet is open.
+    @State private var rewinding: ChatLine?
     @State private var finding = false
     @State private var query = ""
     @State private var hit = 0
@@ -167,7 +170,14 @@ struct ConversationPanel: View {
         .clipped()
         .animation(Tok.open, value: store.tasks.map(\.state))
         .animation(Tok.open, value: store.approvals[threadKey]?.id)
-        .onAppear { store.loadHistory(threadKey); seen = ChatSeen.counts[threadKey] }
+        .onAppear {
+            store.loadHistory(threadKey); seen = ChatSeen.counts[threadKey]
+            if devChat, threadKey.hasPrefix("ws-") { core.listTurnDiffs(threadKey) }
+            if devChat, WorkspaceStore.shared.workspace(threadKey)?.local == false { core.listCheckpoints(threadKey) }
+        }
+        .sheet(item: $rewinding) { line in
+            RewindSheet(thread: threadKey, line: line, core: core, pick: AgentPrefs.shared.resolved(thread: threadKey)) { rewinding = nil }
+        }
         .onDisappear { ChatSeen.counts[threadKey] = store.thread(threadKey).count }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Conversation: \(crumb.title)")
@@ -291,6 +301,8 @@ struct ConversationPanel: View {
         let current: UUID? = finding && !matches.isEmpty ? matches[min(hit, matches.count - 1)].id : nil
         let heads = ChatDay.headings(lines.map { ($0.id, $0.at) })
         let divider = ChatUnread.dividerIndex(seen: seen, count: lines.count).map { lines[$0].id }
+        // Each agent turn that changed files gets a Changes row under its last line.
+        let turnRows: [UUID: TurnDiffEntry] = devChat ? Dictionary(uniqueKeysWithValues: TurnDiffLogic.attach(lines: lines.map { (mine: $0.from == nil, text: $0.text) }, turns: core.turnDiffs[threadKey] ?? []).map { (lines[$0.key].id, $0.value) }) : [:]
         return ScrollViewReader { proxy in ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
                 if lines.isEmpty && waiting == nil { emptyState }
@@ -300,7 +312,7 @@ struct ConversationPanel: View {
                             if heads.contains(first.id), let at = first.at { DayHeading(label: ChatDay.label(at)) }
                             if first.id == divider { NewMessagesDivider() }
                         }
-                        if run.from == nil { youRun(run, current) } else { buddyRun(run, current) }
+                        if run.from == nil { youRun(run, current) } else { buddyRun(run, current, turnRows) }
                     }
                         .transition(Tok.reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
                 }
@@ -308,6 +320,7 @@ struct ConversationPanel: View {
                 if let t = waiting { RopeCard(store: store, task: t).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 ForEach(extras.proposals(for: buddy.id)) { NoteProposalCard(proposal: $0) }
                 ForEach(extras.suggestions(for: buddy.id)) { SuggestionCard(suggestion: $0) }
+                if devChat { RewindStatus(thread: threadKey, core: core) }
                 if let a = store.approvals[threadKey] { AgentApprovalCard(store: store, threadKey: threadKey, approval: a, more: store.queued[threadKey] ?? 0).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace)) }
                 // A helper this agent started may be waiting on you: its question is answered here, so it is never hidden in another window.
                 ForEach(helperKeys, id: \.self) { k in
@@ -342,7 +355,8 @@ struct ConversationPanel: View {
     private func youRun(_ run: Run, _ current: UUID?) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
             ForEach(run.lines) { line in
-                YouBubble(line: line, found: current == line.id, marks: marks, thread: threadKey, tint: AppSettings.shared.messageColor == "buddy" ? BuddyArt.smooth(buddy.sprite).layers.first?.color : nil) { store.drafts[threadKey] = ChatExport.quote(line.text) }
+                YouBubble(line: line, found: current == line.id, marks: marks, thread: threadKey, tint: AppSettings.shared.messageColor == "buddy" ? BuddyArt.smooth(buddy.sprite).layers.first?.color : nil,
+                          rewind: devChat && CheckpointLogic.canRewind(turnId: line.turnId, in: core.checkpoints[threadKey] ?? [], running: store.agentRunning.contains(threadKey)) ? { rewinding = line } : nil) { store.drafts[threadKey] = ChatExport.quote(line.text) }
                     .id(line.id)
             }
         }
@@ -352,7 +366,7 @@ struct ConversationPanel: View {
     /// A buddy's words in bubbles, as a chat app draws them: each message its own rounded bubble, joined to the one above by a thin gap, and the
     /// last of the group tightening its bottom corner on the buddy's side. Tool steps and reactions sit under their bubble, outside it. A run
     /// from another buddy (a room) keeps its name above; a single chat does not repeat the name already in the header.
-    private func buddyRun(_ run: Run, _ current: UUID?) -> some View {
+    private func buddyRun(_ run: Run, _ current: UUID?, _ turnRows: [UUID: TurnDiffEntry] = [:]) -> some View {
         let named = run.from != nil && run.from != buddy.id
         return VStack(alignment: .leading, spacing: 4) {
             if named {
@@ -384,6 +398,7 @@ struct ConversationPanel: View {
                         ForEach(line.steps.filter { $0.label.hasPrefix("Saved report ") }) { ReportFileCard(name: String($0.label.dropFirst("Saved report ".count))) }
                         if devChat { ForEach(line.steps.filter { !$0.label.hasPrefix("Saved report ") }) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) } }
                         ReactionChips(thread: threadKey, text: line.text, marks: marks)
+                        if let t = turnRows[line.id] { TurnChangesRow(core: core, workspaceId: threadKey, turn: t, working: buddy.state == .working) }
                         if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain) }
                     }
                 }
@@ -448,6 +463,8 @@ private struct MessageToolbar: View {
     @ObservedObject var marks: ChatMarks
     var mine = false
     var retry: (() -> Void)?
+    /// Your message only, and only when its checkpoint exists: opens the Rewind sheet.
+    var rewind: (() -> Void)? = nil
     var visible: Bool
     var quote: () -> Void
     @EnvironmentObject private var host: BCMenuHost
@@ -459,6 +476,7 @@ private struct MessageToolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             tool("arrowshape.turn.up.left", "Reply", quote)
+            if let rewind { tool("arrow.uturn.backward", "Rewind", rewind) }
             tool(copied ? "checkmark" : "square.on.square", copied ? "Copied" : "Copy") {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
                 withAnimation(Tok.hover) { copied = true }
@@ -540,13 +558,14 @@ private struct YouBubble: View {
     @ObservedObject var marks: ChatMarks
     let thread: String
     var tint: Color? = nil
+    var rewind: (() -> Void)? = nil
     var quote: () -> Void = {}
     var body: some View {
         HoverReveal { pointing in
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(alignment: .center, spacing: 6) {
                     Spacer(minLength: 0)
-                    MessageToolbar(text: line.text, key: "\(line.id)", thread: thread, marks: marks, mine: true, retry: nil, visible: pointing, quote: quote)
+                    MessageToolbar(text: line.text, key: "\(line.id)", thread: thread, marks: marks, mine: true, retry: nil, rewind: rewind, visible: pointing, quote: quote)
                     Text(inline(line.text)).font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink).textSelection(.enabled)
                         .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -833,7 +852,15 @@ struct Composer: View {
                         }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
                     } else {
                         // While the buddy works a message waits its turn (shown above the box); Stop lives beside "Working", where the work is.
-                        BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
+                        if running && !empty && !task && isAgentThread {
+                            // Working: two calm choices. Queue (Return) waits for the turn to end; Send now cancels it and goes first.
+                            Button { send(draft, steer: .interrupt) } label: { Text("Send now").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.field)) }
+                                .buttonStyle(.plain).bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
+                            Button { send(draft) } label: { Text("Queue").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)) }
+                                .buttonStyle(.plain).accessibilityLabel("Queue: send this when it has finished")
+                        } else {
+                            BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
+                        }
                     }
                 }
             }
@@ -939,7 +966,7 @@ struct Composer: View {
     /// Ask the agent to summarise the conversation so far, so the window has room again.
     private func compact() { store.send(thread: threadKey, from: buddy.id, text: "/compact", pick: AgentPrefs.shared.resolved(thread: threadKey)) }
 
-    private func send(_ draft: Binding<String>) {
+    private func send(_ draft: Binding<String>, steer: BuddyStore.SteerMode = .queue) {
         let t = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         if !task, isAgentThread, t.hasPrefix("/") {
             let word = String(t.dropFirst().prefix { !$0.isWhitespace })
@@ -948,7 +975,7 @@ struct Composer: View {
         if task { store.startTask(for: buddy.id, goal: draft.wrappedValue, limit: BuddyLogic.parseLimit(limit)); limit = ""; task = false }
         else {
             let atts = extras.list(threadKey)
-            store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue, pick: AgentPrefs.shared.resolved(thread: threadKey), attachments: atts.map(\.wire), shown: atts.map(\.name))
+            store.send(thread: threadKey, from: buddy.id, text: draft.wrappedValue, pick: AgentPrefs.shared.resolved(thread: threadKey), attachments: atts.map(\.wire), shown: atts.map(\.name), steer: steer)
             extras.clear(threadKey)
         }
         draft.wrappedValue = ""
@@ -975,8 +1002,8 @@ private struct HoverReveal<Content: View>: View {
 }
 
 
-/// Messages waiting for the buddy to finish: one chip each, with a way to take it back. After Stop or a failed turn, nothing is sent on its own:
-/// the first chip offers "Send now".
+/// Messages waiting for the Crew buddy to finish: one chip each, with a way to take it back. belayd sends them; after Stop or a failed turn it hands
+/// them back instead, and the first such chip offers "Send now".
 struct QueuedChips: View {
     let thread: String
     let items: [BuddyStore.HeldMessage]
@@ -987,10 +1014,10 @@ struct QueuedChips: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, m in
                 HStack(spacing: 8) {
-                    Text(MessageQueue.label(index: i)).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
+                    Text(MessageQueue.label(index: i, interrupting: m.cutsIn)).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
                     Text(MessageQueue.preview(m.text)).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
                     Spacer(minLength: 6)
-                    if i == 0 && !running { Button { store.sendHeld(thread) } label: { Text("Send now").font(BC.text(11, .medium)).foregroundStyle(Tok.ink) }.buttonStyle(.plain) }
+                    if m.coreID == nil && i == 0 && !running { Button { store.sendHeld(thread) } label: { Text("Send now").font(BC.text(11, .medium)).foregroundStyle(Tok.ink) }.buttonStyle(.plain) }
                     Button { store.unhold(thread, id: m.id) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3) }
                         .buttonStyle(.plain).accessibilityLabel("Remove waiting message")
                 }

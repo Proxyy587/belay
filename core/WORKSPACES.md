@@ -28,7 +28,11 @@ Replies go to the asker as `{v:1,id,type,data:{type,...}}`; `workspace.updated` 
 | `workspace.pr.status` | `id` | `workspace.pr.status.result {id, gh:{installed,authed}, pr?, compareUrl?, note?}` |
 | `workspace.pr.watch` | `id, open` | polls every 30 s while open, pushing only changes; stops on `open:false` or when the connection closes |
 | `workspace.review.list/add/update/delete` | `id, ...` | pushes `workspace.review.result {id, comments}` |
-| `workspace.review.send` | `id, engine, model?, mode?, effort?, account?` | one `agent.send` from the open comments; `workspace.review.sent {id, count}` |
+| `workspace.review.send` | `id, engine, model?, mode?, effort?, account?` | one `agent.send` from the open comments; `workspace.review.sent {id, count, queued?}`. While the agent is working nothing is interrupted: the message is queued and sent when the turn ends (Stop clears it). Comments may carry `endLine` (a range) and `turnId`. |
+| `turn.diff.list` | `id` | `turn.diff.list.result {id, turns[{turnId, prompt, startedAt, endedAt, files[{path, added, removed, binary}], added, removed, truncated}]}`, newest first; a turn that changed nothing is not listed |
+| `turn.diff.get` | `id, turnId, path?` | `turn.diff.get.result {id, turnId, path, diff, truncated}`; refused when the turn is gone. Push `turn.diff.updated {id, turn}` when a turn that changed files ends. |
+
+Turn diffs (`workspaces/turndiffs.ts`): `git add -A` into a throwaway index (copied from the real one, deleted after) then `write-tree` at turn start and end; `git diff --no-ext-diff --no-textconv` between the trees. Kept in `turndiffs/<workspace>/` next to the state files (0600), 40 turns, 400 KB per turn. Only workspaces that are git worktrees; a Crew buddy's own folder has none.
 
 The gate: a card is made by `propose` (from the shell, or from the agent's `git_push`/`git_pr` in `tools/git.ts`, origin `agent`) and run only by `answer`, which only the socket can reach. A card dies after 10 minutes, after one answer, when a newer card of the same kind replaces it, or (push, create) when HEAD moved since it was shown. Pushes are `git push --set-upstream <remote> <branch>`, never forced; `gh` is searched like the engines (PATH plus Homebrew) and run with `GH_PROMPT_DISABLED=1`; Belay never reads `gh`'s credentials.
 
@@ -37,6 +41,17 @@ removal only happens (via `git worktree remove`, no force) when the realpath is 
 Branch `belay/<slug(title)>`, with a 4-char suffix if taken. Archiving keeps the branch.
 
 Project scripts: a project's own scripts (typed by the user) run as written; scripts from `.belay/config.toml` run only after `workspace.project.trust` for exactly that text (sha256 fingerprint in `project.repo.hash`). Setup (install, then setup) runs in a terminal named `setup` in a new worktree workspace; teardown runs before archive. Local workspaces never run scripts. Branch = `settings.branchPrefix` + slug.
+
+### Checkpoints and rewind (B-070, `workspaces/checkpoints.ts`; schemas `protocol/src/checkpoints.ts`)
+
+| Request | Fields | Reply |
+|---|---|---|
+| `checkpoint.list` | `id` | `checkpoint.list.result {id, checkpoints[{turnId, kind: turn\|undo, label, at, commit}]}` (newest first); also pushed after each new checkpoint and each restore |
+| `checkpoint.preview` | `id, turnId` | `checkpoint.preview.result {preview {id, turnId, label, files[{path, change: added\|deleted\|modified\|typechange, binary}], diff, truncated}}`; reads only. `added` is a file the rewind brings back, `deleted` one it removes |
+| `checkpoint.restore` | `id, turnId` | `pong`; pushes `workspace.action.pending` (kind `checkpoint.restore`, lines = the files it would change). Refused while the agent is working or when nothing would change. |
+| `checkpoint.edit` | `id, turnId, text, engine, model?, mode?, effort?, account?` | same card; once allowed: files restored, the chat cut back to that message, `text` sent (the same conversation if the agent can resume it, with a note that the files were rewound; else a clean one, and the done message says so) |
+
+Before each message to a worktree workspace's agent, the folder is committed to `refs/belay/checkpoints/<workspace>/<turn>` using a throwaway copy of the index (`GIT_INDEX_FILE`): untracked files in, ignored files out; your branch, HEAD and index are not touched. The newest 50 are kept; archiving drops them. Local workspaces and adopted folders outside the managed root have none. Only `workspace.action.answer {allow:true}` writes files: it re-reads the folder, refuses if it differs from what the card described, saves an `undo` checkpoint, removes and rewrites exactly the changed paths (never ignored files, never `.git`, never a path that resolves outside the worktree), then resets the index entries of those paths to HEAD. Commits and the branch never move. Submodule entries are listed but not written.
 
 ### Migration from Paradev (`workspaces/paradevimport.ts`; schemas `protocol/src/migrate.ts`)
 

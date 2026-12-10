@@ -45,6 +45,7 @@ export class RunLog {
     this.lastDone.delete(thread);
     this.live.set(thread, { run, t0, opened: new Map(), base: this.totals.get(thread) ?? null });
     this.changed();
+    return run.id;
   }
 
   /** An event of a turn. Only the ones that say what happened are used. */

@@ -103,7 +103,13 @@ struct AgentEventDTO: Decodable, Equatable {
     let rules: [AlwaysRuleDTO]?
     // plan (the agent's steps, whole each time)
     let entries: [PlanEntryDTO]?
+    // steer (what belayd holds while the agent works, and what it handed back)
+    let phase: String?          // queued | interrupting | sent | returned
+    let waiting: [SteerItemDTO]?
+    let returned: [SteerItemDTO]?
+    let why: String?
 }
+struct SteerItemDTO: Decodable, Equatable { let id: String; let text: String }
 struct PlanEntryDTO: Decodable, Equatable { let text: String; let status: String }   // pending | running | done
 struct AlwaysRuleDTO: Decodable, Equatable, Identifiable { let id: String; let label: String }
 struct SlashCommandDTO: Decodable, Equatable, Identifiable { let name: String; let description: String; let hint: String?; var id: String { name } }
@@ -115,7 +121,7 @@ private struct FilesData: Decodable { let workspaceId: String; let query: String
 private struct SessionsData: Decodable { let workspaceId: String; let sessions: [SessionRowDTO] }
 /// One saved line of a conversation, replayed after a restart.
 struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String; let detail: String? }
-struct TranscriptLineDTO: Decodable, Equatable { let role: String; let text: String; let steps: [TranscriptStepDTO] }
+struct TranscriptLineDTO: Decodable, Equatable { let role: String; let turnId: String?; let text: String; let steps: [TranscriptStepDTO] }
 private struct HistoryData: Decodable { let workspaceId: String; let lines: [TranscriptLineDTO] }
 
 /// One login of Claude Code or Codex: the system login, or a profile folder you added (ADR 0032).
@@ -254,6 +260,8 @@ private struct RacePickData: Decodable { let race: RaceDTO; let kept: [RaceKept]
 struct RaceKept: Decodable, Equatable { let workspaceId: String; let why: String }
 private struct StageData: Decodable { let id: String; let status: WorkspaceStatusDTO }
 private struct PendingData: Decodable { let action: PendingActionEntry }
+private struct CheckpointListData: Decodable { let id: String; let checkpoints: [CheckpointEntryDTO] }
+private struct CheckpointPreviewData: Decodable { let preview: CheckpointPreviewDTO }
 private struct ActionDoneData: Decodable { let actionId: String; let workspaceId: String; let kind: String; let ok: Bool; let message: String; let url: String? }
 private struct PrStatusData: Decodable { let id: String; let gh: GhStateEntry; let pr: PrEntry?; let compareUrl: String?; let note: String? }
 private struct PullsData: Decodable { let items: [PullEntry]; let problem: String; let note: String?; let at: String }
@@ -262,7 +270,14 @@ private struct ImportPreviewData: Decodable { let projectId: String; let preview
 private struct PortsData: Decodable { let id: String; let ports: [PortEntry] }
 private struct OpenedData: Decodable { struct W: Decodable { let id: String }; let workspace: W; let created: Bool }
 private struct ScriptRunData: Decodable { let id: String; let terminalId: String }
+private struct CiResultData: Decodable { let id: String; let prNumber: Int; let check: String; let text: String; let truncated: Bool }
+private struct PrNotifyData: Decodable { let ids: [String] }
+private struct CiSentData: Decodable { let id: String; let check: String }
 private struct ReviewData: Decodable { let id: String; let comments: [ReviewCommentEntry] }
+private struct ReviewSentData: Decodable { let id: String; let count: Int; let queued: Bool? }
+private struct TurnListData: Decodable { let id: String; let turns: [TurnDiffEntry] }
+private struct TurnGetData: Decodable { let id: String; let turnId: String; let path: String; let diff: String; let truncated: Bool }
+private struct TurnUpdatedData: Decodable { let id: String; let turn: TurnDiffEntry }
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
 private struct InsightData: Decodable { let insight: EngineInsightDTO }
@@ -419,9 +434,15 @@ final class CoreLink: ObservableObject {
     /// What each agent said when asked for its models, modes and plan usage, and which are being asked now.
     /// An agent's events and refusals go to whoever shows the conversation (the chat store); the link only decodes and forwards.
     var onAgentEvent: ((String, AgentEventDTO) -> Void)?
+    /// Called each time the connection to belayd is (re)established.
+    var onConnected: (() -> Void)?
     var onAgentRefused: ((String, String) -> Void)?
     /// A thread's saved conversation, to put back when the app starts again.
     var onAgentHistory: ((String, [TranscriptLineDTO]) -> Void)?
+    /// A workspace's saved points changed: the chat asks for its history again to learn which message is which.
+    var onCheckpoints: ((String) -> Void)?
+    /// An approved rewind finished: the chat takes belayd's words for the thread (they may have been cut back).
+    var onRewound: ((String) -> Void)?
     /// Replies this file does not know (rooms, notes, connectors): the type and the whole line.
     var onOther: ((String, Data) -> Void)?
     /// Called each time the socket opens, so a store can ask for what it shows.
@@ -509,8 +530,21 @@ final class CoreLink: ObservableObject {
     /// Outward steps waiting for your answer, the last result per workspace, each watched workspace's pull request, and review comments.
     @Published private(set) var pendingActions: [PendingActionEntry] = []
     @Published private(set) var actionResults: [String: ActionResultEntry] = [:]
+    /// Saved points per workspace (newest first) and the last preview of a rewind, by turn id.
+    @Published private(set) var checkpoints: [String: [CheckpointEntryDTO]] = [:]
+    @Published private(set) var checkpointPreviews: [String: CheckpointPreviewDTO] = [:]
     @Published private(set) var prStates: [String: PrStateEntry] = [:]
     @Published private(set) var reviews: [String: [ReviewCommentEntry]] = [:]
+    /// The failing check's log tail belayd prepared for a workspace (shown before anything is sent), and the check last sent.
+    @Published private(set) var ciLogs: [String: CiLogEntry] = [:]
+    @Published private(set) var ciSent: [String: String] = [:]
+    /// Workspaces whose pull request is watched for notices (failed checks, requested changes, merged).
+    @Published private(set) var prWatching: Set<String> = []
+    /// What each agent turn changed, per workspace (newest first), and a turn's parsed patch once opened (keyed by turn id).
+    @Published private(set) var turnDiffs: [String: [TurnDiffEntry]] = [:]
+    @Published private(set) var turnPatches: [String: [DiffFile]] = [:]
+    /// What belayd said about the last "send comments", per workspace.
+    @Published private(set) var reviewNotice: [String: String] = [:]
     /// The pull requests page: what belayd last listed, whether it is asking now, and the workspace a pull request was just opened into.
     @Published private(set) var pulls = PullsList()
     @Published private(set) var pullsBusy = false
@@ -635,6 +669,7 @@ final class CoreLink: ObservableObject {
             BelayNotifier.shared.coreReady()
             setAgentLimit(AppSettings.shared.agentLimit)
             LiveSessions.shared.connected()
+            onConnected?()
             // A core that came back (restart) forgets who was watching: ask again for every terminal still on screen.
             for (id, w) in terminalSinks { if w.sink == nil { terminalSinks[id] = nil } else { request("terminal.attach", ["id": id]) } }
         } else if attempt < 20 {
@@ -897,6 +932,18 @@ final class CoreLink: ObservableObject {
         if let thread { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
         else { request("computer.revoke"); macLeases = [] }
     }
+    /// Say something to an agent that is working: `queue` goes after the turn, `interrupt` cancels it and goes first. belayd decides the rest.
+    func agentSteer(workspace: String, mode: String, engine: String, text: String, model: String?, permission: String?, effort: String? = nil, account: String? = nil, attachments: [[String: Any]] = [], auto: Bool = false) {
+        var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text, "mode": mode]
+        if auto { d["auto"] = true }
+        if !attachments.isEmpty { d["attachments"] = attachments }
+        if let model { d["model"] = model }
+        if let permission { d["permission"] = permission }
+        if let effort { d["effort"] = effort }
+        if let account { d["account"] = account }
+        request("agent.steer", d)
+    }
+    func agentSteerDrop(workspace: String, id: String) { request("agent.steer.drop", ["workspaceId": workspace, "id": id]) }
     func agentStopAll() { request("agent.stopAll") }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
@@ -916,6 +963,29 @@ final class CoreLink: ObservableObject {
         if let method { d["method"] = method }
         request("workspace.action.propose", d)
     }
+    // Rewind. Each of these only asks: the files change when you allow the card belayd makes (ADR 0005).
+    /// A workspace without checkpoints (your own folder, an adopted one) refuses quietly: no shared notice.
+    func listCheckpoints(_ id: String) { request("checkpoint.list", ["id": id]) { _ in } }
+    /// `done` gets belayd's reason when it refuses (nothing to change, the agent is working), else nil.
+    func previewCheckpoint(_ id: String, turnId: String, done: @escaping (String?) -> Void) {
+        checkpointPreviews[turnId] = nil
+        request("checkpoint.preview", ["id": id, "turnId": turnId]) { line in done(Self.refusal(line)) }
+    }
+    func restoreCheckpoint(_ id: String, turnId: String, done: @escaping (String?) -> Void) {
+        request("checkpoint.restore", ["id": id, "turnId": turnId]) { line in done(Self.refusal(line)) }
+    }
+    func editCheckpoint(_ id: String, turnId: String, text: String, pick: AgentPick, done: @escaping (String?) -> Void) {
+        var d: [String: Any] = ["id": id, "turnId": turnId, "text": text, "engine": pick.engine]
+        if let m = pick.model { d["model"] = m }
+        if let m = pick.mode { d["mode"] = m }
+        if let e = pick.effort { d["effort"] = e }
+        if let a = pick.account { d["account"] = a }
+        request("checkpoint.edit", d) { line in done(Self.refusal(line)) }
+    }
+    private static func refusal(_ line: String) -> String? {
+        guard line.contains("\"workspace.refused\"") else { return nil }
+        return OpenRefLogic.calm((try? JSONDecoder().decode(Reply<RefusedData>.self, from: Data(line.utf8)))?.data.why ?? "")
+    }
     func answerAction(_ actionId: String, allow: Bool) {
         pendingActions.removeAll { $0.id == actionId }
         request("workspace.action.answer", ["actionId": actionId, "allow": allow])
@@ -923,9 +993,14 @@ final class CoreLink: ObservableObject {
     /// Asks the core to poll this workspace's pull request: `open: true` when the pane appears, `false` when it goes.
     func watchPR(_ id: String, open: Bool) { request("workspace.pr.watch", ["id": id, "open": open]) }
     func listReview(_ id: String) { request("workspace.review.list", ["id": id]) }
-    func addReviewComment(_ id: String, path: String, line: Int, side: String, text: String, lineText: String) {
-        request("workspace.review.add", ["id": id, "path": path, "line": line, "side": side, "text": text, "lineText": lineText])
+    func addReviewComment(_ id: String, path: String, line: Int, side: String, text: String, lineText: String, turnId: String? = nil) {
+        var d: [String: Any] = ["id": id, "path": path, "line": line, "side": side, "text": text, "lineText": lineText]
+        if let turnId { d["turnId"] = turnId }
+        request("workspace.review.add", d)
     }
+    func listTurnDiffs(_ id: String) { request("turn.diff.list", ["id": id]) }
+    func loadTurnPatch(_ id: String, turnId: String) { request("turn.diff.get", ["id": id, "turnId": turnId]) }
+    func clearReviewNotice(_ id: String) { reviewNotice[id] = nil }
     func updateReviewComment(_ id: String, commentId: String, text: String? = nil, resolved: Bool? = nil) {
         var d: [String: Any] = ["id": id, "commentId": commentId]
         if let text { d["text"] = text }
@@ -933,6 +1008,25 @@ final class CoreLink: ObservableObject {
         request("workspace.review.update", d)
     }
     func deleteReviewComment(_ id: String, commentId: String) { request("workspace.review.delete", ["id": id, "commentId": commentId]) }
+    /// CI watch: ask for the failing check's log tail. It only shows it; nothing is sent until `sendCI`.
+    func prepareCI(_ id: String, check: String? = nil) {
+        ciSent[id] = nil
+        var d: [String: Any] = ["id": id]
+        if let check { d["check"] = check }
+        request("workspace.pr.ci.prepare", d)
+    }
+    func dismissCI(_ id: String) { ciLogs[id] = nil }
+    /// Watch this workspace's pull request: belayd keeps looking (slowly in the background) and offers a notice through your notification settings.
+    func watchPRForNotices(_ id: String, on: Bool) { request("workspace.pr.notify", ["id": id, "on": on]) }
+    func listPRWatches() { request("workspace.pr.notify.list", [:]) }
+    func sendCI(_ id: String, check: String, pick: AgentPick) {
+        var d: [String: Any] = ["id": id, "check": check, "engine": pick.engine]
+        if let m = pick.model { d["model"] = m }
+        if let m = pick.mode { d["mode"] = m }
+        if let e = pick.effort { d["effort"] = e }
+        if let a = pick.account { d["account"] = a }
+        request("workspace.pr.ci.send", d)
+    }
     func sendReview(_ id: String, pick: AgentPick) {
         var d: [String: Any] = ["id": id, "engine": pick.engine]
         if let m = pick.model { d["model"] = m }
@@ -1280,11 +1374,30 @@ final class CoreLink: ObservableObject {
                 // The compare page opens only after you said yes, and only if it is a GitHub address.
                 if r.data.ok, r.data.kind == "pr.compare", let s = r.data.url, let url = GitFlowLogic.safeURL(s) { NSWorkspace.shared.open(url) }
                 request("workspace.status", ["id": r.data.workspaceId])
+                if r.data.kind == "checkpoint.restore" { onRewound?(r.data.workspaceId) }
             }
+        case "checkpoint.list.result":
+            if let r = try? dec.decode(Reply<CheckpointListData>.self, from: data) { checkpoints[r.data.id] = r.data.checkpoints; onCheckpoints?(r.data.id) }
+        case "checkpoint.preview.result":
+            if let r = try? dec.decode(Reply<CheckpointPreviewData>.self, from: data) { checkpointPreviews[r.data.preview.turnId] = r.data.preview }
         case "workspace.pr.status.result":
             if let r = try? dec.decode(Reply<PrStatusData>.self, from: data) { prStates[r.data.id] = PrStateEntry(gh: r.data.gh, pr: r.data.pr, compareUrl: r.data.compareUrl, note: r.data.note) }
+        case "workspace.pr.notify.state":
+            if let r = try? dec.decode(Reply<PrNotifyData>.self, from: data) { prWatching = Set(r.data.ids) }
+        case "workspace.pr.ci.result":
+            if let r = try? dec.decode(Reply<CiResultData>.self, from: data) { ciLogs[r.data.id] = CiLogEntry(prNumber: r.data.prNumber, check: r.data.check, text: r.data.text, truncated: r.data.truncated) }
+        case "workspace.pr.ci.sent":
+            if let r = try? dec.decode(Reply<CiSentData>.self, from: data) { ciSent[r.data.id] = r.data.check; ciLogs[r.data.id] = nil }
         case "workspace.review.result":
             if let r = try? dec.decode(Reply<ReviewData>.self, from: data) { reviews[r.data.id] = r.data.comments }
+        case "workspace.review.sent":
+            if let r = try? dec.decode(Reply<ReviewSentData>.self, from: data) { reviewNotice[r.data.id] = TurnDiffLogic.sentNotice(count: r.data.count, queued: r.data.queued ?? false) }
+        case "turn.diff.list.result":
+            if let r = try? dec.decode(Reply<TurnListData>.self, from: data) { turnDiffs[r.data.id] = r.data.turns }
+        case "turn.diff.updated":
+            if let r = try? dec.decode(Reply<TurnUpdatedData>.self, from: data) { turnDiffs[r.data.id] = [r.data.turn] + (turnDiffs[r.data.id] ?? []).filter { $0.turnId != r.data.turn.turnId } }
+        case "turn.diff.get.result":
+            if let r = try? dec.decode(Reply<TurnGetData>.self, from: data) { turnPatches[r.data.turnId] = DiffLogic.parse(r.data.diff) }
         case "cli.approval":
             // A command-line request (docs/cli.md) with no conversation to sit in: ask here. "Don't allow" is the default button; closing it is a no too.
             if let r = try? dec.decode(Reply<CliApprovalData>.self, from: data) {

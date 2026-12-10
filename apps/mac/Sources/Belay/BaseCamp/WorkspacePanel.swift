@@ -211,7 +211,7 @@ struct ChangesPanel: View {
                 if Self.expandFirst, let f = status?.files.first { open.insert(f.path) }
                 #endif
                 // The pull request is polled only while this pane is on screen.
-                if !work.isDemo { core.watchPR(workspace.id, open: true); core.listReview(workspace.id) }
+                if !work.isDemo { core.watchPR(workspace.id, open: true); core.listReview(workspace.id); core.listPRWatches() }
             }
             .onDisappear { if !work.isDemo { core.watchPR(workspace.id, open: false) } }
     }

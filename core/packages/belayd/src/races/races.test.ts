@@ -62,7 +62,7 @@ function harness(name: string, o: { limit?: number; scripts?: Scripts; verify?: 
   const agents = new AgentManager({
     workspacePath: (id) => { const w = workspaces.workspace(id); return w && !w.archived ? w.path : null; },
     engine: async () => claude, env: { PATH: "/bin" }, home: "/h", spawn, maxRunning: o.limit ?? 6,
-    push: (ws, e) => { events.push({ ws, e }); races?.observe(ws, e); }, onTurnEnd: () => races?.turnEnded(),
+    push: (ws, e) => { events.push({ ws, e }); races?.observe(ws, e); }, afterTurn: () => races?.turnEnded(),
   });
   const make = (file = join(state, "races.json")) => (races = new Races({ workspaces, agents, file, env: { PATH: process.env.PATH }, push: (r) => pushed.push(r) }));
   return {

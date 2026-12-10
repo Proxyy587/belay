@@ -1,0 +1,135 @@
+import SwiftUI
+
+// The "Changes" row under an agent turn in a workspace chat, and the diff it opens. Click a line to comment; the comments go to the
+// Crew buddy as one message. belayd records the diffs and sends the message (core/WORKSPACES.md, turn.diff.* and workspace.review.*).
+
+/// One quiet row: what this turn changed. It opens the diff.
+struct TurnChangesRow: View {
+    @ObservedObject var core: CoreLink
+    let workspaceId: String
+    let turn: TurnDiffEntry
+    let working: Bool
+    @State private var open = false
+    @State private var hover = false
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Tok.ink3)
+                Text(TurnDiffLogic.title(turn)).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                Text("+\(turn.added)").font(BC.text(12, .medium)).foregroundStyle(BC.add)
+                Text("−\(turn.removed)").font(BC.text(12, .medium)).foregroundStyle(BC.remove)
+                let n = TurnDiffLogic.comments(core.reviews[workspaceId] ?? [], turnId: turn.turnId).filter { !$0.resolved }.count
+                if n > 0 { Text("\(n) \(n == 1 ? "comment" : "comments")").font(BC.text(12)).foregroundStyle(Tok.ink3) }
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3)
+            }
+            .padding(.horizontal, 10).frame(height: 26)
+            .background(Capsule().fill(hover ? BC.hover : BC.card))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .padding(.leading, 6)
+        .accessibilityLabel("\(TurnDiffLogic.title(turn)), \(turn.added) added, \(turn.removed) removed")
+        .accessibilityHint("Opens the changes from this turn")
+        .sheet(isPresented: $open) { TurnDiffSheet(core: core, workspaceId: workspaceId, turn: turn, working: working, close: { open = false }) }
+    }
+}
+
+/// A turn's files with real diffs. Clicking a line's numbers opens a comment box; "Send" sends every open comment in the workspace.
+struct TurnDiffSheet: View {
+    @ObservedObject var core: CoreLink
+    let workspaceId: String
+    let turn: TurnDiffEntry
+    let working: Bool
+    let close: () -> Void
+    @State private var openFiles: Set<String> = []
+    @State private var notice: String?
+
+    private var all: [ReviewCommentEntry] { core.reviews[workspaceId] ?? [] }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(TurnDiffLogic.title(turn)).font(BC.text(15, .semibold)).foregroundStyle(Tok.ink)
+                    if !turn.prompt.isEmpty { Text(turn.prompt).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(2) }
+                }
+                Spacer(minLength: 0)
+                Text("+\(turn.added)").foregroundStyle(BC.add)
+                Text("−\(turn.removed)").foregroundStyle(BC.remove)
+                GitPill(title: "Close") { close() }
+            }
+            .font(BC.text(12, .medium)).padding(16)
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(turn.files) { f in fileBlock(f) }
+                    if turn.truncated { Text("This turn changed more than can be shown here. The rest is in the workspace's Changes.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8) }
+                }
+                .padding(.horizontal, 12).padding(.bottom, 12)
+            }
+            footer
+        }
+        .frame(minWidth: 640, idealWidth: 760, minHeight: 440, idealHeight: 580)
+        .background(BC.frame)
+        .onAppear {
+            core.loadTurnPatch(workspaceId, turnId: turn.turnId)
+            if let f = turn.files.first, turn.files.count == 1 { openFiles.insert(f.path) }
+        }
+    }
+
+    private func fileBlock(_ f: TurnDiffFileEntry) -> some View {
+        let isOpen = openFiles.contains(f.path)
+        let dir = (f.path as NSString).deletingLastPathComponent
+        let name = (f.path as NSString).lastPathComponent
+        let mine = all.filter { $0.path == f.path && $0.turnId == turn.turnId }
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(Tok.hover) { if isOpen { openFiles.remove(f.path) } else { openFiles.insert(f.path) } } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3).rotationEffect(.degrees(isOpen ? 90 : 0)).frame(width: 12)
+                    (Text(dir.isEmpty ? "" : dir + "/").foregroundStyle(Tok.ink3) + Text(name).foregroundStyle(Tok.ink).fontWeight(.medium))
+                        .font(BC.text(12)).lineLimit(1).truncationMode(.head)
+                    Spacer(minLength: 4)
+                    let n = GitFlowLogic.openCount(mine)
+                    if n > 0 { Text("\(n)").font(BC.text(11, .medium)).foregroundStyle(Tok.ink3).accessibilityLabel("\(n) open comments") }
+                    if f.binary { Text("binary").font(BC.text(11)).foregroundStyle(Tok.ink3) }
+                    else {
+                        if f.added > 0 { Text("+\(f.added)").font(BC.text(11, .medium)).foregroundStyle(BC.add) }
+                        if f.removed > 0 { Text("−\(f.removed)").font(BC.text(11, .medium)).foregroundStyle(BC.remove) }
+                    }
+                }
+                .padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if isOpen {
+                if f.binary {
+                    Text("A binary file changed.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 12).padding(.vertical, 6)
+                } else {
+                    DiffFileView(file: core.turnPatches[turn.turnId]?.first { $0.path == f.path }, review: DiffReview(
+                        comments: mine,
+                        add: { line, side, text, lineText in core.addReviewComment(workspaceId, path: f.path, line: line, side: side, text: text, lineText: lineText, turnId: turn.turnId) },
+                        resolve: { c in core.updateReviewComment(workspaceId, commentId: c.id, resolved: !c.resolved) },
+                        delete: { c in core.deleteReviewComment(workspaceId, commentId: c.id) }
+                    )).padding(.bottom, 6)
+                }
+            }
+        }
+    }
+
+    private var footer: some View {
+        let open = GitFlowLogic.openCount(all)
+        return HStack(spacing: 10) {
+            Text(core.reviewNotice[workspaceId] ?? notice ?? "Click a line's number to leave a comment.")
+                .font(BC.text(12)).foregroundStyle(notice == nil ? Tok.ink3 : Tok.warning).lineLimit(2)
+            Spacer(minLength: 0)
+            GitPill(title: TurnDiffLogic.sendLabel(open: open, working: working), primary: true, enabled: open > 0) {
+                guard let pick = AgentPrefs.shared.resolved(thread: workspaceId), pick.canChat else { notice = "Pick a Crew buddy's agent under the chat box first."; return }
+                notice = nil
+                core.clearReviewNotice(workspaceId)
+                core.sendReview(workspaceId, pick: pick)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(BC.card)
+    }
+}

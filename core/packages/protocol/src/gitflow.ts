@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { WorkspaceStatus } from "./workspaces";
 
-export const PendingKind = z.enum(["push", "pr.create", "pr.compare", "pr.merge", "pr.close", "port.kill"]);
+export const PendingKind = z.enum(["push", "pr.create", "pr.compare", "pr.merge", "pr.close", "port.kill", "checkpoint.restore"]);
 export type PendingKind = z.infer<typeof PendingKind>;
 
 /** A card waiting for your answer. `lines` are exactly what will run and what it does; nothing else will. */
@@ -23,7 +23,11 @@ export type PendingAction = z.infer<typeof PendingAction>;
 export const GhState = z.object({ installed: z.boolean(), authed: z.boolean() });
 export type GhState = z.infer<typeof GhState>;
 
-export const PrCheck = z.object({ name: z.string().max(200), state: z.enum(["pass", "fail", "pending", "skipped"]) });
+export const PrCheck = z.object({
+  name: z.string().max(200), state: z.enum(["pass", "fail", "pending", "skipped"]),
+  /** The check's details page (a GitHub Actions job address, usually). Omitted when gh gave none. */
+  link: z.string().max(1000).optional(),
+});
 export const PrInfo = z.object({
   number: z.number().int(),
   url: z.string().max(1000),
@@ -34,6 +38,9 @@ export const PrInfo = z.object({
   mergeable: z.enum(["yes", "no", "unknown"]),
   checks: z.array(PrCheck).max(100),
   checksState: z.enum(["pass", "fail", "pending", "none"]),
+  /** The base branch has commits this branch lacks (GitHub's mergeStateStatus BEHIND). */
+  behind: z.boolean(),
+  baseBranch: z.string().max(300),
 });
 export type PrInfo = z.infer<typeof PrInfo>;
 
@@ -41,6 +48,10 @@ export const ReviewComment = z.object({
   id: z.string().max(32),
   path: z.string().max(4096),
   line: z.number().int().min(1),
+  /** Last line of a range comment; absent for a single line. */
+  endLine: z.number().int().min(1).optional(),
+  /** The agent turn whose changes this comment was made on, when it was made in a turn diff. */
+  turnId: z.string().max(32).optional(),
   side: z.enum(["new", "old"]),
   text: z.string().max(4000),
   /** The code on that line when the comment was made, so the agent sees what you meant. */
@@ -68,9 +79,20 @@ export const GitFlowRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.pr.status"), id: Id }),
   /** Poll this workspace's pull request while its pane is open; `open: false` stops. */
   z.object({ type: z.literal("workspace.pr.watch"), id: Id, open: z.boolean() }),
+  /** CI watch: read the failing check's log tail (scrubbed, bounded) so the shell can show it. Sends nothing. */
+  z.object({ type: z.literal("workspace.pr.ci.prepare"), id: Id, check: z.string().max(200).optional() }),
+  /** Your press on "Ask the Crew buddy to fix it": the core re-reads the log and sends it through the normal agent path. */
+  z.object({
+    type: z.literal("workspace.pr.ci.send"), id: Id, check: z.string().max(200), engine: z.string().max(48),
+    model: z.string().max(200).optional(), mode: z.string().max(64).optional(), effort: z.string().max(16).optional(), account: z.string().max(40).optional(),
+  }),
+  /** Watch this workspace's pull request and get a notice (through your notification settings) on failed checks, requested changes and merge. */
+  z.object({ type: z.literal("workspace.pr.notify"), id: Id, on: z.boolean() }),
+  z.object({ type: z.literal("workspace.pr.notify.list") }),
   z.object({ type: z.literal("workspace.review.list"), id: Id }),
   z.object({
     type: z.literal("workspace.review.add"), id: Id, path: z.string().max(4096), line: z.number().int().min(1).max(1_000_000),
+    endLine: z.number().int().min(1).max(1_000_000).optional(), turnId: z.string().max(32).optional(),
     side: z.enum(["new", "old"]).default("new"), text: z.string().min(1).max(4000), lineText: z.string().max(400).default(""),
   }),
   z.object({ type: z.literal("workspace.review.update"), id: Id, commentId: z.string().max(32), text: z.string().min(1).max(4000).optional(), resolved: z.boolean().optional() }),
@@ -87,8 +109,51 @@ export const GitFlowEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.action.pending"), action: PendingAction }),
   z.object({ type: z.literal("workspace.action.done"), actionId: z.string(), workspaceId: z.string(), kind: PendingKind, ok: z.boolean(), message: z.string().max(1200), url: z.string().max(2000).optional() }),
   z.object({ type: z.literal("workspace.pr.status.result"), id: z.string(), gh: GhState, pr: PrInfo.nullable(), compareUrl: z.string().max(2000).nullable(), note: z.string().max(400).nullable() }),
+  z.object({ type: z.literal("workspace.pr.ci.result"), id: z.string(), prNumber: z.number().int(), check: z.string().max(200), text: z.string().max(8000), truncated: z.boolean() }),
+  /** The workspaces whose pull request is being watched. */
+  z.object({ type: z.literal("workspace.pr.notify.state"), ids: z.array(z.string().max(16)).max(100) }),
+  z.object({ type: z.literal("workspace.pr.ci.sent"), id: z.string(), check: z.string().max(200) }),
   z.object({ type: z.literal("workspace.review.result"), id: z.string(), comments: z.array(ReviewComment) }),
-  z.object({ type: z.literal("workspace.review.sent"), id: z.string(), count: z.number().int() }),
+  /** `queued`: the agent was working, so the message goes as its next turn instead of interrupting it. */
+  z.object({ type: z.literal("workspace.review.sent"), id: z.string(), count: z.number().int(), queued: z.boolean().optional() }),
+]);
+
+// ---- Turn diffs (B-070): what each agent turn changed in a workspace.
+
+export const TurnDiffFile = z.object({
+  path: z.string().max(4096),
+  added: z.number().int().min(0),
+  removed: z.number().int().min(0),
+  binary: z.boolean(),
+});
+export type TurnDiffFile = z.infer<typeof TurnDiffFile>;
+
+export const TurnDiff = z.object({
+  turnId: z.string().max(32),
+  workspaceId: z.string().max(16),
+  /** The words you sent, on one line. */
+  prompt: z.string().max(300),
+  startedAt: z.string(),
+  endedAt: z.string(),
+  files: z.array(TurnDiffFile).max(300),
+  added: z.number().int().min(0),
+  removed: z.number().int().min(0),
+  /** More files changed than are listed, or the patch was cut at its size cap. */
+  truncated: z.boolean(),
+});
+export type TurnDiff = z.infer<typeof TurnDiff>;
+
+export const TurnDiffRequest = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("turn.diff.list"), id: Id }),
+  /** One turn's patch; with `path`, only that file's part. */
+  z.object({ type: z.literal("turn.diff.get"), id: Id, turnId: z.string().max(32), path: z.string().max(4096).optional() }),
+]);
+
+export const TurnDiffEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("turn.diff.list.result"), id: z.string(), turns: z.array(TurnDiff) }),
+  z.object({ type: z.literal("turn.diff.get.result"), id: z.string(), turnId: z.string(), path: z.string(), diff: z.string(), truncated: z.boolean() }),
+  /** Pushed to every client when a turn that changed files ends. */
+  z.object({ type: z.literal("turn.diff.updated"), id: z.string(), turn: TurnDiff }),
 ]);
 
 // ---- Pull requests page (B-054): your open PRs and the ones waiting on you, across your projects, through the user's own `gh`.

@@ -23,6 +23,10 @@ export type Attachment = z.infer<typeof Attachment>;
 export const SessionRow = z.object({ id: z.string().max(200), title: z.string().max(200), at: z.string().max(40), current: z.boolean(), engine: z.string().max(60) });
 export type SessionRow = z.infer<typeof SessionRow>;
 
+/** A message belayd holds while an agent works. `id` is what `agent.steer.drop` takes. */
+export const SteerItem = z.object({ id: z.string().max(24), text: z.string().max(20_000) });
+export type SteerItem = z.infer<typeof SteerItem>;
+
 /** What the agent is doing, one small event at a time, the same for every engine. */
 export const AgentEvent = z.discriminatedUnion("kind", [
   /** The session is open. `model` and `mode` are what the agent says it runs with now (null: it did not say). */
@@ -48,6 +52,16 @@ export const AgentEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("plan"), entries: z.array(z.object({ text: z.string().max(300), status: z.enum(["pending", "running", "done"]) })).min(1).max(50) }),
   /** The conversation was compacted: older turns are now a summary. */
   z.object({ kind: z.literal("compacted") }),
+  /** Steering a running agent (belayd decides, the app only draws it). `waiting` is what belayd holds now, in the order it will go: first the message
+   *  that cut in (`interrupting`), then the queued ones. `returned` is text belayd gave back unsent (Stop, a refused send, a shutdown): the app keeps it
+   *  for you to send or remove, so nothing is lost and nothing is sent behind your back. `why` says why in words when something was refused. */
+  z.object({
+    kind: z.literal("steer"),
+    phase: z.enum(["queued", "interrupting", "sent", "returned"]),
+    waiting: z.array(SteerItem).max(8),
+    returned: z.array(SteerItem).max(8),
+    why: z.string().max(400).nullable(),
+  }),
   /** The turn is over. `error` carries the agent's own words. */
   z.object({ kind: z.literal("done"), reason: z.enum(["end", "cancelled", "error"]), message: z.string().max(2000).nullable() }),
 ]);
@@ -56,6 +70,8 @@ export type AgentEvent = z.infer<typeof AgentEvent>;
 /** One line of a saved conversation, in the order it happened. */
 export const TranscriptLine = z.object({
   role: z.enum(["you", "agent"]),
+  /** On your lines: the id of the turn, which names its checkpoint (Rewind). Absent on old history and on the agent's lines. */
+  turnId: z.string().max(16).optional(),
   text: z.string().max(100_000),
   steps: z.array(z.object({ id: z.string().max(200), label: z.string().max(300), status: z.enum(["running", "done", "failed"]), detail: z.string().max(8000).optional() })).max(200),
 });
@@ -90,6 +106,18 @@ export const AgentRequest = z.discriminatedUnion("type", [
     /** Let the routing policy (Settings, Model routing) pick the agent and model for this message. Ignored when a model is chosen. */
     auto: z.boolean().optional(),
   }),
+  /**
+   * Say something to an agent that may be working. `queue`: it goes after the turn ends normally (at most 5 wait; after Stop or a failure they are
+   * handed back, not sent). `interrupt`: the turn is cancelled, waiting cards are refused (never allowed), and once the agent confirms, this goes first.
+   * An idle agent just gets it. The other fields are those of `agent.send`; `permission` is its `mode`.
+   */
+  z.object({
+    type: z.literal("agent.steer"), workspaceId: ThreadKey, engine: AgentId, text: z.string().min(1).max(20_000), mode: z.enum(["queue", "interrupt"]),
+    model: z.string().max(200).optional(), permission: z.string().max(64).optional(), effort: Effort.optional(), account: z.string().max(40).optional(),
+    attachments: z.array(Attachment).max(10).optional(), auto: z.boolean().optional(),
+  }),
+  /** Take one waiting message out (the chip's remove button). */
+  z.object({ type: z.literal("agent.steer.drop"), workspaceId: ThreadKey, id: z.string().max(24) }),
   /** The "/" menu: commands and skills the agent has in this thread's folder. */
   z.object({ type: z.literal("agent.commands"), workspaceId: ThreadKey }),
   /** The "@" menu: files in this thread's folder that match, best first. */

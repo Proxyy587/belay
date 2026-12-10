@@ -18,12 +18,14 @@ import { Transcripts } from "./transcript";
 import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
 import { AlwaysRules } from "./rules";
+import { Steering, type SteerRequest, type SteerResult } from "./steer";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
 import type { McpServerSpec } from "../connectors/connectors";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
+import { newTurnId } from "../workspaces/checkpoints";
 import { PROVIDER_PROMPT, TOOLS_PROMPT } from "../tools/prompt";
 
 export interface ManagerDeps {
@@ -44,8 +46,14 @@ export interface ManagerDeps {
   /** Model routing by kind of task: applied to a message sent with `auto`. */
   router?: Router;
   push(workspaceId: string, event: AgentEvent): void;
+  /** Called before each message reaches the agent (a checkpoint is saved here). A failure is ignored: your message still goes. */
+  beforeTurn?(workspaceId: string, turnId: string, text: string): Promise<void>;
   /** A turn ended and its slot is free again (a race starts its next queued contender here). */
-  onTurnEnd?(workspaceId: string): void;
+  onTurnEnd?(workspaceId: string, turnId: string | null): void | Promise<void>;
+  /** The turn is over and the slot is free: the place to send what was queued. */
+  afterTurn?(workspaceId: string): void;
+  /** A turn is about to run (its files are untouched so far): the place to snapshot the folder. Awaited, failures ignored. */
+  onTurnStart?(workspaceId: string, turnId: string, prompt: string): Promise<void>;
   env: Record<string, string | undefined>;
   home: string;
   spawn?: Spawn;
@@ -67,12 +75,14 @@ export interface ManagerDeps {
   control?: ControlRunner;
   /** How long a Belay card waits for you before it counts as "no" (default 10 minutes). Never "yes". */
   askTimeoutMs?: number;
+  /** How long an interrupt waits for the agent to confirm the cancel before the session is ended (default 8 s). */
+  steerTimeoutMs?: number;
 }
 
 /** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
 const NO_ASK_MODES = new Set(["bypassPermissions", "dontAsk", "full", "yolo"]);
 
-interface Session { /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
+interface Session { /** The turn's wrap-up (diff recorded, slot freed). A send that arrives meanwhile waits for it instead of being refused. */ settling?: Promise<void>; /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
 export type Settled = "idle" | "blocked" | "timeout";
 export interface ThreadState { state: "idle" | "working" | "blocked"; /** What it is waiting for you to answer, in words. */ waiting: string | null; engine: AgentId | null }
 export interface McpSpec { name: string; command: string; args: string[]; env: Record<string, string> }
@@ -119,11 +129,22 @@ export class AgentManager {
   private cmdCache = new Map<string, { at: number; items: SlashCommand[] }>();
   /** Called when a chat is stopped, so a tool can let go (a computer lease, a running command). */
   onStop: (thread: string) => void = () => {};
+  /** What happens to a message sent while a turn runs (queue, or interrupt and send first). */
+  readonly steering: Steering;
+  /** How each thread's last turn ended, so the steering state machine can tell a normal end from Stop or a failure. */
+  private lastDone = new Map<string, "end" | "cancelled" | "error">();
 
   constructor(private d: ManagerDeps) {
     this.spawn = d.spawn ?? realSpawn;
     this.max = d.maxRunning ?? 6;
     this.transcripts = new Transcripts(d.transcriptFile);
+    this.steering = new Steering({
+      running: (ws) => this.sessions.get(ws)?.running === true,
+      cancel: (ws) => this.cancelTurn(ws),
+      kill: (ws) => { const s = this.sessions.get(ws); if (s) this.drop(ws, s); },
+      send: (r) => this.send(r),
+      emit: (ws, e) => this.d.push(ws, e),
+    }, { timeoutMs: d.steerTimeoutMs });
     if (d.rulesFile) this.rules = new AlwaysRules(d.rulesFile);
     if (d.stateFile) { try { this.log = JSON.parse(readFileSync(d.stateFile.replace(/\.json$/, "") + "-log.json", "utf8")); } catch { this.log = {}; } }
     if (d.stateFile && existsSync(d.stateFile)) {
@@ -174,7 +195,7 @@ export class AgentManager {
     return st.installed && !!st.path && st.auth !== "signed-out";
   }
 
-  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean }): Promise<SendResult> {
+  async send(req: { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean; /** Put before the message for the agent only (the words you see are yours). */ preface?: string }): Promise<SendResult> {
     const ws = req.workspaceId;
     // Routing by kind of task (Settings, Model routing): only when asked for, and only if the chosen agent can really answer.
     let route: string | null = null;
@@ -187,6 +208,8 @@ export class AgentManager {
     const cwd = this.d.workspacePath(ws);
     if (!cwd || !existsSync(cwd)) return { ok: false, why: "that workspace is gone or archived" };
     let s = this.sessions.get(ws);
+    // The last turn has ended but is still being wrapped up (its diff recorded): wait a moment rather than refuse a message sent right after "done".
+    if (s?.settling) { await s.settling; s = this.sessions.get(ws); }
     if (s?.running) return { ok: false, why: "it is still working on the last message: stop it or wait" };
     if (this.running() >= this.max) return { ok: false, why: `${this.max} agents are already working: wait for one to finish` };
 
@@ -227,6 +250,7 @@ export class AgentManager {
         if (e.kind === "approval") this.track(ws).set(e.id, e.title);
         if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
+        if (e.kind === "done") this.lastDone.set(ws, e.reason);
         this.transcripts.event(ws, e);
         this.d.runs?.observe(ws, e);
         this.d.push(ws, e);
@@ -270,26 +294,42 @@ export class AgentManager {
     if (!att.ok) return { ok: false, why: att.why };
     const shown = att.value.length ? `${req.text}\n\n${att.value.map((a) => `📎 ${a.name}`).join("\n")}` : req.text;
     this.lastUser.set(ws, req.text.replace(/\s+/g, " ").trim().slice(0, 80));
-    this.transcripts.user(ws, shown);
+    const turnId = newTurnId();
+    this.transcripts.user(ws, shown, turnId);
     // The engine check above awaited: the room may have been taken meanwhile, so the limit is checked again where it counts.
     if (this.running() >= this.max) return { ok: false, why: `${this.max} agents are already working: wait for one to finish` };
     const session = s;
+    // Hold the slot while the checkpoint is saved, so a second message cannot slip in between.
+    session.running = true;
+    try { await this.d.beforeTurn?.(ws, turnId, req.text); } catch { /* no checkpoint is better than no message */ }
     if (req.mode) session.mode = req.mode;
     // The buddy's notes go in front of the message when this session has not seen them (or they changed). The words you see are yours.
     const ctx = this.d.context?.(ws) ?? null;
     let text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
+    if (req.preface) text = `${req.preface}\n\n---\n${text}`;
     session.ctx = ctx;
     // A new session knows nothing of this chat's earlier turns (a restart, a new login, another agent): once, give it Belay's own notes on them.
     if (session.fresh && !session.briefed) { const b = this.d.runs?.brief(ws); if (b) text = `${b}\n\n---\n${text}`; }
     session.briefed = true;
-    this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route);
+    const runTurnId = this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route) ?? null;
     session.running = true;
+    if (runTurnId && this.d.onTurnStart) { try { await this.d.onTurnStart(ws, runTurnId, req.text); } catch { /* no snapshot: this turn just has no diff */ } }
     // The turn runs on its own: the request is answered now, the events follow.
-    void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(() => {
-      session.running = false;
+    void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(async () => {
       this.d.runs?.settle(ws);
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
-      try { this.d.onTurnEnd?.(ws); } catch { /* a listener must not break the manager */ }
+      // The slot stays taken until the turn's diff is recorded, so a queued message never starts on a half-written record.
+      session.settling = (async () => {
+        try { await this.d.onTurnEnd?.(ws, runTurnId); } catch { /* a listener must not break the manager */ }
+        session.running = false;
+        try { this.d.afterTurn?.(ws); } catch { /* same */ }
+      })();
+      await session.settling;
+      session.settling = undefined;
+      // Only the live session's end counts: a session ended hard by a steer timeout has already been handled.
+      const reason = this.lastDone.get(ws) ?? "cancelled";
+      this.lastDone.delete(ws);
+      if (this.sessions.get(ws) === session) void this.steering.turnEnded(ws, reason);
     });
     return { ok: true };
   }
@@ -436,7 +476,21 @@ export class AgentManager {
   addExactRule(ws: string, command: string): boolean { return !!this.rules?.addExact(ws, command); }
   removeRule(ws: string, id: string): boolean { return this.rules?.remove(ws, id) ?? false; }
 
+  /** Say something to an agent that may be working (see steer.ts). */
+  steer(req: SteerRequest): Promise<SteerResult> { return this.steering.steer(req); }
+  /** Whether a turn is running in this thread right now. */
+  isRunning(ws: string): boolean { return this.sessions.get(ws)?.running === true; }
+  /** Resolves once the last turn is fully wrapped up (its diff recorded). Use before anything that reads or rewrites the worktree. */
+  async whenIdle(ws: string): Promise<void> { await this.sessions.get(ws)?.settling; }
+
   stop(ws: string): boolean {
+    // Whatever was waiting to be sent is handed back, never sent behind your back.
+    this.steering.stopped(ws);
+    return this.cancelTurn(ws);
+  }
+
+  /** Cancel the running turn: every card Belay raised and every card the agent asked is refused, never allowed. */
+  private cancelTurn(ws: string): boolean {
     // Every card Belay itself raised for this chat is refused first: stopping never leaves a tool hanging, and never allows one.
     for (const [id, b] of [...this.brokered]) if (b.thread === ws) { this.brokered.delete(id); b.resolve(false, "deny"); }
     this.onStop(ws);
@@ -459,6 +513,7 @@ export class AgentManager {
 
   /** End a thread's session for good (its folder is about to go): cancels a running turn and closes the process. Resume ids are kept. */
   release(ws: string) {
+    this.steering.close(ws);
     const s = this.sessions.get(ws);
     if (!s) return;
     try { if (s.running) s.adapter.cancel(); } catch { /* closing */ }
@@ -516,6 +571,23 @@ export class AgentManager {
   }
 
   /** The agent this thread last used (live session, else the saved one), or null if it never ran. */
+  /** A turn is running in this thread. */
+  isRunning(ws: string): boolean { return this.sessions.get(ws)?.running === true; }
+
+  /** Whether the agent of this thread can pick its conversation up again (it has a session id and is not a bare model endpoint). */
+  canResume(ws: string): boolean {
+    const engine = this.engineFor(ws);
+    return !!engine && !engine.startsWith("p-") && !!(this.sessions.get(ws)?.adapter.sessionId() ?? this.saved[ws]?.sessionId);
+  }
+
+  /** Forget the agent's side of this thread (the next message starts a new session). The words you see stay. */
+  startClean(ws: string) {
+    const s = this.sessions.get(ws);
+    if (s) this.drop(ws, s);
+    delete this.saved[ws];
+    if (this.d.stateFile) { try { writeFileSync(this.d.stateFile, JSON.stringify(this.saved), { mode: 0o600 }); } catch { /* resume is a convenience */ } }
+  }
+
   engineFor(ws: string): AgentId | null { return this.sessions.get(ws)?.engine ?? this.saved[ws]?.engine ?? null; }
 
   /** The agent's last answer in this thread (what a coordinator reads when a helper finishes). */
@@ -538,6 +610,7 @@ export class AgentManager {
 
   /** Close every session (belayd is quitting). A waiting approval is refused by the adapter. */
   closeAll() {
+    this.steering.close();
     for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
     for (const [ws, s] of [...this.sessions]) { try { s.adapter.cancel(); } catch { /* closing */ } this.drop(ws, s); }
   }
