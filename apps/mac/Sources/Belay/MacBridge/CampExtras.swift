@@ -54,6 +54,22 @@ private struct ConnectorsData: Decodable { let connectors: [ConnectorDTO] }
 private struct TemplatesData: Decodable { let templates: [TemplateDTO] }
 private struct ProbeData: Decodable { let probe: ProbeDTO }
 
+// Plugins (protocol v1: core/packages/protocol/src/plugins.ts, ADR 0040). belayd plans and writes; this shows the plan and asks.
+struct PluginFileDTO: Decodable, Hashable { let path: String; let bytes: Int; let executable: Bool }
+struct PluginSkillDTO: Decodable, Hashable { let name: String; let files: [PluginFileDTO] }
+struct PluginTargetDTO: Decodable, Hashable { let agent: String; let dir: String; let writes: [String]; let conflicts: [String] }
+struct PluginPlanDTO: Decodable, Equatable {
+    let planId: String; let source: String; let name: String; let version: String?; let description: String
+    let skills: [PluginSkillDTO]; let targets: [PluginTargetDTO]; let diff: String; let warnings: [String]
+}
+struct PluginAgentsDTO: Decodable, Equatable { let claude: Bool; let codex: Bool }
+struct InstalledPluginDTO: Decodable, Identifiable, Equatable {
+    let id: String; let name: String; let version: String?; let description: String; let source: String; let skills: [String]; let agents: PluginAgentsDTO
+}
+private struct PluginStateData: Decodable { let plugins: [InstalledPluginDTO] }
+private struct PluginPlanData: Decodable { let plan: PluginPlanDTO }
+enum PluginIntent: Equatable { case install(source: String, agents: [String]); case enable(id: String, agent: String) }
+
 // Paired devices (protocol v1: core/packages/protocol/src/remote.ts, ADR 0039). belayd decides; this only shows it.
 struct RemoteDeviceDTO: Decodable, Identifiable, Equatable { let id: String; let name: String; let createdAt: Double; let lastSeen: Double? }
 struct RemotePairingDTO: Decodable, Equatable { let code: String; let expiresAt: Double }
@@ -83,6 +99,12 @@ final class CampExtras: ObservableObject {
     @Published private(set) var probes: [String: ProbeDTO] = [:]
     @Published private(set) var probing: Set<String> = []
     @Published var connectorNotice: String?
+    // Plugins
+    @Published private(set) var plugins: [InstalledPluginDTO] = []
+    @Published var plan: PluginPlanDTO?
+    @Published var planIntent: PluginIntent?
+    @Published var pluginBusy = false
+    @Published var pluginNotice: String?
     // Devices
     @Published private(set) var remote: RemoteStateDTO?
 
@@ -99,7 +121,30 @@ final class CampExtras: ObservableObject {
         core.request("connectors.list")
         core.request("connectors.catalog")
         core.request("remote.state.get")
+        core.request("plugin.list")
     }
+
+    func pluginPreview(source: String, agents: [String]) {
+        pluginNotice = nil; plan = nil; pluginBusy = true
+        planIntent = .install(source: source, agents: agents)
+        core.request("plugin.preview", ["source": source, "agents": agents])
+    }
+    func pluginPreviewEnable(_ id: String, agent: String) {
+        pluginNotice = nil; plan = nil; pluginBusy = true
+        planIntent = .enable(id: id, agent: agent)
+        core.request("plugin.preview", ["id": id, "agents": [agent]])
+    }
+    func pluginConfirm() {
+        guard let plan, let intent = planIntent else { return }
+        pluginBusy = true
+        switch intent {
+        case .install(let source, let agents): core.request("plugin.install", ["source": source, "planId": plan.planId, "agents": agents])
+        case .enable(let id, let agent): core.request("plugin.enable", ["id": id, "agent": agent, "planId": plan.planId])
+        }
+    }
+    func pluginCancel() { plan = nil; planIntent = nil; pluginBusy = false }
+    func pluginDisable(_ id: String, agent: String) { core.request("plugin.disable", ["id": id, "agent": agent]) }
+    func pluginRemove(_ id: String) { core.request("plugin.remove", ["id": id]) }
 
     func remoteConfigure(enabled: Bool, host: String, port: Int) { core.request("remote.config.set", ["enabled": enabled, "host": host, "port": port]) }
     func remotePair() { core.request("remote.pair.start") }
@@ -204,6 +249,12 @@ final class CampExtras: ObservableObject {
         case "connectors.result": if let r = try? dec.decode(Env<ConnectorsData>.self, from: data) { connectors = r.data.connectors }
         case "connectors.catalog.result": if let r = try? dec.decode(Env<TemplatesData>.self, from: data) { templates = r.data.templates }
         case "connectors.probe.result": if let r = try? dec.decode(Env<ProbeData>.self, from: data) { probes[r.data.probe.id] = r.data.probe; probing.remove(r.data.probe.id) }
+        case "plugin.state":
+            if let r = try? dec.decode(Env<PluginStateData>.self, from: data) { plugins = r.data.plugins; plan = nil; planIntent = nil; pluginBusy = false }
+        case "plugin.preview.result":
+            if let r = try? dec.decode(Env<PluginPlanData>.self, from: data) { plan = r.data.plan; pluginBusy = false }
+        case "plugin.refused":
+            if let r = try? dec.decode(Env<Why>.self, from: data) { pluginNotice = r.data.why; pluginBusy = false; plan = nil }
         case "remote.state": if let r = try? dec.decode(Env<RemoteStateDTO>.self, from: data) { remote = r.data }
         case "connectors.refused": if let r = try? dec.decode(Env<Why>.self, from: data) { connectorNotice = r.data.why }
         default: break

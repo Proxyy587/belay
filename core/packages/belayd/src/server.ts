@@ -48,6 +48,7 @@ import { Issues } from "./issues/service";
 import { LinearIssues, LinearKey, type Fetch as LinearFetch } from "./issues/linear";
 import { HookGateway } from "./sessions/gateway";
 import { RemoteService } from "./remote/service";
+import { Plugins } from "./plugins/service";
 import { SessionStore } from "./sessions/store";
 import { apply as applyHooks, preview as previewHooks, stateOf, targets as hookTargets } from "./sessions/installer";
 
@@ -305,6 +306,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     approve: (ws, id, option) => agents.approve(ws, id, option),
     changed: () => push("remote.state", remote.state()),
   });
+  const plugins = new Plugins({ stateDir: state, home: hooksHome ?? deps.home });
   const hooks = hooksPath ?? join(state, "hooks.sock");
   const automations: Automations = new Automations({
     file: join(state, "automations.json"), socketPath: hooks,
@@ -378,6 +380,17 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     };
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
+      case "plugin.list": return send(s, env.id, "plugin.state", { type: "plugin.state", plugins: plugins.state() });
+      case "plugin.preview": {
+        const r = await plugins.preview({ source: req.source, id: req.id, agents: req.agents });
+        return r.ok ? send(s, env.id, "plugin.preview.result", { type: "plugin.preview.result", plan: r.value }) : send(s, env.id, "plugin.refused", { type: "plugin.refused", why: r.why });
+      }
+      case "plugin.install": case "plugin.enable": case "plugin.disable": case "plugin.remove": {
+        const r = req.type === "plugin.install" ? await plugins.install(req.source, req.planId, req.agents)
+          : req.type === "plugin.enable" ? plugins.enable(req.id, req.agent, req.planId)
+          : req.type === "plugin.disable" ? plugins.disable(req.id, req.agent) : plugins.remove(req.id);
+        return r.ok ? push("plugin.state", { plugins: r.value }) : send(s, env.id, "plugin.refused", { type: "plugin.refused", why: r.why });
+      }
       case "remote.state.get": return send(s, env.id, "remote.state", remote.state());
       case "remote.config.set": remote.configure({ enabled: req.enabled, host: req.host, port: req.port }); return push("remote.state", remote.state());
       case "remote.pair.start": remote.startPairing(); return push("remote.state", remote.state());

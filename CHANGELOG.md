@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (plugins: skills from a folder or git URL, B-057, ADR 0040)
+- **Settings, Plugins**: add a plugin from a folder or an https/ssh git URL (`belay-plugin.json`, a `SKILL.md`, or `skills/<name>/SKILL.md`). Belay copies it into its own cache and shows every file it would write as a diff; it writes into `~/.claude/skills` or `~/.codex/skills` (Codex folder UNVERIFIED) only when you confirm that exact plan (a changed source is refused).
+- **Per-agent switches and clean removal.** Enabling for another agent shows its own plan; disabling or removing deletes only folders Belay marked, and a skill you made yourself is never overwritten or deleted.
+- Nothing in a plugin is run. Symbolic links, escaping paths, `ext::`/`file://` sources and oversize plugins are refused; executable files are flagged. Protocol (additive): `plugin.list|preview|install|enable|disable|remove`, `plugin.state`, `plugin.preview.result`, `plugin.refused`. No hosted catalog or search yet.
+
 ### Added (headless belayd and paired devices, B-073, ADR 0039)
 - **`belayd --headless`** runs the daemon without the app (`--state-dir`, `--listen host:port`, `--pair`). State in `~/.belay/headless`, its own 0600 Unix socket.
 - **Opt-in network listener** (WebSocket, off by default, 127.0.0.1 unless you choose): a client must pair or sign a fresh nonce with its Ed25519 key before anything works; browsers are refused. Pairing uses a one-use 8 digit code (5 minutes, burned after 5 wrong tries) that is never sent, only proven with an HMAC. A paired device can list workspaces, list waiting cards and answer one with an option the card offered; nothing else. No encryption yet: use Tailscale or an SSH tunnel (UNVERIFIED on a real phone).

@@ -162,6 +162,12 @@ test("agent.approve for a question that is not waiting is refused", async () => 
   expect(r.at(-1).data.why).toContain("no longer waiting");
 });
 
+test("plugin.*: the list starts empty and a preview of a missing folder is refused in words (nothing written)", async () => {
+  expect((await ask("plugin.list", {}, (m) => m.type === "plugin.state")).at(-1).data.plugins).toEqual([]);
+  const r = (await ask("plugin.preview", { source: "/definitely/not/here", agents: ["claude"] }, (m) => m.type === "plugin.refused")).at(-1);
+  expect(r.data.why).toContain("does not exist");
+});
+
 test("remote.*: off by default; a pairing code and a revoke come back as remote.state on the local socket", async () => {
   const st = (await ask("remote.state.get", {}, (m) => m.type === "remote.state")).at(-1).data;
   expect(st.enabled).toBe(false);

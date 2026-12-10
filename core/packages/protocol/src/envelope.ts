@@ -15,6 +15,7 @@ import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest } from "./gitflo
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 import { RemoteReply, RemoteRequest } from "./remote";
+import { PluginReply, PluginRequest } from "./plugins";
 import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
@@ -44,6 +45,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...PullsRequest.options,
   ...SessionRequest.options,
   ...RemoteRequest.options,
+  ...PluginRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -73,5 +75,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...PullsEvent.options,
   ...SessionEvent.options,
   ...RemoteReply.options,
+  ...PluginReply.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
