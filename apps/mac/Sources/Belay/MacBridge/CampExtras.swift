@@ -54,6 +54,14 @@ private struct ConnectorsData: Decodable { let connectors: [ConnectorDTO] }
 private struct TemplatesData: Decodable { let templates: [TemplateDTO] }
 private struct ProbeData: Decodable { let probe: ProbeDTO }
 
+// Paired devices (protocol v1: core/packages/protocol/src/remote.ts, ADR 0039). belayd decides; this only shows it.
+struct RemoteDeviceDTO: Decodable, Identifiable, Equatable { let id: String; let name: String; let createdAt: Double; let lastSeen: Double? }
+struct RemotePairingDTO: Decodable, Equatable { let code: String; let expiresAt: Double }
+struct RemoteStateDTO: Decodable, Equatable {
+    let enabled: Bool; let host: String; let port: Int; let listening: String?; let error: String?
+    let devices: [RemoteDeviceDTO]; let pairing: RemotePairingDTO?
+}
+
 @MainActor
 final class CampExtras: ObservableObject {
     static let shared = CampExtras()
@@ -75,6 +83,8 @@ final class CampExtras: ObservableObject {
     @Published private(set) var probes: [String: ProbeDTO] = [:]
     @Published private(set) var probing: Set<String> = []
     @Published var connectorNotice: String?
+    // Devices
+    @Published private(set) var remote: RemoteStateDTO?
 
     private var historyAsked = Set<String>()
     private var core: CoreLink { CoreLink.shared }
@@ -88,7 +98,12 @@ final class CampExtras: ObservableObject {
         core.request("room.list")
         core.request("connectors.list")
         core.request("connectors.catalog")
+        core.request("remote.state.get")
     }
+
+    func remoteConfigure(enabled: Bool, host: String, port: Int) { core.request("remote.config.set", ["enabled": enabled, "host": host, "port": port]) }
+    func remotePair() { core.request("remote.pair.start") }
+    func remoteRevoke(_ id: String) { core.request("remote.device.revoke", ["id": id]) }
 
     // MARK: requests
 
@@ -189,6 +204,7 @@ final class CampExtras: ObservableObject {
         case "connectors.result": if let r = try? dec.decode(Env<ConnectorsData>.self, from: data) { connectors = r.data.connectors }
         case "connectors.catalog.result": if let r = try? dec.decode(Env<TemplatesData>.self, from: data) { templates = r.data.templates }
         case "connectors.probe.result": if let r = try? dec.decode(Env<ProbeData>.self, from: data) { probes[r.data.probe.id] = r.data.probe; probing.remove(r.data.probe.id) }
+        case "remote.state": if let r = try? dec.decode(Env<RemoteStateDTO>.self, from: data) { remote = r.data }
         case "connectors.refused": if let r = try? dec.decode(Env<Why>.self, from: data) { connectorNotice = r.data.why }
         default: break
         }

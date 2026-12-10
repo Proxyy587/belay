@@ -47,6 +47,7 @@ import { drain, writeAll } from "./tools/sockwrite";
 import { Issues } from "./issues/service";
 import { LinearIssues, LinearKey, type Fetch as LinearFetch } from "./issues/linear";
 import { HookGateway } from "./sessions/gateway";
+import { RemoteService } from "./remote/service";
 import { SessionStore } from "./sessions/store";
 import { apply as applyHooks, preview as previewHooks, stateOf, targets as hookTargets } from "./sessions/installer";
 
@@ -92,6 +93,8 @@ export interface ServerOptions {
   headlessBrowser?: boolean;
   /** Keep shells in a separate process so they outlive this one (default off; `main.ts` turns it on). */
   ptyd?: boolean;
+  /** Start the paired-device listener now, whatever remote.json says (`belayd --headless --listen`). */
+  remoteOverride?: import("./remote/service").RemoteConfig;
 }
 
 /** How the installed hook starts belayd: the compiled binary itself, or `bun <main.ts>` in development. UNVERIFIED for a compiled binary. */
@@ -109,7 +112,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, hooksSocketPath, hooksHome, shim, hold }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, hooksSocketPath, hooksHome, shim, hold, remoteOverride }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -238,6 +241,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const accountWatch = new Map<string, AbortController>();
   // eslint-disable-next-line prefer-const
   let races: Races;
+  let remote: RemoteService;
   // The tools lent to agents (docs/agent-integration.md §11). Which reaches are on is remembered; the computer is off until you turn it on.
   const toolsFile = join(state, "tools.json");
   let saved: Partial<Record<Reach, boolean>> = {};
@@ -260,7 +264,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     custom, accounts, transcriptFile: join(state, "chats.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); races?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); return b ? notes.prompt(b) : null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnEnd: () => races?.turnEnded(),
@@ -294,6 +298,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     return r;
   };
   const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data) });
+  // Paired devices (ADR 0039): the network listener is off unless the user turned it on (or started `--headless --listen`).
+  remote = new RemoteService({
+    stateDir: state, override: remoteOverride,
+    workspaces: () => cli.workspaces(false).map((w) => ({ id: w.id, title: w.title, project: w.project, branch: w.branch, state: w.state, waiting: w.waiting })),
+    approve: (ws, id, option) => agents.approve(ws, id, option),
+    changed: () => push("remote.state", remote.state()),
+  });
   const hooks = hooksPath ?? join(state, "hooks.sock");
   const automations: Automations = new Automations({
     file: join(state, "automations.json"), socketPath: hooks,
@@ -367,6 +378,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     };
     switch (req.type) {
       case "ping": return send(s, env.id, "pong", { type: "pong" });
+      case "remote.state.get": return send(s, env.id, "remote.state", remote.state());
+      case "remote.config.set": remote.configure({ enabled: req.enabled, host: req.host, port: req.port }); return push("remote.state", remote.state());
+      case "remote.pair.start": remote.startPairing(); return push("remote.state", remote.state());
+      case "remote.device.revoke": remote.revoke(req.id); return push("remote.state", remote.state());
       case "cli.status": return send(s, env.id, "cli.status.result", { type: "cli.status.result", protocol: 1, ...(await cli.status()) });
       case "cli.agents": return send(s, env.id, "cli.agents.result", { type: "cli.agents.result", ...(await cli.agents()) });
       case "cli.workspaces": return send(s, env.id, "cli.workspaces.result", { type: "cli.workspaces.result", workspaces: cli.workspaces(req.archived) });
@@ -829,6 +844,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     socketPath,
     /** For tests and the agent runtime: its git tools only ever make cards. */
     agentGit,
-    stop() { clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    /** Paired devices and the listener (headless prints the pairing code from here). */
+    remote,
+    stop() { clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); agents.closeAll(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
   };
 }

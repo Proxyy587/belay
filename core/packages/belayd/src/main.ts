@@ -28,10 +28,32 @@ if (process.argv.includes("--ptyd")) {
   await new Promise(() => {}); // runs until it has been idle for a minute
 }
 
+// `--headless`: no app. State lives in --state-dir (default ~/.belay/headless); `--listen host:port` opens the paired-device listener
+// (opt-in, ADR 0039); `--pair` prints a one-time pairing code. Without --listen nothing is reachable except over the 0600 socket.
+const headless = process.argv.includes("--headless");
+const arg = (name: string) => { const k = process.argv.indexOf(name); return k > 0 ? process.argv[k + 1] : undefined; };
+const stateDir = arg("--state-dir") ?? (headless ? join(homedir(), ".belay/headless") : undefined);
 const i = process.argv.indexOf("--socket");
-const socketPath = i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : join(homedir(), "Library/Application Support/Belay/belayd.sock");
-const server = startServer({ socketPath, deps: realDeps(), ptyd: true });
+const socketPath = i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : stateDir ? join(stateDir, "belayd.sock") : join(homedir(), "Library/Application Support/Belay/belayd.sock");
+let remoteOverride;
+const listen = arg("--listen");
+if (listen) {
+  const m = /^(.*):(\d{1,5})$/.exec(listen);
+  if (!m) { console.error("--listen needs host:port, for example 127.0.0.1:7878"); process.exit(2); }
+  remoteOverride = { enabled: true, host: m[1]!, port: Number(m[2]) };
+}
+const server = startServer({ socketPath, stateDir, deps: realDeps(), ptyd: true, remoteOverride });
 console.log(`belayd listening on ${server.socketPath}`);
+if (headless) {
+  const st = server.remote.state();
+  if (st.listening) console.log(`belayd remote listening on ws://${st.listening}/ws`);
+  else if (st.error) console.error(st.error);
+  else console.log("belayd remote is off (use --listen host:port)");
+  if (process.argv.includes("--pair")) {
+    const p = server.remote.startPairing();
+    console.log(`pairing code: ${p.code} (valid 5 minutes, one use)`);
+  }
+}
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => { server.stop(); process.exit(0); });
 
 // `--exit-with-parent`: the app holds our stdin; when it quits or dies the pipe closes and so do we (no orphan daemon).

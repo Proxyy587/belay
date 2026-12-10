@@ -161,3 +161,13 @@ test("agent.approve for a question that is not waiting is refused", async () => 
   const r = await ask("agent.approve", { workspaceId: "ws-nope00", approvalId: "ap-1", optionId: "allow" }, (m) => m.type === "agent.refused");
   expect(r.at(-1).data.why).toContain("no longer waiting");
 });
+
+test("remote.*: off by default; a pairing code and a revoke come back as remote.state on the local socket", async () => {
+  const st = (await ask("remote.state.get", {}, (m) => m.type === "remote.state")).at(-1).data;
+  expect(st.enabled).toBe(false);
+  expect(st.listening).toBeNull();
+  expect(st.pairing).toBeNull();
+  const p = (await ask("remote.pair.start", {}, (m) => m.type === "remote.state")).at(-1).data;
+  expect(p.pairing.code).toMatch(/^\d{8}$/);
+  expect((await ask("remote.device.revoke", { id: "nope" }, (m) => m.type === "remote.state")).at(-1).data.devices).toEqual([]);
+});

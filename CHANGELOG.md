@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (headless belayd and paired devices, B-073, ADR 0039)
+- **`belayd --headless`** runs the daemon without the app (`--state-dir`, `--listen host:port`, `--pair`). State in `~/.belay/headless`, its own 0600 Unix socket.
+- **Opt-in network listener** (WebSocket, off by default, 127.0.0.1 unless you choose): a client must pair or sign a fresh nonce with its Ed25519 key before anything works; browsers are refused. Pairing uses a one-use 8 digit code (5 minutes, burned after 5 wrong tries) that is never sent, only proven with an HMAC. A paired device can list workspaces, list waiting cards and answer one with an option the card offered; nothing else. No encryption yet: use Tailscale or an SSH tunnel (UNVERIFIED on a real phone).
+- **Settings, Devices** in Base camp: turn the listener on, address and port, make a pairing code, see paired devices and revoke one (closes its connections).
+- Protocol (additive): `remote.state.get`, `remote.config.set`, `remote.pair.start`, `remote.device.revoke`, `remote.state`; the client messages are in `protocol/src/remote.ts`. Tests: unit, in-process WebSocket round trip, and a real `belayd --headless` process.
+
 ### Added (B-024: pairing and relay spike)
 - `docs/spikes/pairing-relay.md`: threat model for pairing a phone or another machine to belayd, the direct LAN/Tailscale design that B-073 builds, and a paper design for the Cloudflare relay (not built; owner accounts, B-030). Costs and library fit are marked UNVERIFIED.
 

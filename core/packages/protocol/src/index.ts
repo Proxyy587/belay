@@ -14,3 +14,4 @@ export * from "./notes";
 export * from "./connectors";
 export * from "./cli";
 export * from "./issues";
+export * from "./remote";
