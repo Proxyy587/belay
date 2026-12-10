@@ -37,6 +37,15 @@ describe("path escape", () => {
     expect(existsSync(join(outside, "new.txt"))).toBe(false);
   });
   test("write refuses .git", () => { expect(F.write(root, ".git/config", "x", null, true).ok).toBe(false); });
+  test("write refuses .git spelled in another case (case-insensitive disks)", () => {
+    expect(F.write(root, ".GIT/hooks/pre-commit", "x", null, true).ok).toBe(false);
+    expect(F.write(root, ".Git/config", "x", null, true).ok).toBe(false);
+  });
+  test("write refuses a dangling symlink that points outside", () => {
+    symlinkSync(join(outside, "not-yet.txt"), join(root, "dangling"));
+    expect(F.write(root, "dangling", "pwned", null, true).ok).toBe(false);
+    expect(existsSync(join(outside, "not-yet.txt"))).toBe(false);
+  });
   test("a normal nested path is fine", () => { expect(F.read(root, "src/../src/app.ts").ok).toBe(true); });
 });
 

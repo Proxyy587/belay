@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Merge bug sweep (fix/merge-bug-sweep)
+- Fixed (security): the Files tab could write through a dangling symlink that points outside the workspace; it is now refused.
 - Fixed: deleting a routine now also forgets its "failure already announced" mark and its mute in the notification settings, so neither grows forever (B-083 leftover).
 - Fixed: the Activity tab no longer says "Nothing yet" beside a running port, and a refused `workspace.ports` look hides the old, stale port rows (B-083 leftovers).
 
