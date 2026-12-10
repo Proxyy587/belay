@@ -10,7 +10,7 @@ export function skillTools(d: { skills: Skills; buddyOf(thread: string): string 
     required: ["name"],
     async run(a, ctx) {
       const buddy = d.buddyOf(ctx.thread);
-      if (!buddy) throw new ToolError("No buddy is attached to this chat, so it has no skills.");
+      if (!buddy) throw new ToolError("No Crew buddy is attached to this chat, so it has no skills.");
       const r = d.skills.body(buddy, need(a, "name", 60));
       if (!r.ok) throw new ToolError(r.why);
       ctx.note("skills", `Used skill ${need(a, "name", 60)}`);

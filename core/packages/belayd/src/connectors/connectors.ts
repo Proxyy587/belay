@@ -121,7 +121,7 @@ export class Connectors {
     const c = this.get(id);
     const fail = (error: string): ProbeResult => ({ id: id as ProbeResult["id"], ok: false, serverName: null, tools: [], error });
     if (!c) return fail("That connector is gone.");
-    if (c.transport === "http") return fail("Checking a remote URL is not built yet (UNVERIFIED). It can still be switched on for a buddy.");
+    if (c.transport === "http") return fail("Checking a remote URL is not built yet (UNVERIFIED). It can still be switched on for a Crew buddy.");
     mkdirSync(this.d.probeDir, { recursive: true, mode: 0o700 });
     const env = { PATH: searchDirs(this.d.env, this.d.home).join(":"), HOME: this.d.home, ...(this.secrets[id] ?? {}) };
     const r = await probeStdio(c.command, env, this.d.probeDir, this.d.spawn ?? realSpawn, timeoutMs);

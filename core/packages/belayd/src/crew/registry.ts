@@ -33,15 +33,15 @@ export class Registry {
     const maker = by === "you" ? null : this.get(by);
     if (by !== "you" && !maker) return { ok: false, why: `${by} is not on your crew` };
     if (maker) {
-      if (maker.createdBy !== "you") return { ok: false, why: `${maker.name} was made by a buddy, so it can't make more` };
+      if (maker.createdBy !== "you") return { ok: false, why: `${maker.name} was made by a Crew buddy, so it can't make more` };
       if (maker.id !== BEEPO.id && this.children(maker.id).length >= MAX_CHILDREN) return { ok: false, why: `${maker.name} has already made ${MAX_CHILDREN}` };
     }
     const id = slug(spec.name);
-    if (id.length < 2) return { ok: false, why: "give the buddy a name" };
+    if (id.length < 2) return { ok: false, why: "give the Crew buddy a name" };
     // A conversation is keyed by a workspace's id ("ws-…") or a buddy's id: the two must never meet.
     if (id.startsWith("ws-")) return { ok: false, why: "a name can't start with ws-" };
-    if (id === "about-me") return { ok: false, why: "that name is kept for the notes every buddy shares" };
-    if (this.get(id)) return { ok: false, why: `there is already a buddy called ${id}` };
+    if (id === "about-me") return { ok: false, why: "that name is kept for the notes every Crew buddy shares" };
+    if (this.get(id)) return { ok: false, why: `there is already a Crew buddy called ${id}` };
     if (!SPRITES.includes(spec.sprite as (typeof SPRITES)[number])) return { ok: false, why: `no character called ${spec.sprite}` };
 
     // A buddy can only hand on what it has: never more reach, never more freedom than its maker.
@@ -67,7 +67,7 @@ export class Registry {
     const target = this.get(id);
     if (!target) return { ok: false, why: `${id} is not on your crew` };
     if (id === "beepo") return { ok: false, why: "beepo stays: it is how you reach the rest" };
-    if (by !== "you" && target.createdBy !== by) return { ok: false, why: `${by} can only remove buddies it made` };
+    if (by !== "you" && target.createdBy !== by) return { ok: false, why: `${by} can only remove Crew buddies it made` };
     const gone = [id, ...this.children(id).map((b) => b.id)];
     this.list = this.list.filter((b) => !gone.includes(b.id));
     return { ok: true, value: gone };

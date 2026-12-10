@@ -143,7 +143,7 @@ describe("handoffs", () => {
     expect((await rooms.handoff(T("beepo"), "beepo", "x")).ok).toBe(false);
     rooms.mute(room.id, "pip", true);
     expect((await rooms.handoff(T("beepo"), "pip", "x")).text).toContain("muted");
-    expect((await rooms.handoff(T("beepo"), "willo", "x")).text).toContain("not in this room");
+    expect((await rooms.handoff(T("beepo"), "willo", "x")).text).toContain("not in this Crew room");
     expect((await rooms.handoff("some-buddy", "sprout", "x")).ok).toBe(false);
     expect(sent.length).toBe(before);
   });

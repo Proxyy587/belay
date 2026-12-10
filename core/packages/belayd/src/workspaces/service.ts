@@ -241,7 +241,7 @@ export class Workspaces {
       const project = this.projects.find((p) => p.id === projectId);
       if (!project) return no("no such project");
       if (!title.trim()) return no("give the workspace a title");
-      if (buddy && !/^[a-z][a-z0-9-]{1,23}$/.test(buddy)) return no("that is not a buddy id");
+      if (buddy && !/^[a-z][a-z0-9-]{1,23}$/.test(buddy)) return no("that is not a Crew buddy id");
       const repo = project.path;
       if (local) {
         // Local: the agent works in the project folder itself, on the branch it is on. No worktree, nothing to delete later.

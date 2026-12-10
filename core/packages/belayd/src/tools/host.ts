@@ -84,7 +84,7 @@ export class ToolHost {
   async call(name: string, args: unknown, ctx: ToolCtx): Promise<{ result: ToolResult; error: boolean }> {
     const d = this.defs.get(name);
     if (!d) return { result: { text: `There is no tool called ${name}.` }, error: true };
-    if (!this.visible(ctx.thread, name)) return { result: { text: `${name} is not among the tools picked for this buddy.` }, error: true };
+    if (!this.visible(ctx.thread, name)) return { result: { text: `${name} is not among the tools picked for this Crew buddy.` }, error: true };
     if (!this.on[d.reach]) return { result: { text: `The ${d.reach} reach is switched off in Belay's settings.` }, error: true };
     const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     try {

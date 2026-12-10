@@ -15,24 +15,24 @@ export function buddyTools(d: {
   return [
     {
       name: "create_buddy", reach: "helpers",
-      description: "Make a new buddy for a topic the user wants to keep going: a gym routine, a trip, taxes. Name it after the topic in one short lowercase word (gym, trip, taxes), the way a person would name a folder. Put everything the new buddy needs to start in `context`, one fact per line, so the user never has to explain it twice. The user is asked before it is made. Use it once per topic: if a buddy for that topic already exists, talk to it instead.",
+      description: "Make a new Crew buddy for a topic the user wants to keep going: a gym routine, a trip, taxes. Name it after the topic in one short lowercase word (gym, trip, taxes), the way a person would name a folder. Put everything the new Crew buddy needs to start in `context`, one fact per line, so the user never has to explain it twice. The user is asked before it is made. Use it once per topic: if a Crew buddy for that topic already exists, talk to it instead.",
       props: {
         name: { type: "string", description: "The topic as one short lowercase word, e.g. gym." },
-        job: { type: "string", description: "One line on what this buddy is for, e.g. keeps your gym routine." },
-        context: { type: "string", description: "What the buddy should know from the start: goals, constraints, preferences. One fact per line." },
+        job: { type: "string", description: "One line on what this Crew buddy is for, e.g. keeps your gym routine." },
+        context: { type: "string", description: "What the Crew buddy should know from the start: goals, constraints, preferences. One fact per line." },
       },
       required: ["name", "job"],
       async run(a, ctx) {
         const by = d.buddyOf(ctx.thread);
-        if (!by) throw new ToolError("No buddy is attached to this chat, so there is nobody to make it.");
+        if (!by) throw new ToolError("No Crew buddy is attached to this chat, so there is nobody to make it.");
         const name = need(a, "name", 20).trim().toLowerCase();
         const job = need(a, "job", 120);
         const context = (str(a, "context", 3000) ?? "").split("\n").map((l) => l.replace(/^[-*•\s]+/, "").trim()).filter(Boolean).slice(0, 12);
-        const yes = await ctx.ask({ title: `Make a buddy called ${name}?`, detail: `${job}${context.length ? `\nIt starts knowing ${context.length} thing${context.length === 1 ? "" : "s"} you told us.` : ""}` });
+        const yes = await ctx.ask({ title: `Make a Crew buddy called ${name}?`, detail: `${job}${context.length ? `\nIt starts knowing ${context.length} thing${context.length === 1 ? "" : "s"} you told us.` : ""}` });
         if (!yes) return { text: "The user said no. Do not make it; carry on in this chat." };
         const r = d.make(by, name, job, context);
         if (!r.ok) throw new ToolError(r.why);
-        return { text: `Made a buddy called ${r.name}. Tell the user it is in the list and can be opened there; it already has the context.` };
+        return { text: `Made a Crew buddy called ${r.name}. Tell the user it is in the list and can be opened there; it already has the context.` };
       },
     },
     {
@@ -45,7 +45,7 @@ export function buddyTools(d: {
       required: ["goal", "step"],
       async run(a, ctx) {
         const by = d.buddyOf(ctx.thread);
-        if (!by) throw new ToolError("No buddy is attached to this chat, so there is nobody to suggest as.");
+        if (!by) throw new ToolError("No Crew buddy is attached to this chat, so there is nobody to suggest as.");
         const r = d.suggest(by, need(a, "goal", 120), need(a, "step", 600));
         if (!r.ok) throw new ToolError(r.why);
         return { text: "Offered to the user as a card. Do not mention it again; carry on with what they asked." };
@@ -61,7 +61,7 @@ export function buddyTools(d: {
       required: ["kind", "text"],
       async run(a, ctx) {
         const buddy = d.buddyOf(ctx.thread);
-        if (!buddy) throw new ToolError("No buddy is attached to this chat, so there is nowhere to keep a note.");
+        if (!buddy) throw new ToolError("No Crew buddy is attached to this chat, so there is nowhere to keep a note.");
         const r = d.notes.propose(buddy, str(a, "kind", 20) ?? "fact", need(a, "text", 600));
         if (!r.ok) throw new ToolError(r.why);
         d.proposed(r.value);
@@ -70,9 +70,9 @@ export function buddyTools(d: {
     },
     {
       name: "handoff", reach: "helpers",
-      description: "Give a task to another buddy in this room. The user sees the handoff. Only works inside a room. Do not hand work to yourself, and expect a refusal when too many handoffs happened.",
+      description: "Give a task to another Crew buddy in this Crew room. The user sees the handoff. Only works inside a Crew room. Do not hand work to yourself, and expect a refusal when too many handoffs happened.",
       props: {
-        to: { type: "string", description: "The other buddy's id, as listed in the room." },
+        to: { type: "string", description: "The other Crew buddy's id, as listed in the Crew room." },
         task: { type: "string", description: "What they should do, with the context they need." },
       },
       required: ["to", "task"],

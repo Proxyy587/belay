@@ -46,9 +46,9 @@ export class Suggestions {
     if (this.saved.muted.includes(g)) return { ok: false, why: "you asked not to be given suggestions about this goal" };
     const rest = this.saved.rests[g];
     if (rest && rest > this.now()) return { ok: false, why: "you said not now to this goal: it rests for a few days" };
-    if ([...this.open.values()].some((s) => s.buddy === buddy)) return { ok: false, why: "there is already a suggestion waiting from this buddy" };
+    if ([...this.open.values()].some((s) => s.buddy === buddy)) return { ok: false, why: "there is already a suggestion waiting from this Crew buddy" };
     const last = this.saved.last[buddy];
-    if (last && this.now() - last < DAY_MS) return { ok: false, why: "this buddy already made a suggestion today" };
+    if (last && this.now() - last < DAY_MS) return { ok: false, why: "this Crew buddy already made a suggestion today" };
     const s: Suggestion = { id: `s${this.now().toString(36)}${(++this.n).toString(36)}`, buddy, goal: goal.trim().slice(0, 120), step: step.trim().slice(0, 600), at: new Date(this.now()).toISOString() };
     this.open.set(s.id, s);
     this.saved.last[buddy] = this.now();

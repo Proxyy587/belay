@@ -112,7 +112,7 @@ describe("About me (shared notes)", () => {
     n.add(ABOUT_ME, "person", "Priya lives in Porto");
     const p = n.prompt(ABOUT_ME, 400, true)!;
     expect(p).toContain("Priya lives in Porto");
-    expect(p).toContain("shared with all their buddies");
+    expect(p).toContain("shared with all their Crew buddies");
     expect(p).toContain("never give permission");
     expect(n.prompt("someone")).toBeNull();
   });
