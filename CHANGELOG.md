@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Open a PR or branch as a workspace: one field in the New workspace screen and on a project page. Takes a PR number, a PR link or a branch name; belayd does the work, and a failure is one calm line (self-test: `apps/mac/scripts/gap-selftest.sh`).
 - A Run button for a project's run script, in a workspace's Overview and on the project page ("Run in…"). A script from the repository or an import shows its text with "Allow these scripts" first; Run stays off until then. Only the run script has a belayd request today; setup and teardown still run on their own (new workspace, archive).
 - Settings, Notifications: each day can now have its own quiet hours ("Its own hours"), not only "same" or "none". The protocol and belayd already took per-day ranges (tested in `policy.test.ts`); this is the missing picker.
+- Empty and error states: Ports (looking, none running, could not look), Import from Paradev (nothing to import, a setup with nothing usable, a file belayd could not read), Notifications (engine off, no Crew buddies, empty tell/never lists).
 
 ### Fixed
 - A buddy's saved file now really shows as a file card in chat. The core named the step "Used write_report", so the card never matched; it now reports "Saved report <file name>" from the tool's own result (test: `saved-report.test.ts`).

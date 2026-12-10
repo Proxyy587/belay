@@ -32,7 +32,15 @@ struct NotificationsPage: View {
             SGroup(title: "When you are looking", footer: "Silent while Belay is in front on the workspace that asked. A notice for another workspace still comes.") {
                 SToggle(title: "Stay quiet when I am already there", isOn: Binding(get: { s.silenceWhenFocused }, set: { v in edit { $0.silenceWhenFocused = v } }))
             }
-            SGroup(title: "Buddies", footer: "A muted buddy never interrupts. Its work still shows in Belay.") {
+            if core.state != .ready {
+                Text("Belay's engine isn't running, so changes here can't be saved yet. It starts with the app; see Settings, Agents.")
+                    .font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
+            }
+            SGroup(title: "Crew buddies", footer: "A muted Crew buddy never interrupts. Its work still shows in Belay.") {
+                if buddies.buddies.isEmpty {
+                    Text("No Crew buddies yet. Add one and you can mute it here.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                        .padding(.horizontal, 14).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
+                }
                 ForEach(buddies.buddies) { b in
                     SToggle(title: b.name, detail: b.job, isOn: Binding(get: { !s.mutedBuddies.contains(b.id) }, set: { on in
                         edit { if on { $0.mutedBuddies.removeAll { $0 == b.id } } else if !$0.mutedBuddies.contains(b.id) { $0.mutedBuddies.append(b.id) } }
@@ -65,6 +73,10 @@ struct NotificationsPage: View {
 
     private func listGroup(title: String, footer: String, prompt: String, items: [String], text: Binding<String>, add: @escaping (String) -> Void, remove: @escaping (String) -> Void) -> some View {
         SGroup(title: title, footer: footer) {
+            if items.isEmpty {
+                Text("Nothing yet.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                    .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+            }
             ForEach(items, id: \.self) { w in
                 SRow(title: w) {
                     Button { remove(w) } label: { Text("Remove").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 12).frame(height: 28) }.buttonStyle(.plain)

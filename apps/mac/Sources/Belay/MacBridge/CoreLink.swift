@@ -519,6 +519,8 @@ final class CoreLink: ObservableObject {
     /// What belayd read from a project's Paradev files (nothing stored yet), and each workspace's listening ports.
     @Published private(set) var importPreviews: [String: ImportPreviewEntry] = [:]
     @Published private(set) var workspacePorts: [String: [PortEntry]] = [:]
+    /// Why reading a project's Paradev files failed (a file that does not parse, say), until the next look.
+    @Published private(set) var importProblem: [String: String] = [:]
     /// Why a workspace's port look failed, until the next look works.
     @Published private(set) var portsProblem: [String: String] = [:]
     /// "Open a PR or branch as a workspace": one request at a time, answered by the workspace or by one calm line.
@@ -947,7 +949,14 @@ final class CoreLink: ObservableObject {
 
     // MARK: migrate (belayd reads the Paradev files and the ports; nothing runs because of either)
 
-    func previewImport(_ projectId: String) { request("workspace.import.preview", ["projectId": projectId]) }
+    func previewImport(_ projectId: String) {
+        importProblem[projectId] = nil
+        request("workspace.import.preview", ["projectId": projectId]) { [weak self] line in
+            guard let self, line.contains("\"workspace.refused\"") else { return }
+            let why = (try? JSONDecoder().decode(Reply<RefusedData>.self, from: Data(line.utf8)))?.data.why ?? ""
+            self.importProblem[projectId] = "Could not read the Paradev setup. " + OpenRefLogic.calm(why)
+        }
+    }
     func applyImport(_ projectId: String, hash: String) { request("workspace.import.apply", ["projectId": projectId, "hash": hash]) }
     func dropImportPreview(_ projectId: String) { importPreviews[projectId] = nil }
     func loadPorts(_ id: String) {

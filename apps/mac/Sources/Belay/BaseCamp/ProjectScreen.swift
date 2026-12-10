@@ -232,7 +232,7 @@ struct ProjectScreen: View {
             }
             if let i = preview {
                 if !i.found {
-                    Text("No .paradev or .superset setup was found in this repository.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                    Text("Nothing to import. This repository has no .paradev or .superset setup. Your own scripts below work the same way.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Read from \(i.sources.joined(separator: ", ")). Nothing has run. Importing keeps these scripts, and you still allow them before they run.")
                         .font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
@@ -259,7 +259,10 @@ struct ProjectScreen: View {
                     ForEach(i.notes, id: \.self) { Text($0).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
                 }
                 HStack(spacing: 8) {
-                    if i.found && !i.hash.isEmpty {
+                    if i.found && i.scriptRows.isEmpty && i.ports.isEmpty {
+                        Text("A setup was found, but it holds no scripts or ports Belay can use.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                    }
+                    if i.found && !i.hash.isEmpty && !(i.scriptRows.isEmpty && i.ports.isEmpty) {
                         Button { core.applyImport(p.id, hash: i.hash) } label: {
                             Text("Import \(MigrateLogic.summary(i))").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28)
                                 .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
@@ -271,6 +274,9 @@ struct ProjectScreen: View {
                     if let n = core.workspaceNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2) }
                 }
             } else {
+                if let why = core.importProblem[p.id] {
+                    Text(why).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
                 Text(p.repo.imported ? "Imported from \(p.repo.sources.joined(separator: ", ")). Use Look again to read the files afresh." : "Reads .paradev or .superset in this repository: setup, run and teardown scripts and port labels. Reading never runs anything.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
