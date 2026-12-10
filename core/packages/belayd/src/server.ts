@@ -525,6 +525,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
         return send(s, env.id, "pong", { type: "pong" });
       }
+      case "agent.steer": {
+        const { type: _t, ...rest } = req;
+        const r = await agents.steer(rest);
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
+        return send(s, env.id, "pong", { type: "pong" });
+      }
+      case "agent.steer.drop": agents.steering.drop(req.workspaceId, req.id); return send(s, env.id, "pong", { type: "pong" });
       case "agent.commands": return send(s, env.id, "agent.commands.result", { type: "agent.commands.result", workspaceId: req.workspaceId, items: await agents.commands(req.workspaceId) });
       case "agent.files": return send(s, env.id, "agent.files.result", { type: "agent.files.result", workspaceId: req.workspaceId, query: req.query, items: await agents.files(req.workspaceId, req.query) });
       case "agent.context": await agents.context(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });

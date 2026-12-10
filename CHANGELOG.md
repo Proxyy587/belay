@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Steering a running agent (B-070 part 3, feat/steer)
+- belayd `agent.steer` (queue or interrupt) with its own state machine (`agents/steer.ts`). Interrupt cancels the turn, refuses waiting cards (never allows), waits for the agent to confirm, then sends first; if the agent never confirms within 8 s the session is ended and resumed, so a chat is never stuck. Two interrupts join into one message. Queue goes after a normal end only; after Stop, a failure or a shutdown the waiting text is handed back (`steer` event, phase `returned`), never sent behind your back and never lost. Claude Code: cancel and send on the same session (injecting a message mid-turn is not documented, UNVERIFIED); ACP and Codex: their own cancel, then prompt.
+- Composer: while a Crew buddy works, the box offers Queue (Return) and Send now. Waiting messages are chips drawn from what belayd reports (Now, Next, Then); text belayd hands back after Stop or a failure stays as a chip with Send now. Replaces the unreviewed wip that cancelled the turn from Swift with a fixed 3 s fallback (it could double-send, lose text on a refused send, and sent after you pressed Stop).
 ### Changed
 - Rename sweep (B-082, ADR 0039): the last user-visible "buddy" and "room" strings now read Crew buddy and Crew room, in Settings, Base camp, notifications, the palette, refusal messages from belayd and the product docs. Identifiers, protocol keys, CLI flags and file names are unchanged.
 ### UI gaps closed (feat/ui-gaps)

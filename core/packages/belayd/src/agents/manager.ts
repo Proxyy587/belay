@@ -18,6 +18,7 @@ import { Transcripts } from "./transcript";
 import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
 import { AlwaysRules } from "./rules";
+import { Steering, type SteerRequest, type SteerResult } from "./steer";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
@@ -67,6 +68,8 @@ export interface ManagerDeps {
   control?: ControlRunner;
   /** How long a Belay card waits for you before it counts as "no" (default 10 minutes). Never "yes". */
   askTimeoutMs?: number;
+  /** How long an interrupt waits for the agent to confirm the cancel before the session is ended (default 8 s). */
+  steerTimeoutMs?: number;
 }
 
 /** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
@@ -119,11 +122,22 @@ export class AgentManager {
   private cmdCache = new Map<string, { at: number; items: SlashCommand[] }>();
   /** Called when a chat is stopped, so a tool can let go (a computer lease, a running command). */
   onStop: (thread: string) => void = () => {};
+  /** What happens to a message sent while a turn runs (queue, or interrupt and send first). */
+  readonly steering: Steering;
+  /** How each thread's last turn ended, so the steering state machine can tell a normal end from Stop or a failure. */
+  private lastDone = new Map<string, "end" | "cancelled" | "error">();
 
   constructor(private d: ManagerDeps) {
     this.spawn = d.spawn ?? realSpawn;
     this.max = d.maxRunning ?? 6;
     this.transcripts = new Transcripts(d.transcriptFile);
+    this.steering = new Steering({
+      running: (ws) => this.sessions.get(ws)?.running === true,
+      cancel: (ws) => this.cancelTurn(ws),
+      kill: (ws) => { const s = this.sessions.get(ws); if (s) this.drop(ws, s); },
+      send: (r) => this.send(r),
+      emit: (ws, e) => this.d.push(ws, e),
+    }, { timeoutMs: d.steerTimeoutMs });
     if (d.rulesFile) this.rules = new AlwaysRules(d.rulesFile);
     if (d.stateFile) { try { this.log = JSON.parse(readFileSync(d.stateFile.replace(/\.json$/, "") + "-log.json", "utf8")); } catch { this.log = {}; } }
     if (d.stateFile && existsSync(d.stateFile)) {
@@ -227,6 +241,7 @@ export class AgentManager {
         if (e.kind === "approval") this.track(ws).set(e.id, e.title);
         if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
+        if (e.kind === "done") this.lastDone.set(ws, e.reason);
         this.transcripts.event(ws, e);
         this.d.runs?.observe(ws, e);
         this.d.push(ws, e);
@@ -290,6 +305,10 @@ export class AgentManager {
       this.d.runs?.settle(ws);
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
       try { this.d.onTurnEnd?.(ws); } catch { /* a listener must not break the manager */ }
+      // Only the live session's end counts: a session ended hard by a steer timeout has already been handled.
+      const reason = this.lastDone.get(ws) ?? "cancelled";
+      this.lastDone.delete(ws);
+      if (this.sessions.get(ws) === session) void this.steering.turnEnded(ws, reason);
     });
     return { ok: true };
   }
@@ -436,7 +455,17 @@ export class AgentManager {
   addExactRule(ws: string, command: string): boolean { return !!this.rules?.addExact(ws, command); }
   removeRule(ws: string, id: string): boolean { return this.rules?.remove(ws, id) ?? false; }
 
+  /** Say something to an agent that may be working (see steer.ts). */
+  steer(req: SteerRequest): Promise<SteerResult> { return this.steering.steer(req); }
+
   stop(ws: string): boolean {
+    // Whatever was waiting to be sent is handed back, never sent behind your back.
+    this.steering.stopped(ws);
+    return this.cancelTurn(ws);
+  }
+
+  /** Cancel the running turn: every card Belay raised and every card the agent asked is refused, never allowed. */
+  private cancelTurn(ws: string): boolean {
     // Every card Belay itself raised for this chat is refused first: stopping never leaves a tool hanging, and never allows one.
     for (const [id, b] of [...this.brokered]) if (b.thread === ws) { this.brokered.delete(id); b.resolve(false, "deny"); }
     this.onStop(ws);
@@ -459,6 +488,7 @@ export class AgentManager {
 
   /** End a thread's session for good (its folder is about to go): cancels a running turn and closes the process. Resume ids are kept. */
   release(ws: string) {
+    this.steering.close(ws);
     const s = this.sessions.get(ws);
     if (!s) return;
     try { if (s.running) s.adapter.cancel(); } catch { /* closing */ }
@@ -538,6 +568,7 @@ export class AgentManager {
 
   /** Close every session (belayd is quitting). A waiting approval is refused by the adapter. */
   closeAll() {
+    this.steering.close();
     for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
     for (const [ws, s] of [...this.sessions]) { try { s.adapter.cancel(); } catch { /* closing */ } this.drop(ws, s); }
   }
