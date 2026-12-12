@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - T-16: `belay doctor` checks agents, providers, ports and saved data and prints the fix for each problem. README text for the demo GIF.
 - T-07 approvals: a buddy's level (ask / edits / routine) now decides which tool uses skip a card, with a safety floor (outside the folder, secrets such as .env and .git, chained or outward commands) that always asks. Cards the agent raised are refused, never allowed, after the wait (10 min) or when nobody can answer (app closed, no paired phone or chat bridge) after 30 s. New `crew.buddy.autonomy` request. Live proof: `e2e/live-approvals.ts`.
 - Schedules verified live (T-08): `e2e/live-schedule.ts` runs a scheduled automation on a real clock with the real `claude`, checks the run log and desktop notice, and proves exactly one catch-up run after a simulated sleep. Fake-clock sleep/wake tests for cron and every-N schedules.
+- T-11 spike: `apps/desktop/`, the Tauri shell (ADR 0045). Buddies list and chat over protocol v1 against a running belayd. A thin Rust shell relays belayd's Unix socket to the web UI; `dev/bridge.ts` does the same over WebSocket for browser tests. Unix only until T-10 (loopback TCP). `apps/mac` is untouched.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 
