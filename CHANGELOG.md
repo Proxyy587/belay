@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Schedules verified live (T-08): `e2e/live-schedule.ts` runs a scheduled automation on a real clock with the real `claude`, checks the run log and desktop notice, and proves exactly one catch-up run after a simulated sleep. Fake-clock sleep/wake tests for cron and every-N schedules.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 

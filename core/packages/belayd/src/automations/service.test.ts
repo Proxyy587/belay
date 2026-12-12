@@ -397,3 +397,52 @@ test("removing an automation stops its run and forgets its history", async () =>
   expect(svc.state().automations).toEqual([]);
   expect(svc.runsOf(a.id)).toEqual([]);
 });
+
+describe("sleep and wake on a fake clock (T-08)", () => {
+  const wake = (s: string) => { set(s); return svc.tick(clock); };
+  test("cron: nine missed hourly runs while asleep make one catch-up, then nothing more", async () => {
+    const a = create({ trigger: { kind: "schedule", cron: "0 * * * *", catchUp: "once" } });
+    await wake("2026-11-27T08:00:30Z");
+    expect(svc.runsOf(a.id).map((r) => r.source)).toEqual(["schedule"]);
+    agent("ws-new1", text("ok"), done); await settle();
+    await wake("2026-11-27T17:30:00Z"); // lid shut for hours
+    await wake("2026-11-27T17:30:15Z");
+    await wake("2026-11-27T17:30:30Z");
+    expect(svc.runsOf(a.id).map((r) => r.source)).toEqual(["catch-up", "schedule"]);
+    expect(svc.runsOf(a.id)[0]!.cause).toMatch(/^missed 9 /);
+    expect(f.sent.length).toBe(2);
+  });
+  test("every N: waking long after it was due runs once, and the next one counts from the wake", async () => {
+    const a = create({ trigger: { kind: "schedule", schedule: { kind: "every", minutes: 30 }, catchUp: "once" } });
+    await wake("2026-11-27T07:30:10Z");
+    agent("ws-new1", text("ok"), done); await settle();
+    await wake("2026-11-27T12:00:00Z");
+    expect(svc.runsOf(a.id)[0]!.source).toBe("catch-up");
+    agent("ws-new2", text("ok"), done); await settle();
+    await wake("2026-11-27T12:10:00Z");
+    expect(svc.runsOf(a.id).length).toBe(2);
+    expect(svc.row(svc.get(a.id)!).next).toBe("2026-11-27T12:30:00.000Z");
+  });
+  test("a wake just after the time (inside the grace) is on time, not a catch-up", async () => {
+    const a = create({ trigger: { kind: "schedule", cron: "0 8 * * *", catchUp: "once" } });
+    await wake("2026-11-27T08:01:30Z");
+    expect(svc.runsOf(a.id).map((r) => r.source)).toEqual(["schedule"]);
+  });
+  test("a catch-up run tells you when it finishes, like any run", async () => {
+    const seen: any[] = [];
+    svc = new Automations({ file: join(dir, "c.json"), exec: f.exec, socketPath: "/tmp/h.sock", now: () => clock, run: async () => ({ code: 1, stdout: "", stderr: "" }), watch: () => ({ close() {} }), notify: (c) => seen.push(c) });
+    const a = create({ trigger: { kind: "schedule", cron: "0 8 * * *", catchUp: "once" } });
+    await wake("2026-11-27T20:00:00Z");
+    agent("ws-new1", text("Summary ready"), done); await settle();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ kind: "finished", title: "Morning review finished", routineId: a.id });
+  });
+  test("the daily limit still holds for catch-up", async () => {
+    const a = create({ trigger: { kind: "schedule", cron: "0 * * * *", catchUp: "once" }, limits: { maxRunsPerDay: 1, overlap: "skip" } });
+    await wake("2026-11-27T08:00:30Z");
+    agent("ws-new1", text("ok"), done); await settle();
+    await wake("2026-11-27T17:30:00Z");
+    expect(svc.runsOf(a.id)[0]).toMatchObject({ status: "skipped" });
+    expect(f.sent.length).toBe(1);
+  });
+});
