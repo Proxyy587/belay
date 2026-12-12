@@ -30,6 +30,7 @@ export const COMMANDS: Cmd[] = [
   { path: ["service", "install"], summary: "write a launchd user agent for belayd --headless (shows it first)", args: [], flags: [f("yes", "write it after you read it"), f("listen", "host:port for paired devices", "host:port")], asks: false },
   { path: ["service", "uninstall"], summary: "remove the launchd agent Belay wrote", args: [], flags: [], asks: false },
   { path: ["service", "status"], summary: "is the launchd agent installed and loaded", args: [], flags: [], asks: false },
+  { path: ["doctor"], summary: "check agents, providers, ports and saved data, and say how to fix each problem", args: [], flags: [], asks: false },
   { path: ["completion"], summary: "print a shell completion script", args: ["zsh|bash|fish"], flags: [], asks: false },
   { path: ["schema"], summary: "print every command as JSON", args: [], flags: [], asks: false },
   { path: ["mcp"], summary: "serve these commands to another agent over MCP (stdio)", args: [], flags: [], asks: false },

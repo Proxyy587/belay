@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Provider } from "@belay/protocol";
+import { SecretSlot, type SecretStore } from "../platform/secrets";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 export const MAX_PROVIDERS = 12;
@@ -27,9 +28,12 @@ export class Providers {
   private rows: Provider[] = [];
   private keys: Record<string, string> = {};
 
-  constructor(private o: { file: string; keyFile: string; fetch?: Fetch; now?: () => Date }) {
+  private slot: SecretSlot;
+
+  constructor(private o: { file: string; keyFile: string; secrets?: SecretStore | null; fetch?: Fetch; now?: () => Date }) {
+    this.slot = new SecretSlot(o.secrets ?? null, "providers-keys", o.keyFile);
     try { if (existsSync(o.file)) { const raw = JSON.parse(readFileSync(o.file, "utf8")); if (Array.isArray(raw)) this.rows = raw.filter((r) => r && typeof r.id === "string").slice(0, MAX_PROVIDERS); } } catch { this.rows = []; }
-    try { if (existsSync(o.keyFile)) { const raw = JSON.parse(readFileSync(o.keyFile, "utf8")); if (raw && typeof raw === "object") this.keys = raw; } } catch { this.keys = {}; }
+    try { const t = this.slot.read(); if (t) { const raw = JSON.parse(t); if (raw && typeof raw === "object") this.keys = raw; } } catch { this.keys = {}; }
     this.rows = this.rows.map((r) => ({ ...r, hasKey: !!this.keys[r.id] }));
   }
 
@@ -39,15 +43,14 @@ export class Providers {
   keyOf(id: string): string | null { return this.keys[id] ?? null; }
 
   private save() {
-    for (const [f, data] of [[this.o.file, this.rows], [this.o.keyFile, this.keys]] as const) {
-      try {
-        mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
-        const tmp = `${f}.tmp`;
-        writeFileSync(tmp, JSON.stringify(data, null, 1), { mode: 0o600 });
-        renameSync(tmp, f);
-        chmodSync(f, 0o600);
-      } catch { /* the provider still works this session */ }
-    }
+    try {
+      mkdirSync(dirname(this.o.file), { recursive: true, mode: 0o700 });
+      const tmp = `${this.o.file}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.rows, null, 1), { mode: 0o600 });
+      renameSync(tmp, this.o.file);
+      chmodSync(this.o.file, 0o600);
+    } catch { /* the provider still works this session */ }
+    try { this.slot.write(JSON.stringify(this.keys, null, 1)); } catch { /* same */ }
   }
 
   /** Ask the endpoint what it serves. Only the model names are kept. */

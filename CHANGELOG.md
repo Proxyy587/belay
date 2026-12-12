@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - ACP registry: belayd fetches the official agent list, validates every field, and caches it on disk (24 h). Settings > Agents lists it, shows the exact launch command, and runs nothing until you tap Add. Offline uses the saved list, else "registry unavailable".
 - `belayd/src/platform/` (T-09): paths, background service (launchd, systemd user unit, Task Scheduler), port scan (`lsof`, `ss`, `netstat`) and notifications behind one interface. Mac behaviour unchanged; Linux and Windows parts are unit-tested with fake runners and UNVERIFIED on real machines.
 - T-06 / T-01 follow-up: a failed turn now shows a plain sentence per cause (not signed in, usage limit, agent not started), written by belayd (`friendly` on the done event), shown live and kept in the saved chat. `e2e/live-chat.ts` proves streaming, tool steps, Stop and restart persistence against the real `claude`.
+- T-15: Secrets (provider API keys, connector environment values, the vault key) live in the OS keychain: macOS Keychain, Windows Credential Manager, Linux Secret Service, behind one interface in `belayd/src/platform/secrets.ts`, with the 0600 file as fallback. Existing 0600 files are copied in, read back, and only then deleted; a keychain that refuses or is locked never loses or overwrites a secret. `BELAY_SECRETS=file` keeps files.
+- T-16: `belay doctor` checks agents, providers, ports and saved data and prints the fix for each problem. README text for the demo GIF.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 

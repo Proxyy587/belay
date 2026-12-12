@@ -2,6 +2,7 @@
 // connectors.json and the environment (API keys and the like) in a separate 0600 file; env values are never returned, logged or put in
 // an error. Nothing is installed or started by Belay on its own: a server starts when the user probes it or when an enabled buddy's
 // agent session starts, and every tool call it offers is treated as outward and untrusted (see claude.ts and the manager).
+import { SecretSlot, type SecretStore } from "../platform/secrets";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Connector, ConnectorTemplate, ProbeResult } from "@belay/protocol";
@@ -32,6 +33,8 @@ export interface ConnectorDeps {
   file: string;
   /** Holds the environment values, mode 0600. */
   envFile: string;
+  /** The OS keychain when there is one (T-15); otherwise envFile stays the home of the values. */
+  secrets?: SecretStore | null;
   env: Record<string, string | undefined>;
   home: string;
   spawn?: Spawn;
@@ -41,16 +44,18 @@ export interface ConnectorDeps {
 export class Connectors {
   private list: Stored[] = [];
   private secrets: Record<string, Record<string, string>> = {};
+  private slot: SecretSlot;
 
   constructor(private d: ConnectorDeps) {
     this.list = readJson<Stored[]>(d.file, []).filter((c) => c && typeof c.id === "string" && Array.isArray(c.command)).slice(0, MAX_CONNECTORS);
-    this.secrets = readJson<Record<string, Record<string, string>>>(d.envFile, {});
+    this.slot = new SecretSlot(d.secrets ?? null, "connectors-env", d.envFile);
+    try { const t = this.slot.read(); if (t) this.secrets = JSON.parse(t); } catch { this.secrets = {}; }
   }
 
   private save() {
     mkdirSync(dirname(this.d.file), { recursive: true, mode: 0o700 });
     atomic(this.d.file, JSON.stringify(this.list, null, 1), 0o600);
-    atomic(this.d.envFile, JSON.stringify(this.secrets), 0o600);
+    this.slot.write(JSON.stringify(this.secrets));
   }
 
   /** The connectors as the shell may see them: the names of the environment variables, never their values. */

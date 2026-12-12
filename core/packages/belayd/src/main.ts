@@ -42,7 +42,10 @@ if (listen) {
   if (!m) { console.error("--listen needs host:port, for example 127.0.0.1:7878"); process.exit(2); }
   remoteOverride = { enabled: true, host: m[1]!, port: Number(m[2]) };
 }
-const server = startServer({ socketPath, stateDir, deps: realDeps(), ptyd: true, remoteOverride });
+// Secrets go in the OS keychain when there is one (T-15). The app's own folder uses the plain service name, any other state folder its own.
+const { pickStore, serviceFor } = await import("./platform/secrets");
+const secrets = pickStore({ service: stateDir ? serviceFor(stateDir, "") : "Belay" });
+const server = startServer({ socketPath, stateDir, deps: realDeps(), ptyd: true, remoteOverride, secrets });
 console.log(`belayd listening on ${server.socketPath}`);
 if (headless) {
   const st = server.remote.state();
