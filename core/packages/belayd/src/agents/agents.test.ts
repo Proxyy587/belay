@@ -157,7 +157,7 @@ describe("ACP adapter", () => {
     const p = acpAgent({ onPrompt: (m, out) => out({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Free usage limit reached. Connect a provider." } }) });
     const { a, events } = acp(p);
     await a.prompt("hi", {});
-    expect(events.at(-1)).toEqual({ kind: "done", reason: "error", message: "Free usage limit reached. Connect a provider." });
+    expect(events.at(-1)).toEqual({ kind: "done", reason: "error", message: "Free usage limit reached. Connect a provider.", errorKind: "usage-limit" });
     a.close();
   });
 
@@ -327,7 +327,7 @@ describe("Claude adapter", () => {
     const p = claudeAgent({ onUser: (_m, out) => { out(init()); out(result({ subtype: "error_max_turns", is_error: true, result: "Reached the maximum number of turns" })); } });
     const { a, events } = claude(p);
     await a.prompt("x", {});
-    expect(events.at(-1)).toEqual({ kind: "done", reason: "error", message: "Reached the maximum number of turns" });
+    expect(events.at(-1)).toEqual({ kind: "done", reason: "error", message: "Reached the maximum number of turns", errorKind: "other" });
     a.close();
   });
 

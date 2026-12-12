@@ -48,3 +48,4 @@ New decision: copy the newest file, bump the number, and link it here.
 | [0042](0042-free-and-paid-line.md) | The free and paid line: local features free and MIT forever, paid only for hosted services (DRAFT for the owner, B-029) | proposed |
 | [0043](0043-cli-2-replies-terminals-and-a-launchd-service.md) | CLI 2: `replies` and `terminals read` print agent or shell text, typing and scripts ask, the launchd service is opt-in and marked | accepted |
 | [0044](0044-chat-bridges-are-outbound-only-bots.md) | Chat bridges: the user's own Telegram or Discord bot, outbound only, allow-listed ids, a tap only picks an option the card offered, token in a 0600 file | accepted |
+| [0045](0045-stack-and-platforms.md) | Stack and platforms: belayd (Bun/TS) stays the cross-platform brain; thin per-OS shells (Swift on Mac, Tauri later); OS-specific code only under `platform/` | accepted |

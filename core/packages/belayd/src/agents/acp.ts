@@ -3,6 +3,7 @@
 // Strict ACP: no per-vendor workarounds. What an agent lacks, it simply does not offer.
 import type { AgentEvent, AgentId } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
+import { typedSink } from "./errors";
 import { acpMcpServers, type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
@@ -46,7 +47,7 @@ export class AcpAdapter implements Adapter {
   private closed = false;
   private n = 0;
 
-  constructor(private o: AcpOptions) { this.session = o.resume ?? null; }
+  constructor(private o: AcpOptions) { this.o = { ...o, sink: typedSink(o.sink) }; this.session = o.resume ?? null; }
 
   sessionId() { return this.session; }
 
