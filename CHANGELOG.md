@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Chat shows a plain message and one action for each failed-turn kind: sign in (exact command plus a Copy button), limit reached (with the reset time when the agent gave one), could not start (with the install command), or the error text.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 

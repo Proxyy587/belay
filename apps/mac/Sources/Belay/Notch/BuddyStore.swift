@@ -48,6 +48,8 @@ struct ChatLine: Identifiable, Equatable {
     var at: Date? = Date()
     /// A line that says the agent could not finish: it offers a retry.
     var failed = false
+    /// On a failed line: what to do about it (sign in, wait, install). nil for an ordinary line.
+    var notice: ChatErrorNotice?
     /// On your lines: the turn id that names the checkpoint saved before it (Rewind). Nil until belayd says.
     var turnId: String?
 }
@@ -458,7 +460,8 @@ final class BuddyStore: ObservableObject {
             syncApprovals(key)
             openLine[key] = nil
             if e.reason == "error" {
-                threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I couldn't finish. " + (e.message ?? "The agent stopped."), failed: true))
+                let n = ErrorKindLogic.notice(kind: e.errorKind, engine: e.engine ?? AgentPrefs.shared.resolved(thread: key)?.engine, message: e.message)
+                threads[key, default: []].append(ChatLine(from: owner(of: key), text: n.headline, failed: true, notice: n))
             }
         case "plan":
             // The agent's plan is one row that updates in place; opening it lists every step.

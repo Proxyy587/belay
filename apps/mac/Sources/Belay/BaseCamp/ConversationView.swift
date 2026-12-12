@@ -420,6 +420,7 @@ struct ConversationPanel: View {
                         if devChat { ForEach(line.steps.filter { !$0.label.hasPrefix("Saved report ") }) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) } }
                         ReactionChips(thread: threadKey, text: line.text, marks: marks)
                         if let t = turnRows[line.id] { TurnChangesRow(core: core, workspaceId: threadKey, turn: t, working: buddy.state == .working) }
+                        if let n = line.notice { ErrorNoticeRow(notice: n) }
                         if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain) }
                     }
                 }
