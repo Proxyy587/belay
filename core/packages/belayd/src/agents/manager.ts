@@ -20,7 +20,7 @@ import { Narrator } from "./narrate";
 import { buildSwitchBriefing } from "./fork";
 import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
-import { AlwaysRules } from "./rules";
+import { AlwaysRules, levelAllows, type Level } from "./rules";
 import { Steering, type SteerRequest, type SteerResult } from "./steer";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
@@ -81,6 +81,12 @@ export interface ManagerDeps {
   control?: ControlRunner;
   /** How long a Belay card waits for you before it counts as "no" (default 10 minutes). Never "yes". */
   askTimeoutMs?: number;
+  /** How much the buddy behind a thread may do without a card (crew autonomy). Absent: ask for everything. */
+  levelOf?(thread: string): Level | undefined;
+  /** Whether anyone can answer a card right now (an app window, a paired phone, a chat bridge). Absent: assumed yes. */
+  canAnswer?(): boolean;
+  /** How long cards wait with nobody able to answer before they count as "no" (default 30 s). */
+  orphanMs?: number;
   /** How long an interrupt waits for the agent to confirm the cancel before the session is ended (default 8 s). */
   steerTimeoutMs?: number;
   /** Where small settings are kept (auto-resume). */
@@ -363,8 +369,8 @@ export class AgentManager {
     if (s && (s.engine !== req.engine || s.account !== account || s.mcpKey !== mcpKey)) { this.drop(ws, s); s = undefined; }
     if (!s) {
       const sink: Sink = (e) => {
-        if (e.kind === "approval") this.track(ws).set(e.id, e.title);
-        if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
+        if (e.kind === "approval") { this.track(ws).set(e.id, e.title); this.arm(ws, e); }
+        if (e.kind === "approval.resolved") { this.asking.get(ws)?.delete(e.id); this.disarm(e.id); }
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
         if (e.kind === "done") this.lastDone.set(ws, e.reason);
         this.transcripts.event(ws, e);
@@ -399,7 +405,8 @@ export class AgentManager {
         const env = { ...subscriptionEnv(this.d.env), ...accountEnv, BELAY_MANAGED_SESSION: "1", PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
         adapter = req.engine === "claude"
           ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: mcp ? TOOLS_PROMPT : undefined,
-            always: this.rules ? { covered: (t, i) => this.rules!.covered(ws, cwd, t, i), offer: (t, i) => this.rules!.offer(cwd, t, i), add: (t, i) => { this.rules!.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules!.list(ws).map(({ id, label }) => ({ id, label })) }); } } : undefined })
+            // "covered" is the user's earlier choice: an Always rule, or the buddy's level. Both stop at the safety floor (rules.ts `ruleFor`).
+            always: { covered: (t, i) => !!this.rules?.covered(ws, cwd, t, i) || levelAllows(this.d.levelOf?.(ws), t, i, cwd), offer: (t, i) => this.rules?.offer(cwd, t, i) ?? null, add: (t, i) => { if (!this.rules) return; this.rules.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules.list(ws).map(({ id, label }) => ({ id, label })) }); } } })
           : req.engine === "codex"
             // Codex over its app-server RPC. Belay's tools and the buddy's connectors are lent through the thread's `config` (UNVERIFIED live).
             ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: mcp ? TOOLS_PROMPT : undefined })
@@ -686,6 +693,44 @@ export class AgentManager {
     this.sessions.delete(ws);
   }
 
+  /** Cards the agent raised, waiting on you. Each one is refused (never allowed) when it times out or nobody is left to answer. */
+  private waiting = new Map<string, { ws: string; deny: string; timer: ReturnType<typeof setTimeout> }>();
+  private orphan?: ReturnType<typeof setTimeout>;
+
+  private arm(ws: string, e: Extract<AgentEvent, { kind: "approval" }>) {
+    const deny = e.options.find((o) => !o.allow)?.id;
+    if (!deny || this.waiting.has(e.id)) return;
+    const timer = setTimeout(() => this.refuse(e.id), this.d.askTimeoutMs ?? 600_000);
+    timer.unref?.();
+    this.waiting.set(e.id, { ws, deny, timer });
+    this.checkOrphans();
+  }
+  private disarm(id: string) {
+    const w = this.waiting.get(id);
+    if (w) { clearTimeout(w.timer); this.waiting.delete(id); }
+    if (!this.waiting.size && this.orphan) { clearTimeout(this.orphan); this.orphan = undefined; }
+  }
+  /** Say no to a waiting card. Goes through the adapter, so the agent is told and the card resolves as refused. */
+  private refuse(id: string) {
+    const w = this.waiting.get(id);
+    if (!w) return;
+    this.disarm(id);
+    this.sessions.get(w.ws)?.adapter.resolveApproval(id, w.deny);
+  }
+  /** The app, or whoever could answer, went away (or never was there): after a short grace every waiting card is refused. */
+  checkOrphans() {
+    const nobody = this.d.canAnswer ? !this.d.canAnswer() : false;
+    if (!nobody) { if (this.orphan) { clearTimeout(this.orphan); this.orphan = undefined; } return; }
+    if (this.orphan || (!this.waiting.size && !this.brokered.size)) return;
+    this.orphan = setTimeout(() => {
+      this.orphan = undefined;
+      if (this.d.canAnswer?.() !== false) return;
+      for (const id of [...this.waiting.keys()]) this.refuse(id);
+      for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
+    }, this.d.orphanMs ?? 30_000);
+    this.orphan.unref?.();
+  }
+
   approve(ws: string, approvalId: string, optionId: string): boolean {
     const b = this.brokered.get(approvalId);
     if (b && b.thread === ws) {
@@ -720,6 +765,7 @@ export class AgentManager {
       timer.unref?.();
       this.brokered.set(id, { thread: ws, title: q.title, resolve: finish });
       this.track(ws).set(id, q.title);
+      this.checkOrphans();
       this.d.push(ws, { kind: "approval", id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options });
     });
   }
@@ -779,6 +825,9 @@ export class AgentManager {
     this.steering.close();
     this.closing = true;
     this.queue = [];
+    for (const w of this.waiting.values()) clearTimeout(w.timer);
+    this.waiting.clear();
+    if (this.orphan) clearTimeout(this.orphan);
     for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
     for (const [ws, s] of [...this.sessions]) { try { s.adapter.cancel(); } catch { /* closing */ } this.drop(ws, s); }
   }

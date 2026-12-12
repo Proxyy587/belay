@@ -136,6 +136,8 @@ export interface ServerOptions {
   /** Start the paired-device listener now, whatever remote.json says (`belayd --headless --listen`). */
   remoteOverride?: import("./remote/service").RemoteConfig;
   /** Test seams for the chat bridges (B-101): where the bot APIs are and how fast to poll. */
+  /** How long a card waits with nobody able to answer, and how long it waits at all, before it is refused. Tests shorten them. */
+  orphanMs?: number; askTimeoutMs?: number;
   bridgesOptions?: Pick<import("./bridges/service").BridgesDeps, "apiBase" | "pollSeconds" | "pollMs" | "fetch">;
 }
 
@@ -157,7 +159,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions, orphanMs, askTimeoutMs }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -397,6 +399,11 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
+    // Level per buddy; the floor lives in agents/rules.ts. A card nobody can answer is refused after a grace (never allowed).
+    levelOf: (thread) => { const b = buddyOfThread(thread); return b ? registry.get(b)?.autonomy : undefined; },
+    canAnswer: () => clients.size > 0 || !!bridges?.state().bridges.some((b) => b.running) || (() => { const r = remote?.state(); return !!r && !!r.listening && r.devices.length > 0; })(),
+    ...(orphanMs !== undefined ? { orphanMs: orphanMs } : {}),
+    ...(askTimeoutMs !== undefined ? { askTimeoutMs: askTimeoutMs } : {}),
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
@@ -860,6 +867,11 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const r = registry.create(req.by, req.spec);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
         push("crew.created", { buddy: r.value, by: req.by });
+        return push("crew.roster", roster());
+      }
+      case "crew.buddy.autonomy": {
+        const r = registry.setAutonomy(req.id, req.autonomy);
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
         return push("crew.roster", roster());
       }
       case "crew.buddy.remove": {
@@ -1374,9 +1386,9 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const server = Bun.listen<Conn>({
     unix: socketPath,
     socket: {
-      open(s) { s.data = { buf: "" }; clients.add(s); },
+      open(s) { s.data = { buf: "" }; clients.add(s); agents.checkOrphans(); },
       drain(s) { drain(s); },
-      close(s) { clients.delete(s); notifyPolicy.dropFocus(s);for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
+      close(s) { clients.delete(s); agents.checkOrphans();notifyPolicy.dropFocus(s);for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();
         if (s.data.buf.length > 16_000_000) return s.end();

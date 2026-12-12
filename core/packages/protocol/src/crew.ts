@@ -79,6 +79,8 @@ export const CrewRequest = z.discriminatedUnion("type", [
   /** `by` is "you" from the shell. A buddy's own request arrives through the Belay MCP server and is shown to you. */
   z.object({ type: z.literal("crew.buddy.create"), by: z.union([z.literal("you"), BuddyId]).default("you"), spec: BuddySpec }),
   z.object({ type: z.literal("crew.buddy.remove"), by: z.union([z.literal("you"), BuddyId]).default("you"), id: BuddyId }),
+  /** Change how much a buddy may do without asking. Only you can: a buddy never raises its own freedom. The safety floor (outside the folder, secrets, outward actions) asks at every level. */
+  z.object({ type: z.literal("crew.buddy.autonomy"), id: BuddyId, autonomy: Autonomy }),
   /** A message between buddies (or you to a buddy). Recorded in the pair's thread; buddies see each other's. */
   z.object({ type: z.literal("crew.tell"), from: z.union([z.literal("you"), BuddyId]), to: BuddyId, text: z.string().min(1).max(4000) }),
   /** Put a note in the shared notebook every buddy can read. */

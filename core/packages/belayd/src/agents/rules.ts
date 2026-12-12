@@ -32,16 +32,25 @@ const SHELL_MAGIC = /[;&|<>`$(){}\\\n\r*?~!#]/;
 function words(cmd: string): string[] | null {
   if (SHELL_MAGIC.test(cmd) || /["']/.test(cmd)) return null;
   const w = cmd.trim().split(/\s+/).filter(Boolean);
+  if (w.slice(1).some(sensitivePath)) return null;
   // A path that is absolute or climbs out of the folder is a read outside it: that is always asked.
   if (w.slice(1).some((a) => a.startsWith("/") || a.split("/").includes("..") || /^-[^-]*[=/]/.test(a) || a.includes("="))) return null;
   return w.length ? w : null;
+}
+
+/** The safety floor: places that hold secrets or the repository's own plumbing. A use that names one is always asked, at every level, and is never offered as "Always". */
+const SENSITIVE_DIRS = new Set([".git", ".ssh", ".gnupg", ".aws", ".belay", ".claude", ".codex", ".config"]);
+const SENSITIVE_FILE = /^(\.env(\..*)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(rsa|dsa|ecdsa|ed25519).*|.*\.(pem|key|p12|pfx|keychain)|credentials(\.json)?|secrets?(\.\w+)?)$/i;
+export function sensitivePath(p: string): boolean {
+  return p.split(/[\\/]+/).filter(Boolean).some((part) => SENSITIVE_DIRS.has(part) || SENSITIVE_FILE.test(part));
 }
 
 function insideFolder(cwd: string, p: unknown): boolean {
   if (typeof p !== "string" || !p || p.includes("\0")) return false;
   const root = resolve(cwd);
   const abs = resolve(root, p);
-  return abs === root || abs.startsWith(root + sep);
+  if (!(abs === root || abs.startsWith(root + sep))) return false;
+  return !sensitivePath(abs.slice(root.length));
 }
 
 /** The rule this tool use would create, or null when it must always be asked. */
@@ -71,6 +80,14 @@ export function covers(rule: Rule, tool: string, input: Json, cwd: string): bool
   if (!rule.prefix) return !fresh.prefix;
   const w = words(String(input.command ?? ""));
   return !!w && rule.prefix.every((p, i) => w[i] === p);
+}
+
+/** How much a buddy may do without a card (crew `autonomy`). The floor is `ruleFor`: whatever it refuses is asked at every level. */
+export type Level = "ask" | "edits" | "routine";
+export function levelAllows(level: Level | undefined, tool: string, input: Json, cwd: string): boolean {
+  if (!level || level === "ask") return false;
+  if (!ruleFor(tool, input, cwd)) return false;
+  return level === "routine" || EDIT_TOOLS.has(tool);
 }
 
 export class AlwaysRules {

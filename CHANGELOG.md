@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- T-07 approvals: a buddy's level (ask / edits / routine) now decides which tool uses skip a card, with a safety floor (outside the folder, secrets such as .env and .git, chained or outward commands) that always asks. Cards the agent raised are refused, never allowed, after the wait (10 min) or when nobody can answer (app closed, no paired phone or chat bridge) after 30 s. New `crew.buddy.autonomy` request. Live proof: `e2e/live-approvals.ts`.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 
