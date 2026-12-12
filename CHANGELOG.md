@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - T-15: Secrets (provider API keys, connector environment values, the vault key) live in the OS keychain: macOS Keychain, Windows Credential Manager, Linux Secret Service, behind one interface in `belayd/src/platform/secrets.ts`, with the 0600 file as fallback. Existing 0600 files are copied in, read back, and only then deleted; a keychain that refuses or is locked never loses or overwrites a secret. `BELAY_SECRETS=file` keeps files.
 - T-16: `belay doctor` checks agents, providers, ports and saved data and prints the fix for each problem. README text for the demo GIF.
 - T-07 approvals: a buddy's level (ask / edits / routine) now decides which tool uses skip a card, with a safety floor (outside the folder, secrets such as .env and .git, chained or outward commands) that always asks. Cards the agent raised are refused, never allowed, after the wait (10 min) or when nobody can answer (app closed, no paired phone or chat bridge) after 30 s. New `crew.buddy.autonomy` request. Live proof: `e2e/live-approvals.ts`.
+- Schedules verified live (T-08): `e2e/live-schedule.ts` runs a scheduled automation on a real clock with the real `claude`, checks the run log and desktop notice, and proves exactly one catch-up run after a simulated sleep. Fake-clock sleep/wake tests for cron and every-N schedules.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 
