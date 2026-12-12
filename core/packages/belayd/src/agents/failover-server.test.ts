@@ -1,3 +1,4 @@
+import { dialBun } from "../transport";
 // Over the socket: the backup-agent settings, held messages, and the per-provider meter (T-13, T-14).
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync } from "node:fs";
@@ -15,7 +16,7 @@ afterAll(() => server.stop());
 
 async function connect() {
   const got: any[] = []; let buf = "";
-  const s = await Bun.connect({ unix: sock, socket: { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } } });
+  const s = await dialBun(sock, { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } });
   let n = 0;
   return { got, close: () => s.end(),
     ask: async (type: string, data: object, reply: string) => { const from = got.length; s.write(JSON.stringify({ v: 1, id: String(++n), type, data }) + "\n"); const t = Date.now(); while (!got.slice(from).some((m) => m.type === reply)) { if (Date.now() - t > 3000) throw new Error("timeout: " + JSON.stringify(got.slice(from).map((g) => g.type))); await new Promise((r) => setTimeout(r, 5)); } return got.slice(from).find((m) => m.type === reply).data; } };

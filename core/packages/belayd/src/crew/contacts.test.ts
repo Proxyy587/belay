@@ -1,3 +1,4 @@
+import { dialBun } from "../transport";
 // T-05: buddies as contacts. A buddy has a job description, an agent, a model and a folder; they are kept across restarts, and
 // templates start with a real job description. The registry rules, then the same over the real socket.
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -91,7 +92,7 @@ afterAll(() => server.stop());
 
 async function connect() {
   const got: any[] = []; let buf = "";
-  const s = await Bun.connect({ unix: sock, socket: { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } } });
+  const s = await dialBun(sock, { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } });
   let n = 0;
   const call = async (type: string, data: object, replyType: string) => {
     const from = got.length; s.write(JSON.stringify({ v: 1, id: String(++n), type, data }) + "\n");
