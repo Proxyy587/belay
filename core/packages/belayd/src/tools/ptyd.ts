@@ -2,10 +2,9 @@
 // so quitting Belay leaves the shells running, and the next `belayd` adopts them with their recent output. It is the same binary started
 // as `belayd --ptyd`; it listens on a 0600 Unix socket (ADR 0006), keeps a bounded replay buffer per shell, and exits by itself once no shell
 // is alive and nobody has been connected for a minute.
-import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
 import type { Socket } from "bun";
 import { drain, writeAll } from "./sockwrite";
+import { listenAt } from "../transport";
 
 const MAX_BUFFER = 200_000;
 const IDLE_EXIT_MS = 60_000;
@@ -14,11 +13,6 @@ interface Shell { tid: string; thread: string; name: string; cwd: string; buf: s
 type Json = Record<string, any>;
 
 export function runPtyd(socketPath: string, opts: { idleMs?: number } = {}) {
-  mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
-  if (existsSync(socketPath)) {
-    if (!lstatSync(socketPath).isSocket()) throw new Error(`${socketPath} exists and is not a socket`);
-    unlinkSync(socketPath);
-  }
   const shells = new Map<string, Shell>();
   const clients = new Set<Socket<{ buf: string }>>();
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -28,7 +22,7 @@ export function runPtyd(socketPath: string, opts: { idleMs?: number } = {}) {
   const maybeIdle = () => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = null;
-    if (clients.size === 0 && ![...shells.values()].some((s) => s.exit === null)) idleTimer = setTimeout(() => { server.stop(true); try { unlinkSync(socketPath); } catch { /* gone */ } process.exit(0); }, opts.idleMs ?? IDLE_EXIT_MS);
+    if (clients.size === 0 && ![...shells.values()].some((s) => s.exit === null)) idleTimer = setTimeout(() => { server.stop(true); process.exit(0); }, opts.idleMs ?? IDLE_EXIT_MS);
   };
 
   function open(m: Json) {
@@ -62,9 +56,7 @@ export function runPtyd(socketPath: string, opts: { idleMs?: number } = {}) {
     }
   }
 
-  const server = Bun.listen<{ buf: string }>({
-    unix: socketPath,
-    socket: {
+  const server = listenAt<{ buf: string }>(socketPath, {
       open(s) { s.data = { buf: "" }; clients.add(s); if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; } },
       close(s) { clients.delete(s); maybeIdle(); },
       drain(s) { drain(s); },
@@ -74,9 +66,7 @@ export function runPtyd(socketPath: string, opts: { idleMs?: number } = {}) {
         let nl: number;
         while ((nl = s.data.buf.indexOf("\n")) >= 0) { const line = s.data.buf.slice(0, nl); s.data.buf = s.data.buf.slice(nl + 1); if (line.trim()) handle(s, line); }
       },
-    },
   });
-  chmodSync(socketPath, 0o600);
   maybeIdle();
-  return { stop() { for (const x of shells.values()) try { x.proc.kill(); } catch { /* gone */ } server.stop(true); try { unlinkSync(socketPath); } catch { /* gone */ } } };
+  return { stop() { for (const x of shells.values()) try { x.proc.kill(); } catch { /* gone */ } server.stop(true); } };
 }

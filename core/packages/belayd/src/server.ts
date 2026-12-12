@@ -52,6 +52,7 @@ import { Suggestions } from "./notes/suggestions";
 import { ToolSelections, offered } from "./tools/selection";
 import { ToolHost, REACHES, type Reach } from "./tools/host";
 import { ToolServer } from "./tools/socket";
+import { clearStale, listenAt } from "./transport";
 import { CliService } from "./cli/service";
 import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
@@ -169,12 +170,8 @@ type Conn = { buf: string };
 const MAX_TASKS = 200;
 
 export function startServer({ socketPath, deps, watch, stateDir, secrets, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions, acpRegistry, orphanMs, askTimeoutMs }: ServerOptions) {
-  mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
-  if (existsSync(socketPath)) {
-    // Only ever remove a stale socket, never some other file at that path.
-    if (!lstatSync(socketPath).isSocket()) throw new Error(`${socketPath} exists and is not a socket`);
-    unlinkSync(socketPath);
-  }
+  // Only ever removes a stale socket or endpoint file, never some other file at that path.
+  clearStale(socketPath);
 
   // The crew starts as beepo alone; buddies and tasks exist only because you (or a buddy you made) asked (docs/buddies.md).
   const registry = new Registry(join(stateDir ?? dirname(socketPath), "crew.json"));
@@ -1433,9 +1430,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     }
   }
 
-  const server = Bun.listen<Conn>({
-    unix: socketPath,
-    socket: {
+  const server = listenAt<Conn>(socketPath, {
       open(s) { s.data = { buf: "" }; clients.add(s); agents.checkOrphans(); },
       drain(s) { drain(s); },
       close(s) { clients.delete(s); agents.checkOrphans();notifyPolicy.dropFocus(s);for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
@@ -1449,9 +1444,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
           if (line.trim()) handle(s, line).catch(() => send(s, "", "error", { type: "error", message: "request failed" }));
         }
       },
-    },
   });
-  chmodSync(socketPath, 0o600);
   // A turn a restart cut short is picked up again (when switched on). Soon after start, so the shell has had time to connect.
   const resumeTimer = setTimeout(() => { void agents.resumeInterrupted().catch(() => undefined); agents.restoreHeld(); }, resumeDelayMs);
   resumeTimer.unref?.();
@@ -1461,6 +1454,6 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
   };
 }

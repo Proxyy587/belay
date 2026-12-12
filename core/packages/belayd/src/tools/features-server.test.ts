@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Deps } from "../engines/detect";
 import { startServer } from "../server";
 import type { Proc, Spawn } from "../agents/process";
+import { dialBun } from "../transport";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belayd-features-")));
 const sock = join(tmp, "run", "b.sock");
@@ -45,7 +46,7 @@ afterAll(() => server.stop());
 
 async function connect() {
   const got: any[] = []; let buf = "";
-  const s = await Bun.connect({ unix: sock, socket: { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } } });
+  const s = await dialBun(sock, { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } });
   let n = 0;
   return { got, ask: (type: string, data: object = {}) => s.write(JSON.stringify({ v: 1, id: String(++n), type, data }) + "\n"), close: () => s.end(),
     until: async (f: (m: any) => boolean, ms = 3000) => { const t = Date.now(); while (!got.some(f)) { if (Date.now() - t > ms) throw new Error("timeout: " + JSON.stringify(got.map((g) => g.type))); await new Promise((r) => setTimeout(r, 5)); } return got.find(f); } };
@@ -55,10 +56,10 @@ async function callTool(cmd: string[], name: string, args: object): Promise<{ is
   const env = JSON.parse(cmd[cmd.indexOf("--mcp-config") + 1]!).mcpServers.belay.env;
   return new Promise((resolve) => {
     let buf = "";
-    void Bun.connect({ unix: env.BELAY_TOOLS_SOCKET, socket: {
+    void dialBun(env.BELAY_TOOLS_SOCKET, {
       open(s) { s.write(JSON.stringify({ id: 1, token: env.BELAY_TOOL_TOKEN, op: "call", name, args }) + "\n"); },
       data(s, c) { buf += c.toString(); if (buf.includes("\n")) { const m = JSON.parse(buf.split("\n")[0]!); s.end(); resolve({ isError: m.isError === true, text: String(m.text ?? "") }); } },
-    } });
+    });
   });
 }
 const run = { engine: "claude", mode: "manual" };

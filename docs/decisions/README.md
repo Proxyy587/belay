@@ -49,3 +49,4 @@ New decision: copy the newest file, bump the number, and link it here.
 | [0043](0043-cli-2-replies-terminals-and-a-launchd-service.md) | CLI 2: `replies` and `terminals read` print agent or shell text, typing and scripts ask, the launchd service is opt-in and marked | accepted |
 | [0044](0044-chat-bridges-are-outbound-only-bots.md) | Chat bridges: the user's own Telegram or Discord bot, outbound only, allow-listed ids, a tap only picks an option the card offered, token in a 0600 file | accepted |
 | [0045](0045-stack-and-platforms.md) | Stack and platforms: belayd (Bun/TS) stays the cross-platform brain; thin per-OS shells (Swift on Mac, Tauri later); OS-specific code only under `platform/` | accepted |
+| [0046](0046-windows-transport-loopback-tcp-with-token.md) | Windows transport: loopback TCP with a per-run token; Unix sockets stay on Mac and Linux | accepted |

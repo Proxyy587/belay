@@ -8,6 +8,7 @@ import type { Deps } from "../engines/detect";
 import { gitRun } from "../workspaces/git";
 import { startServer } from "../server";
 import { modeFor, promptFor, titleOf } from "./service";
+import { dialBun } from "../transport";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belay-issues-")));
 const repo = join(tmp, "repo");
@@ -55,7 +56,7 @@ class Client {
   private sock!: import("bun").Socket<unknown>;
   static async open(): Promise<Client> {
     const c = new Client();
-    await new Promise<void>((res) => { void Bun.connect({ unix: sock, socket: { open(s) { c.sock = s; res(); }, data(_s, d) { c.buf += d.toString(); let nl; while ((nl = c.buf.indexOf("\n")) >= 0) { c.msgs.push(JSON.parse(c.buf.slice(0, nl))); c.buf = c.buf.slice(nl + 1); } } } }); });
+    await new Promise<void>((res) => { void dialBun(sock, { open(s) { c.sock = s; res(); }, data(_s, d) { c.buf += d.toString(); let nl; while ((nl = c.buf.indexOf("\n")) >= 0) { c.msgs.push(JSON.parse(c.buf.slice(0, nl))); c.buf = c.buf.slice(nl + 1); } } }); });
     return c;
   }
   async ask(type: string, data: object = {}, until: string[] = []): Promise<any> {

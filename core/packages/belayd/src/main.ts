@@ -9,6 +9,7 @@ const { currentPlatform } = await import("./platform");
 const { join } = await import("node:path");
 const { realDeps } = await import("./engines/detect");
 const { startServer } = await import("./server");
+const { defaultStateRoot } = await import("./transport");
 
 // `--mcp`: not the daemon but the tool server an agent talks to (see tools/mcp.ts). Its socket and token come from the environment.
 if (process.argv.includes("--mcp")) {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Deps } from "./engines/detect";
 import { startServer } from "./server";
+import { dialBun } from "./transport";
 
 const dir = mkdtempSync(join(tmpdir(), "belayd-"));
 const sock = join(dir, "run", "b.sock");
@@ -26,9 +27,7 @@ async function ask(type: string, data: object = {}, until: (m: any) => boolean =
     const got: any[] = [];
     let buf = "";
     const timer = setTimeout(() => reject(new Error("timeout " + type)), 4000);
-    Bun.connect({
-      unix: sock,
-      socket: {
+    dialBun(sock, {
         open(s) { s.write(JSON.stringify({ v: 1, id: "1", type, data }) + "\n"); },
         data(s, c) {
           buf += c.toString();
@@ -38,12 +37,11 @@ async function ask(type: string, data: object = {}, until: (m: any) => boolean =
             if (until(m)) { clearTimeout(timer); s.end(); resolve(got); }
           }
         },
-      },
     });
   });
 }
 
-test("the socket is private: mode 0600, in a 0700 folder", () => {
+test.skipIf(process.platform === "win32")("the socket is private: mode 0600, in a 0700 folder", () => {
   expect(statSync(sock).mode & 0o777).toBe(0o600);
   expect(statSync(join(dir, "run")).mode & 0o777).toBe(0o700);
 });

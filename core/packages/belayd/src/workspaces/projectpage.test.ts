@@ -8,6 +8,7 @@ import { gitRun } from "./git";
 import { Workspaces } from "./service";
 import { readRepoConfig } from "./repoconfig";
 import { startServer } from "../server";
+import { dialBun } from "../transport";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belay-proj-")));
 const repo = join(tmp, "repo");
@@ -107,7 +108,7 @@ class Client {
   private s!: import("bun").Socket<unknown>;
   static async open(): Promise<Client> {
     const c = new Client();
-    await new Promise<void>((res) => { void Bun.connect({ unix: sock, socket: { open(s) { c.s = s; res(); }, data(_s, d) { c.buf += d.toString(); let i; while ((i = c.buf.indexOf("\n")) >= 0) { c.msgs.push(JSON.parse(c.buf.slice(0, i))); c.buf = c.buf.slice(i + 1); } } } }); });
+    await new Promise<void>((res) => { void dialBun(sock, { open(s) { c.s = s; res(); }, data(_s, d) { c.buf += d.toString(); let i; while ((i = c.buf.indexOf("\n")) >= 0) { c.msgs.push(JSON.parse(c.buf.slice(0, i))); c.buf = c.buf.slice(i + 1); } } }); });
     return c;
   }
   send(type: string, data: object = {}) { this.s.write(JSON.stringify({ v: 1, id: String(n++), type, data }) + "\n"); }
