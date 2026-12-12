@@ -9,6 +9,7 @@ const { homedir } = await import("node:os");
 const { join } = await import("node:path");
 const { realDeps } = await import("./engines/detect");
 const { startServer } = await import("./server");
+const { defaultStateRoot } = await import("./transport");
 
 // `--mcp`: not the daemon but the tool server an agent talks to (see tools/mcp.ts). Its socket and token come from the environment.
 if (process.argv.includes("--mcp")) {
@@ -34,7 +35,7 @@ const headless = process.argv.includes("--headless");
 const arg = (name: string) => { const k = process.argv.indexOf(name); return k > 0 ? process.argv[k + 1] : undefined; };
 const stateDir = arg("--state-dir") ?? (headless ? join(homedir(), ".belay/headless") : undefined);
 const i = process.argv.indexOf("--socket");
-const socketPath = i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : stateDir ? join(stateDir, "belayd.sock") : join(homedir(), "Library/Application Support/Belay/belayd.sock");
+const socketPath = i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : stateDir ? join(stateDir, "belayd.sock") : join(defaultStateRoot(homedir()), "belayd.sock");
 let remoteOverride;
 const listen = arg("--listen");
 if (listen) {

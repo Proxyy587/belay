@@ -10,6 +10,7 @@ import type { Proc, Spawn } from "../agents/process";
 import { startServer } from "../server";
 import { COMMANDS, completion, schema } from "./commands";
 import { LABEL, install, plistFor, plistPath, status, uninstall, type ServiceEnv } from "./launchd";
+import { dialBun } from "../transport";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belay-cli2-")));
 const sock = join(tmp, "run", "b.sock");
@@ -62,9 +63,7 @@ beforeAll(async () => {
   const spawn: Spawn = () => fakeClaude();
   server = startServer({ socketPath: sock, deps, spawn, stateDir: join(tmp, "state"), worktreeRoot: join(tmp, "wt"), watch: { intervalMs: 20, timeoutMs: 3000 } });
   let buf = "";
-  person = await Bun.connect({
-    unix: sock,
-    socket: {
+  person = await dialBun(sock, {
       data(s, c) {
         buf += c.toString();
         let nl;
@@ -83,7 +82,6 @@ beforeAll(async () => {
           }
         }
       },
-    },
   });
   const proj = await rpc("workspace.project.add", { path: repo });
   const made = await rpc("workspace.create", { projectId: proj.project.id, title: "Cli two" });

@@ -3,11 +3,10 @@
 // so you can answer it from Belay. The hold NEVER decides on its own (ADR 0005): timeout, a closed connection, the agent
 // moving on or belayd stopping all answer with nothing, so the agent asks in its own terminal. Only `answer()`, called
 // for a shell request from you, can allow. Nothing in a payload can answer (ADR 0011).
-import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { HookWire, type Session } from "@belay/protocol";
 import { SessionStore } from "./store";
+import { listenAt, type Listener } from "../transport";
 
 type Conn = { buf: string; hold?: string };
 interface Held { id: string; session: string; sock: import("bun").Socket<Conn>; timer: ReturnType<typeof setTimeout> }
@@ -33,22 +32,15 @@ export function permissionReply(decision: "allow" | "deny", userText?: string): 
 export class HookGateway {
   readonly hold: { enabled: boolean; seconds: number };
   private held = new Map<string, Held>();
-  private server: import("bun").TCPSocketListener<Conn> | import("bun").UnixSocketListener<Conn>;
+  private server: Listener;
   private now: () => number;
 
   constructor(private o: GatewayOptions) {
     this.hold = o.hold ?? { enabled: false, seconds: 60 };
     this.now = o.now ?? Date.now;
     const path = o.socketPath;
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    if (existsSync(path)) {
-      if (!lstatSync(path).isSocket()) throw new Error(`${path} exists and is not a socket`);
-      unlinkSync(path);
-    }
     const self = this;
-    this.server = Bun.listen<Conn>({
-      unix: path,
-      socket: {
+    this.server = listenAt<Conn>(path, {
         open(s) { s.data = { buf: "" }; },
         close(s) { if (s.data?.hold) self.release(s.data.hold, "closed"); },
         data(s, chunk) {
@@ -61,9 +53,7 @@ export class HookGateway {
           s.data.buf = "";
           try { self.handle(s, line); } catch { self.reply(s, ""); }
         },
-      },
-    });
-    chmodSync(path, 0o600);
+      });
   }
 
   private reply(s: import("bun").Socket<Conn>, body: string) {
@@ -122,7 +112,6 @@ export class HookGateway {
   stop() {
     for (const id of [...this.held.keys()]) this.release(id, "stopped");
     this.server.stop(true);
-    if (existsSync(this.o.socketPath)) unlinkSync(this.o.socketPath);
   }
 }
 

@@ -1,6 +1,7 @@
 // The `belay` command (docs/cli.md). It speaks protocol v1 over belayd's 0600 Unix socket and nothing else: no files of the agents,
 // no environment dumps, no message text echoed back. When Belay is not running it says so and exits; it never hangs or starts the app.
 import { existsSync } from "node:fs";
+import { defaultStateRoot, dialBun } from "../transport";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CoreReply, CliScriptName } from "@belay/protocol";
@@ -40,7 +41,7 @@ Exit codes: 0 ok or settled, 1 error, 2 bad use, 3 blocked (waiting for a person
 
 const defaultSocket = (env: Record<string, string | undefined>) => {
   if (env.BELAY_SOCKET) return env.BELAY_SOCKET;
-  const app = join(homedir(), "Library/Application Support/Belay/belayd.sock");
+  const app = join(defaultStateRoot(homedir()), "belayd.sock");
   // No app running but the launchd service is: talk to that one.
   const headless = join(homedir(), ".belay/headless/belayd.sock");
   return !existsSync(app) && existsSync(headless) ? headless : app;
@@ -58,9 +59,7 @@ async function call(socket: string, type: string, data: object, waitMs: number):
     let finished = false;
     const done = (f: () => void, s?: { end(): void }) => { if (finished) return; finished = true; clearTimeout(timer); try { s?.end(); } catch { /* closing */ } f(); };
     const timer = setTimeout(() => done(() => reject(new Error("Belay did not answer in time"))), waitMs);
-    Bun.connect({
-      unix: socket,
-      socket: {
+    dialBun(socket, {
         open(s) { s.write(JSON.stringify({ v: 1, id, type, data }) + "\n"); },
         data(s, chunk) {
           buf += chunk.toString();
@@ -76,7 +75,6 @@ async function call(socket: string, type: string, data: object, waitMs: number):
         },
         close() { done(() => reject(new Error("Belay closed the connection"))); },
         error(_s, e) { done(() => reject(e)); },
-      },
     }).catch((e) => done(() => reject(/ENOENT|ECONNREFUSED|connect/i.test(String(e)) ? new Down() : e)));
   });
 }

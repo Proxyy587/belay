@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Windows transport (T-10): belayd, the hook gateway, the tools socket and the pty daemon can listen on 127.0.0.1 with a random per-run token (an `AUTH` first line; wrong token is closed) instead of Unix sockets. Mac and Linux keep 0600 Unix sockets. `BELAY_TRANSPORT=tcp` forces it for testing. CI runs `bun test` on Ubuntu, Windows and macOS (ADR 0046).
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 

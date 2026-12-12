@@ -9,6 +9,7 @@ import type { Deps } from "../engines/detect";
 import type { Proc, Spawn } from "../agents/process";
 import { startServer } from "../server";
 import { CliService } from "./service";
+import { dialBun } from "../transport";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belay-cli-")));
 const sock = join(tmp, "run", "b.sock");
@@ -59,13 +60,11 @@ beforeAll(async () => {
   const spawn: Spawn = () => { const a = fakeClaude(); agents.push(a); return a; };
   server = startServer({ socketPath: sock, deps, spawn, stateDir: join(tmp, "state"), worktreeRoot: join(tmp, "wt"), watch: { intervalMs: 20, timeoutMs: 3000 } });
   // The project is added in the app, as a person would; the CLI never adds projects.
-  const added = await Bun.connect({ unix: sock, socket: { data() {} } });
+  const added = await dialBun(sock, { data() {} });
   added.write(JSON.stringify({ v: 1, id: "x", type: "workspace.project.add", data: { path: repo } }) + "\n");
   await Bun.sleep(400); added.end();
   let buf = "";
-  person = await Bun.connect({
-    unix: sock,
-    socket: {
+  person = await dialBun(sock, {
       data(s, c) {
         buf += c.toString();
         let nl;
@@ -82,7 +81,6 @@ beforeAll(async () => {
           }
         }
       },
-    },
   });
 });
 afterAll(() => server.stop());

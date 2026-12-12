@@ -11,6 +11,7 @@ import { apply, preview, stateOf, targets } from "./installer";
 import { MARKER } from "./managed-hooks";
 import { SessionStore, summarise } from "./store";
 import { highest, transition } from "./status";
+import { dialBun } from "../transport";
 
 // Every file this test writes is under a temp folder. The real ~/.claude and ~/.codex are never touched.
 const tmp = () => mkdtempSync(join(tmpdir(), "belay-sessions-"));
@@ -339,7 +340,7 @@ describe("the belay-hook shim as a real process", () => {
     return { out, code, ms: performance.now() - t0, p };
   }
 
-  test("the socket is private: 0600 in a 0700 folder", () => {
+  test.skipIf(process.platform === "win32")("the socket is private: 0600 in a 0700 folder", () => {
     expect(statSync(sock).mode & 0o777).toBe(0o600);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
   });
@@ -402,7 +403,7 @@ describe("the belay-hook shim as a real process", () => {
   test("garbage sent straight to the socket gets nothing back and no crash", async () => {
     const got = await new Promise<string>((resolve) => {
       let out = "";
-      Bun.connect({ unix: sock, socket: { open(s) { s.write("{nope\n"); }, data(_s, c) { out += c; }, close() { resolve(out); } } });
+      dialBun(sock, { open(s) { s.write("{nope\n"); }, data(_s, c) { out += c; }, close() { resolve(out); } });
     });
     expect(got).toBe("");
     expect((await shim("claude", "Stop", { session_id: "p1" })).code).toBe(0); // still serving
