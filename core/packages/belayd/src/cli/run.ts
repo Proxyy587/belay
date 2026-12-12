@@ -2,15 +2,17 @@
 // no environment dumps, no message text echoed back. When Belay is not running it says so and exits; it never hangs or starts the app.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { CoreReply, CliScriptName } from "@belay/protocol";
 import { completion, schema } from "./commands";
+import { doctor, realBelayAnswers, realTcpOpen, render, type DoctorEnv } from "./doctor";
+import { realDeps } from "../engines/detect";
 import { defaultServiceEnv, install, plistFor, plistPath, status as serviceStatus, uninstall, type ServiceEnv } from "./launchd";
 
 export const EXIT = { ok: 0, error: 1, usage: 2, blocked: 3, timeout: 4, notRunning: 5, denied: 6 } as const;
 export const VERSION = "0.1.0";
 
-export interface Io { out(s: string): void; err(s: string): void; readStdin(): Promise<string>; env: Record<string, string | undefined>; /** launchd pieces, injected by tests */ service?: ServiceEnv }
+export interface Io { out(s: string): void; err(s: string): void; readStdin(): Promise<string>; env: Record<string, string | undefined>; /** launchd pieces, injected by tests */ service?: ServiceEnv; /** pieces of `belay doctor`, injected by tests */ doctor?: Partial<DoctorEnv> }
 
 const HELP = `belay: drive Belay from a terminal or another agent
 
@@ -28,6 +30,7 @@ const HELP = `belay: drive Belay from a terminal or another agent
   belay ports <workspace>                   dev servers the workspace has running
   belay scripts run <workspace> setup|run|teardown
   belay service install [--yes] [--listen host:port] | uninstall | status    keep belayd --headless running (launchd)
+  belay doctor                              check agents, providers, ports and saved data; says how to fix each problem
   belay completion zsh|bash|fish            print a completion script
   belay schema                              every command as JSON
   belay mcp                                 serve these same commands to another agent over MCP (stdio)
@@ -166,6 +169,14 @@ export async function run(argv: string[], io: Io): Promise<number> {
       if (m.type === "cli.refused") return refusal(m);
       show([`Archived ${m.workspace.id}.`], { workspace: m.workspace });
       return EXIT.ok;
+    }
+    if (cmd === "doctor" && !sub) {
+      const appDir = join(homedir(), "Library/Application Support/Belay");
+      const checks = await doctor({ deps: realDeps(), socket, stateDir: dirname(socket), defaultStateDir: appDir, tcpOpen: realTcpOpen, belayAnswers: realBelayAnswers, env: io.env, ...io.doctor });
+      const r = render(checks);
+      if (json) io.out(JSON.stringify({ ok: r.failed === 0, failed: r.failed, warned: r.warned, checks }));
+      else io.out(r.text.join("\n"));
+      return r.failed ? EXIT.error : EXIT.ok;
     }
     if (cmd === "completion" && sub && !more.length) {
       const text = completion(sub);

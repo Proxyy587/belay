@@ -4,6 +4,11 @@ A tiny climber who lives in your Mac's notch and holds the rope for your coding 
 
 Free, open source (MIT), local-only. **Status: pre-v0.1.** Docs, decisions and vendored references are set up; application code starts with the Day 1 spike in [docs/build-plan.md](docs/build-plan.md).
 
+<!-- GIF: docs/assets/belay-demo.gif (record it from the launch script; not recorded yet) -->
+**See it (the GIF, 12 seconds):** an agent is mid-task. The notch shows the climber holding a rope. The agent reaches for `rm -rf build/`. The rope drops, the notch opens, and a card reads "Claude wants to delete build/". You say "go ahead" out loud. The card closes, the rope tightens, and the agent keeps climbing.
+
+**Something not working?** Run `belay doctor`. It checks your agents, providers, ports and saved data, and prints the exact command that fixes each problem. Your keys and tokens live in the system keychain (macOS Keychain, Windows Credential Manager, or Linux Secret Service), never in plain files.
+
 ## Start here
 
 - **Contributors and coding agents:** [AGENTS.md](AGENTS.md) (rules, repo map, working agreement) and [CONTRIBUTING.md](CONTRIBUTING.md)

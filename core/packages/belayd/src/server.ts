@@ -82,6 +82,7 @@ import { drain, writeAll } from "./tools/sockwrite";
 import { Issues } from "./issues/service";
 import { LinearIssues, LinearKey, type Fetch as LinearFetch } from "./issues/linear";
 import { HookGateway } from "./sessions/gateway";
+import type { SecretStore } from "./platform/secrets";
 import { RemoteService } from "./remote/service";
 import { Plugins } from "./plugins/service";
 import { SessionStore } from "./sessions/store";
@@ -93,6 +94,8 @@ export interface ServerOptions {
   watch?: WatchOptions;
   /** Where workspaces.json lives (default: the socket's folder). */
   stateDir?: string;
+  /** The OS keychain for secrets (T-15). Default none: secrets stay in 0600 files (tests never touch a real keychain). main.ts passes one. */
+  secrets?: SecretStore | null;
   /** Managed worktree root (default ~/.belay/worktrees). */
   worktreeRoot?: string;
   /** Talks to a CLI's control protocol for engine insight (default: really spawns it). Injected by tests. */
@@ -157,7 +160,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, secrets, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -337,7 +340,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const accounts = new Accounts({ file: join(state, "accounts.json"), home: deps.home });
   const notes = new Notes(join(state, "notes.json"));
   const suggestions = new Suggestions(join(state, "suggestions.json"));
-  const connectors = new Connectors({ file: join(state, "connectors.json"), envFile: join(state, "connectors-env.json"), env: deps.env, home: deps.home, probeDir: join(state, "probe", "connectors") });
+  const connectors = new Connectors({ file: join(state, "connectors.json"), envFile: join(state, "connectors-env.json"), secrets, env: deps.env, home: deps.home, probeDir: join(state, "probe", "connectors") });
   /** The buddy a conversation belongs to: the buddy's own chat, a room member's thread, or a workspace's buddy. */
   const buddyOfThread = (thread: string): string | null => {
     if (registry.get(thread)) return thread;
@@ -378,7 +381,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const skills = new Skills(join(state, "skills.json"));
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
   const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
-  const providers = new Providers({ file: join(state, "providers.json"), keyFile: join(state, "providers-keys.json") });
+  const providers = new Providers({ file: join(state, "providers.json"), keyFile: join(state, "providers-keys.json"), secrets });
   const ptyClient = ptyd ? new PtyClient({ socketPath: join(state, "ptyd.sock"), command: mcpCommand ?? defaultMcpCommand() }) : null;
   const termLayouts = new LayoutStore(join(state, "terminal-layouts.json"));
   const terminals = new Terminals({ env: deps.env, pty: ptyClient?.spawner() });
@@ -431,7 +434,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     changed: () => push("reminders.result", { reminders: reminders.list() }),
   });
   reminders.tick();
-  const vault = new Vault(join(state, "vault.json"), join(state, "vault.key"));
+  const vault = new Vault(join(state, "vault.json"), join(state, "vault.key"), undefined, secrets);
   toolHost.redact = (t) => vault.redact(t);
   toolHost.add(
     ...vaultTools({ vault, browser }),
