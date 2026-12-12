@@ -2,14 +2,13 @@
 //   BELAY_TRIGGER_SECRET=... belay-trigger au-abc123 --event deploy.finished --data '{"env":"prod"}'
 // The socket comes from BELAY_TRIGGER_SOCKET or --socket (default: Belay's hooks.sock). The secret is read from the environment so it
 // never shows up in `ps`; --secret exists for quick tries. Exit 0 when accepted, 1 when refused, 2 for bad use.
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { currentPlatform } from "./platform";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : undefined; };
 const id = args.find((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
 const secret = process.env.BELAY_TRIGGER_SECRET ?? flag("secret");
-const socket = flag("socket") ?? process.env.BELAY_TRIGGER_SOCKET ?? join(homedir(), "Library/Application Support/Belay/hooks.sock");
+const socket = flag("socket") ?? process.env.BELAY_TRIGGER_SOCKET ?? currentPlatform().paths.hooksSocket;
 if (!id || !secret) {
   console.error("usage: BELAY_TRIGGER_SECRET=<secret> belay-trigger <automation id> [--event type] [--data json|-] [--socket path]");
   process.exit(2);

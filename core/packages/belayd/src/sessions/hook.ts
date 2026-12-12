@@ -7,14 +7,14 @@
 // Belay talks over a Unix socket and gates on no environment variable, because these agents start in your own terminal.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { osId, pathsFor } from "../platform";
 
 export const HOOK_AGENTS = ["claude", "codex"] as const;
 export type HookAgentName = (typeof HOOK_AGENTS)[number];
 
 /** Where Belay's hook socket lives by default. */
 export function defaultHookSocket(home = homedir()): string {
-  return join(home, "Library/Application Support/Belay/agent-hooks.sock");
+  return pathsFor(osId(), home, process.env).agentHooksSocket;
 }
 
 /** Sockets to try, in order, worked out now: an env override first (it can be stale after a restart), then the default. */

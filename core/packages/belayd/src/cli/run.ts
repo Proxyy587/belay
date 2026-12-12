@@ -5,12 +5,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { CoreReply, CliScriptName } from "@belay/protocol";
 import { completion, schema } from "./commands";
-import { defaultServiceEnv, install, plistFor, plistPath, status as serviceStatus, uninstall, type ServiceEnv } from "./launchd";
+import { launchdService, type ServiceEnv } from "../platform/darwin/launchd";
+import { createPlatform, osId, pathsFor, type BackgroundService } from "../platform";
 
 export const EXIT = { ok: 0, error: 1, usage: 2, blocked: 3, timeout: 4, notRunning: 5, denied: 6 } as const;
 export const VERSION = "0.1.0";
 
-export interface Io { out(s: string): void; err(s: string): void; readStdin(): Promise<string>; env: Record<string, string | undefined>; /** launchd pieces, injected by tests */ service?: ServiceEnv }
+export interface Io { out(s: string): void; err(s: string): void; readStdin(): Promise<string>; env: Record<string, string | undefined>; /** launchd pieces, injected by tests */ service?: ServiceEnv; /** a background service, injected by tests on any OS */ background?: BackgroundService }
 
 const HELP = `belay: drive Belay from a terminal or another agent
 
@@ -40,9 +41,10 @@ Exit codes: 0 ok or settled, 1 error, 2 bad use, 3 blocked (waiting for a person
 
 const defaultSocket = (env: Record<string, string | undefined>) => {
   if (env.BELAY_SOCKET) return env.BELAY_SOCKET;
-  const app = join(homedir(), "Library/Application Support/Belay/belayd.sock");
-  // No app running but the launchd service is: talk to that one.
-  const headless = join(homedir(), ".belay/headless/belayd.sock");
+  const paths = pathsFor(osId(), homedir(), process.env);
+  const app = paths.belaydSocket;
+  // No app running but the background service is: talk to that one.
+  const headless = paths.headlessSocket;
   return !existsSync(app) && existsSync(headless) ? headless : app;
 };
 
@@ -175,26 +177,26 @@ export async function run(argv: string[], io: Io): Promise<number> {
     }
     if (cmd === "schema" && !sub) { io.out(JSON.stringify(schema(VERSION), null, json ? 0 : 2)); return EXIT.ok; }
     if (cmd === "service" && (sub === "install" || sub === "uninstall" || sub === "status") && !more.length) {
-      const env = io.service ?? defaultServiceEnv(io.env);
+      const svc = io.background ?? (io.service ? launchdService(io.service) : createPlatform(osId(), { env: io.env }).service);
       if (sub === "status") {
-        const st = await serviceStatus(env);
+        const st = await svc.status();
         show([!st.installed ? "Not installed. belay service install shows what it would write." : `Installed at ${st.path}${st.ours ? "" : " (not written by Belay)"}, ${st.loaded ? "loaded" : "not loaded"}.`], st);
         return EXIT.ok;
       }
       if (sub === "uninstall") {
-        const r = await uninstall(env);
+        const r = await svc.uninstall();
         if (!r.ok) return fail(EXIT.error, r.why, "foreign");
-        show([r.removed ? `Removed ${plistPath(env)}.` : "Nothing to remove."], { removed: r.removed });
+        show([r.removed ? `Removed ${svc.path()}.` : "Nothing to remove."], { removed: r.removed });
         return EXIT.ok;
       }
       const listen = typeof flags.listen === "string" ? flags.listen : undefined;
       if (listen && !/^[^\s:]+:\d{1,5}$/.test(listen)) return fail(EXIT.usage, "--listen needs host:port, for example 127.0.0.1:7878", "usage");
-      const plist = plistFor(env, listen);
+      const plist = svc.definition(listen);
       if (flags.yes !== true) {
-        show([`This would write ${plistPath(env)}:`, "", plist.trimEnd(), "", "Nothing was written. Read it, then run: belay service install --yes"], { written: false, path: plistPath(env), plist });
+        show([`This would write ${svc.path()}:`, "", plist.trimEnd(), "", "Nothing was written. Read it, then run: belay service install --yes"], { written: false, path: svc.path(), plist });
         return EXIT.ok;
       }
-      const r = await install(env, listen);
+      const r = await svc.install(listen);
       if (!r.ok) return fail(EXIT.error, r.why, "foreign");
       show([`Wrote ${r.path} (${r.note}). Remove it any time with: belay service uninstall`], { written: true, path: r.path, loaded: r.loaded, note: r.note });
       return r.loaded ? EXIT.ok : EXIT.error;

@@ -66,7 +66,7 @@ test("a port belongs to the workspace whose folder holds the process, the deepes
 
 test("lsof missing or silent: no ports, no throw", async () => {
   const dead: Exec = async () => ({ code: 127, stdout: "" });
-  expect(await scanListeners(dead)).toEqual([]);
+  expect(await scanListeners(dead, "darwin")).toEqual([]);
 });
 
 // ---- a real server in a real workspace folder
@@ -140,11 +140,11 @@ test("stopping it is a card: nothing dies until allowed, and a denied card leave
 
 test("if the process no longer owns the port when the card is answered, nothing is stopped", async () => {
   const killed: number[] = [];
-  const stale = new Ports({ ws, flow, kill: (pid) => { killed.push(pid); }, exec: async (argv) => (argv.includes("-F") && argv.includes("pcn") ? { code: 0, stdout: `p7777\ncfake\nf1\nn*:${port}\n` } : { code: 0, stdout: `p7777\nn${ws.workspace(wid)!.path}\n` }) });
+  const stale = new Ports({ ws, flow, os: "darwin", kill: (pid) => { killed.push(pid); }, exec: async (argv) => (argv.includes("-F") && argv.includes("pcn") ? { code: 0, stdout: `p7777\ncfake\nf1\nn*:${port}\n` } : { code: 0, stdout: `p7777\nn${ws.workspace(wid)!.path}\n` }) });
   expect((await stale.proposeKill(wid, 7777, port, "you")).ok).toBe(true);
   const id = cards.at(-1)!.id;
   // A scan in which that pid no longer listens cannot even make a card.
-  const gone = new Ports({ ws, flow, kill: (pid) => { killed.push(pid); }, exec: async () => ({ code: 0, stdout: "" }) });
+  const gone = new Ports({ ws, flow, os: "darwin", kill: (pid) => { killed.push(pid); }, exec: async () => ({ code: 0, stdout: "" }) });
   expect((await gone.proposeKill(wid, 7777, port, "you")).ok).toBe(false);
   expect(killed).toEqual([]);
   const ok = await flow.answer(id, true); // the first card's own re-check still sees pid 7777, so it runs, only through the injected kill

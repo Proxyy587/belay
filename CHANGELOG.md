@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Chat shows a plain message and one action for each failed-turn kind: sign in (exact command plus a Copy button), limit reached (with the reset time when the agent gave one), could not start (with the install command), or the error text.
 - ACP registry: belayd fetches the official agent list, validates every field, and caches it on disk (24 h). Settings > Agents lists it, shows the exact launch command, and runs nothing until you tap Add. Offline uses the saved list, else "registry unavailable".
+- `belayd/src/platform/` (T-09): paths, background service (launchd, systemd user unit, Task Scheduler), port scan (`lsof`, `ss`, `netstat`) and notifications behind one interface. Mac behaviour unchanged; Linux and Windows parts are unit-tested with fake runners and UNVERIFIED on real machines.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 
