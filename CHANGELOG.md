@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- T-06 / T-01 follow-up: a failed turn now shows a plain sentence per cause (not signed in, usage limit, agent not started), written by belayd (`friendly` on the done event), shown live and kept in the saved chat. `e2e/live-chat.ts` proves streaming, tool steps, Stop and restart persistence against the real `claude`.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 

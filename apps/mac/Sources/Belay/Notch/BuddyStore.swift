@@ -458,7 +458,7 @@ final class BuddyStore: ObservableObject {
             syncApprovals(key)
             openLine[key] = nil
             if e.reason == "error" {
-                threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I couldn't finish. " + (e.message ?? "The agent stopped."), failed: true))
+                threads[key, default: []].append(ChatLine(from: owner(of: key), text: e.friendly ?? ("I couldn't finish. " + (e.message ?? "The agent stopped.")), failed: true))
             }
         case "plan":
             // The agent's plan is one row that updates in place; opening it lists every step.

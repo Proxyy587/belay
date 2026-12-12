@@ -22,3 +22,17 @@ export function classifyError(text: string | null | undefined): ErrorKind {
 export function typedSink(sink: Sink): Sink {
   return (e) => sink(e.kind === "done" && e.reason === "error" && !e.errorKind ? { ...e, errorKind: classifyError(e.message) } : e);
 }
+
+/** The plain sentence the chat shows for a failed turn. One place, so the screen and the saved conversation say the same thing.
+ *  `message` is the agent's own words; they follow the sentence when they add something. */
+export function friendlyError(kind: ErrorKind | undefined, message: string | null | undefined): string {
+  const k = kind ?? classifyError(message);
+  const own = (message ?? "").trim();
+  const tail = own ? ` (${own.slice(0, 300)})` : "";
+  switch (k) {
+    case "login": return `I'm not signed in. Sign in to this agent in Settings > Agents, then send your message again.${tail}`;
+    case "usage-limit": return `This agent has hit its usage limit for now. Wait for it to reset, or switch to another agent, then send your message again.${tail}`;
+    case "not-started": return `I couldn't start the agent. Check that it is installed in Settings > Agents, then try again.${tail}`;
+    default: return "I couldn't finish. " + (own || "The agent stopped.");
+  }
+}
