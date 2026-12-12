@@ -303,6 +303,7 @@ private struct LimitStepper: View {
 private struct RegistryGroup: View {
     @ObservedObject private var core = CoreLink.shared
     @State private var query = ""
+    @State private var addingId: String?
 
     private var shown: [RegistryAgentDTO] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -331,8 +332,12 @@ private struct RegistryGroup: View {
             }
             ForEach(shown) { a in
                 SRow(title: "\(a.name) \(a.version)", detail: a.display.map { "Runs: \($0)" } ?? "Download only, cannot be added yet") {
-                    chip(core.customBusy ? "Checking…" : "Add") { core.addRegistryAgent(a) }
-                        .opacity(a.display != nil && !core.customBusy ? 1 : 0.4).allowsHitTesting(a.display != nil && !core.customBusy)
+                    if a.display == nil {
+                        Text("Download only").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                    } else {
+                        chip(core.customBusy && addingId == a.id ? "Checking…" : "Add") { addingId = a.id; core.addRegistryAgent(a) }
+                            .opacity(core.customBusy ? 0.4 : 1).allowsHitTesting(!core.customBusy)
+                    }
                 }
             }
             if let n = core.customNotice { SRow(title: n) { EmptyView() }.foregroundStyle(Tok.warning) }
