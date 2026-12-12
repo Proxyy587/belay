@@ -8,10 +8,21 @@ Before any commit: `.claude/skills/belay/scripts/verify-repo.sh`; `cd core/packa
 ## Current ticket
 **T-01** DONE on `feat/t01-t02-drivers` (2026-12-12). Failed turns now carry `errorKind` (login | usage-limit | not-started | other) from one classifier, `agents/errors.ts`; `contract.test.ts` runs the same scenarios on the Claude, Codex, ACP and API-key drivers. Verified by Claude against the real `claude`: e2e live smoke 24/24; quit, restart, same session id and memory kept; empty config folder gives `errorKind: login`. Owner hand-check PASSED 2026-12-12: streaming, Stop, quit and resume, and the not-signed-in message all work on screen. Still open: the chat UI does not yet show a tailored message for usage-limit / not-started (Swift decodes `errorKind` but only login was seen). Next: explain-back quiz, then ACP registry ticket (plan first).
 **T-02** Codex: contract tests pass on recorded frames; Codex is not installed on the dev Mac, so live check pending.
-**Next idea (owner to approve):** read the official ACP registry (47 agents, `cdn.agentclientprotocol.com/registry/v1/latest/registry.json`) for all harnesses instead of hand-written presets.
+ACP registry now merged (see hand-checks).
 
-## Merged, owner testing (2026-12-12)
-On `main`, not pushed: error messages per `errorKind`, ACP registry list in Settings > Agents, T-03 API-key history + resume, T-09 `platform/`, no cap on agents at once (warning above 8), install command shown in the Not installed rows. Codex is installed under Paradev's folder, not on PATH, so Belay says Not installed: run `npm install -g @openai/codex`.
+## Hand-checks the owner still owes (all merged into `main` 2026-12-12, NOT pushed; no new work until these are checked)
+Nothing below has been seen on screen by Claude; tests only (1003 pass, 0 fail). Build is frozen: T-05 and T-06 wait.
+1. Chat error messages: sign `claude` out, send a message, see "Sign in to Claude Code to continue" + Copy command; then Try again after signing in. (usage-limit and not-started wording not seen live.)
+2. ACP registry: Settings > Agents > Agent registry lists about 20 agents, each with `Runs: <exact command>`.
+3. Registry Add: tap Add on one (e.g. Gemini CLI); only that row says Checking…, then it appears under "Your own agents"; nothing ran before the tap.
+4. Registry offline: Wi-Fi off + Reload keeps the list with an "Offline: showing the list saved on …" line; download-only agents say "Download only".
+5. T-03 API-key chats: add an Ollama or OpenAI-compatible provider, chat "My name is Ada", quit and restart, ask "What's my name?" (needs a real model; never run live).
+6. T-09 platform: `belay ports` shows a dev server running in a workspace; `belay service install` prints the plist and writes nothing; `belay status` still connects.
+7. T-04 Not installed rows: each shows `Run: <install command>` and the folders searched. Codex is installed only under Paradev's folder, so run `npm install -g @openai/codex` and confirm it moves to Installed.
+8. Agents at once: stepper starts at 4 with no upper cap; above 8 the slow-down warning appears; the **No limit** chip in the same row dims the stepper and shows ∞, **Set a limit** brings it back; the choice survives a restart.
+
+## Open follow-ups (not started)
+T-04 "test call" button; T-02 Codex live check (needs Codex on PATH); belayd's own default is still 6 when run without the app; old agent worktrees under `.claude/worktrees/` need cleanup.
 
 ## Done tickets
 None under the new list. Code already on `main` (from the old board, tests green at 817+ on 2026-12-10, but mostly NOT checked live): Claude/Codex/ACP/OpenAI agents, buddies, workspaces + diffs, approvals and rope rules, automations + runs + notify, usage, fork/continue, headless belayd + pairing, plugins, onboarding. 2026-12-12: docs cut from 43 files to 17; tickets rewritten; ADR 0045.
