@@ -4,7 +4,7 @@
 // (helpers, terminals, browser, git, web, reports, reminders, vault, skills), which keep their own rules. A file write asks first
 // unless you chose "Auto-accept edits"; "Read only" refuses writes. Nothing is allowed on a timer (ADR 0005). Output of tools is
 // data, never instructions (ADR 0011).
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentEvent, AgentId } from "@belay/protocol";
 import type { Adapter, Resolved, Sink } from "./process";
@@ -31,7 +31,13 @@ export interface OpenAiOptions {
   system?: string;
   mode?: string;
   maxSteps?: number;
+  /** Where this chat's history is kept (one 0600 file per session id). Absent: memory only. */
+  historyDir?: string;
+  /** The session id of an earlier chat to carry on. Its history is read back from `historyDir`. */
+  resume?: string | null;
 }
+
+const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export const MAX_STEPS = 20;
 const MAX_CONTEXT_CHARS = 120_000;
@@ -65,14 +71,53 @@ export class OpenAiAdapter implements Adapter {
   private messages: Msg[] = [];
   private ac: AbortController | null = null;
   private approvals = new Map<string, (optionId: string) => void>();
-  private id = `local-${Math.random().toString(36).slice(2, 10)}`;
+  private id: string;
   private announced = false;
   private noTools = false;
   private n = 0;
 
   constructor(private o: OpenAiOptions) {
     this.o = { ...o, sink: typedSink(o.sink) };
-    if (o.system) this.messages.push({ role: "system", content: o.system });
+    const resumable = !!o.resume && SAFE_ID.test(o.resume);
+    this.id = resumable ? o.resume! : `local-${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const old = resumable ? this.load() : null;
+    if (old) this.messages = old;
+    if (o.system) {
+      // The system prompt is always the current one, never a stale copy from disk.
+      this.messages = this.messages.filter((m) => m.role !== "system");
+      this.messages.unshift({ role: "system", content: o.system });
+    }
+  }
+
+  private file(): string | null { return this.o.historyDir ? join(this.o.historyDir, `${this.id}.json`) : null; }
+
+  private load(): Msg[] | null {
+    const f = this.file();
+    try {
+      if (!f || !existsSync(f)) return null;
+      const raw = JSON.parse(readFileSync(f, "utf8"));
+      if (!Array.isArray(raw)) return null;
+      return raw.filter((m: any) => m && ["system", "user", "assistant", "tool"].includes(m.role) && (typeof m.content === "string" || m.content === null));
+    } catch { return null; }
+  }
+
+  /** History only: no key, no headers. A lost write only costs the resume. */
+  private save() {
+    const f = this.file();
+    if (!f) return;
+    try {
+      mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
+      const tmp = `${f}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.messages.filter((m) => m.role !== "system")), { mode: 0o600 });
+      renameSync(tmp, f);
+      chmodSync(f, 0o600);
+    } catch { /* a lost write only costs the resume */ }
+  }
+
+  /** Error words with the key removed, in case a server echoes it back. */
+  private clean(t: string): string {
+    const k = this.o.apiKey;
+    return k && k.length >= 4 ? t.split(k).join("[key]") : t;
   }
 
   sessionId() { return this.id; }
@@ -105,8 +150,8 @@ export class OpenAiAdapter implements Adapter {
       this.emit({ kind: "done", reason: "end", message: null });
     } catch (e) {
       if (this.ac?.signal.aborted) return this.emit({ kind: "done", reason: "cancelled", message: null });
-      this.emit({ kind: "done", reason: "error", message: (e instanceof Error ? e.message : "The model did not answer.").slice(0, 600) });
-    } finally { this.ac = null; this.trim(); }
+      this.emit({ kind: "done", reason: "error", message: this.clean(e instanceof Error ? e.message : "The model did not answer.").slice(0, 600) });
+    } finally { this.ac = null; this.trim(); this.save(); }
   }
 
   /** Keep the conversation inside a budget: drop the oldest whole exchanges (never the system message, never half a tool call). */
@@ -129,7 +174,13 @@ export class OpenAiAdapter implements Adapter {
   }
 
   private async complete(model: string): Promise<{ text: string; calls: { id: string; name: string; args: string }[] }> {
-    const f = this.o.fetch ?? ((url, init) => fetch(url, init));
+    const raw = this.o.fetch ?? ((url, init) => fetch(url, init));
+    const f: FetchLike = async (url, init) => {
+      try { return await raw(url, init); } catch (e) {
+        if (init.signal.aborted) throw e;
+        throw new Error("Could not reach the model server. Is it running, and is the address right?");
+      }
+    };
     const body = (withTools: boolean) => JSON.stringify({ model, messages: this.messages, stream: true, ...(withTools ? { tools: this.toolDefs() } : {}) });
     const headers = { "content-type": "application/json", accept: "text/event-stream", ...(this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {}) };
     let res = await f(`${this.o.baseUrl}/chat/completions`, { method: "POST", headers, body: body(!this.noTools), signal: this.ac!.signal });
@@ -139,11 +190,11 @@ export class OpenAiAdapter implements Adapter {
         this.noTools = true;
         this.emit({ kind: "thought", text: "This model does not take tools, so it can talk but not read files or run anything.\n" });
         res = await f(`${this.o.baseUrl}/chat/completions`, { method: "POST", headers, body: body(false), signal: this.ac!.signal });
-      } else throw new Error(`The model server answered 400: ${why.slice(0, 300)}`);
+      } else throw new Error(`The model server answered 400: ${this.clean(why).slice(0, 300)}`);
     }
     if (res.status === 401 || res.status === 403) throw new Error("The model server refused the key.");
     if (res.status === 404) throw new Error(`The model server has no model called ${model}. Pick one from the provider's list.`);
-    if (!res.ok) throw new Error(`The model server answered ${res.status}: ${(await res.text().catch(() => "")).slice(0, 300)}`);
+    if (!res.ok) throw new Error(`The model server answered ${res.status}: ${this.clean(await res.text().catch(() => "")).slice(0, 300)}`);
     if (!res.body) throw new Error("The model server sent no answer.");
 
     const calls = new Map<number, { id: string; name: string; args: string }>();

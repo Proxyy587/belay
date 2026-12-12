@@ -8,7 +8,7 @@ export type ErrorKind = NonNullable<Extract<AgentEvent, { kind: "done" }>["error
 // A limit message can also say "sign in", so limits are checked first.
 const LIMIT = /usage limit|rate.?limit|limit reached|\b429\b|too many requests|quota|out of (usage|credits|messages)|exceeded your/i;
 const LOGIN = /not (logged|signed) in|log ?in required|please (run )?\/?(login|sign in)|sign in|\/login|authenticat|unauthori[sz]ed|\b40[13]\b|refused the key|invalid api key|invalid x-api-key/i;
-const NOT_STARTED = /stopped unexpectedly|could not start|failed to start|ENOENT|no such file|command not found|exited \(exit|exit \d+/i;
+const NOT_STARTED = /could not reach|ECONNREFUSED|connection refused|stopped unexpectedly|could not start|failed to start|ENOENT|no such file|command not found|exited \(exit|exit \d+/i;
 
 export function classifyError(text: string | null | undefined): ErrorKind {
   const t = text ?? "";
