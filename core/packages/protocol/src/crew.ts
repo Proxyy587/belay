@@ -1,5 +1,6 @@
 // Protocol v1, crew subset (docs/buddies.md, docs/crew.md §10). Additive within v1.
 import { z } from "zod";
+import { AgentId } from "./agents";
 
 export const BuddyId = z.string().regex(/^[a-z][a-z0-9-]{1,23}$/);
 
@@ -8,6 +9,8 @@ export const Tier = z.enum(["observe", "errands", "hands", "sandbox"]);
 
 /** How much a buddy may do without asking. Outward and write-outside actions always ask, at every level (ADR 0005, 0011). */
 export const Autonomy = z.enum(["ask", "edits", "routine"]);
+
+export const JOB_DESCRIPTION_MAX = 4000;
 
 export const Buddy = z.object({
   id: BuddyId,
@@ -19,6 +22,14 @@ export const Buddy = z.object({
   autonomy: Autonomy,
   /** Who made this buddy: you, or another buddy (docs/buddies.md §2a). Buddies are never made on their own. */
   createdBy: z.union([z.literal("you"), BuddyId]).default("you"),
+  /** The buddy's job description in full: who it is and how it works. It reaches the agent as instructions on every turn, whichever agent answers (T-05). `job` stays the one-line label. */
+  description: z.string().max(JOB_DESCRIPTION_MAX).default(""),
+  /** The agent that answers this buddy's own chat (claude, codex, an ACP agent, a provider `p-...`). Absent: the shell's choice. */
+  provider: AgentId.optional(),
+  /** That agent's own model id. Absent: the agent's default. */
+  model: z.string().max(200).optional(),
+  /** A folder on this machine the buddy works in. Absent: the buddy's own folder inside Belay's state. */
+  folder: z.string().max(1000).optional(),
 });
 export type Buddy = z.infer<typeof Buddy>;
 
@@ -29,6 +40,10 @@ export const BuddySpec = z.object({
   job: z.string().max(80),
   tiers: z.array(Tier).optional(),
   autonomy: Autonomy.optional(),
+  description: z.string().max(JOB_DESCRIPTION_MAX).optional(),
+  provider: AgentId.optional(),
+  model: z.string().max(200).optional(),
+  folder: z.string().max(1000).optional(),
 });
 export type BuddySpec = z.infer<typeof BuddySpec>;
 
@@ -78,6 +93,11 @@ export const CrewRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.list") }),
   /** `by` is "you" from the shell. A buddy's own request arrives through the Belay MCP server and is shown to you. */
   z.object({ type: z.literal("crew.buddy.create"), by: z.union([z.literal("you"), BuddyId]).default("you"), spec: BuddySpec }),
+  /** Change a buddy you already have. Only the fields given change; an empty string clears `description`, `provider`, `model` or `folder`. Never touches reach or approval level. */
+  z.object({ type: z.literal("crew.buddy.update"), id: BuddyId, patch: z.object({
+    job: z.string().max(80).optional(), description: z.string().max(JOB_DESCRIPTION_MAX).optional(),
+    provider: z.union([AgentId, z.literal("")]).optional(), model: z.string().max(200).optional(), folder: z.string().max(1000).optional(),
+  }) }),
   z.object({ type: z.literal("crew.buddy.remove"), by: z.union([z.literal("you"), BuddyId]).default("you"), id: BuddyId }),
   /** Change how much a buddy may do without asking. Only you can: a buddy never raises its own freedom. The safety floor (outside the folder, secrets, outward actions) asks at every level. */
   z.object({ type: z.literal("crew.buddy.autonomy"), id: BuddyId, autonomy: Autonomy }),

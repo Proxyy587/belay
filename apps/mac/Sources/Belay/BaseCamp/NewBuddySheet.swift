@@ -13,6 +13,7 @@ struct NewBuddySheet: View {
     @State private var typed = false
     @State private var hop = 0
     @FocusState private var focused: Bool
+    @ObservedObject private var core = CoreLink.shared
 
     private var chosen: BuddyID { face ?? store.nextCharacter }
     private var valid: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -37,6 +38,7 @@ struct NewBuddySheet: View {
                         .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center)
                         .onSubmit(create).frame(height: 22)
                     faces.padding(.top, 8)
+                    templateRow
                     if let n = store.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).multilineTextAlignment(.center) }
                 }
                 .padding(.horizontal, 22).padding(.bottom, 18)
@@ -58,7 +60,7 @@ struct NewBuddySheet: View {
             .shadow(color: .black.opacity(0.5), radius: 40, y: 12)
             Button("") { close() }.keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false)
         }
-        .onAppear { name = store.suggestedName(for: chosen); focused = true; store.notice = nil }
+        .onAppear { name = store.suggestedName(for: chosen); focused = true; store.notice = nil; core.request("buddy.template.list") }
         .onChange(of: face) { _, _ in if !typed { name = store.suggestedName(for: chosen) }; hop += 1 }
         .accessibilityElement(children: .contain).accessibilityLabel("New Crew buddy")
     }
@@ -78,6 +80,22 @@ struct NewBuddySheet: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Ready-made roles: one tap makes a buddy that already has its job description.
+    @ViewBuilder private var templateRow: some View {
+        if !core.roleTemplates.isEmpty {
+            VStack(spacing: 6) {
+                Text("Or start from a role").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                HStack(spacing: 6) {
+                    ForEach(core.roleTemplates.prefix(4)) { t in
+                        Button { nav.buddySnapshot = Set(store.buddies.map(\.id)); core.request("buddy.template.use", ["id": t.id]); close() } label: {
+                            Text(t.name).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(BC.hover))
+                        }.buttonStyle(.plain).accessibilityLabel("Start from the \(t.name) role: \(t.job)")
+                    }
+                }
+            }.padding(.top, 6)
         }
     }
 

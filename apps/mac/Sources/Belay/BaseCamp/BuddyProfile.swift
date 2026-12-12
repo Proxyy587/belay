@@ -16,6 +16,9 @@ struct BCProfile: View {
     @State private var scheduling = false
     @State private var confirmRemove = false
     @State private var page: AdvancedPage?
+    @State private var draftJob: String?
+    @State private var draftModel: String?
+    @State private var draftFolder: String?
     @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var prefs = AgentPrefs.shared
     @ObservedObject private var voices = BuddyVoices.shared
@@ -65,9 +68,65 @@ struct BCProfile: View {
     }
 
     @ViewBuilder private var details: some View {
+        jobCard
+        contactCard
         if !tasks.isEmpty { tasksTab }
         routinesTab
         modelCard
+    }
+
+    // MARK: job description and contact card (T-05)
+
+    /// The buddy's job description in full. The core hands it to whichever agent answers, on every turn; Save sends it.
+    @ViewBuilder private var jobCard: some View {
+        let text = draftJob ?? buddy.description
+        Text("Job description").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card {
+            TextEditor(text: Binding(get: { text }, set: { draftJob = $0 }))
+                .font(BC.text(14)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden)
+                .frame(minHeight: 110, maxHeight: 220)
+                .accessibilityLabel("Job description of \(buddy.name)")
+            if draftJob != nil && draftJob != buddy.description {
+                HStack {
+                    Text("\(text.count) of 4000").font(BC.text(12)).foregroundStyle(text.count > 4000 ? Tok.danger : Tok.ink3)
+                    Spacer(minLength: Tok.s3)
+                    Button { draftJob = nil } label: { Text("Revert").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain)
+                    Button { core.updateBuddy(buddy.id, patch: ["description": text]); draftJob = nil } label: {
+                        Text("Save").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28).background(Capsule().fill(Tok.ink))
+                    }.buttonStyle(.plain).disabled(text.count > 4000)
+                }
+            } else {
+                Text("\(buddy.name) is told this at the start of every chat, whichever agent answers.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Which agent, model and folder this buddy uses. Empty means the app's choice and the buddy's own folder.
+    @ViewBuilder private var contactCard: some View {
+        let ready = core.engines.filter { $0.status.installed }.map { (value: $0.status.id, title: $0.status.name) }
+        Text("Works with").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card {
+            HStack {
+                Text("Agent").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                BCDropdown(options: [(value: "", title: "App's choice")] + ready, selection: Binding(get: { buddy.provider }, set: { core.updateBuddy(buddy.id, patch: ["provider": $0]) }), width: 200, placeholder: "App's choice")
+            }
+            HStack {
+                Text("Model").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                TextField("Agent's default", text: Binding(get: { draftModel ?? buddy.model }, set: { draftModel = $0 }))
+                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
+                    .onSubmit { if let m = draftModel { core.updateBuddy(buddy.id, patch: ["model": m]); draftModel = nil } }
+            }
+            HStack {
+                Text("Folder").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                TextField("Its own folder", text: Binding(get: { draftFolder ?? buddy.folder }, set: { draftFolder = $0 }))
+                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
+                    .onSubmit { if let f = draftFolder { core.updateBuddy(buddy.id, patch: ["folder": f]); draftFolder = nil } }
+            }
+            Text("Press return to save a model or folder. A folder must be a full path that exists.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+        }
     }
 
     // MARK: model and usage

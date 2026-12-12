@@ -40,7 +40,7 @@ export const DataReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("backup.done"), kind: z.enum(["export", "import"]), files: z.number().int(), bytes: z.number().int(), restartNeeded: z.boolean(), undoDir: z.string().max(1000).nullable() }),
   z.object({ type: z.literal("backup.refused"), why: z.string().max(400) }),
   z.object({ type: z.literal("buddy.pack.done"), kind: z.enum(["export", "import"]), buddy: BuddyId, name: z.string().max(40), notes: z.number().int(), skills: z.number().int() }),
-  z.object({ type: z.literal("buddy.template.result"), templates: z.array(z.object({ id: z.string(), name: z.string(), job: z.string(), blurb: z.string(), sprite: z.string(), skills: z.number().int() })) }),
+  z.object({ type: z.literal("buddy.template.result"), templates: z.array(z.object({ id: z.string(), name: z.string(), job: z.string(), blurb: z.string(), sprite: z.string(), skills: z.number().int(), description: z.string().optional() })) }),
   z.object({ type: z.literal("buddy.pack.refused"), why: z.string().max(400) }),
   z.object({ type: z.literal("notes.import.result"), buddy: BuddyId, proposed: z.number().int(), skipped: z.number().int() }),
 ]);
@@ -49,7 +49,7 @@ export const DataReply = z.discriminatedUnion("type", [
 export const BuddyPack = z.object({
   format: z.literal("belay-buddy"),
   v: z.literal(1),
-  buddy: z.object({ name: z.string().min(1).max(24), sprite: z.string().min(1).max(40), job: z.string().max(80) }),
+  buddy: z.object({ name: z.string().min(1).max(24), sprite: z.string().min(1).max(40), job: z.string().max(80), description: z.string().max(4000).optional() }),
   notes: z.array(z.object({ kind: z.enum(["preference", "person", "fact", "howto"]), text: z.string().min(1).max(600) })).max(200),
   skills: z.array(z.object({ name: z.string().min(1).max(60), description: z.string().min(1).max(200), body: z.string().min(1).max(20_000) })).max(50),
 });

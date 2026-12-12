@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Backup agents (T-13): when an agent is signed out or at its limit, belayd sends the same message to the next agent you listed, in that agent's own ask-first mode, and says so in the chat. Settings over protocol: `failover.get/set/cancel`.
 - Limit pause and resume, per-agent usage meter (T-14): at a limit with no backup, the message is held and sent again at the reset time the agent printed (never in a mode that skips questions); `usage.providers` reports each agent's reported usage today and this week, whether it is limited, and held messages. Swift UI for both is not built yet.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
+- Buddies as contacts (T-05): a buddy has a job description (up to 4000 characters), an agent, a model and a folder, kept across restarts in `crew.json`. The job description reaches whichever agent answers: Claude Code (system prompt), Codex (developer instructions), ACP agents (front of the first message) and API-key models (system message); an edit takes effect on the next message. Starting roles now come with a real job description. New request `crew.buddy.update`. Swift: job description editor and "Works with" card in the buddy profile, role chips in New Crew buddy. Live check: `e2e/live-buddy.ts`.
 
 
 ### Tests and docs (test/live-more)

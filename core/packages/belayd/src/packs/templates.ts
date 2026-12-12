@@ -4,8 +4,8 @@
 import type { BuddyPack } from "@belay/protocol";
 
 export interface Template { id: string; blurb: string; pack: BuddyPack }
-const pack = (name: string, sprite: string, job: string, notes: string[], skills: BuddyPack["skills"] = []): BuddyPack =>
-  ({ format: "belay-buddy", v: 1, buddy: { name, sprite, job }, notes: notes.map((text) => ({ kind: "howto" as const, text })), skills });
+const pack = (name: string, sprite: string, job: string, notes: string[], skills: BuddyPack["skills"] = [], description = ""): BuddyPack =>
+  ({ format: "belay-buddy", v: 1, buddy: { name, sprite, job, description: description || `${job}.\n${notes.join("\n")}` }, notes: notes.map((text) => ({ kind: "howto" as const, text })), skills });
 
 export const ROLE_TEMPLATES: Template[] = [
   { id: "reviewer", blurb: "Reads a change and says what could break, kindly and specifically.", pack: pack("Reviewer", "willo", "Reviews code changes before they merge", [
@@ -40,4 +40,4 @@ export const ROLE_TEMPLATES: Template[] = [
   ]) },
 ];
 
-export const templateList = () => ROLE_TEMPLATES.map((t) => ({ id: t.id, name: t.pack.buddy.name, job: t.pack.buddy.job, blurb: t.blurb, sprite: t.pack.buddy.sprite, skills: t.pack.skills.length }));
+export const templateList = () => ROLE_TEMPLATES.map((t) => ({ id: t.id, name: t.pack.buddy.name, job: t.pack.buddy.job, blurb: t.blurb, sprite: t.pack.buddy.sprite, skills: t.pack.skills.length, description: t.pack.buddy.description }));

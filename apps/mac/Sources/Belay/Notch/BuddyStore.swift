@@ -17,6 +17,11 @@ struct BuddyEntry: Identifiable, Equatable {
     var detail: String?
     /// How far it may reach: look, errands, hands (the core's `tiers`).
     var tiers: [String] = ["observe"]
+    /// What the buddy is told about its job, and which agent, model and folder it uses (T-05). Empty: not set.
+    var description: String = ""
+    var provider: String = ""
+    var model: String = ""
+    var folder: String = ""
 }
 
 struct ChatStep: Equatable, Identifiable {
@@ -213,7 +218,7 @@ final class BuddyStore: ObservableObject {
         let old = Dictionary(uniqueKeysWithValues: buddies.map { ($0.id, $0) })
         buddies = roster.compactMap { b in
             guard let face = BuddyID(rawValue: b.sprite) else { return nil }
-            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers)
+            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers, description: b.description ?? "", provider: b.provider ?? "", model: b.model ?? "", folder: b.folder ?? "")
         }
         if let s = selected, !buddies.contains(where: { $0.id == s }) { selected = buddies.first?.id }
         BuddyVoices.shared.ensure(buddies.map(\.id))
