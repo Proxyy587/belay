@@ -5,31 +5,25 @@ climber in the notch "holds the rope". When an agent needs approval the rope dro
 dangerous Belay "catches the fall". You answer by voice or keyboard.
 
 **Current phase:** the notch shell is built and polished (widgets, themes, Settings, performance). Agent supervision
-is not started. **Start with `docs/status.md`**: what exists, what's unverified, and the corrected next steps.
-**Next:** the A0 go/no-go spike (`docs/status.md` §7). It needs Bun installed.
+is not started. **Start with `docs/STATE.md`** (current ticket, bugs, decisions) and `docs/tickets.md` (the build order).
 
 ## Read first
 
 | Need | Doc |
 |---|---|
-| What we're building (locked list, acceptance tests) | `docs/features-final.md` |
-| What's left to build, phase by phase (P1 to P14), with demos, prerequisites and owner decisions | `docs/roadmap.md` |
-| How Belay compares with Paradev, T3 Code, dusk bot and Claude desktop (what to build, what not to copy) | `docs/feature-matrix.md` |
 | How agents plug in: the methods Paradev, T3 Code and dusk bot use to reach an LLM, subscriptions, approval-mode mapping, and Belay's plan | `docs/agent-integration.md` |
-| The ticket board, done list and handoff note (start a work session here) | `docs/STATE.md` |
+| Current ticket, done, open bugs, decisions (start a work session here) | `docs/STATE.md` |
+| The ticket list and build order | `docs/tickets.md` |
+| What we are selling and why | `docs/product-vision.md` |
+| Design rules (UI, anti-slop) | `docs/design.md` |
 | How it fits together (processes, modules, protocol, flows) | `docs/architecture.md` |
 | Stack and why | `docs/tech-stack.md` |
 | Decisions you must not silently reverse | `docs/decisions/` (ADRs) |
-| Day-by-day v0.1 plan | `docs/build-plan.md` |
 | Borrowed code and its rules | `docs/oss-reuse.md`, `THIRD_PARTY_NOTICES.md`, `third_party/*/SOURCE.md` |
 | Sub-agents (Crew) design | `docs/crew.md` |
-| Design rules (UI, anti-slop) | `docs/design.md`; widgets `docs/notch-widgets.md`; vs Dynamic Island and Boring Notch `docs/notch-comparison.md` |
-| Every UI element, its purpose and status; what was cut and why | `docs/ui-inventory.md` |
-| Performance budgets, measured numbers, how to measure | `docs/performance.md` |
 | What only the human can do (accounts, legal, hardware) | `docs/prerequisites.md` |
 | What changed recently | `CHANGELOG.md` |
 | Claude Code playbooks (commit, vendor, ADR, feature, crew) + repo checks | `.claude/skills/belay/` (project skill, loads automatically in Claude Code) |
-| Which Claude Code skills we use, and why | `docs/claude-skills.md` |
 
 ## Repo map
 
