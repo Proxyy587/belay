@@ -103,6 +103,7 @@ struct AgentsPage: View {
                     }
                 }
                 CustomAgentsGroup()
+                RegistryGroup()
                 ProvidersGroup()
                 if !missing.isEmpty {
                     SGroup(title: "Not installed") { ForEach(missing) { r in MissingAgentRow(row: r) } }
@@ -294,6 +295,49 @@ private struct LimitStepper: View {
             Text("\(settings.agentLimit)").font(BC.mono(13)).foregroundStyle(Tok.ink).frame(width: 28)
             BCIconButton(symbol: "plus", label: "More", size: 26) { settings.agentLimit = min(16, settings.agentLimit + 1) }
         }
+    }
+}
+
+/// The official ACP registry. Listing only reads data. Each row shows the exact command; tapping Add is what lets Belay start it, once,
+/// to check it speaks ACP. Nothing from the registry runs any other way.
+private struct RegistryGroup: View {
+    @ObservedObject private var core = CoreLink.shared
+    @State private var query = ""
+
+    private var shown: [RegistryAgentDTO] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let have = Set(core.customAgents.map(\.name))
+        return (core.registry?.agents ?? []).filter { !have.contains($0.name) && (q.isEmpty || $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q)) }
+    }
+
+    private var status: String {
+        guard let r = core.registry else { return core.registryBusy ? "Loading the registry…" : "" }
+        switch r.state {
+        case "stale": return "Offline: showing the list saved on \(r.fetchedAt.map { String($0.prefix(10)) } ?? "an earlier day"). \(r.why ?? "")"
+        case "unavailable": return "Registry unavailable. \(r.why ?? "") You can still add an agent by its command above."
+        default: return ""
+        }
+    }
+
+    var body: some View {
+        SGroup(title: "Agent registry", footer: "The official list of Agent Client Protocol agents. Adding one starts the command shown, once, to check it speaks ACP. Nothing runs until you tap Add. Agents that are only a download are listed but cannot be added yet.") {
+            SRow(title: "Find an agent", detail: status.isEmpty ? nil : status) {
+                HStack(spacing: 8) {
+                    TextField("Search", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                        .padding(.horizontal, 10).frame(width: 160, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                    chip(core.registryBusy ? "Loading…" : "Reload") { core.loadRegistry(refresh: true) }
+                }
+            }
+            ForEach(shown) { a in
+                SRow(title: "\(a.name) \(a.version)", detail: a.display.map { "Runs: \($0)" } ?? "Download only, cannot be added yet") {
+                    chip(core.customBusy ? "Checking…" : "Add") { core.addRegistryAgent(a) }
+                        .opacity(a.display != nil && !core.customBusy ? 1 : 0.4).allowsHitTesting(a.display != nil && !core.customBusy)
+                }
+            }
+            if let n = core.customNotice { SRow(title: n) { EmptyView() }.foregroundStyle(Tok.warning) }
+        }
+        .onAppear { if core.registry == nil { core.loadRegistry() } }
     }
 }
 

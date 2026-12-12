@@ -4,6 +4,7 @@ import { BuddyState, Buddy, BuddyId, CrewRequest, CrewEvent } from "./crew";
 import { ConnectStep, EngineId, EngineInsight, EngineStatus } from "./engines";
 import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
+import { RegistryReply, RegistryRequest } from "./registry";
 import { AutomationReply, AutomationRequest } from "./automations";
 import { RoomReply, RoomRequest } from "./rooms";
 import { NotesReply, NotesRequest } from "./notes";
@@ -45,6 +46,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("engines.insight"), id: EngineId, refresh: z.boolean().optional() }),
   ...CrewRequest.options,
   ...AgentRequest.options,
+  ...RegistryRequest.options,
   ...AccountRequest.options,
   ...AutomationRequest.options,
   ...RoomRequest.options,
@@ -91,6 +93,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...CrewEvent.options.filter((o) => o.shape.type.value !== "crew.roster"),
   ...TaskEvent.options,
   ...AgentReply.options,
+  ...RegistryReply.options,
   ...AccountReply.options,
   ...AutomationReply.options,
   ...RoomReply.options,

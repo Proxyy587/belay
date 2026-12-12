@@ -31,6 +31,7 @@ import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
 import { AgentManager } from "./agents/manager";
 import { CustomAgents } from "./agents/custom";
+import { AcpRegistry, type RegistryDeps } from "./agents/registry";
 import { Accounts, defaultId } from "./accounts/accounts";
 import { Automations } from "./automations/service";
 import { startWebhook } from "./automations/webhook";
@@ -123,6 +124,8 @@ export interface ServerOptions {
   ghDirs?: string[];
   /** Linear's GraphQL endpoint and fetch (tests point them at a fake server). */
   linear?: { url?: string; fetch?: LinearFetch };
+  /** The ACP registry: fetch, url and TTL (tests inject a fake fetch; never the network). */
+  acpRegistry?: Pick<RegistryDeps, "fetch" | "url" | "ttlMs" | "now">;
   /** Git hosts other than GitHub: tests point the clients at a fake local server. */
   gitHosts?: HostOptions;
   /** How long a card waits for an answer (default 10 min). */
@@ -157,7 +160,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions, acpRegistry }: ServerOptions) {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
   if (existsSync(socketPath)) {
     // Only ever remove a stale socket, never some other file at that path.
@@ -327,6 +330,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     if (prWatch.size === 0 && prTimer) { clearInterval(prTimer); prTimer = null; }
   };
   const custom = new CustomAgents({ file: join(state, "custom-agents.json"), probeDir: join(state, "probe", "custom"), env: deps.env, home: deps.home, spawn });
+  const acpList = new AcpRegistry({ file: join(state, "acp-registry.json"), ...acpRegistry });
   /** A chat with a buddy itself runs in the buddy's own folder (never inside one of your projects), so what it makes there stays there. */
   const buddyHome = (id: string): string | null => {
     if (!registry.get(id)) return null;
@@ -758,6 +762,21 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "agents.custom.add": case "agents.custom.refresh": {
         const r = req.type === "agents.custom.add" ? await custom.add(req.name, req.command) : await custom.refresh(req.id);
         if (!r.ok) return send(s, env.id, "agents.custom.refused", { type: "agents.custom.refused", why: r.why });
+        return push("agents.custom.result", { agents: custom.list() });
+      }
+      case "agents.registry.get": {
+        const r = await acpList.get({ refresh: req.refresh });
+        return send(s, env.id, "agents.registry.result", { type: "agents.registry.result", ...r });
+      }
+      case "agents.registry.add": {
+        // The only place a registry command can run, and only after the user tapped Add on the exact line they were shown.
+        const refuse = (why: string) => send(s, env.id, "agents.custom.refused", { type: "agents.custom.refused", why });
+        const a = await acpList.find(req.id);
+        if (!a) return refuse("That agent is not in the registry list. Reload the list and try again.");
+        if (!a.command || !a.display) return refuse(`${a.name} is only offered as a download, which Belay does not install yet.`);
+        if (req.command !== a.display) return refuse("The command changed since you looked at it. Reload the list and check it again.");
+        const r = await custom.add(a.name, a.display);
+        if (!r.ok) return refuse(r.why);
         return push("agents.custom.result", { agents: custom.list() });
       }
       case "agents.custom.remove": custom.remove(req.id); return push("agents.custom.result", { agents: custom.list() });
