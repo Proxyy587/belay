@@ -10,6 +10,9 @@ Before any commit: `.claude/skills/belay/scripts/verify-repo.sh`; `cd core/packa
 **T-02** Codex: contract tests pass on recorded frames; Codex is not installed on the dev Mac, so live check pending.
 **Next idea (owner to approve):** read the official ACP registry (47 agents, `cdn.agentclientprotocol.com/registry/v1/latest/registry.json`) for all harnesses instead of hand-written presets.
 
+## Merged, owner testing (2026-12-12)
+On `main`, not pushed: error messages per `errorKind`, ACP registry list in Settings > Agents, T-03 API-key history + resume, T-09 `platform/`, no cap on agents at once (warning above 8), install command shown in the Not installed rows. Codex is installed under Paradev's folder, not on PATH, so Belay says Not installed: run `npm install -g @openai/codex`.
+
 ## Done tickets
 None under the new list. Code already on `main` (from the old board, tests green at 817+ on 2026-12-10, but mostly NOT checked live): Claude/Codex/ACP/OpenAI agents, buddies, workspaces + diffs, approvals and rope rules, automations + runs + notify, usage, fork/continue, headless belayd + pairing, plugins, onboarding. 2026-12-12: docs cut from 43 files to 17; tickets rewritten; ADR 0045.
 

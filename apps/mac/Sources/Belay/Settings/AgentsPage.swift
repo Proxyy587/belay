@@ -147,8 +147,14 @@ private struct AgentRowButton: View {
 /// An agent that is not installed: dimmed, with only what it takes to install it.
 private struct MissingAgentRow: View {
     let row: EngineRowDTO
+    /// The exact command to run, shown before anything is copied, and where Belay looked.
+    static func detail(_ row: EngineRowDTO) -> String {
+        var t = "Not installed"
+        if row.step.kind == "install", let c = row.step.command, c.contains(" "), !c.hasPrefix("See ") { t += ". Run: \(c)" }
+        return t + ". Belay looks on your PATH, ~/.local/bin, ~/.bun/bin, ~/.npm-global/bin, /opt/homebrew/bin and /usr/local/bin."
+    }
     var body: some View {
-        SRow(title: row.status.name, detail: "Not installed") {
+        SRow(title: row.status.name, detail: Self.detail(row)) {
             HStack(spacing: 8) {
                 if row.step.kind == "install", let c = row.step.command, c.contains(" "), !c.hasPrefix("See ") {
                     chip("Copy install command") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c, forType: .string) }
@@ -279,7 +285,7 @@ private struct ChatAgentGroup: View {
             SRow(title: "Agent for new chats", detail: agents.isEmpty ? "No agent can chat yet: install and sign in to one below." : nil) {
                 if !agents.isEmpty { BCDropdown(options: agents.map { ($0.id, $0.name) }, selection: current, width: 200) }
             }
-            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. A message over the limit waits for a free place and starts by itself; Stop takes it back. Now: \(UsageLogic.load(core.agentLoad)).") {
+            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. A message over the limit waits for a free place and starts by itself; Stop takes it back. There is no upper limit." + (settings.agentLimit > 8 ? " Above 8 at once, your Mac may slow down and your plan will run out faster." : "") + " Now: \(UsageLogic.load(core.agentLoad)).") {
                 LimitStepper()
             }
             SToggle(title: "Pick up interrupted work after a restart", detail: "If Belay quits in the middle of a turn, the next start carries on from where it stopped, on the same session. It never does this for Full access, which would not ask first.", isOn: $settings.autoResume)
@@ -293,7 +299,7 @@ private struct LimitStepper: View {
         HStack(spacing: 4) {
             BCIconButton(symbol: "minus", label: "Fewer", size: 26) { settings.agentLimit = max(1, settings.agentLimit - 1) }
             Text("\(settings.agentLimit)").font(BC.mono(13)).foregroundStyle(Tok.ink).frame(width: 28)
-            BCIconButton(symbol: "plus", label: "More", size: 26) { settings.agentLimit = min(16, settings.agentLimit + 1) }
+            BCIconButton(symbol: "plus", label: "More", size: 26) { settings.agentLimit += 1 }
         }
     }
 }
