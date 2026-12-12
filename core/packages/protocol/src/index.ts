@@ -31,3 +31,4 @@ export * from "./plugins";
 export * from "./usage";
 export * from "./bridges";
 export * from "./registry";
+export * from "./failover";

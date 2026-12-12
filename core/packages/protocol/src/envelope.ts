@@ -31,6 +31,7 @@ import { RemoteReply, RemoteRequest } from "./remote";
 import { BridgesReply, BridgesRequest } from "./bridges";
 import { PluginReply, PluginRequest } from "./plugins";
 import { UsageReply, UsageRequest } from "./usage";
+import { FailoverReply, FailoverRequest } from "./failover";
 import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
@@ -77,6 +78,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...BridgesRequest.options,
   ...PluginRequest.options,
   ...UsageRequest.options,
+  ...FailoverRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -123,5 +125,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...BridgesReply.options,
   ...PluginReply.options,
   ...UsageReply.options,
+  ...FailoverReply.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
