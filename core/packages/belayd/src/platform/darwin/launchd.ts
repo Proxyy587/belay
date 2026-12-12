@@ -4,6 +4,8 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { pathsFor } from "../paths";
+import type { BackgroundService } from "../types";
 
 export const LABEL = "app.belay.belayd";
 const MARKER = "belay-managed";
@@ -21,10 +23,10 @@ export interface ServiceEnv {
 }
 
 export function defaultServiceEnv(env: Record<string, string | undefined>): ServiceEnv {
-  const home = env.HOME || homedir();
+  const paths = pathsFor("darwin", env.HOME || homedir(), env);
   return {
-    dir: env.BELAY_LAUNCH_AGENTS_DIR || join(home, "Library/LaunchAgents"),
-    stateDir: join(home, ".belay/headless"),
+    dir: paths.serviceDir,
+    stateDir: paths.headlessDir,
     belayd: env.BELAYD_PATH || join(process.execPath, "..", "belayd"),
     uid: process.getuid?.() ?? 501,
     launchctl: async (args) => {
@@ -91,4 +93,9 @@ export async function status(e: ServiceEnv): Promise<{ installed: boolean; ours:
   const installed = existsSync(path);
   const loaded = installed && (await e.launchctl(["print", `${domain(e)}/${LABEL}`])).code === 0;
   return { installed, ours: installed && ours(e), loaded, path };
+}
+
+/** The launchd service behind the common interface; behaviour is exactly the functions above. */
+export function launchdService(e: ServiceEnv): BackgroundService {
+  return { path: () => plistPath(e), definition: (listen) => plistFor(e, listen), install: (l) => install(e, l), uninstall: () => uninstall(e), status: () => status(e) };
 }

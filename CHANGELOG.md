@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- `belayd/src/platform/` (T-09): paths, background service (launchd, systemd user unit, Task Scheduler), port scan (`lsof`, `ss`, `netstat`) and notifications behind one interface. Mac behaviour unchanged; Linux and Windows parts are unit-tested with fake runners and UNVERIFIED on real machines.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 

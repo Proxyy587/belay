@@ -21,7 +21,7 @@ Status: `todo` | `current` | `done` | `parked`. "Built" in STATE.md means code e
 
 | # | Ticket | Files | Status |
 |---|---|---|---|
-| T-09 | Create `belayd/src/platform/`: paths (no hardcoded `~/Library`), background service (launchd / systemd / Task Scheduler), port scan (`lsof` / `ss` / `netstat`), notifications. Mac behaviour unchanged | `cli/launchd.ts`, `files/ports.ts`, `workspaces/ports.ts`, `main.ts`, `sessions/hook.ts`, `trigger-cli.ts`, `cli/run.ts` | todo |
+| T-09 | Create `belayd/src/platform/`: paths (no hardcoded `~/Library`), background service (launchd / systemd / Task Scheduler), port scan (`lsof` / `ss` / `netstat`), notifications. Mac behaviour unchanged | `cli/launchd.ts`, `files/ports.ts`, `workspaces/ports.ts`, `main.ts`, `sessions/hook.ts`, `trigger-cli.ts`, `cli/run.ts` | built, owner check pending |
 | T-10 | Windows transport: loopback TCP + token instead of unix sockets; run `bun test` on Linux and Windows in CI | `server.ts`, `sessions/gateway.ts`, `tools/{socket,ptyd}.ts` | todo |
 | T-11 | Tauri shell: the single desktop shell for macOS, Windows, Linux. Spike first (buddies + chat over protocol v1), then match the Swift app feature by feature; retire `apps/mac` when it does (Swift ships v0.1 only) | new `apps/desktop/` | todo |
 

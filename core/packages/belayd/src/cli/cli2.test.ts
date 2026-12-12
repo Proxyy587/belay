@@ -9,7 +9,7 @@ import type { Deps } from "../engines/detect";
 import type { Proc, Spawn } from "../agents/process";
 import { startServer } from "../server";
 import { COMMANDS, completion, schema } from "./commands";
-import { LABEL, install, plistFor, plistPath, status, uninstall, type ServiceEnv } from "./launchd";
+import { LABEL, install, plistFor, plistPath, status, uninstall, type ServiceEnv } from "../platform/darwin/launchd";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belay-cli2-")));
 const sock = join(tmp, "run", "b.sock");

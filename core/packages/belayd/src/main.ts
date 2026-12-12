@@ -5,7 +5,7 @@ if (process.argv[2] === "--hook") {
   await hookMain(process.argv.slice(3));
 }
 
-const { homedir } = await import("node:os");
+const { currentPlatform } = await import("./platform");
 const { join } = await import("node:path");
 const { realDeps } = await import("./engines/detect");
 const { startServer } = await import("./server");
@@ -32,9 +32,9 @@ if (process.argv.includes("--ptyd")) {
 // (opt-in, ADR 0041); `--pair` prints a one-time pairing code. Without --listen nothing is reachable except over the 0600 socket.
 const headless = process.argv.includes("--headless");
 const arg = (name: string) => { const k = process.argv.indexOf(name); return k > 0 ? process.argv[k + 1] : undefined; };
-const stateDir = arg("--state-dir") ?? (headless ? join(homedir(), ".belay/headless") : undefined);
+const stateDir = arg("--state-dir") ?? (headless ? currentPlatform().paths.headlessDir : undefined);
 const i = process.argv.indexOf("--socket");
-const socketPath = i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : stateDir ? join(stateDir, "belayd.sock") : join(homedir(), "Library/Application Support/Belay/belayd.sock");
+const socketPath = i > 0 && process.argv[i + 1] ? process.argv[i + 1]! : stateDir ? join(stateDir, "belayd.sock") : currentPlatform().paths.belaydSocket;
 let remoteOverride;
 const listen = arg("--listen");
 if (listen) {
