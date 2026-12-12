@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
+
+
 ### Tests and docs (test/live-more)
 - `e2e/live-hooks.ts` verifies the session bus live: a real Claude Code run, its permission question held by Belay, Allow and Deny both honoured, and the shim fails open in 33 ms (B-016 was UNVERIFIED). `e2e/live-smoke2.ts`: crew, notes, rooms, routing, automations, `gh`, plugins, connectors and pairing, 11/11. Findings F7 (misleading "unknown request" error) and F8 (stale usage) added to `docs/gap/LIVE-TEST-2026-12-11.md`.
 

@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSyn
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentEvent, AgentId } from "@belay/protocol";
 import type { Adapter, Resolved, Sink } from "./process";
+import { typedSink } from "./errors";
 
 type Json = Record<string, any>;
 type Msg = { role: "system" | "user" | "assistant" | "tool"; content: string | null; tool_calls?: Json[]; tool_call_id?: string };
@@ -70,6 +71,7 @@ export class OpenAiAdapter implements Adapter {
   private n = 0;
 
   constructor(private o: OpenAiOptions) {
+    this.o = { ...o, sink: typedSink(o.sink) };
     if (o.system) this.messages.push({ role: "system", content: o.system });
   }
 

@@ -3,6 +3,7 @@
 // only the user's answer settles. One process per workspace, kept between turns so the conversation continues.
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
+import { typedSink } from "./errors";
 import { withResetNote } from "./usage-limit";
 import { claudeMcpConfig,type McpServerSpec } from "../connectors/connectors";
 import { subagentName } from "./subagents";
@@ -181,6 +182,7 @@ export class ClaudeAdapter implements Adapter {
   private cmds: { name: string; description: string; hint: string | null }[] = [];
 
   constructor(private o: ClaudeOptions) {
+    this.o = { ...o, sink: typedSink(o.sink) };
     this.session = o.resume ?? null;
     this.mode = o.mode ?? null;
     this.model = o.model ?? null;

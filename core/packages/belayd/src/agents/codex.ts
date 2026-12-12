@@ -8,6 +8,7 @@
 // user's own CODEX_HOME, chosen by the manager.
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
+import { typedSink } from "./errors";
 import { codexMcpConfig, type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
@@ -107,6 +108,7 @@ export class CodexAdapter implements Adapter {
   private n = 0;
 
   constructor(private o: CodexOptions) {
+    this.o = { ...o, sink: typedSink(o.sink) };
     this.thread = o.resume ?? null;
     this.mode = o.mode && CODEX_POLICY[o.mode] ? o.mode : DEFAULT_CODEX_MODE;
     this.model = o.model ?? null;

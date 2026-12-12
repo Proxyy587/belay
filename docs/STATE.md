@@ -6,7 +6,9 @@ Updated 2026-12-12. Branch: `main`. Plan: `docs/tickets.md`. Goal: ship v0.1 on 
 Before any commit: `.claude/skills/belay/scripts/verify-repo.sh`; `cd core/packages/belayd && bun test`; `cd apps/mac && swift build` (0 warnings).
 
 ## Current ticket
-**T-01** Claude driver + driver interface. Nothing started this session. Next: plan mode, then tests.
+**T-01** DONE on `feat/t01-t02-drivers` (2026-12-12). Failed turns now carry `errorKind` (login | usage-limit | not-started | other) from one classifier, `agents/errors.ts`; `contract.test.ts` runs the same scenarios on the Claude, Codex, ACP and API-key drivers. Verified by Claude against the real `claude`: e2e live smoke 24/24; quit, restart, same session id and memory kept; empty config folder gives `errorKind: login`. NOT yet seen on screen: that the chat UI shows a clear message for each `errorKind` (the Swift side decodes it but does not use it yet). Next: explain-back quiz.
+**T-02** Codex: contract tests pass on recorded frames; Codex is not installed on the dev Mac, so live check pending.
+**Next idea (owner to approve):** read the official ACP registry (47 agents, `cdn.agentclientprotocol.com/registry/v1/latest/registry.json`) for all harnesses instead of hand-written presets.
 
 ## Done tickets
 None under the new list. Code already on `main` (from the old board, tests green at 817+ on 2026-12-10, but mostly NOT checked live): Claude/Codex/ACP/OpenAI agents, buddies, workspaces + diffs, approvals and rope rules, automations + runs + notify, usage, fork/continue, headless belayd + pairing, plugins, onboarding. 2026-12-12: docs cut from 43 files to 17; tickets rewritten; ADR 0045.

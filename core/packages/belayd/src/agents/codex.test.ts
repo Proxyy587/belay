@@ -165,7 +165,7 @@ describe("codex adapter", () => {
     const p = codexAgent({ onTurn: (_m, out) => { out({ id: "s9", method: "item/tool/requestUserInput", params: {} }); out(completed("failed", "rate limited")); } });
     const { a, events } = adapter(p);
     await a.prompt("go", {});
-    expect(events.at(-1)).toEqual({ kind: "done", reason: "error", message: "rate limited" });
+    expect(events.at(-1)).toEqual({ kind: "done", reason: "error", message: "rate limited", errorKind: "usage-limit" });
     expect(p.sent.find((m) => m.id === "s9").error.code).toBe(-32601);
     a.close();
   });

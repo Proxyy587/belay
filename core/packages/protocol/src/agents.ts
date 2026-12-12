@@ -87,7 +87,11 @@ export const AgentEvent = z.discriminatedUnion("kind", [
   /** One calm plain-words line about what the agent is doing now (B-090). Built from tool names only, never file contents or command output. */
   z.object({ kind: z.literal("narration"), text: z.string().max(200) }),
   /** The turn is over. `error` carries the agent's own words. */
-  z.object({ kind: z.literal("done"), reason: z.enum(["end", "cancelled", "error"]), message: z.string().max(2000).nullable() }),
+  z.object({
+    kind: z.literal("done"), reason: z.enum(["end", "cancelled", "error"]), message: z.string().max(2000).nullable(),
+    /** Why a failed turn failed, so the app can offer the right next step. Present only when `reason` is "error". */
+    errorKind: z.enum(["login", "usage-limit", "not-started", "other"]).optional(),
+  }),
 ]);
 export type AgentEvent = z.infer<typeof AgentEvent>;
 
