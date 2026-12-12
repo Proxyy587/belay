@@ -12,28 +12,28 @@ Status: `todo` | `current` | `done` | `parked`. "Built" in STATE.md means code e
 | T-02 | Codex driver (`codex app-server`), nothing outside the driver changes | 3 | `agents/codex.ts`, `agents/codex.test.ts` | todo |
 | T-03 | API-key driver: OpenAI-compatible + local Ollama, own tool loop, key in a 0600 file | 4 | `agents/openai.ts`, `providers/providers.ts` | todo |
 | T-04 | Provider setup screen: Ready / Needs sign-in / Not installed, exact command to run, test call | 5 | `engines/{detect,connect,catalog}.ts`, Swift Settings > Agents | todo |
-| T-05 | Buddies as contacts: templates, job description reaches every driver, provider + model + folder | 6-9 | `crew/`, `agents/custom.ts`, Swift buddy list + profile | todo |
-| T-06 | Streaming chat, collapsible tool steps, Stop, chats survive restart | 10-12 | `sessions/`, `agents/transcript.ts`, Swift ConversationView | todo |
-| T-07 | Approval cards (once / always / deny), level per buddy, safety floor, fail closed on timeout or closed app | 13-16 | `agents/rules.ts`, `sessions/`, `rules/` | todo |
-| T-08 | Schedules, run log, desktop notifications, catch-up once after sleep | 17-19 | `automations/`, `runs/`, `notify/` | todo |
+| T-05 | Buddies as contacts: templates, job description reaches every driver, provider + model + folder | 6-9 | `crew/`, `agents/custom.ts`, Swift buddy list + profile | built, owner check pending |
+| T-06 | Streaming chat, collapsible tool steps, Stop, chats survive restart | 10-12 | `sessions/`, `agents/transcript.ts`, Swift ConversationView | built, owner check pending |
+| T-07 | Approval cards (once / always / deny), level per buddy, safety floor, fail closed on timeout or closed app | 13-16 | `agents/rules.ts`, `sessions/`, `rules/` | built, owner check pending |
+| T-08 | Schedules, run log, desktop notifications, catch-up once after sleep | 17-19 | `automations/`, `runs/`, `notify/` | built, owner check pending |
 
 ## Cross-platform (parallel track, starts after T-04)
 
 | # | Ticket | Files | Status |
 |---|---|---|---|
 | T-09 | Create `belayd/src/platform/`: paths (no hardcoded `~/Library`), background service (launchd / systemd / Task Scheduler), port scan (`lsof` / `ss` / `netstat`), notifications. Mac behaviour unchanged | `cli/launchd.ts`, `files/ports.ts`, `workspaces/ports.ts`, `main.ts`, `sessions/hook.ts`, `trigger-cli.ts`, `cli/run.ts` | built, owner check pending |
-| T-10 | Windows transport: loopback TCP + token instead of unix sockets; run `bun test` on Linux and Windows in CI | `server.ts`, `sessions/gateway.ts`, `tools/{socket,ptyd}.ts` | todo |
-| T-11 | Tauri shell: the single desktop shell for macOS, Windows, Linux. Spike first (buddies + chat over protocol v1), then match the Swift app feature by feature; retire `apps/mac` when it does (Swift ships v0.1 only) | new `apps/desktop/` | todo |
+| T-10 | Windows transport: loopback TCP + token instead of unix sockets; run `bun test` on Linux and Windows in CI | `server.ts`, `sessions/gateway.ts`, `tools/{socket,ptyd}.ts` | built, owner check pending |
+| T-11 | Tauri shell: the single desktop shell for macOS, Windows, Linux. Spike first (buddies + chat over protocol v1), then match the Swift app feature by feature; retire `apps/mac` when it does (Swift ships v0.1 only) | new `apps/desktop/` | built, owner check pending |
 
 ## Month 1 (after T-08, ranked by what users ask)
 
 | # | Ticket | Status |
 |---|---|---|
 | T-12 | Verify the ACP agents live (Gemini, Copilot, Cursor, Grok Build) + add-your-own agent by command | todo |
-| T-13 | Backup provider when the first is limited or signed out | todo |
-| T-14 | Usage meter per provider; pause and resume at limit reset | todo |
-| T-15 | Secrets in the OS keychain (Mac Keychain, Windows Credential Manager, Linux Secret Service) | todo |
-| T-16 | `belay doctor` (providers, ports, database), README GIF, launch video | todo |
+| T-13 | Backup provider when the first is limited or signed out | built, owner check pending |
+| T-14 | Usage meter per provider; pause and resume at limit reset | built, owner check pending |
+| T-15 | Secrets in the OS keychain (Mac Keychain, Windows Credential Manager, Linux Secret Service) | built, owner check pending |
+| T-16 | `belay doctor` (providers, ports, database), README GIF, launch video | built, owner check pending |
 
 ## Parked (not before v0.2)
 Cluster branches B-084 to B-113 (git hosts, side chats, browser pane, bridges, composer, board; worktrees under `.claude/worktrees/`, untouched), phone app and relay, hosted cloud tier, voice, computer use, notch widgets, i18n, signing and notarization (owner: B-027).
