@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- T-11 spike: `apps/desktop/`, the Tauri shell (ADR 0045). Buddies list and chat over protocol v1 against a running belayd. A thin Rust shell relays belayd's Unix socket to the web UI; `dev/bridge.ts` does the same over WebSocket for browser tests. Unix only until T-10 (loopback TCP). `apps/mac` is untouched.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 
