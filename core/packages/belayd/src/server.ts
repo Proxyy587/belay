@@ -73,6 +73,7 @@ import { skillTools } from "./tools/skills";
 import { Reports } from "./reports/reports";
 import { RunLog, RUNS_SHOWN } from "./runs/runs";
 import { aggregate } from "./agents/usage";
+import { FailoverPolicy, Limits, providerMeter } from "./agents/failover";
 import { buildBriefing, findTurn, linesUpToTurn } from "./agents/fork";
 import { Router } from "./router/router";
 import { Reminders } from "./reminders/reminders";
@@ -391,8 +392,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   toolServer.start();
   const runs = new RunLog(join(state, "runs.json"), undefined, () => push("runs.result", { runs: runs.list().slice(0, RUNS_SHOWN) }));
   const router = new Router(join(state, "router.json"));
+  const failoverPolicy = new FailoverPolicy(join(state, "failover.json"));
+  const failoverLimits = new Limits();
   const agents: AgentManager = new AgentManager({
-    runs, router, prefsFile: join(state, "agent-prefs.json"),
+    runs, router, prefsFile: join(state, "agent-prefs.json"), failover: { policy: failoverPolicy, limits: failoverLimits, heldFile: join(state, "agent-held.json") },
     onLoad: () => push("agent.load.result", agents.load()),
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
@@ -412,6 +415,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     },
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
     stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
+  });
+  const failoverState = () => ({
+    type: "failover.state" as const, config: failoverPolicy.get(), limits: failoverLimits.rows(),
+    paused: agents.heldList().map((h) => ({ workspaceId: h.workspaceId, engine: h.engine, preview: h.text.replace(/\s+/g, " ").slice(0, 120), resumesAt: new Date(h.resumeAt).toISOString() })),
   });
   races = new Races({ workspaces, agents, file: join(state, "races.json"), env: deps.env, push: (race) => push("race.updated", { race }) });
   agents.onStop = (thread) => { computer.revoke(thread); queuedReviews.delete(thread); };
@@ -652,7 +659,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "engines.insight": return send(s, env.id, "engines.insight.result", { type: "engines.insight.result", insight: await insight(req.id, req.refresh === true) });
       case "agent.send": {
         // From the shell a message over the limit waits for a place instead of being refused.
-        const r = await agents.send(req, { queue: true });
+        const r = await agents.send({ ...req, failover: true }, { queue: true });
         if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
         return send(s, env.id, "pong", { type: "pong" });
       }
@@ -700,6 +707,14 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         };
         return send(s, env.id, "usage.report.result", { type: "usage.report.result", report: aggregate(runs.all(), req.days ?? 90, new Date(), info) });
       }
+      case "usage.providers": return send(s, env.id, "usage.providers.result", { type: "usage.providers.result", providers: providerMeter(runs.all(), failoverLimits, agents.heldList()) });
+      case "failover.get": return send(s, env.id, "failover.state", failoverState());
+      case "failover.set": {
+        const why = failoverPolicy.set(req.config);
+        if (why) return send(s, env.id, "failover.refused", { type: "failover.refused", why });
+        return send(s, env.id, "failover.state", failoverState());
+      }
+      case "failover.cancel": agents.cancelHeld(req.workspaceId); return send(s, env.id, "failover.state", failoverState());
       case "agent.fork": {
         const src = workspaces.workspace(req.workspaceId);
         if (!src || src.archived) return push("agent.refused", { workspaceId: req.workspaceId, why: "only a workspace can be forked, and not an archived one" });
@@ -1391,7 +1406,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   });
   chmodSync(socketPath, 0o600);
   // A turn a restart cut short is picked up again (when switched on). Soon after start, so the shell has had time to connect.
-  const resumeTimer = setTimeout(() => { void agents.resumeInterrupted().catch(() => undefined); }, resumeDelayMs);
+  const resumeTimer = setTimeout(() => { void agents.resumeInterrupted().catch(() => undefined); agents.restoreHeld(); }, resumeDelayMs);
   resumeTimer.unref?.();
   return {
     socketPath,

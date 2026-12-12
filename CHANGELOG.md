@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Backup agents (T-13): when an agent is signed out or at its limit, belayd sends the same message to the next agent you listed, in that agent's own ask-first mode, and says so in the chat. Settings over protocol: `failover.get/set/cancel`.
+- Limit pause and resume, per-agent usage meter (T-14): at a limit with no backup, the message is held and sent again at the reset time the agent printed (never in a mode that skips questions); `usage.providers` reports each agent's reported usage today and this week, whether it is limited, and held messages. Swift UI for both is not built yet.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 

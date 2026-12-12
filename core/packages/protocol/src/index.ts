@@ -30,3 +30,4 @@ export * from "./remote";
 export * from "./plugins";
 export * from "./usage";
 export * from "./bridges";
+export * from "./failover";

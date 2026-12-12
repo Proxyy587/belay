@@ -27,6 +27,8 @@ import { realSpawn } from "./process";
 import { searchDirs, subscriptionEnv } from "../engines/detect";
 import { ENGINES } from "../engines/catalog";
 import type { McpServerSpec } from "../connectors/connectors";
+import { classifyError } from "./errors";
+import type { Limits, FailoverPolicy, Held } from "./failover";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
 import { newTurnId } from "../workspaces/checkpoints";
@@ -87,6 +89,8 @@ export interface ManagerDeps {
   prefsFile?: string;
   /** The load changed: a turn started or ended, or a message started or stopped waiting. */
   onLoad?(): void;
+  /** Backup agents and limit tracking (T-13, T-14). Absent: a failed turn just fails. */
+  failover?: { policy: FailoverPolicy; limits: Limits; heldFile?: string };
 }
 
 /** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
@@ -115,7 +119,7 @@ export function fuzzyScore(path: string, query: string): number | null {
 }
 
 export type SendResult = { ok: true } | { ok: false; why: string; full?: boolean };
-type SendReq = { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean; /** Put before the message for the agent only (the words you see are yours). */ preface?: string };
+type SendReq = { /** Interactive sends only: on sign-out or a limit, a backup agent may take the message (T-13). */ failover?: boolean; /** Agents already tried for this message. */ tried?: string[]; workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean; /** Put before the message for the agent only (the words you see are yours). */ preface?: string };
 /** A turn a restart cut short, kept until it ends so the next start can pick it up. */
 interface Inflight { engine: AgentId; account: string | null; text: string; model?: string; mode?: string; effort?: Effort; at: string }
 const RESUME_MAX_AGE_MS = 24 * 3_600_000;
@@ -158,6 +162,11 @@ export class AgentManager {
   readonly steering: Steering;
   /** How each thread's last turn ended, so the steering state machine can tell a normal end from Stop or a failure. */
   private lastDone = new Map<string, "end" | "cancelled" | "error">();
+  /** How a thread's last turn failed (for failover). */
+  private lastErr = new Map<string, { kind: string; message: string }>();
+  /** Messages held until their agent's limit resets, one per thread, and the timers that send them. */
+  private held = new Map<string, Held>();
+  private heldTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private d: ManagerDeps) {
     this.spawn = d.spawn ?? realSpawn;
@@ -335,6 +344,18 @@ export class AgentManager {
     if (req.engine.startsWith("p-") && !provider) return { ok: false, why: "that provider was removed: pick another" };
     if (provider && !(req.model || provider.models[0])) return { ok: false, why: `${provider.name} listed no models: check it in Settings, Agents, then pick one` };
     const status = custom || provider ? undefined : await this.d.engine(req.engine as EngineId);
+    // Signed out, not installed, or known to be at its limit: a backup takes the message (T-13). It starts in its own default mode, which asks.
+    if (req.failover && this.d.failover) {
+      const out = status ? !status.installed || !status.path || status.auth === "signed-out" : false;
+      if (out || this.d.failover.limits.isLimited(req.engine)) {
+        const tried = [...(req.tried ?? []), req.engine];
+        const b = await this.pickBackup(req.engine, tried);
+        if (b) {
+          this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${out ? "is not available" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.` });
+          return this.send({ ...req, engine: b as AgentId, model: undefined, mode: undefined, effort: undefined, account: undefined, tried }, opts);
+        }
+      }
+    }
     if (status) {
       if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
       if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
@@ -366,7 +387,7 @@ export class AgentManager {
         if (e.kind === "approval") this.track(ws).set(e.id, e.title);
         if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
-        if (e.kind === "done") this.lastDone.set(ws, e.reason);
+        if (e.kind === "done") { this.lastDone.set(ws, e.reason); if (e.reason === "error") this.lastErr.set(ws, { kind: e.errorKind ?? classifyError(e.message), message: e.message ?? "" }); else this.lastErr.delete(ws); }
         this.transcripts.event(ws, e);
         this.subagents.event(ws, e);
         this.narrator.event(ws, e);
@@ -408,6 +429,7 @@ export class AgentManager {
       s = { fresh: resume === null, briefed: false, engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
       this.sessions.set(ws, s);
     }
+    if (!opts.hidden && this.held.has(ws)) this.cancelHeld(ws);
     const att = this.resolve(ws, req.attachments ?? []);
     if (!att.ok) return { ok: false, why: att.why };
     const shown = att.value.length ? `${req.text}\n\n${att.value.map((a) => `📎 ${a.name}`).join("\n")}` : req.text;
@@ -458,6 +480,12 @@ export class AgentManager {
       const reason = this.lastDone.get(ws) ?? "cancelled";
       this.lastDone.delete(ws);
       if (this.sessions.get(ws) === session) void this.steering.turnEnded(ws, reason);
+      const err = this.lastErr.get(ws);
+      this.lastErr.delete(ws);
+      if (this.d.failover && !this.closing) {
+        if (reason === "end") this.d.failover.limits.clear(req.engine);
+        else if (err && req.failover && this.sessions.get(ws) === session) void this.recover(ws, req, err);
+      }
     });
     return { ok: true };
   }
@@ -773,12 +801,91 @@ export class AgentManager {
     }
   }
 
+  private nameOf(engine: string): string {
+    return this.d.custom?.get(engine)?.name ?? this.d.providers?.get(engine)?.name ?? ENGINES.find((e) => e.id === engine)?.name ?? engine;
+  }
+
+  /** The first backup of `engine` (in the user's order) that was not tried, is signed in and is not at its limit. */
+  private async pickBackup(engine: string, tried: string[]): Promise<string | null> {
+    const f = this.d.failover!;
+    const ok = new Set<string>();
+    for (const b of f.policy.get().backups[engine] ?? []) if (!f.limits.isLimited(b) && (await this.canAnswer(b))) ok.add(b);
+    return f.policy.pick(engine, tried, (e) => ok.has(e));
+  }
+
+  /** A failed turn: if the agent was signed out or at its limit, hand the message to a backup, or hold it until the limit resets. Anything else stays a plain error. */
+  private async recover(ws: string, req: SendReq, err: { kind: string; message: string }) {
+    const f = this.d.failover!;
+    if (err.kind !== "login" && err.kind !== "usage-limit") return;
+    const resumeAt = err.kind === "usage-limit" ? f.limits.mark(req.engine, err.message) : null;
+    const tried = [...(req.tried ?? []), req.engine];
+    const b = await this.pickBackup(req.engine, tried);
+    if (b) {
+      this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${err.kind === "login" ? "is signed out" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.` });
+      const r = await this.send({ ...req, engine: b as AgentId, model: undefined, mode: undefined, effort: undefined, account: undefined, tried }, { hidden: true, queue: true });
+      if (!r.ok) this.d.push(ws, { kind: "done", reason: "error", message: `${this.nameOf(b)} could not take it: ${r.why}`, errorKind: "other" });
+      return;
+    }
+    // No backup. At a limit with a known reset, hold the message and send it again then. Never in a mode that skips every question: nobody is there to answer.
+    if (err.kind === "usage-limit" && resumeAt && f.policy.get().pauseAtLimit && !(req.mode && NO_ASK_MODES.has(req.mode))) {
+      this.hold({ workspaceId: ws, engine: req.engine, text: req.text, model: req.model, mode: req.mode, effort: req.effort, account: req.account, resumeAt: resumeAt.getTime() });
+      this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} is at its limit. Belay will send your message again at ${resumeAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` });
+    }
+  }
+
+  private hold(h: Held) {
+    this.held.set(h.workspaceId, h);
+    this.saveHeld();
+    this.arm(h);
+    this.d.onLoad?.();
+  }
+
+  private arm(h: Held) {
+    clearTimeout(this.heldTimers.get(h.workspaceId));
+    const t = setTimeout(() => void this.releaseHeld(h.workspaceId), Math.max(0, Math.min(h.resumeAt - Date.now(), 2_000_000_000)));
+    t.unref?.();
+    this.heldTimers.set(h.workspaceId, t);
+  }
+
+  private async releaseHeld(ws: string) {
+    const h = this.held.get(ws);
+    if (!h) return;
+    if (h.resumeAt - Date.now() > 1000) { this.arm(h); return; }
+    this.held.delete(ws); this.heldTimers.delete(ws); this.saveHeld();
+    this.d.onLoad?.();
+    const r = await this.send({ workspaceId: ws, engine: h.engine as AgentId, text: h.text, model: h.model, mode: h.mode, effort: h.effort as Effort | undefined, account: h.account, failover: true }, { hidden: true, queue: true });
+    if (r.ok) this.d.push(ws, { kind: "resumed", message: `${this.nameOf(h.engine)} limit has reset. Belay sent your message again.` });
+    else this.d.push(ws, { kind: "done", reason: "error", message: `Could not send the held message: ${r.why}`, errorKind: "other" });
+  }
+
+  /** Drop a held message (you said stop waiting, or sent something else). */
+  cancelHeld(ws: string): boolean {
+    clearTimeout(this.heldTimers.get(ws)); this.heldTimers.delete(ws);
+    const had = this.held.delete(ws);
+    if (had) { this.saveHeld(); this.d.onLoad?.(); }
+    return had;
+  }
+  heldList(): Held[] { return [...this.held.values()]; }
+  private saveHeld() {
+    const f = this.d.failover?.heldFile;
+    if (!f) return;
+    try { mkdirSync(dirname(f), { recursive: true, mode: 0o700 }); writeFileSync(`${f}.tmp`, JSON.stringify([...this.held.values()]), { mode: 0o600 }); renameSync(`${f}.tmp`, f); } catch { /* held messages then do not survive a restart */ }
+  }
+  /** After a restart: load held messages and set their timers (a past time sends at once). */
+  restoreHeld() {
+    const f = this.d.failover?.heldFile;
+    if (!f || !existsSync(f)) return;
+    try { for (const h of JSON.parse(readFileSync(f, "utf8")) as Held[]) if (h && typeof h.workspaceId === "string" && typeof h.text === "string" && typeof h.resumeAt === "number" && !this.held.has(h.workspaceId)) { this.held.set(h.workspaceId, h); this.arm(h); } } catch { /* ignore a damaged file */ }
+  }
+
   /** Close every session (belayd is quitting). A waiting approval is refused by the adapter. */
   closeAll() {
     this.narrator.close();
     this.steering.close();
     this.closing = true;
     this.queue = [];
+    for (const t of this.heldTimers.values()) clearTimeout(t);
+    this.heldTimers.clear();
     for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
     for (const [ws, s] of [...this.sessions]) { try { s.adapter.cancel(); } catch { /* closing */ } this.drop(ws, s); }
   }
