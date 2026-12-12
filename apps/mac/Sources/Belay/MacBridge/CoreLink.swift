@@ -741,7 +741,7 @@ final class CoreLink: ObservableObject {
             onReady?()
             request("automation.list")
             BelayNotifier.shared.coreReady()
-            setAgentLimit(AppSettings.shared.agentLimit)
+            setAgentLimit(AppSettings.shared.effectiveAgentLimit)
             setAutoResume(AppSettings.shared.autoResume)
             request("agent.load")
             LiveSessions.shared.connected()
@@ -941,7 +941,7 @@ final class CoreLink: ObservableObject {
     }
     /// The saved conversation of a thread (a workspace's id or a buddy's), so it is there after a restart.
     func agentHistory(_ thread: String) { request("agent.history", ["workspaceId": thread]) }
-    func setAgentLimit(_ n: Int) { request("agent.limit", ["max": min(16, max(1, n))]) }
+    func setAgentLimit(_ n: Int) { request("agent.limit", ["max": max(1, n)]) }
     func setAutoResume(_ on: Bool) { request("agent.resume.set", ["on": on]) }
     func loadUsage(days: Int) { request("usage.report", ["days": min(90, max(1, days))]) }
     /// Start a workspace from an earlier turn of this one. `expect` is the start of that message, so the right turn is found even if the lists drifted.

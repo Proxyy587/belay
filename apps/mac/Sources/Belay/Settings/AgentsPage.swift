@@ -285,9 +285,10 @@ private struct ChatAgentGroup: View {
             SRow(title: "Agent for new chats", detail: agents.isEmpty ? "No agent can chat yet: install and sign in to one below." : nil) {
                 if !agents.isEmpty { BCDropdown(options: agents.map { ($0.id, $0.name) }, selection: current, width: 200) }
             }
-            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. A message over the limit waits for a free place and starts by itself; Stop takes it back. There is no upper limit." + (settings.agentLimit > 8 ? " Above 8 at once, your Mac may slow down and your plan will run out faster." : "") + " Now: \(UsageLogic.load(core.agentLoad)).") {
+            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. A message over the limit waits for a free place and starts by itself; Stop takes it back. You can turn the limit off." + (settings.agentUnlimited || settings.agentLimit > 8 ? " Above 8 at once, your Mac may slow down and your plan will run out faster." : "") + " Now: \(UsageLogic.load(core.agentLoad)).") {
                 LimitStepper()
             }
+            SToggle(title: "No limit", detail: "Every message starts at once. Nothing waits.", isOn: $settings.agentUnlimited)
             SToggle(title: "Pick up interrupted work after a restart", detail: "If Belay quits in the middle of a turn, the next start carries on from where it stopped, on the same session. It never does this for Full access, which would not ask first.", isOn: $settings.autoResume)
         }
     }
@@ -298,9 +299,10 @@ private struct LimitStepper: View {
     var body: some View {
         HStack(spacing: 4) {
             BCIconButton(symbol: "minus", label: "Fewer", size: 26) { settings.agentLimit = max(1, settings.agentLimit - 1) }
-            Text("\(settings.agentLimit)").font(BC.mono(13)).foregroundStyle(Tok.ink).frame(width: 28)
+            Text(settings.agentUnlimited ? "∞" : "\(settings.agentLimit)").font(BC.mono(13)).foregroundStyle(Tok.ink).frame(width: 28)
             BCIconButton(symbol: "plus", label: "More", size: 26) { settings.agentLimit += 1 }
         }
+        .opacity(settings.agentUnlimited ? 0.4 : 1).allowsHitTesting(!settings.agentUnlimited)
     }
 }
 

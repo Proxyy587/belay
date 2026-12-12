@@ -57,7 +57,11 @@ final class AppSettings: ObservableObject {
     /// How many agents may work at once (Settings → Agents). Each running turn uses your plan, so the engine caps them (default 6).
     /// Pick an interrupted turn up again after belayd restarts (the core keeps the real setting; this sends it on connect).
     @Published var autoResume: Bool { didSet { save(autoResume, "autoResume"); CoreLink.shared.setAutoResume(autoResume) } }
-    @Published var agentLimit: Int { didSet { save(agentLimit, "agentLimit"); CoreLink.shared.setAgentLimit(agentLimit) } }
+    @Published var agentLimit: Int { didSet { save(agentLimit, "agentLimit"); pushAgentLimit() } }
+    /// No cap on agents working at once. belayd gets a number too big to reach.
+    @Published var agentUnlimited: Bool { didSet { save(agentUnlimited, "agentUnlimited"); pushAgentLimit() } }
+    var effectiveAgentLimit: Int { agentUnlimited ? 1_000_000 : agentLimit }
+    private func pushAgentLimit() { CoreLink.shared.setAgentLimit(effectiveAgentLimit) }
     /// The voice used to read a reply aloud (an installed system voice id), or nil for the system default.
     @Published var speechVoice: String? { didSet { if let v = speechVoice { save(v, "speechVoice") } else { d.removeObject(forKey: "speechVoice") } } }
     /// Whether your own messages wear the buddy's colour ("buddy") or stay grey ("neutral"), and how the buddy list is ordered ("state" puts what needs you first, "name" is A to Z).
@@ -268,6 +272,7 @@ final class AppSettings: ObservableObject {
         callPause = min(3, max(0.8, d.object(forKey: "callPause") as? Double ?? 1.6))
         autoResume = d.object(forKey: "autoResume") as? Bool ?? true
         agentLimit = max(1, d.object(forKey: "agentLimit") as? Int ?? 6)
+        agentUnlimited = d.object(forKey: "agentUnlimited") as? Bool ?? false
         // Instant by default; an older "hoverDelay" preference carries over as the open delay.
         openDelay = d.object(forKey: "openDelay") as? Double ?? d.object(forKey: "hoverDelay") as? Double ?? 0
         closeDelay = d.object(forKey: "closeDelay") as? Double ?? 0
