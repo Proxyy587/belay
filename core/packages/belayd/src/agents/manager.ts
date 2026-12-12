@@ -906,11 +906,11 @@ export class AgentManager {
   private hold(h: Held) {
     this.held.set(h.workspaceId, h);
     this.saveHeld();
-    this.arm(h);
+    this.armHeld(h);
     this.d.onLoad?.();
   }
 
-  private arm(h: Held) {
+  private armHeld(h: Held) {
     clearTimeout(this.heldTimers.get(h.workspaceId));
     const t = setTimeout(() => void this.releaseHeld(h.workspaceId), Math.max(0, Math.min(h.resumeAt - Date.now(), 2_000_000_000)));
     t.unref?.();
@@ -920,7 +920,7 @@ export class AgentManager {
   private async releaseHeld(ws: string) {
     const h = this.held.get(ws);
     if (!h) return;
-    if (h.resumeAt - Date.now() > 1000) { this.arm(h); return; }
+    if (h.resumeAt - Date.now() > 1000) { this.armHeld(h); return; }
     this.held.delete(ws); this.heldTimers.delete(ws); this.saveHeld();
     this.d.onLoad?.();
     const r = await this.send({ workspaceId: ws, engine: h.engine as AgentId, text: h.text, model: h.model, mode: h.mode, effort: h.effort as Effort | undefined, account: h.account, failover: true }, { hidden: true, queue: true });
@@ -945,7 +945,7 @@ export class AgentManager {
   restoreHeld() {
     const f = this.d.failover?.heldFile;
     if (!f || !existsSync(f)) return;
-    try { for (const h of JSON.parse(readFileSync(f, "utf8")) as Held[]) if (h && typeof h.workspaceId === "string" && typeof h.text === "string" && typeof h.resumeAt === "number" && !this.held.has(h.workspaceId)) { this.held.set(h.workspaceId, h); this.arm(h); } } catch { /* ignore a damaged file */ }
+    try { for (const h of JSON.parse(readFileSync(f, "utf8")) as Held[]) if (h && typeof h.workspaceId === "string" && typeof h.text === "string" && typeof h.resumeAt === "number" && !this.held.has(h.workspaceId)) { this.held.set(h.workspaceId, h); this.armHeld(h); } } catch { /* ignore a damaged file */ }
   }
 
   /** Close every session (belayd is quitting). A waiting approval is refused by the adapter. */
