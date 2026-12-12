@@ -133,3 +133,16 @@ describe("talking and sharing", () => {
     expect(out.ok).toBe(false);
   });
 });
+
+describe("autonomy changes", () => {
+  test("you can change it; a buddy made by another can't exceed its maker; lowering a maker lowers its children", () => {
+    const r = new Registry();
+    r.create("you", spec("Boss", "pip", { autonomy: "routine" }));
+    r.create("boss", spec("Kid", "fig", { autonomy: "routine" }));
+    expect(r.setAutonomy("kid", "routine").ok).toBe(true);
+    expect(r.setAutonomy("nobody", "ask").ok).toBe(false);
+    expect(r.setAutonomy("boss", "edits").ok).toBe(true);
+    expect(r.get("kid")!.autonomy).toBe("edits");
+    expect(r.setAutonomy("kid", "routine").ok).toBe(false);
+  });
+});

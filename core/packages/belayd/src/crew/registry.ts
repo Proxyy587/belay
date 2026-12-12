@@ -62,6 +62,18 @@ export class Registry {
     return { ok: true, value: buddy };
   }
 
+  /** Only you change a buddy's freedom, and a buddy made by another can never have more than its maker. */
+  setAutonomy(id: string, autonomy: Autonomy): Result<Buddy> {
+    const b = this.get(id);
+    if (!b) return { ok: false, why: `${id} is not on your crew` };
+    const maker = b.createdBy === "you" ? null : this.get(b.createdBy);
+    if (maker && AUTONOMY.indexOf(autonomy) > AUTONOMY.indexOf(maker.autonomy)) return { ok: false, why: `${maker.name} can't give more freedom than it has` };
+    b.autonomy = autonomy;
+    // Whatever this buddy made may not keep more freedom than it now has.
+    for (const c of this.children(id)) if (AUTONOMY.indexOf(c.autonomy) > AUTONOMY.indexOf(autonomy)) c.autonomy = autonomy;
+    return { ok: true, value: b };
+  }
+
   /** You can remove any buddy but beepo. A buddy can remove only ones it made. Whatever a buddy made goes with it. */
   remove(by: Maker, id: string): Result<string[]> {
     const target = this.get(id);
