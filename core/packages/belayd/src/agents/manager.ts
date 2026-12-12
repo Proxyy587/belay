@@ -389,6 +389,7 @@ export class AgentManager {
         const model = (req.model || provider.models[0])!;
         const t = this.d.tools;
         adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, system: PROVIDER_PROMPT,
+          resume, historyDir: this.d.stateFile ? join(dirname(this.d.stateFile), "api-history") : undefined,
           tools: t && tokenOf ? { list: () => t.server.list(tokenOf!), invoke: (n, a) => t.server.invoke(tokenOf!, n, a) } : undefined });
       } else if (custom) {
         adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors });
