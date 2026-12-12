@@ -21,6 +21,8 @@ export interface AcpOptions {
   mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
   /** Connectors the user switched on for this buddy, passed beside Belay's own server. */
   connectors?: McpServerSpec[];
+  /** The buddy's job description. ACP has no system prompt, so it is put before the first message of each session this adapter opens. */
+  instructions?: string;
 }
 
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -42,6 +44,7 @@ export class AcpAdapter implements Adapter {
   private session: string | null = null;
   private config: ConfigOption[] = [];
   private announced = false;
+  private instructed = false;
   private init: Json = {};
   private turn: { done(): void } | null = null;
   private closed = false;
@@ -206,6 +209,7 @@ export class AcpAdapter implements Adapter {
         this.announced = true;
         this.o.sink({ kind: "started", engine: this.o.engine, model: this.current("model"), mode: this.current("mode"), sessionId: this.session });
       }
+      if (this.o.instructions && !this.instructed) { this.instructed = true; text = `${this.o.instructions}\n\n---\n${text}`; }
       const turn = new Promise<void>((resolve) => { this.turn = { done: resolve }; });
       const result = await Promise.race([
         this.request("session/prompt", { sessionId: this.session, prompt: [{ type: "text", text }, ...(opts.attachments ?? []).map((a) => (a.b64 && a.mime?.startsWith("image/") ? { type: "image", data: a.b64, mimeType: a.mime } : { type: "resource_link", uri: `file://${a.path}`, name: a.name }))] }),

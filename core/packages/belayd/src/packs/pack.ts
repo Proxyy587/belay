@@ -8,8 +8,8 @@ type Pack = BuddyPack;
 const Pack = BuddyPack;
 export const MAX_PACK_BYTES = 2_000_000;
 
-export function buildPack(buddy: { name: string; sprite: string; job: string }, notes: { kind: Pack["notes"][number]["kind"]; text: string }[], skills: { name: string; description: string; body: string }[]): Pack {
-  return { format: "belay-buddy", v: 1, buddy: { name: buddy.name, sprite: buddy.sprite, job: buddy.job }, notes: notes.map((n) => ({ kind: n.kind, text: n.text })), skills: skills.map((s) => ({ name: s.name, description: s.description, body: s.body })) };
+export function buildPack(buddy: { name: string; sprite: string; job: string; description?: string }, notes: { kind: Pack["notes"][number]["kind"]; text: string }[], skills: { name: string; description: string; body: string }[]): Pack {
+  return { format: "belay-buddy", v: 1, buddy: { name: buddy.name, sprite: buddy.sprite, job: buddy.job, ...(buddy.description ? { description: buddy.description } : {}) }, notes: notes.map((n) => ({ kind: n.kind, text: n.text })), skills: skills.map((s) => ({ name: s.name, description: s.description, body: s.body })) };
 }
 
 export function parsePack(text: string): { ok: true; value: Pack } | { ok: false; why: string } {

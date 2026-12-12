@@ -1,5 +1,6 @@
 // belayd's socket: newline-delimited protocol v1 over a 0600 Unix socket (ADR 0006). No TCP port.
-import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, statSync, unlinkSync } from "node:fs";
+const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 import { dirname } from "node:path";
 import { handleFiles } from "./files/handler";
 import { readRepoConfig } from "./workspaces/repoconfig";
@@ -67,6 +68,7 @@ import { exportBackup, openBackup, restoreBackup } from "./backup/backup";
 import { importNotes } from "./notes/import";
 import { buildPack, freeName, parsePack } from "./packs/pack";
 import { SPRITES, slug } from "./crew/registry";
+import { personaFor } from "./crew/persona";
 import { Skills, TEMPLATES } from "./skills/skills";
 import { Providers } from "./providers/providers";
 import { skillTools } from "./tools/skills";
@@ -166,7 +168,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   }
 
   // The crew starts as beepo alone; buddies and tasks exist only because you (or a buddy you made) asked (docs/buddies.md).
-  const registry = new Registry();
+  const registry = new Registry(join(stateDir ?? dirname(socketPath), "crew.json"));
   const talk = new Talk(registry);
   const routines = new Routines();
   const workspaces = new Workspaces({ stateDir: stateDir ?? dirname(socketPath), root: worktreeRoot, home: deps.home });
@@ -329,7 +331,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const custom = new CustomAgents({ file: join(state, "custom-agents.json"), probeDir: join(state, "probe", "custom"), env: deps.env, home: deps.home, spawn });
   /** A chat with a buddy itself runs in the buddy's own folder (never inside one of your projects), so what it makes there stays there. */
   const buddyHome = (id: string): string | null => {
-    if (!registry.get(id)) return null;
+    const b = registry.get(id);
+    if (!b) return null;
+    // The folder you gave the buddy, when it is still there; otherwise its own folder inside Belay's state.
+    if (b.folder && isDir(b.folder)) return b.folder;
     const dir = join(state, "buddies", id);
     mkdirp(dir, { recursive: true, mode: 0o700 });
     return dir;
@@ -397,6 +402,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
+    persona: (thread) => { const b = buddyOfThread(thread); return b ? personaFor(registry.get(b)) : null; },
+    defaults: (thread) => { const b = registry.get(thread); return b?.provider ? { engine: b.provider, model: b.model } : null; },
     engine: async (id) => (await row(id)).status,
     push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
@@ -862,6 +869,12 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         push("crew.created", { buddy: r.value, by: req.by });
         return push("crew.roster", roster());
       }
+      case "crew.buddy.update": {
+        if (req.patch.folder && !isDir(req.patch.folder)) return send(s, env.id, "crew.refused", { type: "crew.refused", why: "that folder does not exist" });
+        const r = registry.update(req.id, req.patch);
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        return push("crew.roster", roster());
+      }
       case "crew.buddy.remove": {
         const r = registry.remove(req.by, req.id);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
@@ -958,7 +971,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         }
         if (!p.ok) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: p.why });
         const name = freeName(p.value.buddy.name, (n) => { const id = slug(n); return id.length < 2 || id.startsWith("ws-") || !!registry.get(id); });
-        const made = registry.create("you", { name, sprite: (SPRITES as readonly string[]).includes(p.value.buddy.sprite) ? p.value.buddy.sprite : SPRITES[0]!, job: p.value.buddy.job });
+        const made = registry.create("you", { name, sprite: (SPRITES as readonly string[]).includes(p.value.buddy.sprite) ? p.value.buddy.sprite : SPRITES[0]!, job: p.value.buddy.job, description: p.value.buddy.description });
         if (!made.ok) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: made.why });
         push("crew.created", { buddy: made.value, by: "you" });
         push("crew.roster", roster());

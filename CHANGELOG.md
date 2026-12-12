@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
+- Buddies as contacts (T-05): a buddy has a job description (up to 4000 characters), an agent, a model and a folder, kept across restarts in `crew.json`. The job description reaches whichever agent answers: Claude Code (system prompt), Codex (developer instructions), ACP agents (front of the first message) and API-key models (system message); an edit takes effect on the next message. Starting roles now come with a real job description. New request `crew.buddy.update`. Swift: job description editor and "Works with" card in the buddy profile, role chips in New Crew buddy. Live check: `e2e/live-buddy.ts`.
 
 
 ### Tests and docs (test/live-more)

@@ -47,7 +47,7 @@ export interface CodexOptions {
   /** Belay's own tools as an MCP server, and the user's connectors: lent to this thread through `thread/start`'s `config` (B-052). */
   mcp?: { name: string; command: string; args: string[]; env: Record<string, string> };
   connectors?: McpServerSpec[];
-  /** Short instructions about Belay's tools, sent as `developerInstructions` when tools are lent. */
+  /** Instructions sent as `developerInstructions` when a thread opens or resumes: the note on Belay's tools, and the buddy's job description. */
   instructions?: string;
 }
 
@@ -263,7 +263,7 @@ export class CodexAdapter implements Adapter {
       const policy = CODEX_POLICY[this.mode]!;
       const config = codexMcpConfig(this.o.mcp ?? null, this.o.connectors ?? []);
       // `config` and `developerInstructions` are set when a thread opens; a resumed thread is given the same ones so tools survive a restart.
-      const params = { cwd: this.o.cwd, ...policy, ...(config ? { config, ...(this.o.instructions ? { developerInstructions: this.o.instructions } : {}) } : {}) };
+      const params = { cwd: this.o.cwd, ...policy, ...(config ? { config } : {}), ...(this.o.instructions ? { developerInstructions: this.o.instructions } : {}) };
       let res: Json | null = null;
       if (this.thread) { try { res = await this.request("thread/resume", { threadId: this.thread, ...params }); } catch { res = null; } }
       if (!res) res = await this.request("thread/start", { ...params, ...(this.model ? { model: this.model } : {}) });

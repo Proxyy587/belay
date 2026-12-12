@@ -71,6 +71,11 @@ export interface ManagerDeps {
   tools?: { server: ToolServer; command: string[]; socketPath: string; note(thread: string, kind: Reach, title: string, detail?: string): void };
   /** The connectors switched on for the buddy a thread belongs to (Settings, Connectors). They go to the agent beside Belay's own tools. */
   connectors?(thread: string): McpServerSpec[];
+  /** The job description the buddy a thread belongs to was given (crew/persona.ts), or null. It goes to whichever agent answers, in that agent's own
+   *  instructions channel, on every start of the session (T-05). */
+  persona?(thread: string): string | null;
+  /** A buddy's own choice of agent and model for its chat; wins over what the message asked for. Null: the message decides. */
+  defaults?(thread: string): { engine: AgentId; model?: string } | null;
   /** Standing context for a thread (the buddy's notes). Put before the message when it is new or has changed. */
   context?(thread: string): string | null;
   /** Where pasted or dropped pictures are kept (default: none, so such attachments are refused). */
@@ -92,7 +97,7 @@ export interface ManagerDeps {
 /** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
 const NO_ASK_MODES = new Set(["bypassPermissions", "dontAsk", "full", "yolo"]);
 
-interface Session { /** The turn's wrap-up (diff recorded, slot freed). A send that arrives meanwhile waits for it instead of being refused. */ settling?: Promise<void>; /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
+interface Session { /** The turn's wrap-up (diff recorded, slot freed). A send that arrives meanwhile waits for it instead of being refused. */ settling?: Promise<void>; /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; /** The job description this session was started with. */ persona: string | null; ctx: string | null }
 export type Settled = "idle" | "blocked" | "timeout";
 export interface ThreadState { state: "idle" | "working" | "blocked"; /** What it is waiting for you to answer, in words. */ waiting: string | null; engine: AgentId | null }
 export interface McpSpec { name: string; command: string; args: string[]; env: Record<string, string> }
@@ -114,6 +119,12 @@ export function fuzzyScore(path: string, query: string): number | null {
   return 3 + gap / 10 + p.length / 100;
 }
 
+/** Belay's own tool note and the buddy's job description, as one block for an agent's system prompt. */
+export function joinPrompt(...parts: (string | null | undefined)[]): string | undefined {
+  const out = parts.filter((p): p is string => !!p).join("\n\n");
+  return out || undefined;
+}
+
 export type SendResult = { ok: true } | { ok: false; why: string; full?: boolean };
 type SendReq = { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean; /** Put before the message for the agent only (the words you see are yours). */ preface?: string };
 /** A turn a restart cut short, kept until it ends so the next start can pick it up. */
@@ -126,6 +137,8 @@ const ACP_ARGS: Partial<Record<EngineId, string[]>> = Object.fromEntries(ENGINES
 
 export class AgentManager {
   private sessions = new Map<string, Session>();
+  /** The job description each chat last ran with, so an edit can be announced to the agent once. */
+  private personaUsed = new Map<string, string | null>();
   private saved: Record<string, { engine: AgentId; sessionId: string; account?: string | null }> = {};
   readonly transcripts: Transcripts;
   readonly subagents: Subagents;
@@ -311,6 +324,9 @@ export class AgentManager {
    *  `hidden`: it is Belay's own words (a resume), so it is not shown or kept as something you said. */
   async send(req: SendReq, opts: { queue?: boolean; noQueue?: boolean; hidden?: boolean } = {}): Promise<SendResult> {
     const ws = req.workspaceId;
+    // A buddy's own agent and model (its contact card) decide for its own chat.
+    const own = this.d.defaults?.(ws);
+    if (own) req = { ...req, engine: own.engine, model: own.model ?? (req.engine === own.engine ? req.model : undefined) };
     // Routing by kind of task (Settings, Model routing): only when asked for, and only if the chosen agent can really answer.
     let route: string | null = null;
     if (req.auto && this.d.router) {
@@ -356,11 +372,12 @@ export class AgentManager {
     if (connectors.length && req.mode && NO_ASK_MODES.has(req.mode)) {
       return { ok: false, why: "connectors are switched on for this Crew buddy, and Full access would never ask before using them: pick another mode or switch them off" };
     }
+    const persona = this.d.persona?.(ws) ?? null;
     const mcpKey = JSON.stringify(connectors.map((x) => [x.name, x.transport, x.command, x.url, Object.keys(x.env).sort()]));
     // A new login is a new session: its history is not the other account's (Claude Code keeps conversations per config folder).
     // Changed connectors need a fresh start too: MCP servers are fixed when the agent starts (the session id still resumes the chat).
     let tokenOf: string | undefined;
-    if (s && (s.engine !== req.engine || s.account !== account || s.mcpKey !== mcpKey)) { this.drop(ws, s); s = undefined; }
+    if (s && (s.engine !== req.engine || s.account !== account || s.mcpKey !== mcpKey || s.persona !== persona || s.cwd !== cwd)) { this.drop(ws, s); s = undefined; }
     if (!s) {
       const sink: Sink = (e) => {
         if (e.kind === "approval") this.track(ws).set(e.id, e.title);
@@ -388,24 +405,24 @@ export class AgentManager {
       if (provider) {
         const model = (req.model || provider.models[0])!;
         const t = this.d.tools;
-        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, system: PROVIDER_PROMPT,
+        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, system: persona ? `${PROVIDER_PROMPT}\n\n${persona}` : PROVIDER_PROMPT,
           tools: t && tokenOf ? { list: () => t.server.list(tokenOf!), invoke: (n, a) => t.server.invoke(tokenOf!, n, a) } : undefined });
       } else if (custom) {
-        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors });
+        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined });
       } else {
         const path = status!.path!;
         const dir = path.slice(0, path.lastIndexOf("/"));
         // BELAY_MANAGED_SESSION: the hook shim ignores this session (it already reports through the engine, so no second row).
         const env = { ...subscriptionEnv(this.d.env), ...accountEnv, BELAY_MANAGED_SESSION: "1", PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
         adapter = req.engine === "claude"
-          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: mcp ? TOOLS_PROMPT : undefined,
+          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona),
             always: this.rules ? { covered: (t, i) => this.rules!.covered(ws, cwd, t, i), offer: (t, i) => this.rules!.offer(cwd, t, i), add: (t, i) => { this.rules!.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules!.list(ws).map(({ id, label }) => ({ id, label })) }); } } : undefined })
           : req.engine === "codex"
             // Codex over its app-server RPC. Belay's tools and the buddy's connectors are lent through the thread's `config` (UNVERIFIED live).
-            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: mcp ? TOOLS_PROMPT : undefined })
-            : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors });
+            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona) })
+            : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined });
       }
-      s = { fresh: resume === null, briefed: false, engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
+      s = { fresh: resume === null, briefed: false, engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, persona, ctx: null };
       this.sessions.set(ws, s);
     }
     const att = this.resolve(ws, req.attachments ?? []);
@@ -424,6 +441,10 @@ export class AgentManager {
     const ctx = this.d.context?.(ws) ?? null;
     let text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
     if (req.preface) text = `${req.preface}\n\n---\n${text}`;
+    // The job description was edited since this chat last ran: the new session is told so, because the old answers in the history would otherwise be copied.
+    const before = this.personaUsed.get(ws);
+    if (before !== undefined && before !== persona && persona) text = `[Your job description was just changed. From now on follow this one instead of the earlier one; ignore the earlier habits.]\n${persona}\n\n---\n${text}`;
+    this.personaUsed.set(ws, persona);
     // A forked thread's first message carries the briefing of where it came from, once.
     const brief = this.briefings[ws];
     if (brief) { text = `${brief}\n\n---\n${text}`; delete this.briefings[ws]; this.saveSide("forks", this.briefings); }

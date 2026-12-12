@@ -194,6 +194,11 @@ struct BuddyDTO: Decodable, Equatable, Identifiable {
     let tiers: [String]
     let autonomy: String
     let createdBy: String
+    /// The job description in full, the agent and model that answer for this buddy and the folder it works in (T-05). All optional: older cores omit them.
+    let description: String?
+    let provider: String?
+    let model: String?
+    let folder: String?
 }
 struct StepDTO: Decodable, Equatable, Identifiable {
     let id: String
@@ -248,7 +253,7 @@ private struct SkillTemplatesData: Decodable { let templates: [SkillTemplateDTO]
 private struct VaultData: Decodable { let entries: [VaultEntryDTO] }
 private struct BackupDoneData: Decodable { let kind: String; let files: Int; let bytes: Int; let restartNeeded: Bool; let undoDir: String? }
 private struct ImportDoneData: Decodable { let proposed: Int; let skipped: Int }
-struct RoleTemplateDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let job: String; let blurb: String; let sprite: String; let skills: Int }
+struct RoleTemplateDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let job: String; let blurb: String; let sprite: String; let skills: Int; let description: String? }
 private struct TemplatesReply: Decodable { let templates: [RoleTemplateDTO] }
 private struct PackDoneData: Decodable { let kind: String; let buddy: String; let name: String; let notes: Int; let skills: Int }
 private struct RemindersData: Decodable { let reminders: [ReminderDTO] }
@@ -777,6 +782,8 @@ final class CoreLink: ObservableObject {
 
     // MARK: crew and tasks (the core decides; these only ask)
 
+    /// Changes a buddy's job description, agent, model or folder. Only the given keys change; an empty string clears one. The core checks and answers with the roster.
+    func updateBuddy(_ id: String, patch: [String: String]) { request("crew.buddy.update", ["id": id, "patch": patch]) }
     func createBuddy(name: String, sprite: String, job: String, tiers: [String]) {
         request("crew.buddy.create", ["by": "you", "spec": ["name": name, "sprite": sprite, "job": job, "tiers": tiers]])
     }
