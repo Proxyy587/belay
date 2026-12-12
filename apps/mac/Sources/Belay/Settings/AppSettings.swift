@@ -271,7 +271,7 @@ final class AppSettings: ObservableObject {
         readRepliesAloud = d.object(forKey: "readRepliesAloud") as? Bool ?? false
         callPause = min(3, max(0.8, d.object(forKey: "callPause") as? Double ?? 1.6))
         autoResume = d.object(forKey: "autoResume") as? Bool ?? true
-        agentLimit = max(1, d.object(forKey: "agentLimit") as? Int ?? 6)
+        agentLimit = max(1, d.object(forKey: "agentLimit") as? Int ?? 4)
         agentUnlimited = d.object(forKey: "agentUnlimited") as? Bool ?? false
         // Instant by default; an older "hoverDelay" preference carries over as the open delay.
         openDelay = d.object(forKey: "openDelay") as? Double ?? d.object(forKey: "hoverDelay") as? Double ?? 0
