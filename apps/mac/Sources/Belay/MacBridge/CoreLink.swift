@@ -93,6 +93,7 @@ struct AgentEventDTO: Decodable, Equatable {
     let reason: String?         // end | cancelled | error
     let message: String?
     let errorKind: String?      // done with reason error: login | usage-limit | not-started | other
+    let friendly: String?       // the sentence belayd wrote for that failure; shown as is
     /// queued: your place in line (0: it has started)
     let position: Int?
     // usage (what the agent reported for the turn; a nil cost is "not reported")

@@ -30,6 +30,7 @@ import type { McpServerSpec } from "../connectors/connectors";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
 import { newTurnId } from "../workspaces/checkpoints";
+import { friendlyError } from "./errors";
 import { PROVIDER_PROMPT, TOOLS_PROMPT } from "../tools/prompt";
 
 export interface ManagerDeps {
@@ -362,7 +363,8 @@ export class AgentManager {
     let tokenOf: string | undefined;
     if (s && (s.engine !== req.engine || s.account !== account || s.mcpKey !== mcpKey)) { this.drop(ws, s); s = undefined; }
     if (!s) {
-      const sink: Sink = (e) => {
+      const sink: Sink = (raw) => {
+        const e = raw.kind === "done" && raw.reason === "error" && !raw.friendly ? { ...raw, friendly: friendlyError(raw.errorKind, raw.message) } : raw;
         if (e.kind === "approval") this.track(ws).set(e.id, e.title);
         if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
