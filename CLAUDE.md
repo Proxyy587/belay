@@ -5,7 +5,16 @@ All project context and rules live in AGENTS.md (shared with Codex and other age
 @AGENTS.md
 
 ## Work loop
-Start every session by reading `docs/STATE.md` and `docs/tickets.md`. Work one ticket at a time: plan mode (files + tests) -> owner approves -> tests first, build until green -> tell the owner exactly what to check by hand -> after they confirm, commit, update `docs/STATE.md` (keep it under 80 lines), then quiz them with explain-back questions one at a time. Never start the next ticket before the owner confirms the current one. The owner is not a software engineer: explain choices plainly and give a recommendation, not a survey.
+The owner writes rough prompts. Turning them into finished work is Claude's job, not theirs. Do not quiz them, ask them to plan, or hand work back.
+
+1. Read `docs/STATE.md` and `docs/tickets.md` at the start of every session.
+2. **Swarm.** Split the open tickets across parallel subagents, each in its own git worktree on its own branch cut from `main` (`feat/<ticket>`). Pick tickets that touch different files so branches do not collide. Do not wait for one ticket before starting the next.
+3. **Each agent builds and tests its own ticket:** tests first, build until green, run the real thing with live scripts in `e2e/` or screenshots where possible. Run `.claude/skills/belay/scripts/verify-repo.sh`, `cd core/packages/belayd && bun test` and `cd apps/mac && swift build` (0 warnings) before reporting done.
+4. **Claude merges and updates the app.** Merge finished branches into `main` with `--no-ff` and rebuild so the owner tests the real, current app.
+5. **Owner tests last, once.** Give them a short numbered list: what to open, what to click, what they should see. Nothing else.
+6. **After they say it works:** update `docs/STATE.md` (under 80 lines), then push `main`. Never push before they confirm.
+
+Plan mode is only for decisions that change the product (a new dependency, a new protocol, deleting data). Otherwise plan briefly, then build. Recommend, never survey. Never touch the six cluster worktrees in `.claude/worktrees/`.
 
 ## Stack (ADR 0045)
 - **belayd** (`core/`, Bun + TypeScript, zod protocol v1) is the one brain and must run on macOS, Linux and Windows.
