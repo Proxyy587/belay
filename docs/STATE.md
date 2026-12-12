@@ -33,3 +33,12 @@ None under the new list. Code already on `main` (from the old board, tests green
 
 ## Owner to-do
 Apple Developer ID + notarization (B-027); ask Anthropic about launching the user's own `claude` (B-028); accept or change ADR 0042 (B-029); pick 5 testers (Claude, ChatGPT, API key, local model).
+
+## Handoff for the next agent (2026-12-12)
+- Branch `feat/t01-t02-drivers` (merged into `main` with `--no-ff`). Read `docs/tickets.md` for the order; **T-01 is done, T-02 (Codex) is built but unverified live (Codex not installed on the dev Mac)**, next is the quiz for T-01, then T-02/T-03.
+- Owner is not a software engineer and wants YOU to test: run the app or the live scripts and show results, then ask only for what you cannot do. No computer-use tools existed in the last session, so clicking in the app was not possible; a screenshot of one window works via `screencapture -l <window id>`.
+- Setup: `cd core && bun install` first (tests fail with "Cannot find module @belay/protocol" without it). Tests: `cd core/packages/belayd && bun test` (970 pass). Mac: `cd apps/mac && swift build`; run with `apps/mac/scripts/run.sh`. Checks: `.claude/skills/belay/scripts/verify-repo.sh`.
+- Live scripts (real `claude`, about a cent): start `bun core/packages/belayd/src/main.ts --headless --state-dir <tmp>`, then `bun e2e/live-smoke.ts <tmp>/belayd.sock` (24 checks), `e2e/live-resume.ts` (restart memory), `e2e/live-signedout.ts` (typed login error). Never use the owner's real Belay state dir.
+- Idea awaiting owner OK: read the official ACP registry `https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json` (47 agents: Qwen, Kimi, Cline, Droid, Kiro, goose...) so Settings lists every harness with its real launch command; user taps Add after seeing the exact command (most use `npx`). API-key and local providers (OpenAI, OpenRouter, Groq, Ollama) stay as provider presets (T-03). Swift UI should use `errorKind` to show a sign-in or wait message.
+- `openai.ts` keeps chat history only in memory and invents a new session id per instance, so API-key chats do not resume after a restart: fix in T-03.
+- Git: one branch per major update, `--no-ff` into `main`, then push. Six old cluster worktrees under `.claude/worktrees/` are untouched on purpose.
