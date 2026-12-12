@@ -678,7 +678,7 @@ describe("how many at once", () => {
     m.setMax(4);
     expect(m.limit()).toBe(4);
     m.setMax(99);
-    expect(m.limit()).toBe(16);
+    expect(m.limit()).toBe(99);
     m.setMax(0);
     expect(m.limit()).toBe(1);
   });

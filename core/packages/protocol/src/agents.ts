@@ -166,7 +166,7 @@ export const AgentRequest = z.discriminatedUnion("type", [
   /** The saved conversation of a thread, so it is there after a restart. */
   z.object({ type: z.literal("agent.history"), workspaceId: ThreadKey }),
   /** How many agents may work at once (protects plan rate limits). Messages over the limit wait their turn. */
-  z.object({ type: z.literal("agent.limit"), max: z.number().int().min(1).max(16) }),
+  z.object({ type: z.literal("agent.limit"), max: z.number().int().min(1) }),
   /** Ask for the load now (it is also pushed whenever it changes). */
   z.object({ type: z.literal("agent.load") }),
   /** Whether a turn a restart cut short is picked up again by itself (default on). */

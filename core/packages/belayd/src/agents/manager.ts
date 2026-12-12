@@ -186,7 +186,7 @@ export class AgentManager {
   }
 
   /** Change how many turns may run at once. Turns already running are never cut short. */
-  setMax(n: number) { this.max = Math.max(1, Math.min(16, Math.floor(n))); void this.drain(); this.d.onLoad?.(); }
+  setMax(n: number) { this.max = Math.max(1, Math.floor(n)); void this.drain(); this.d.onLoad?.(); }
   limit(): number { return this.max; }
 
   /** Turns running, the limit, who waits (first in line first), and whether an interrupted turn is picked up again. */
