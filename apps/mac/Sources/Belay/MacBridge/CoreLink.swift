@@ -179,6 +179,24 @@ struct CustomAgentDTO: Decodable, Equatable, Identifiable {
     let checkedAt: String
 }
 private struct CustomData: Decodable { let agents: [CustomAgentDTO] }
+/// One agent in the official ACP registry. `display` is the exact command Belay would run (nil when it is a download only).
+struct RegistryAgentDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let version: String
+    let description: String
+    let website: String?
+    let runner: String
+    let command: [String]?
+    let display: String?
+}
+/// ok: fresh list. stale: offline, an older saved list. unavailable: nothing to show.
+struct RegistryStateDTO: Decodable, Equatable {
+    let state: String
+    let fetchedAt: String?
+    let why: String?
+    let agents: [RegistryAgentDTO]
+}
 /// A model reached by address (Ollama, LM Studio, an OpenAI-compatible endpoint). The key is never sent here: only whether one is saved.
 struct ProviderDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let baseUrl: String; let models: [String]; let hasKey: Bool; let checkedAt: String }
 private struct ProvidersData: Decodable { let providers: [ProviderDTO] }
@@ -483,6 +501,9 @@ final class CoreLink: ObservableObject {
     @Published var providerNotice: String?
     @Published private(set) var providerBusy = false
     @Published var customNotice: String?
+    /// The official ACP registry as the core last reported it (nil until asked), and whether a request is out.
+    @Published private(set) var registry: RegistryStateDTO?
+    @Published private(set) var registryBusy = false
     /// Every login of Claude Code and Codex, folders that look like profiles made earlier, each account's own usage, and why the last change failed.
     @Published private(set) var accounts: [AccountDTO] = []
     @Published private(set) var foundProfiles: [FoundProfileDTO] = []
@@ -937,6 +958,21 @@ final class CoreLink: ObservableObject {
         request("agents.custom.add", ["name": name, "command": command])
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.customBusy = false }
     }
+    /// Ask for the registry list. Nothing is started by this.
+    func loadRegistry(refresh: Bool = false) {
+        guard !registryBusy else { return }
+        registryBusy = true
+        request("agents.registry.get", ["refresh": refresh])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.registryBusy = false }
+    }
+    /// Add one registry agent. `command` is the line that was on screen; the core refuses it if it no longer matches.
+    func addRegistryAgent(_ a: RegistryAgentDTO) {
+        guard let command = a.display else { return }
+        customNotice = nil
+        customBusy = true
+        request("agents.registry.add", ["id": a.id, "command": command])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.customBusy = false }
+    }
     func refreshCustomAgent(_ id: String) {
         customNotice = nil
         customBusy = true
@@ -1356,6 +1392,8 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { accountNotice = r.data.why }
         case "agents.custom.result":
             if let r = try? dec.decode(Reply<CustomData>.self, from: data) { customAgents = r.data.agents; customBusy = false }
+        case "agents.registry.result":
+            if let r = try? dec.decode(Reply<RegistryStateDTO>.self, from: data) { registry = r.data; registryBusy = false }
         case "agents.custom.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { customNotice = r.data.why; customBusy = false }
         case "engines.insight.result":

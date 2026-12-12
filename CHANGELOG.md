@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- ACP registry: belayd fetches the official agent list, validates every field, and caches it on disk (24 h). Settings > Agents lists it, shows the exact launch command, and runs nothing until you tap Add. Offline uses the saved list, else "registry unavailable".
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 
