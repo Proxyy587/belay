@@ -12,6 +12,9 @@ final class AIAccounts: ObservableObject {
     var startFailure: String? { link.startFailure }
     var insights: [String: EngineInsightDTO] { link.insights }
     var insightLoading: Set<String> { link.insightLoading }
+    var providers: [ProviderSetupDTO] { link.providerSetup }
+    var providerTests: [String: ProviderTestDTO] { link.providerTests }
+    var providerTesting: Set<String> { link.providerTesting }
 
     init() {
         link.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
@@ -19,6 +22,7 @@ final class AIAccounts: ObservableObject {
     private var bag = Set<AnyCancellable>()
 
     func refresh() { link.refresh() }
+    func test(_ id: String) { link.testProvider(id) }
     func retryCore() { link.retry() }
     func signIn(_ id: String) { link.signIn(id) }
     func cancel(_ id: String) { link.cancelSignIn(id) }

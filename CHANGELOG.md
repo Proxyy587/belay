@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Settings > Agents and the first-run welcome show each provider with a coloured dot, version, plan usage, a Copy button for the exact install or sign-in command and a Test button; the welcome lets you continue once one provider is Ready (T-04F).
 - `providers.setup` lists every provider (CLIs, your own ACP agents, API-key and local) as Ready / Needs sign-in / Not installed / Error with the exact install or sign-in command, and `providers.test` sends one tiny prompt to the cheapest model. Belay never runs install or sign-in (T-04).
 
 ### Changed

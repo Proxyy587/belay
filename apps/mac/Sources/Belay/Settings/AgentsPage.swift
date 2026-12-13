@@ -72,7 +72,7 @@ struct AgentsPage: View {
                 list
             }
         }
-        .onAppear { askInstalled() }
+        .onAppear { accounts.refresh(); askInstalled() }
         .onChange(of: accounts.engines.map { $0.status.installed }) { _, _ in askInstalled() }
     }
 
@@ -82,8 +82,9 @@ struct AgentsPage: View {
     }
 
     private var list: some View {
-        let installed = accounts.engines.filter { $0.status.installed }
-        let missing = accounts.engines.filter { !$0.status.installed }
+        // Every provider belayd knows, found ones first (T-04F). The editors for your own agents and API-key providers stay below.
+        let found = SetupLogic.found(accounts.providers)
+        let missing = accounts.providers.filter { $0.state == "not-installed" }
         return SPage(title: "Agents", subtitle: "The coding agents on this Mac. Belay asks each one itself, so what you see here is what it says.") {
             if accounts.state != .ready {
                 SGroup {
@@ -91,78 +92,34 @@ struct AgentsPage: View {
                         chip("Retry") { accounts.retryCore() }
                     }
                 }
-            } else if accounts.engines.isEmpty {
+            } else if accounts.providers.isEmpty {
                 SGroup { SRow(title: "Checking…") { ProgressView().controlSize(.small) } }
             } else {
+                if !found.isEmpty {
+                    SGroup(title: "Set up", footer: "Copy command puts the exact command on your clipboard. Run it in your own Terminal; Belay never runs it. Test sends one tiny message to the cheapest model.") {
+                        ForEach(found) { p in setupRow(p) }
+                    }
+                }
+                if !missing.isEmpty {
+                    SGroup(title: "Not installed", footer: "Belay looks on your PATH, ~/.local/bin, ~/.bun/bin, ~/.npm-global/bin, /opt/homebrew/bin and /usr/local/bin.") {
+                        ForEach(missing) { p in setupRow(p) }
+                    }
+                }
                 ChatAgentGroup()
                 HooksGroup()
                 ToolReachGroup()
-                if !installed.isEmpty {
-                    SGroup(title: "Installed") {
-                        ForEach(installed) { r in AgentRowButton(row: r, insight: accounts.insights[r.id]) { withAnimation(Tok.hover) { nav.agentId = r.id } } }
-                    }
-                }
                 CustomAgentsGroup()
                 RegistryGroup()
                 ProvidersGroup()
-                if !missing.isEmpty {
-                    SGroup(title: "Not installed") { ForEach(missing) { r in MissingAgentRow(row: r) } }
-                }
             }
         }
     }
-}
 
-/// An installed agent in the list: name, plan and version, how full its first usage window is, and a chevron.
-private struct AgentRowButton: View {
-    let row: EngineRowDTO
-    let insight: EngineInsightDTO?
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        let s = row.status
-        let window = insight?.usage.state == "ok" ? insight?.usage.windows.first : nil
-        Button(action: action) {
-            SRow(title: s.name, detail: AgentsLogic.state(s)) {
-                HStack(spacing: 12) {
-                    if s.auth == "signed-out" { Text("Sign in").font(BC.text(12)).foregroundStyle(Tok.warning) }
-                    if let window {
-                        Text(window.label).font(BC.text(12)).foregroundStyle(Tok.ink3)
-                        BCMeter(percent: window.percent, width: 64)
-                        Text(AgentsLogic.percent(window.percent)).font(BC.mono(12)).foregroundStyle(Tok.ink2).frame(width: 38, alignment: .trailing)
-                    }
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tok.ink3)
-                }
-            }
-            .background(hover ? BC.hover : .clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(Tok.hover) { hover = h } }
-        .accessibilityLabel("\(s.name), \(AgentsLogic.state(s))")
-    }
-}
-
-/// An agent that is not installed: dimmed, with only what it takes to install it.
-private struct MissingAgentRow: View {
-    let row: EngineRowDTO
-    /// The exact command to run, shown before anything is copied, and where Belay looked.
-    static func detail(_ row: EngineRowDTO) -> String {
-        var t = "Not installed"
-        if row.step.kind == "install", let c = row.step.command, c.contains(" "), !c.hasPrefix("See ") { t += ". Run: \(c)" }
-        return t + ". Belay looks on your PATH, ~/.local/bin, ~/.bun/bin, ~/.npm-global/bin, /opt/homebrew/bin and /usr/local/bin."
-    }
-    var body: some View {
-        SRow(title: row.status.name, detail: Self.detail(row)) {
-            HStack(spacing: 8) {
-                if row.step.kind == "install", let c = row.step.command, c.contains(" "), !c.hasPrefix("See ") {
-                    chip("Copy install command") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c, forType: .string) }
-                }
-                if let u = row.step.url, let url = URL(string: u) { chip("Open page") { NSWorkspace.shared.open(url) } }
-            }
-        }
-        .opacity(0.55)
+    private func setupRow(_ p: ProviderSetupDTO) -> some View {
+        let opens = p.kind == "cli" && p.state != "not-installed" && accounts.engines.contains { $0.id == p.id && $0.status.installed }
+        return ProviderSetupRow(provider: p, insight: accounts.insights[p.id], test: accounts.providerTests[p.id], testing: accounts.providerTesting.contains(p.id),
+                                onTest: { accounts.test(p.id) },
+                                onOpen: opens ? { withAnimation(Tok.hover) { nav.agentId = p.id } } : nil)
     }
 }
 
