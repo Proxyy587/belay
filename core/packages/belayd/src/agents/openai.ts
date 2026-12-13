@@ -11,12 +11,12 @@ import type { Adapter, Resolved, Sink } from "./process";
 import { typedSink } from "./errors";
 
 type Json = Record<string, any>;
-type Msg = { role: "system" | "user" | "assistant" | "tool"; content: string | null; tool_calls?: Json[]; tool_call_id?: string };
+type Msg = { role: "system" | "user" | "assistant" | "tool"; content: string | Json[] | null; tool_calls?: Json[]; tool_call_id?: string };
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<Response>;
 
 export interface BelayTools {
   list(): { name: string; description: string; inputSchema: object }[];
-  invoke(name: string, args: unknown): Promise<{ text: string; isError: boolean }>;
+  invoke(name: string, args: unknown): Promise<{ text: string; isError: boolean; image?: { mime: string; data: string } }>;
 }
 
 export interface OpenAiOptions {
@@ -35,12 +35,19 @@ export interface OpenAiOptions {
   historyDir?: string;
   /** The session id of an earlier chat to carry on. Its history is read back from `historyDir`. */
   resume?: string | null;
+  /** How much history (in characters) is sent to the model. Older whole exchanges beyond this are left out. */
+  contextChars?: number;
+  /** Does the model see pictures? Unset: guessed from the model name. */
+  vision?: boolean;
 }
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export const MAX_STEPS = 20;
 const MAX_CONTEXT_CHARS = 120_000;
+const IMAGE_COST = 1_500; // a picture counts as this many characters when judging size
+const SEES_PICTURES = /gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5|vision|llava|bakllava|moondream|minicpm-v|pixtral|gemma-?3|llama-?3\.2-(11|90)|llama-?4|qwen[\w.-]*vl|-vl\b|claude|gemini|grok-[2-9]/i;
+const PICTURE_GONE = "[an earlier picture was not kept]";
 const MAX_TOOL_OUTPUT = 12_000;
 const MAX_FILE_READ = 200_000;
 const MAX_FILE_WRITE = 1_000_000;
@@ -74,6 +81,7 @@ export class OpenAiAdapter implements Adapter {
   private id: string;
   private announced = false;
   private noTools = false;
+  private dropped = 0;
   private n = 0;
 
   constructor(private o: OpenAiOptions) {
@@ -95,8 +103,10 @@ export class OpenAiAdapter implements Adapter {
     const f = this.file();
     try {
       if (!f || !existsSync(f)) return null;
-      const raw = JSON.parse(readFileSync(f, "utf8"));
+      const file = JSON.parse(readFileSync(f, "utf8"));
+      const raw = Array.isArray(file) ? file : file?.messages; // a bare list is the older file format
       if (!Array.isArray(raw)) return null;
+      if (!Array.isArray(file) && Number.isInteger(file.dropped) && file.dropped > 0) this.dropped = file.dropped;
       return raw.filter((m: any) => m && ["system", "user", "assistant", "tool"].includes(m.role) && (typeof m.content === "string" || m.content === null));
     } catch { return null; }
   }
@@ -108,7 +118,8 @@ export class OpenAiAdapter implements Adapter {
     try {
       mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
       const tmp = `${f}.tmp`;
-      writeFileSync(tmp, JSON.stringify(this.messages.filter((m) => m.role !== "system")), { mode: 0o600 });
+      const keep = this.messages.filter((m) => m.role !== "system").map((m) => (Array.isArray(m.content) ? { ...m, content: PICTURE_GONE } : typeof m.content === "string" ? { ...m, content: this.clean(m.content) } : m));
+      writeFileSync(tmp, JSON.stringify({ v: 1, dropped: this.dropped, messages: keep }), { mode: 0o600 });
       renameSync(tmp, f);
       chmodSync(f, 0o600);
     } catch { /* a lost write only costs the resume */ }
@@ -131,6 +142,7 @@ export class OpenAiAdapter implements Adapter {
     const model = opts.model || this.o.model;
     const mode = opts.mode ?? this.o.mode ?? "ask";
     if (!this.announced) { this.announced = true; this.emit({ kind: "started", engine: this.o.engine, model, mode, sessionId: this.id }); }
+    this.forgetPictures();
     const notes = (opts.attachments ?? []).filter((a) => !a.b64).map((a) => `[attached file: ${a.path}]`);
     this.messages.push({ role: "user", content: notes.length ? `${text}\n\n${notes.join("\n")}` : text });
     this.ac = new AbortController();
@@ -138,12 +150,13 @@ export class OpenAiAdapter implements Adapter {
       for (let step = 0; step < (this.o.maxSteps ?? MAX_STEPS); step++) {
         const turn = await this.complete(model);
         if (this.ac.signal.aborted) return this.emit({ kind: "done", reason: "cancelled", message: null });
-        this.messages.push({ role: "assistant", content: turn.text || null, ...(turn.calls.length ? { tool_calls: turn.calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args } })) } : {}) });
+        this.messages.push({ role: "assistant", content: turn.text ? this.clean(turn.text) : null, ...(turn.calls.length ? { tool_calls: turn.calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args } })) } : {}) });
         if (!turn.calls.length) return this.emit({ kind: "done", reason: "end", message: null });
         for (const c of turn.calls) {
           if (this.ac.signal.aborted) return this.emit({ kind: "done", reason: "cancelled", message: null });
           const out = await this.runTool(c.id, c.name, c.args, mode);
-          this.messages.push({ role: "tool", tool_call_id: c.id, content: out });
+          this.messages.push({ role: "tool", tool_call_id: c.id, content: out.text });
+          if (out.image) this.addPicture(out.image, model);
         }
       }
       this.emit({ kind: "text", text: "\n\n(I stopped here: that was a lot of steps in one go. Say \"continue\" to carry on.)" });
@@ -154,17 +167,56 @@ export class OpenAiAdapter implements Adapter {
     } finally { this.ac = null; this.trim(); this.save(); }
   }
 
-  /** Keep the conversation inside a budget: drop the oldest whole exchanges (never the system message, never half a tool call). */
-  private trim() {
-    const size = () => this.messages.reduce((n, m) => n + (m.content?.length ?? 0) + JSON.stringify(m.tool_calls ?? "").length, 0);
-    while (size() > MAX_CONTEXT_CHARS) {
-      const first = this.messages.findIndex((m) => m.role !== "system");
-      if (first < 0 || first >= this.messages.length - 2) return;
-      let end = first + 1;
-      while (end < this.messages.length && this.messages[end]!.role !== "user") end++;
-      if (end >= this.messages.length) return; // the newest exchange is never dropped
-      this.messages.splice(first, end - first);
+  /** Pictures are not kept between turns: only the newest one is ever sent, and none is saved. */
+  private forgetPictures(keepLast = false) {
+    let seen = false;
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const m = this.messages[i]!;
+      if (!Array.isArray(m.content)) continue;
+      if (keepLast && !seen) { seen = true; continue; }
+      m.content = PICTURE_GONE;
     }
+  }
+
+  private addPicture(img: { mime: string; data: string }, model: string) {
+    const sees = this.o.vision ?? SEES_PICTURES.test(model);
+    const last = this.messages.at(-1)!;
+    if (!sees || !/^image\/[\w.+-]+$/.test(img.mime)) {
+      last.content = `${last.content ?? ""}\n[A picture came back (${img.mime}), but this model cannot look at pictures, so it was left out.]`;
+      return;
+    }
+    this.forgetPictures();
+    // Tool messages can only hold text, so the picture follows as a user message the model can look at.
+    this.messages.push({ role: "user", content: [{ type: "text", text: "The picture the last tool returned:" }, { type: "image_url", image_url: { url: `data:${img.mime};base64,${img.data}` } }] });
+  }
+
+  /** Keep the conversation inside a budget: drop the oldest whole exchanges (never the system message, never half a tool call) and say so. */
+  private trim() {
+    const budget = this.o.contextChars ?? MAX_CONTEXT_CHARS;
+    const weigh = (c: Msg["content"]) => (typeof c === "string" ? c.length : Array.isArray(c) ? c.reduce((n, p) => n + (p?.type === "text" ? String(p.text).length : IMAGE_COST), 0) : 0);
+    const size = () => this.messages.reduce((n, m) => n + weigh(m.content) + JSON.stringify(m.tool_calls ?? "").length, 0);
+    let cut = 0;
+    while (size() > budget) {
+      const first = this.messages.findIndex((m) => m.role !== "system");
+      if (first < 0 || first >= this.messages.length - 2) break;
+      let end = first + 1;
+      while (end < this.messages.length && !(this.messages[end]!.role === "user" && typeof this.messages[end]!.content === "string")) end++;
+      if (end >= this.messages.length) break; // the newest exchange is never dropped
+      this.messages.splice(first, end - first);
+      cut++;
+    }
+    if (cut) {
+      this.dropped += cut;
+      this.emit({ kind: "text", text: `\n\n(${cut === 1 ? "One earlier exchange was" : `${cut} earlier exchanges were`} left out of this chat to fit the model's memory. The newest turns are kept.)` });
+    }
+  }
+
+  /** What is sent: the history, with a note in the system message if older turns were left out. */
+  private payload(): Msg[] {
+    if (!this.dropped) return this.messages;
+    const note = `Note: ${this.dropped} earlier exchange${this.dropped === 1 ? " was" : "s were"} left out of this chat to fit your memory. Earlier messages may be missing; if the user refers to something you cannot see, say so.`;
+    const [head, ...rest] = this.messages;
+    return head?.role === "system" ? [{ ...head, content: `${head.content}\n\n${note}` }, ...rest] : [{ role: "system", content: note }, ...this.messages];
   }
 
   private toolDefs() {
@@ -181,7 +233,7 @@ export class OpenAiAdapter implements Adapter {
         throw new Error("Could not reach the model server. Is it running, and is the address right?");
       }
     };
-    const body = (withTools: boolean) => JSON.stringify({ model, messages: this.messages, stream: true, ...(withTools ? { tools: this.toolDefs() } : {}) });
+    const body = (withTools: boolean) => JSON.stringify({ model, messages: this.payload(), stream: true, ...(withTools ? { tools: this.toolDefs() } : {}) });
     const headers = { "content-type": "application/json", accept: "text/event-stream", ...(this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {}) };
     let res = await f(`${this.o.baseUrl}/chat/completions`, { method: "POST", headers, body: body(!this.noTools), signal: this.ac!.signal });
     if (res.status === 400 && !this.noTools) {
@@ -199,6 +251,14 @@ export class OpenAiAdapter implements Adapter {
 
     const calls = new Map<number, { id: string; name: string; args: string }>();
     let text = "";
+    const hold = this.o.apiKey && this.o.apiKey.length >= 4 ? this.o.apiKey.length - 1 : 0;
+    let pending = ""; // the last few characters wait, so a key split across two chunks is still caught
+    const say = (d: string) => {
+      pending = this.clean(pending + d);
+      const out = pending.slice(0, Math.max(0, pending.length - hold));
+      pending = pending.slice(out.length);
+      if (out) this.emit({ kind: "text", text: out });
+    };
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = "";
@@ -217,8 +277,8 @@ export class OpenAiAdapter implements Adapter {
         if (j.error) throw new Error(String(j.error.message ?? j.error).slice(0, 300));
         const d = j.choices?.[0]?.delta;
         if (!d) continue;
-        if (typeof d.reasoning_content === "string" && d.reasoning_content) this.emit({ kind: "thought", text: d.reasoning_content });
-        if (typeof d.content === "string" && d.content) { text += d.content; this.emit({ kind: "text", text: d.content }); }
+        if (typeof d.reasoning_content === "string" && d.reasoning_content) this.emit({ kind: "thought", text: this.clean(d.reasoning_content) });
+        if (typeof d.content === "string" && d.content) { text += d.content; say(d.content); }
         for (const tc of d.tool_calls ?? []) {
           const i = typeof tc.index === "number" ? tc.index : 0;
           const cur = calls.get(i) ?? { id: "", name: "", args: "" };
@@ -229,22 +289,23 @@ export class OpenAiAdapter implements Adapter {
         }
       }
     }
+    if (pending) this.emit({ kind: "text", text: this.clean(pending) });
     return { text, calls: [...calls.values()].filter((c) => c.name).map((c) => ({ ...c, id: c.id || `call-${++this.n}` })) };
   }
 
-  private async runTool(id: string, name: string, rawArgs: string, mode: string): Promise<string> {
+  private async runTool(id: string, name: string, rawArgs: string, mode: string): Promise<{ text: string; image?: { mime: string; data: string } }> {
     let args: Json = {};
-    try { args = rawArgs.trim() ? JSON.parse(rawArgs) : {}; } catch { this.emit({ kind: "tool", id, title: `${name} (bad arguments)`, status: "failed" }); return "The arguments were not valid JSON. Try the call again."; }
+    try { args = rawArgs.trim() ? JSON.parse(rawArgs) : {}; } catch { this.emit({ kind: "tool", id, title: `${name} (bad arguments)`, status: "failed" }); return { text: "The arguments were not valid JSON. Try the call again." }; }
     const label = name === "read_file" ? `Read ${String(args.path ?? "")}` : name === "list_dir" ? `List ${String(args.path ?? ".")}` : name === "write_file" ? `Write ${String(args.path ?? "")}` : name;
     this.emit({ kind: "tool", id, title: label.slice(0, 280), status: "running" });
-    let out: { text: string; ok: boolean };
+    let out: { text: string; ok: boolean; image?: { mime: string; data: string } };
     try { out = await this.dispatch(id, name, args, mode); } catch (e) { out = { text: e instanceof Error ? e.message : "That failed.", ok: false }; }
     const text = out.text.length > MAX_TOOL_OUTPUT ? `${out.text.slice(0, MAX_TOOL_OUTPUT)}\n… (cut)` : out.text;
     this.emit({ kind: "tool", id, title: label.slice(0, 280), status: out.ok ? "done" : "failed", detail: text.slice(0, 7000) });
-    return text;
+    return { text, image: out.image };
   }
 
-  private async dispatch(id: string, name: string, a: Json, mode: string): Promise<{ text: string; ok: boolean }> {
+  private async dispatch(id: string, name: string, a: Json, mode: string): Promise<{ text: string; ok: boolean; image?: { mime: string; data: string } }> {
     if (name === "read_file") {
       const p = confine(this.o.cwd, String(a.path ?? ""));
       if (!p) return { text: "That path is outside the workspace folder.", ok: false };
@@ -278,7 +339,7 @@ export class OpenAiAdapter implements Adapter {
     }
     if (!this.o.tools) return { text: `There is no tool called ${name}.`, ok: false };
     const r = await this.o.tools.invoke(name, a);
-    return { text: r.text, ok: !r.isError };
+    return { text: r.text, ok: !r.isError, image: r.image };
   }
 
   private ask(id: string, title: string, detail: string): Promise<boolean> {

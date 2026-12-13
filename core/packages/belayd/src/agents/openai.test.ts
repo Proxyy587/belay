@@ -138,6 +138,103 @@ describe("the tool loop", () => {
   });
 });
 
+describe("trimming old history", () => {
+  const big = "x".repeat(900);
+  test("the newest turns are kept, the oldest are dropped, and the user and the model are told", async () => {
+    const hist = tmp();
+    const srv = serve(() => say("ok"));
+    const events: AgentEvent[] = [];
+    const a = new OpenAiAdapter({ engine: "p-test", baseUrl: srv.url, apiKey: null, model: "m", cwd: tmp(), sink: (e) => void events.push(e), historyDir: hist, system: "be brief", contextChars: 5000 });
+    for (let i = 1; i <= 8; i++) await a.prompt(`turn ${i} ${big}`, {});
+    const said = events.filter((e) => e.kind === "text").map((e: any) => e.text).join("");
+    expect(said).toMatch(/left out|dropped/i);
+    await a.prompt("last one", {});
+    const sent = srv.bodies.at(-1).messages;
+    const users = sent.filter((m: any) => m.role === "user").map((m: any) => m.content as string);
+    expect(users.at(-1)).toBe("last one");
+    expect(users.some((u: string) => u.startsWith("turn 8"))).toBe(true);
+    expect(users.some((u: string) => u.startsWith("turn 1 "))).toBe(false);
+    // the model is told something was cut, and that note is not a second system prompt from the user
+    expect(JSON.stringify(sent)).toMatch(/earlier messages/i);
+    // the dropped count survives a restart
+    const b = new OpenAiAdapter({ engine: "p-test", baseUrl: srv.url, apiKey: null, model: "m", cwd: tmp(), sink: () => {}, historyDir: hist, resume: a.sessionId(), system: "be brief", contextChars: 5000 });
+    await b.prompt("again", {});
+    expect(JSON.stringify(srv.bodies.at(-1).messages)).toMatch(/earlier messages/i);
+  });
+  test("a small conversation is never trimmed", async () => {
+    const srv = serve(() => say("ok"));
+    const r = rig({ baseUrl: srv.url });
+    await r.a.prompt("one", {}); await r.a.prompt("two", {});
+    expect(srv.bodies[1].messages.filter((m: any) => m.role === "user").length).toBe(2);
+    expect(r.events.filter((e) => e.kind === "text").map((e: any) => e.text).join("")).not.toMatch(/left out/i);
+  });
+  test("an old history file written before this change (a bare list) still loads", async () => {
+    const hist = tmp();
+    writeFileSync(join(hist, "old-1.json"), JSON.stringify([{ role: "user", content: "remember plum" }, { role: "assistant", content: "ok" }]));
+    const srv = serve(() => say("ok"));
+    const r = rig({ baseUrl: srv.url, historyDir: hist, resume: "old-1" });
+    await r.a.prompt("what word?", {});
+    expect(JSON.stringify(srv.bodies[0].messages)).toContain("remember plum");
+  });
+});
+
+describe("pictures in tool results", () => {
+  const shot = { text: "Screenshot of the page.", image: { mime: "image/png", data: "iVBORw0KGgo=" } };
+  const tools = { list: () => [{ name: "screenshot", description: "d", inputSchema: {} }], invoke: async () => ({ ...shot, isError: false }) };
+  const call = () => sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "screenshot", arguments: "{}" } }] } }] });
+  const mk = (srv: { url: string }, model: string, hist?: string, vision?: boolean) => {
+    const events: AgentEvent[] = [];
+    const a = new OpenAiAdapter({ engine: "p-test", baseUrl: srv.url, apiKey: null, model, cwd: tmp(), sink: (e) => void events.push(e), tools, historyDir: hist, vision });
+    return { a, events };
+  };
+  test("a model that sees pictures gets the picture as an image part", async () => {
+    const srv = serve((_b, _a, n) => (n === 1 ? call() : say("a blue page")));
+    const r = mk(srv, "gpt-4o");
+    await r.a.prompt("look", {});
+    const msgs = srv.bodies[1].messages;
+    expect(msgs.at(-2)).toMatchObject({ role: "tool", tool_call_id: "c1" });
+    const img = msgs.at(-1);
+    expect(img.role).toBe("user");
+    expect(img.content.some((p: any) => p.type === "image_url" && p.image_url.url === "data:image/png;base64,iVBORw0KGgo=")).toBe(true);
+  });
+  test("a model that cannot see pictures gets a short text note and no image bytes", async () => {
+    const srv = serve((_b, _a, n) => (n === 1 ? call() : say("ok")));
+    const r = mk(srv, "llama3.2", undefined, false);
+    await r.a.prompt("look", {});
+    const sent = JSON.stringify(srv.bodies[1].messages);
+    expect(sent).not.toContain("iVBORw0KGgo=");
+    expect(sent).toMatch(/picture|image/i);
+  });
+  test("picture bytes are never written to the history file, and only the newest picture is resent", async () => {
+    const hist = tmp();
+    const srv = serve((_b, _a, n) => (n === 1 ? call() : say("ok")));
+    const r = mk(srv, "gpt-4o", hist);
+    await r.a.prompt("look", {});
+    expect(readFileSync(join(hist, readdirSync(hist)[0]!), "utf8")).not.toContain("iVBORw0KGgo=");
+    await r.a.prompt("and now?", {});
+    expect(JSON.stringify(srv.bodies.at(-1).messages)).not.toContain("iVBORw0KGgo=");
+  });
+});
+
+describe("the key stays out of everything", () => {
+  const KEY = "sk-live-TOPSECRET-9981";
+  test("history, events and errors never hold the key, even when the model or the server repeats it", async () => {
+    const hist = tmp();
+    const srv = serve((_b, _a, n) => (n === 1 ? say(`your key is ${KEY}`) : new Response(`bad key ${KEY}`, { status: 500 })));
+    const r = rig({ baseUrl: srv.url, apiKey: KEY, historyDir: hist });
+    await r.a.prompt("hi", {});
+    await r.a.prompt("again", {});
+    const all = JSON.stringify(r.events) + readdirSync(hist).map((f) => readFileSync(join(hist, f), "utf8")).join("");
+    expect(all).not.toContain(KEY);
+  });
+  test("a streamed error from the server that repeats the key is cleaned", async () => {
+    const srv = serve(() => sse({ error: { message: `invalid key ${KEY}` } }));
+    const r = rig({ baseUrl: srv.url, apiKey: KEY });
+    await r.a.prompt("hi", {});
+    expect(JSON.stringify(r.events)).not.toContain(KEY);
+  });
+});
+
 describe("errors.ts", () => {
   test("a refused connection is not-started", () => {
     for (const t of ["Could not reach the model server. Is it running?", "connect ECONNREFUSED 127.0.0.1:11434", "Connection refused"]) expect(classifyError(t)).toBe("not-started");
