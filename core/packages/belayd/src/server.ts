@@ -695,7 +695,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "agent.send": {
         // From the shell a message over the limit waits for a place instead of being refused.
         const r = await agents.send({ ...req, failover: true }, { queue: true });
-        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why, ...(r.errorKind ? { errorKind: r.errorKind } : {}) });
         return send(s, env.id, "pong", { type: "pong" });
       }
       case "agent.steer": {

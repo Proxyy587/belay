@@ -27,7 +27,7 @@ import { realSpawn } from "./process";
 import { childPath, subscriptionEnv } from "../engines/detect";
 import { ENGINES } from "../engines/catalog";
 import type { McpServerSpec } from "../connectors/connectors";
-import { classifyError } from "./errors";
+import { classifyError, type ErrorKind } from "./errors";
 import type { Limits, FailoverPolicy, Held } from "./failover";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
@@ -136,7 +136,7 @@ export function joinPrompt(...parts: (string | null | undefined)[]): string | un
   return out || undefined;
 }
 
-export type SendResult = { ok: true } | { ok: false; why: string; full?: boolean };
+export type SendResult = { ok: true } | { ok: false; why: string; full?: boolean; /** Why the agent cannot answer, when that is the reason: the screen offers sign-in or install from it (T-05). */ errorKind?: ErrorKind };
 type SendReq = { /** Interactive sends only: on sign-out or a limit, a backup agent may take the message (T-13). */ failover?: boolean; /** Agents already tried for this message. */ tried?: string[]; workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean; /** Put before the message for the agent only (the words you see are yours). */ preface?: string };
 /** A turn a restart cut short, kept until it ends so the next start can pick it up. */
 interface Inflight { engine: AgentId; account: string | null; text: string; model?: string; mode?: string; effort?: Effort; at: string }
@@ -362,10 +362,10 @@ export class AgentManager {
     if (this.running() >= this.max) return opts.queue && !opts.noQueue ? this.enqueue(req, opts.hidden) : full();
 
     const custom = req.engine.startsWith("x-") ? this.d.custom?.get(req.engine) : undefined;
-    if (req.engine.startsWith("x-") && !custom) return { ok: false, why: "that agent was removed: pick another" };
+    if (req.engine.startsWith("x-") && !custom) return { ok: false, why: "that agent was removed: pick another", errorKind: "not-started" };
     const provider = req.engine.startsWith("p-") ? this.d.providers?.get(req.engine) : undefined;
-    if (req.engine.startsWith("p-") && !provider) return { ok: false, why: "that provider was removed: pick another" };
-    if (provider && !(req.model || provider.models[0])) return { ok: false, why: `${provider.name} listed no models: check it in Settings, Agents, then pick one` };
+    if (req.engine.startsWith("p-") && !provider) return { ok: false, why: "that provider was removed: pick another", errorKind: "not-started" };
+    if (provider && !(req.model || provider.models[0])) return { ok: false, why: `${provider.name} listed no models: check it in Settings, Agents, then pick one`, errorKind: "not-started" };
     const status = custom || provider ? undefined : await this.d.engine(req.engine as EngineId);
     // Signed out, not installed, or known to be at its limit: a backup takes the message (T-13). It starts in its own default mode, which asks.
     if (req.failover && this.d.failover) {
@@ -380,9 +380,9 @@ export class AgentManager {
       }
     }
     if (status) {
-      if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
-      if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
-      if (req.engine !== "claude" && req.engine !== "codex" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet${ENGINES.find((e) => e.id === req.engine)?.noChat ? `: ${ENGINES.find((e) => e.id === req.engine)!.noChat}` : ""}` };
+      if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed`, errorKind: "not-started" };
+      if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents`, errorKind: "login" };
+      if (req.engine !== "claude" && req.engine !== "codex" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet${ENGINES.find((e) => e.id === req.engine)?.noChat ? `: ${ENGINES.find((e) => e.id === req.engine)!.noChat}` : ""}`, errorKind: "not-started" };
     }
 
     // Which login answers: the one asked for, else the agent's default. Only Claude Code and Codex have accounts.

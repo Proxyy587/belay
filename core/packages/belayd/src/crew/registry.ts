@@ -23,7 +23,7 @@ export const BEEPO: Buddy = {
 };
 
 /** The fields of a buddy you may change after it is made. `""` clears description, provider, model and folder. Reach and approval level are not here on purpose. */
-export interface BuddyPatch { job?: string; description?: string; provider?: string; model?: string; folder?: string }
+export interface BuddyPatch { name?: string; job?: string; description?: string; provider?: string; model?: string; folder?: string }
 
 export function slug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
@@ -120,6 +120,19 @@ export class Registry {
     if (!extra.ok) return extra;
     if (patch.job !== undefined && patch.job.length > 80) return { ok: false, why: "the one-line job is at most 80 characters" };
     const next: Buddy = { ...cur };
+    if (patch.name !== undefined) {
+      // The id stays (chats, notes, routines and tasks hang off it); only the name people see changes, under the same rules as making one.
+      const name = patch.name.trim();
+      if (id === BEEPO.id) return { ok: false, why: "beepo keeps its name: it is how you reach the rest" };
+      if (!name) return { ok: false, why: "give the Crew buddy a name" };
+      if (name.length > 24) return { ok: false, why: "a name is at most 24 characters" };
+      const wanted = slug(name);
+      if (wanted.length < 2) return { ok: false, why: "give the Crew buddy a name" };
+      if (wanted.startsWith("ws-")) return { ok: false, why: "a name can't start with ws-" };
+      if (wanted === "about-me") return { ok: false, why: "that name is kept for the notes every Crew buddy shares" };
+      if (this.list.some((b) => b.id !== id && (b.id === wanted || b.name.toLowerCase() === name.toLowerCase()))) return { ok: false, why: `there is already a Crew buddy called ${name}` };
+      next.name = name;
+    }
     if (patch.job !== undefined) next.job = patch.job.trim();
     if (patch.description !== undefined) next.description = patch.description.trim();
     for (const k of ["provider", "model", "folder"] as const) {

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- A buddy can be renamed (`crew.buddy.update` takes `name`; the id stays); `agent.refused` carries an `errorKind` (login or not-started) when the chosen agent is not signed in or not installed; starting roles Inbox helper and Daily planner; a four-driver contract test for a buddy's job description and notes (T-05).
 - `providers.setup` lists every provider (CLIs, your own ACP agents, API-key and local) as Ready / Needs sign-in / Not installed / Error with the exact install or sign-in command, and `providers.test` sends one tiny prompt to the cheapest model. Belay never runs install or sign-in (T-04).
 
 ### Changed

@@ -222,7 +222,8 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.event"), workspaceId: z.string(), event: AgentEvent }),
   /** The request was not accepted, and why in words. */
   z.object({ type: z.literal("agent.stopAll.result"), stopped: z.number().int().min(0) }),
-  z.object({ type: z.literal("agent.refused"), workspaceId: z.string(), why: z.string().max(400) }),
+  /** `errorKind` is set when the agent itself cannot answer (not installed, signed out), so the screen can offer the right next step (T-05). */
+  z.object({ type: z.literal("agent.refused"), workspaceId: z.string(), why: z.string().max(400), errorKind: z.enum(["login", "usage-limit", "not-started", "other"]).optional() }),
   z.object({ type: z.literal("agent.commands.result"), workspaceId: z.string(), items: z.array(SlashCommand) }),
   z.object({ type: z.literal("agent.files.result"), workspaceId: z.string(), query: z.string(), items: z.array(z.object({ path: z.string().max(500), dir: z.boolean() })).max(60) }),
   z.object({ type: z.literal("agent.sessions.result"), workspaceId: z.string(), sessions: z.array(SessionRow) }),
