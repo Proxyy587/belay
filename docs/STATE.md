@@ -12,6 +12,7 @@ UNVERIFIED: anything on Windows/Linux (T-10, T-15 backends, CI never run); Codex
 UI: workspace tabs are icon-only, side panel keeps one width on every tab, side panel stays reachable in small windows (full-width with "Back to chat"). Compiled and checked only on a 1010pt window; small widths not yet seen.
 
 ## Current ticket
+**T-04** DONE (engine) on `t-04-provider-setup` (2026-12-13). `providers.setup` returns state + install/sign-in command per provider; `providers.test` runs one tiny prompt on the cheapest model. Live: real Claude ready and test ok (haiku, ~4 s), empty config gives needs-signin and `errorKind: login`, Codex not-installed, local OpenAI-style server ready then error. Unverified: Codex live, Windows/Linux. **Next: T-12 (ACP agents live) or the Settings screen for T-04.**
 **T-01** DONE on `feat/t01-t02-drivers` (2026-12-12). Failed turns now carry `errorKind` (login | usage-limit | not-started | other) from one classifier, `agents/errors.ts`; `contract.test.ts` runs the same scenarios on the Claude, Codex, ACP and API-key drivers. Verified by Claude against the real `claude`: e2e live smoke 24/24; quit, restart, same session id and memory kept; empty config folder gives `errorKind: login`. Owner hand-check PASSED 2026-12-12: streaming, Stop, quit and resume, and the not-signed-in message all work on screen. Still open: the chat UI does not yet show a tailored message for usage-limit / not-started (Swift decodes `errorKind` but only login was seen). Next: explain-back quiz, then ACP registry ticket (plan first).
 **T-02** Codex: contract tests pass on recorded frames; Codex is not installed on the dev Mac, so live check pending.
 ACP registry now merged (see hand-checks).
@@ -24,11 +25,11 @@ Nothing below has been seen on screen by Claude; tests only (1003 pass, 0 fail).
 4. Registry offline: Wi-Fi off + Reload keeps the list with an "Offline: showing the list saved on …" line; download-only agents say "Download only".
 5. T-03 API-key chats (live-checked with a stand-in server, `bun e2e/live-apikey.ts`): add a real Ollama or OpenAI-compatible provider, chat "My name is Ada", quit and restart, ask "What's my name?"; owner skipped the by-hand check.
 6. T-09 platform: `belay ports` shows a dev server running in a workspace; `belay service install` prints the plist and writes nothing; `belay status` still connects.
-7. T-04 Not installed rows: each shows `Run: <install command>` and the folders searched. Codex is installed only under Paradev's folder, so run `npm install -g @openai/codex` and confirm it moves to Installed.
+7. T-04 Not installed rows: each shows `Run: <install command>` and the folders searched. Codex is installed only under Paradev's folder, so run `npm install -g @openai/codex` and confirm it moves to Installed. (Engine call `providers.setup` + `providers.test` done 2026-12-13; `e2e/live-provider-setup.ts`.)
 8. Agents at once: stepper starts at 4 with no upper cap; above 8 the slow-down warning appears; the **No limit** chip in the same row dims the stepper and shows ∞, **Set a limit** brings it back; the choice survives a restart.
 
 ## Open follow-ups (not started)
-T-04 "test call" button; T-02 Codex live check (needs Codex on PATH); belayd's own default is still 6 when run without the app; old agent worktrees under `.claude/worktrees/` need cleanup.
+T-04 UI: no screen shows `providers.setup` / Test yet (engine only); T-02 Codex live check (needs Codex on PATH); belayd's own default is still 6 when run without the app; old agent worktrees under `.claude/worktrees/` need cleanup.
 
 ## Done tickets
 None under the new list. Code already on `main` (from the old board, tests green at 817+ on 2026-12-10, but mostly NOT checked live): Claude/Codex/ACP/OpenAI agents, buddies, workspaces + diffs, approvals and rope rules, automations + runs + notify, usage, fork/continue, headless belayd + pairing, plugins, onboarding. 2026-12-12: docs cut from 43 files to 17; tickets rewritten; ADR 0045.

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- `providers.setup` lists every provider (CLIs, your own ACP agents, API-key and local) as Ready / Needs sign-in / Not installed / Error with the exact install or sign-in command, and `providers.test` sends one tiny prompt to the cheapest model. Belay never runs install or sign-in (T-04).
+
+### Changed
+- CLI detection finds Windows `.exe`/`.cmd` shims and the per-OS install folders through `platform/binaries.ts`; no `/opt/homebrew` outside `platform/` (T-04).
+
 ### Changed
 - API-key and local-model chats: old turns are trimmed with a visible notice, tool-result pictures reach vision models (a text note for others), and the key is cleaned out of streamed text, errors and saved history (T-03).
 

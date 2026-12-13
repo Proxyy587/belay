@@ -24,7 +24,7 @@ import { AlwaysRules, levelAllows, type Level } from "./rules";
 import { Steering, type SteerRequest, type SteerResult } from "./steer";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
-import { searchDirs, subscriptionEnv } from "../engines/detect";
+import { childPath, subscriptionEnv } from "../engines/detect";
 import { ENGINES } from "../engines/catalog";
 import type { McpServerSpec } from "../connectors/connectors";
 import { classifyError } from "./errors";
@@ -441,9 +441,8 @@ export class AgentManager {
         adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined });
       } else {
         const path = status!.path!;
-        const dir = path.slice(0, path.lastIndexOf("/"));
         // BELAY_MANAGED_SESSION: the hook shim ignores this session (it already reports through the engine, so no second row).
-        const env = { ...subscriptionEnv(this.d.env), ...accountEnv, BELAY_MANAGED_SESSION: "1", PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
+        const env = { ...subscriptionEnv(this.d.env), ...accountEnv, BELAY_MANAGED_SESSION: "1", PATH: childPath(path, this.d.env, this.d.home) };
         adapter = req.engine === "claude"
           ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona),
             // "covered" is the user's earlier choice: an Always rule, or the buddy's level. Both stop at the safety floor (rules.ts `ruleFor`).
@@ -594,8 +593,7 @@ export class AgentManager {
     if (hit && Date.now() - hit.at < 60_000) return hit.items;
     const status = await this.d.engine("claude").catch(() => null);
     if (!status?.installed || !status.path || status.auth === "signed-out") return [];
-    const dir = status.path.slice(0, status.path.lastIndexOf("/"));
-    const env = { ...subscriptionEnv(this.d.env), PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
+    const env = { ...subscriptionEnv(this.d.env), PATH: childPath(status.path, this.d.env, this.d.home) };
     const got = await (this.d.control ?? realControl)(
       [status.path, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}', "--no-session-persistence"],
       [{ id: "i", body: { subtype: "initialize" } }], { cwd, env, timeoutMs: 15_000 });

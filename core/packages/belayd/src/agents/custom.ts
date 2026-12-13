@@ -1,12 +1,12 @@
 // Agents the user adds by name and command (ADR 0030, docs/agent-integration.md §8.1). Belay stores the name and the command and nothing
 // else: it never installs anything, and the command runs only when the user adds, refreshes or chats with the agent.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import type { CustomAgent } from "@belay/protocol";
 import { AcpAdapter } from "./acp";
 import type { Spawn } from "./process";
 import { realSpawn } from "./process";
-import { searchDirs } from "../engines/detect";
+import { childPath } from "../engines/detect";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 export const MAX_CUSTOM = 24;
@@ -62,8 +62,8 @@ export class CustomAgents {
   /** The environment an agent of the user's own runs with: the user's, plus the places commands usually live. No keys are removed:
    * an agent of your own may need its own. */
   env(command: string[]): Record<string, string | undefined> {
-    const dir = command[0]!.includes("/") ? command[0]!.slice(0, command[0]!.lastIndexOf("/")) : "";
-    return { ...this.d.env, PATH: [...(dir ? [dir] : []), ...searchDirs(this.d.env, this.d.home)].join(":") };
+    const own = isAbsolute(command[0]!) ? command[0]! : null;
+    return { ...this.d.env, PATH: childPath(own, this.d.env, this.d.home) };
   }
 
   private async check(name: string, command: string[], id: string): Promise<Result<CustomAgent>> {

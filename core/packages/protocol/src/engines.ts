@@ -85,3 +85,44 @@ export const EngineInsight = z.object({
   providers: z.array(z.string().max(80)).max(64),
 });
 export type EngineInsight = z.infer<typeof EngineInsight>;
+
+// ---- Provider setup (T-04): one list of every AI Belay can use, what state it is in, and what to do to fix it ----
+
+export const ProviderState = z.enum(["ready", "needs-signin", "not-installed", "error"]);
+export type ProviderState = z.infer<typeof ProviderState>;
+
+/** `cli`: a vendor CLI (Claude, Codex, ACP agents Belay knows). `acp-custom`: an agent the person added by command. `api-key`: Ollama, LM Studio, OpenAI-compatible. */
+export const ProviderKind = z.enum(["cli", "acp-custom", "api-key"]);
+export type ProviderKind = z.infer<typeof ProviderKind>;
+
+export const ProviderSetup = z.object({
+  id: z.string().max(64),
+  kind: ProviderKind,
+  name: z.string().max(80),
+  state: ProviderState,
+  version: z.string().max(80).nullable(),
+  path: z.string().max(1000).nullable(),
+  /** Shown with a copy button when the state is not-installed. Belay never runs it. */
+  install: z.object({ command: z.string().max(400), url: z.string().max(300) }).nullable(),
+  /** Shown with a copy button when the state is needs-signin. The person runs it in their own Terminal. Never run by Belay. */
+  signin: z.object({ command: z.string().max(400) }).nullable(),
+  /** One plain sentence about the state, such as "Signed in with claude.ai (pro)" or "Nothing answered at that address". */
+  detail: z.string().max(300).nullable(),
+});
+export type ProviderSetup = z.infer<typeof ProviderSetup>;
+
+/** What a test call can report when it fails: the same kinds a failed chat turn carries. */
+export const TestErrorKind = z.enum(["login", "usage-limit", "not-started", "other"]);
+export type TestErrorKind = z.infer<typeof TestErrorKind>;
+
+export const ProviderTest = z.object({
+  id: z.string().max(64),
+  ok: z.boolean(),
+  errorKind: TestErrorKind.nullable(),
+  /** A plain sentence: "Claude answered in 2.1 s" or why it did not. */
+  message: z.string().max(400),
+  /** The model the test used (the cheapest one), when known. */
+  model: z.string().max(200).nullable(),
+  ms: z.number().int().min(0),
+});
+export type ProviderTest = z.infer<typeof ProviderTest>;

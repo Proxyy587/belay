@@ -1,6 +1,9 @@
 // Find the user's CLIs and ask each one, through its own status command, whether it is signed in (ADR 0025).
 // Belay never opens a credential file. Every side effect is injected so the logic is testable without a Mac.
 import type { EngineStatus } from "@belay/protocol";
+import { dirname, join } from "node:path";
+import { binaryNames, joinPath, searchDirsFor } from "../platform/binaries";
+import { osId } from "../platform";
 import { ENGINES, type EngineDef, type ExecResult } from "./catalog";
 
 export interface Deps {
@@ -11,18 +14,23 @@ export interface Deps {
   home: string;
 }
 
-/** A Mac app starts with a short PATH, so the usual install places are searched too. */
+/** A desktop app starts with a short PATH, so the usual install places for this OS are searched too (platform/binaries.ts). */
 export function searchDirs(env: Record<string, string | undefined>, home: string): string[] {
-  const fromPath = (env.PATH ?? "").split(":").filter(Boolean);
-  const extra = [`${home}/.local/bin`, `${home}/.bun/bin`, `${home}/.npm-global/bin`, "/opt/homebrew/bin", "/usr/local/bin"];
-  return [...new Set([...fromPath, ...extra])];
+  return searchDirsFor(osId(), env, home);
+}
+
+/** The PATH for a child process: the program's own folder first (some CLIs are `#!/usr/bin/env node` scripts), then the usual places. */
+export function childPath(binPath: string | null, env: Record<string, string | undefined>, home: string): string {
+  return joinPath(osId(), [...(binPath ? [dirname(binPath)] : []), ...searchDirs(env, home)]);
 }
 
 export function findBinary(names: string[], deps: Pick<Deps, "isExecutable" | "env" | "home">): string | null {
   for (const dir of searchDirs(deps.env, deps.home)) {
     for (const n of names) {
-      const p = `${dir}/${n}`;
-      if (deps.isExecutable(p)) return p;
+      for (const file of binaryNames(osId(), n)) {
+        const p = join(dir, file);
+        if (deps.isExecutable(p)) return p;
+      }
     }
   }
   return null;
@@ -47,7 +55,7 @@ export async function detectEngine(def: EngineDef, deps: Deps, timeoutMs = 4000)
   const path = findBinary(def.bins, deps);
   if (!path) return { ...base, installed: false, path: null, version: null, auth: "unknown" };
   // A GUI app starts with a short PATH and some CLIs are scripts (`#!/usr/bin/env node`): put the binary's own folder first.
-  const env = { ...subscriptionEnv(deps.env), PATH: [path.slice(0, path.lastIndexOf("/")), ...searchDirs(deps.env, deps.home)].join(":") };
+  const env = { ...subscriptionEnv(deps.env), PATH: childPath(path, deps.env, deps.home) };
   const [ver, status] = await Promise.all([
     deps.exec([path, "--version"], { timeoutMs, env }),
     def.status ? deps.exec([path, ...def.status.args], { timeoutMs, env }) : Promise.resolve(null),
