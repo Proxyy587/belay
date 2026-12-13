@@ -116,6 +116,8 @@ test("socket: a template makes a buddy that already has its job description; upd
   mkdirSync(folder);
   const after = await c.call("crew.buddy.update", { id: "reviewer", patch: { description: "Only review security.", provider: "claude", model: "sonnet", folder } }, "crew.roster");
   expect(after.buddies.find((b: any) => b.id === "reviewer")).toMatchObject({ description: "Only review security.", provider: "claude", model: "sonnet", folder });
+  const renamed = await c.call("crew.buddy.update", { id: "reviewer", patch: { name: "Captain" } }, "crew.roster");
+  expect(renamed.buddies.find((b: any) => b.id === "reviewer")).toMatchObject({ name: "Captain", description: "Only review security.", provider: "claude" });
   const refused = await c.call("crew.buddy.update", { id: "reviewer", patch: { folder: join(tmp, "nope") } }, "crew.refused");
   expect(refused.why).toContain("does not exist");
   for (const m of c.got) if (m.type !== "error" && m.data?.type) expect(CoreReply.safeParse(m.data).success).toBe(true);
@@ -125,7 +127,28 @@ test("socket: a template makes a buddy that already has its job description; upd
   server = boot();
   const c2 = await connect();
   const again = await c2.call("crew.list", {}, "crew.roster");
-  expect(again.buddies.find((b: any) => b.id === "reviewer")).toMatchObject({ description: "Only review security.", provider: "claude", model: "sonnet", folder });
+  expect(again.buddies.find((b: any) => b.id === "reviewer")).toMatchObject({ name: "Captain", description: "Only review security.", provider: "claude", model: "sonnet", folder });
   expect(readFileSync(join(state, "crew.json"), "utf8")).toContain("Only review security.");
   c2.close();
+});
+
+test("T-05: every starting role makes a careful buddy, and no skill is switched on for it", async () => {
+  expect(ROLE_TEMPLATES.map((t) => t.id)).toEqual(expect.arrayContaining(["inbox", "planner", "reviewer"]));
+  expect(ROLE_TEMPLATES.find((t) => t.id === "inbox")!.pack.buddy.name).toBe("Inbox helper");
+  expect(ROLE_TEMPLATES.find((t) => t.id === "planner")!.pack.buddy.name).toBe("Daily planner");
+  const c = await connect();
+  let known = new Set((await c.call("crew.list", {}, "crew.roster")).buddies.map((x: any) => x.id));
+  for (const t of ROLE_TEMPLATES) {
+    const roster = await c.call("buddy.template.use", { id: t.id }, "crew.roster");
+    const b = roster.buddies.find((x: any) => !known.has(x.id));   // the one that was just made (an earlier test may hold the plain name)
+    known = new Set(roster.buddies.map((x: any) => x.id));
+    expect(b, t.id).toBeTruthy();
+    expect(b).toMatchObject({ autonomy: "ask", tiers: ["observe"], createdBy: "you" });
+    expect(b.description.length).toBeGreaterThan(40);
+    expect(b.provider).toBeUndefined();   // the shell's choice until the person picks one
+    expect(b.folder).toBeUndefined();
+  }
+  const skills = await c.call("skills.list", {}, "skills.result");
+  for (const sk of skills.skills) expect(sk.buddies, `skill ${sk.name} must start switched off`).toEqual([]);
+  c.close();
 });

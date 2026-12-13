@@ -49,3 +49,10 @@ Cluster branches B-084 to B-113 (git hosts, side chats, browser pane, bridges, c
 - Re-run the setup list automatically after the user signs in (today only `engines.signin` watches and pushes `engines.updated`).
 - Windows/Linux live run of detection (`.cmd` shims, `~/.local/bin`): unit-tested with injected paths only.
 - Tell the person which Claude/Codex plan a test used and show the cost of the test call.
+
+## Ideas for later (from T-05, not built)
+- Swift buddy profile has no Name field yet; `crew.buddy.update` accepts `name` now (the id stays). Tauri profile should have it from the start.
+- The chat screens do not read `errorKind` on `agent.refused` yet: show "Sign in" for `login` and the install command for `not-started` (reuse the T-04F setup row).
+- Keep a buddy's notes and description under one size budget per driver; today a very long description is only capped at 4,000 characters.
+- Codex has no live check for the buddy job (not installed on the dev Mac): run `bun e2e/live-buddy-drivers.ts` once it is.
+- More starter roles (Meeting notes, Study buddy) once people say which ones they want.

@@ -381,7 +381,7 @@ describe("agent manager", () => {
     const { m } = manager();
     expect(await m.send({ workspaceId: "ws-bbbbbb", engine: "claude", text: "x" })).toEqual({ ok: false, why: "that workspace is gone or archived" });
     const n = manager({ engine: (id) => status({ id: id as any, installed: false, path: null }) });
-    expect((await n.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" }))).toEqual({ ok: false, why: "Claude Code is not installed" });
+    expect((await n.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" }))).toEqual({ ok: false, why: "Claude Code is not installed", errorKind: "not-started" });
     const o = manager({ engine: (id) => status({ id: id as any, auth: "signed-out" }) });
     expect(((await o.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" })) as any).why).toContain("not signed in");
     const c = manager({ engine: (id) => status({ id: id as any, name: "Amp" }) });
@@ -666,7 +666,7 @@ describe("your own ACP agents", () => {
     expect(last.cmd).toEqual(["mine", "acp"]);
     expect(last.opts.cwd).toBe(dir);
     expect(last.opts.env.MY_KEY).toBe("k"); // an agent of your own keeps its own keys
-    expect(await m.send({ workspaceId: "ws-aaaaaa", engine: "x-gone", text: "hi" })).toEqual({ ok: false, why: "that agent was removed: pick another" });
+    expect(await m.send({ workspaceId: "ws-aaaaaa", engine: "x-gone", text: "hi" })).toEqual({ ok: false, why: "that agent was removed: pick another", errorKind: "not-started" });
     m.closeAll();
   });
 });

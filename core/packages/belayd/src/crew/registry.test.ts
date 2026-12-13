@@ -146,3 +146,30 @@ describe("autonomy changes", () => {
     expect(r.setAutonomy("kid", "routine").ok).toBe(false);
   });
 });
+
+describe("renaming a buddy (T-05)", () => {
+  test("the name changes, the id and everything else stay", () => {
+    const r = new Registry();
+    r.create("you", spec("Pip", "pip", { description: "Reviews things.", provider: "claude", model: "haiku", autonomy: "edits" }));
+    const before = { ...r.get("pip")! };
+    const out = r.update("pip", { name: "  Captain  " });
+    expect(out.ok && out.value).toMatchObject({ id: "pip", name: "Captain", description: "Reviews things.", provider: "claude", model: "haiku", autonomy: "edits" });
+    expect(r.get("pip")).toEqual({ ...before, name: "Captain" });
+  });
+  test("refused: empty, too long, taken, reserved, and beepo", () => {
+    const r = new Registry();
+    r.create("you", spec("Pip", "pip")); r.create("you", spec("Zed", "willo"));
+    expect(r.update("pip", { name: "   " }).ok).toBe(false);
+    expect(r.update("pip", { name: "x".repeat(25) }).ok).toBe(false);
+    expect(r.update("pip", { name: "zed" }).ok).toBe(false);          // another buddy's name, any case
+    expect(r.update("pip", { name: "About me" }).ok).toBe(false);     // kept for the shared notes
+    expect(r.update("pip", { name: "ws-1" }).ok).toBe(false);         // would meet a workspace id
+    expect(r.update("beepo", { name: "Other" }).ok).toBe(false);      // the front door keeps its name
+    expect(r.get("pip")!.name).toBe("Pip");
+  });
+  test("changing only the capital letters of its own name is fine", () => {
+    const r = new Registry();
+    r.create("you", spec("pip", "pip"));
+    expect(r.update("pip", { name: "Pip" }).ok).toBe(true);
+  });
+});

@@ -93,9 +93,9 @@ export const CrewRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.list") }),
   /** `by` is "you" from the shell. A buddy's own request arrives through the Belay MCP server and is shown to you. */
   z.object({ type: z.literal("crew.buddy.create"), by: z.union([z.literal("you"), BuddyId]).default("you"), spec: BuddySpec }),
-  /** Change a buddy you already have. Only the fields given change; an empty string clears `description`, `provider`, `model` or `folder`. Never touches reach or approval level. */
+  /** Change a buddy you already have (its name too; its id stays). Only the fields given change; an empty string clears `description`, `provider`, `model` or `folder`. Never touches reach or approval level. */
   z.object({ type: z.literal("crew.buddy.update"), id: BuddyId, patch: z.object({
-    job: z.string().max(80).optional(), description: z.string().max(JOB_DESCRIPTION_MAX).optional(),
+    name: z.string().min(1).max(24).optional(), job: z.string().max(80).optional(), description: z.string().max(JOB_DESCRIPTION_MAX).optional(),
     provider: z.union([AgentId, z.literal("")]).optional(), model: z.string().max(200).optional(), folder: z.string().max(1000).optional(),
   }) }),
   z.object({ type: z.literal("crew.buddy.remove"), by: z.union([z.literal("you"), BuddyId]).default("you"), id: BuddyId }),
