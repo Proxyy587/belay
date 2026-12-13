@@ -1,5 +1,5 @@
 # STATE: Belay
-Updated 2026-12-12. Branch: `main`. Plan: `docs/tickets.md`. Goal: ship v0.1 on Tue 2026-12-22, then fix and add what users ask for. Competitors: T3 Code, Paradev, dusk bot.
+Updated 2026-12-13. Branch: `main`. Plan: `docs/tickets.md`. Goal: ship v0.1 on Tue 2026-12-22, then fix and add what users ask for. Competitors: T3 Code, Paradev, dusk bot.
 
 ## Loop (every ticket)
 1. Plan mode: files + tests, owner approves. 2. Tests first, build until green. 3. Owner checks by hand (exact steps given). 4. Commit, update this file, explain-back quiz, one question at a time.
@@ -22,7 +22,7 @@ Nothing below has been seen on screen by Claude; tests only (1003 pass, 0 fail).
 2. ACP registry: Settings > Agents > Agent registry lists about 20 agents, each with `Runs: <exact command>`.
 3. Registry Add: tap Add on one (e.g. Gemini CLI); only that row says Checking…, then it appears under "Your own agents"; nothing ran before the tap.
 4. Registry offline: Wi-Fi off + Reload keeps the list with an "Offline: showing the list saved on …" line; download-only agents say "Download only".
-5. T-03 API-key chats: add an Ollama or OpenAI-compatible provider, chat "My name is Ada", quit and restart, ask "What's my name?" (needs a real model; never run live).
+5. T-03 API-key chats (live-checked with a stand-in server, `bun e2e/live-apikey.ts`): add a real Ollama or OpenAI-compatible provider, chat "My name is Ada", quit and restart, ask "What's my name?"; owner skipped the by-hand check.
 6. T-09 platform: `belay ports` shows a dev server running in a workspace; `belay service install` prints the plist and writes nothing; `belay status` still connects.
 7. T-04 Not installed rows: each shows `Run: <install command>` and the folders searched. Codex is installed only under Paradev's folder, so run `npm install -g @openai/codex` and confirm it moves to Installed.
 8. Agents at once: stepper starts at 4 with no upper cap; above 8 the slow-down warning appears; the **No limit** chip in the same row dims the stepper and shows ∞, **Set a limit** brings it back; the choice survives a restart.
@@ -60,5 +60,5 @@ Apple Developer ID + notarization (B-027); ask Anthropic about launching the use
 - Setup: `cd core && bun install` first (tests fail with "Cannot find module @belay/protocol" without it). Tests: `cd core/packages/belayd && bun test` (970 pass). Mac: `cd apps/mac && swift build`; run with `apps/mac/scripts/run.sh`. Checks: `.claude/skills/belay/scripts/verify-repo.sh`.
 - Live scripts (real `claude`, about a cent): start `bun core/packages/belayd/src/main.ts --headless --state-dir <tmp>`, then `bun e2e/live-smoke.ts <tmp>/belayd.sock` (24 checks), `e2e/live-resume.ts` (restart memory), `e2e/live-signedout.ts` (typed login error). Never use the owner's real Belay state dir.
 - Idea awaiting owner OK: read the official ACP registry `https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json` (47 agents: Qwen, Kimi, Cline, Droid, Kiro, goose...) so Settings lists every harness with its real launch command; user taps Add after seeing the exact command (most use `npx`). API-key and local providers (OpenAI, OpenRouter, Groq, Ollama) stay as provider presets (T-03). Swift UI should use `errorKind` to show a sign-in or wait message.
-- `openai.ts` keeps chat history only in memory and invents a new session id per instance, so API-key chats do not resume after a restart: fix in T-03.
+- T-03 DONE (2449846): `openai.ts` saves history to `<state>/api-history/<session>.json` (0600, no key, no pictures), trims old exchanges with a visible notice, sends tool pictures only to models that look like they see them (else a text note), and cleans the key out of streamed text, errors and history. Next: T-02 live check, T-04 test-call button, then the hand-checks above. Ideas at the bottom of `docs/tickets.md`.
 - Git: one branch per major update, `--no-ff` into `main`, then push. Six old cluster worktrees under `.claude/worktrees/` are untouched on purpose.

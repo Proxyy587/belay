@@ -10,7 +10,7 @@ Status: `todo` | `current` | `done` | `parked`. "Built" in STATE.md means code e
 |---|---|---|---|---|
 | T-01 | Driver interface + Claude driver: send a turn, stream, resume after restart, typed errors (login refused, usage limit) | 1, 2 | `core/packages/belayd/src/agents/{manager,claude,process,usage-limit}.ts`, `protocol/src/agents.ts` | current |
 | T-02 | Codex driver (`codex app-server`), nothing outside the driver changes | 3 | `agents/codex.ts`, `agents/codex.test.ts` | todo |
-| T-03 | API-key driver: OpenAI-compatible + local Ollama, own tool loop, key in a 0600 file | 4 | `agents/openai.ts`, `providers/providers.ts` | todo |
+| T-03 | API-key driver: OpenAI-compatible + local Ollama, own tool loop, key in a 0600 file | 4 | `agents/openai.ts`, `providers/providers.ts` | done (2449846, merged 5843dba; owner hand-check skipped by owner's choice) |
 | T-04 | Provider setup screen: Ready / Needs sign-in / Not installed, exact command to run, test call | 5 | `engines/{detect,connect,catalog}.ts`, Swift Settings > Agents | todo |
 | T-05 | Buddies as contacts: templates, job description reaches every driver, provider + model + folder | 6-9 | `crew/`, `agents/custom.ts`, Swift buddy list + profile | built, owner check pending |
 | T-06 | Streaming chat, collapsible tool steps, Stop, chats survive restart | 10-12 | `sessions/`, `agents/transcript.ts`, Swift ConversationView | built, owner check pending |
@@ -37,3 +37,8 @@ Status: `todo` | `current` | `done` | `parked`. "Built" in STATE.md means code e
 
 ## Parked (not before v0.2)
 Cluster branches B-084 to B-113 (git hosts, side chats, browser pane, bridges, composer, board; worktrees under `.claude/worktrees/`, untouched), phone app and relay, hosted cloud tier, voice, computer use, notch widgets, i18n, signing and notarization (owner: B-027).
+
+## Ideas for later (from T-03, not built)
+- Ask the model server for its real context size (Ollama `/api/show`) instead of the fixed 120,000-character history budget; today `contextChars` is one default for every model.
+- A per-model "sees pictures" switch in provider settings; today it is guessed from the model name (`vision` option in `openai.ts`).
+- Summarise dropped turns instead of only dropping them.

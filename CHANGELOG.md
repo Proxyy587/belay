@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- API-key and local-model chats: old turns are trimmed with a visible notice, tool-result pictures reach vision models (a text note for others), and the key is cleaned out of streamed text, errors and saved history (T-03).
+
 ### Added
 - Chat shows a plain message and one action for each failed-turn kind: sign in (exact command plus a Copy button), limit reached (with the reset time when the agent gave one), could not start (with the install command), or the error text.
 - ACP registry: belayd fetches the official agent list, validates every field, and caches it on disk (24 h). Settings > Agents lists it, shows the exact launch command, and runs nothing until you tap Add. Offline uses the saved list, else "registry unavailable".
