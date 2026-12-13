@@ -7,6 +7,10 @@
 import type { GhState, PendingAction, PendingKind, PrInfo, Workspace } from "@belay/protocol";
 import { spawn } from "bun";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { searchDirs } from "../engines/detect";
+import { osId } from "../platform";
+import { binaryNames } from "../platform/binaries";
 import { randomAlnum, validBranch, validRef } from "./names";
 import type { Run, RunResult } from "./git";
 import type { Result, Workspaces } from "./service";
@@ -20,9 +24,9 @@ export const PUSH_TIMEOUT_MS = 120_000;
 
 /** Find `gh` the way engines are found (GUI apps have a short PATH) and run it with an argv array, never a shell. */
 export function makeGhRun(env: Record<string, string | undefined>, home: string, dirs?: string[]): Run {
-  const search = dirs ?? [...new Set([...(env.PATH ?? "").split(":").filter(Boolean), `${home}/.local/bin`, "/opt/homebrew/bin", "/usr/local/bin"])];
+  const search = dirs ?? searchDirs(env, home);
   return async (argv, cwd) => {
-    const bin = search.map((d) => `${d}/gh`).find((p) => existsSync(p));
+    const bin = search.flatMap((d) => binaryNames(osId(), "gh").map((f) => join(d, f))).find((p) => existsSync(p));
     if (!bin) return { code: 127, stdout: "", stderr: "gh is not installed" };
     const proc = spawn([bin, ...argv], { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", env: { ...env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", GIT_TERMINAL_PROMPT: "0" } });
     const timer = setTimeout(() => proc.kill(), GH_TIMEOUT_MS);

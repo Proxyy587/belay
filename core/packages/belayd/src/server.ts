@@ -1,7 +1,7 @@
 // belayd's socket: newline-delimited protocol v1 over a 0600 Unix socket (ADR 0006). No TCP port.
 import { chmodSync, existsSync, lstatSync, mkdirSync, statSync, unlinkSync } from "node:fs";
 const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { handleFiles } from "./files/handler";
 import { readRepoConfig } from "./workspaces/repoconfig";
 import { Envelope, ShellRequest, type EngineId, type EngineRow } from "@belay/protocol";
@@ -11,6 +11,10 @@ import { Routines } from "./crew/routines";
 import { Talk } from "./crew/talk";
 import * as M from "./tasks/machine";
 import { ENGINES } from "./engines/catalog";
+import { buildSetup } from "./engines/setup";
+import { runTest, type TestDeps } from "./engines/testcall";
+import { testAdapterFor } from "./engines/testcall-adapters";
+import { findBinary } from "./engines/detect";
 import { connectPlan, shQuote, watchSignIn, type WatchOptions } from "./engines/connect";
 import { Workspaces } from "./workspaces/service";
 import { Board } from "./workspaces/board";
@@ -109,6 +113,8 @@ export interface ServerOptions {
   insightTtlMs?: number;
   /** Starts an agent process (default: really spawns it). Injected by tests. */
   spawn?: Spawn;
+  /** Builds the adapter a provider test call talks to (default: the real chat adapters). Injected by tests. */
+  testAdapter?: TestDeps["adapter"];
   /** How many agent turns may run at once (default 6). */
   maxAgents?: number;
   /** The automations webhook socket (default: hooks.sock beside the state). */
@@ -169,7 +175,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, secrets, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions, acpRegistry, orphanMs, askTimeoutMs }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, secrets, worktreeRoot, control, insightTtlMs = 30_000, spawn, testAdapter, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions, acpRegistry, orphanMs, askTimeoutMs }: ServerOptions) {
   // Only ever removes a stale socket or endpoint file, never some other file at that path.
   clearStale(socketPath);
 
@@ -391,6 +397,17 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
   const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
   const providers = new Providers({ file: join(state, "providers.json"), keyFile: join(state, "providers-keys.json"), secrets });
+  // Provider setup: every AI in one list, and a tiny test call (T-04). Neither runs an install or a sign-in.
+  const setupList = () => buildSetup({
+    engines: rows, custom: () => custom.list(), providers: () => providers.list(),
+    resolveCommand: (program) => (isAbsolute(program) ? (deps.isExecutable(program) ? program : null) : findBinary([program], deps)),
+    probe: (p) => providers.probe(p.baseUrl, providers.keyOf(p.id)),
+  });
+  const testDeps: TestDeps = {
+    setup: setupList,
+    models: async (p) => (p.kind === "api-key" ? providers.get(p.id)?.models ?? [] : p.kind === "acp-custom" ? custom.get(p.id)?.models.map((m) => m.id) ?? [] : (await insight(p.id as EngineId, false)).models.items.map((m) => m.id)),
+    adapter: testAdapter ?? testAdapterFor({ env: deps.env, home: deps.home, spawn, dir: join(state, "probe", "test"), providers, custom }),
+  };
   const ptyClient = ptyd ? new PtyClient({ socketPath: join(state, "ptyd.sock"), command: mcpCommand ?? defaultMcpCommand() }) : null;
   const termLayouts = new LayoutStore(join(state, "terminal-layouts.json"));
   const terminals = new Terminals({ env: deps.env, pty: ptyClient?.spawner() });
@@ -891,6 +908,8 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         const t = { schedule: p.schedule, cron: p.cron };
         return send(s, env.id, "automation.parse.result", { type: "automation.parse.result", text: req.text, ok: true, ...t, words: describeTimed(t), next: nextTimed(t, new Date(), null)?.toISOString() ?? null });
       }
+      case "providers.setup": return send(s, env.id, "providers.setup.result", { type: "providers.setup.result", providers: await setupList() });
+      case "providers.test": return send(s, env.id, "providers.test.result", { type: "providers.test.result", test: await runTest(req.id, testDeps) });
       case "engines.list": return send(s, env.id, "engines.list.result", { type: "engines.list.result", engines: await rows() });
       case "crew.list":
         send(s, env.id, "crew.roster", { type: "crew.roster", ...roster() });

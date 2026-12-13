@@ -8,7 +8,7 @@ import { dirname } from "node:path";
 import type { Connector, ConnectorTemplate, ProbeResult } from "@belay/protocol";
 import { splitCommand } from "../agents/custom";
 import { realSpawn, type Proc, type Spawn } from "../agents/process";
-import { searchDirs } from "../engines/detect";
+import { childPath } from "../engines/detect";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 export const MAX_CONNECTORS = 32;
@@ -128,7 +128,7 @@ export class Connectors {
     if (!c) return fail("That connector is gone.");
     if (c.transport === "http") return fail("Checking a remote URL is not built yet (UNVERIFIED). It can still be switched on for a Crew buddy.");
     mkdirSync(this.d.probeDir, { recursive: true, mode: 0o700 });
-    const env = { PATH: searchDirs(this.d.env, this.d.home).join(":"), HOME: this.d.home, ...(this.secrets[id] ?? {}) };
+    const env = { PATH: childPath(null, this.d.env, this.d.home), HOME: this.d.home, ...(this.secrets[id] ?? {}) };
     const r = await probeStdio(c.command, env, this.d.probeDir, this.d.spawn ?? realSpawn, timeoutMs);
     return r.ok ? { id: c.id as ProbeResult["id"], ok: true, serverName: r.serverName, tools: r.tools, error: null } : fail(r.error);
   }

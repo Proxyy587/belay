@@ -1,7 +1,7 @@
 // Protocol v1 envelope (docs/architecture.md §4): one JSON object per line over a 0600 Unix socket.
 import { z } from "zod";
 import { BuddyState, Buddy, BuddyId, CrewRequest, CrewEvent } from "./crew";
-import { ConnectStep, EngineId, EngineInsight, EngineStatus } from "./engines";
+import { ConnectStep, EngineId, EngineInsight, EngineStatus, ProviderSetup, ProviderTest } from "./engines";
 import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
 import { RegistryReply, RegistryRequest } from "./registry";
@@ -43,6 +43,10 @@ export const ShellRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("engines.list") }),
   z.object({ type: z.literal("engines.signin"), id: EngineId }),
   z.object({ type: z.literal("engines.cancel"), id: EngineId }),
+  /** Every provider (CLIs, your own ACP agents, API-key and local ones) with its state and the command to fix it. Runs no install or sign-in. */
+  z.object({ type: z.literal("providers.setup") }),
+  /** One tiny prompt to the cheapest model of that provider. `id` is a ProviderSetup id. */
+  z.object({ type: z.literal("providers.test"), id: z.string().max(64) }),
   /** Ask the agent's own CLI for its models, modes and plan usage. `refresh` skips the short cache. */
   z.object({ type: z.literal("engines.insight"), id: EngineId, refresh: z.boolean().optional() }),
   ...CrewRequest.options,
@@ -90,6 +94,8 @@ export const CoreReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("engines.list.result"), engines: z.array(EngineRow) }),
   z.object({ type: z.literal("engines.signin.result"), row: EngineRow, watching: z.boolean() }),
   z.object({ type: z.literal("engines.updated"), engines: z.array(EngineRow) }),
+  z.object({ type: z.literal("providers.setup.result"), providers: z.array(ProviderSetup) }),
+  z.object({ type: z.literal("providers.test.result"), test: ProviderTest }),
   z.object({ type: z.literal("engines.insight.result"), insight: EngineInsight }),
   z.object({ type: z.literal("crew.roster"), buddies: z.array(Buddy), states: z.record(BuddyId, BuddyState), notes: z.array(z.object({ key: z.string(), by: z.string(), text: z.string() })) }),
   ...CrewEvent.options.filter((o) => o.shape.type.value !== "crew.roster"),
