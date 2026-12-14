@@ -10,6 +10,7 @@ import { Registry } from "./crew/registry";
 import { Routines } from "./crew/routines";
 import { Talk } from "./crew/talk";
 import * as M from "./tasks/machine";
+import { loadTasks, saveTasks } from "./tasks/store";
 import { ENGINES } from "./engines/catalog";
 import { buildSetup } from "./engines/setup";
 import { runTest, type TestDeps } from "./engines/testcall";
@@ -182,9 +183,12 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   // The crew starts as beepo alone; buddies and tasks exist only because you (or a buddy you made) asked (docs/buddies.md).
   const registry = new Registry(join(stateDir ?? dirname(socketPath), "crew.json"));
   const talk = new Talk(registry);
-  const routines = new Routines();
+  const dataDir = stateDir ?? dirname(socketPath);
+  const routines = new Routines(undefined, join(dataDir, "routines.json"));
   const workspaces = new Workspaces({ stateDir: stateDir ?? dirname(socketPath), root: worktreeRoot, home: deps.home });
-  const tasks = new Map<string, Task>();
+  const tasksFile = join(dataDir, "tasks.json");
+  const tasks = loadTasks(tasksFile);
+  M.resumeCounter(tasks.values());
   const clients = new Set<import("bun").Socket<Conn>>();
   const watching = new Map<EngineId, AbortController>();
 
@@ -554,6 +558,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     tasks.set(t.id, t);
     // Finished tasks are forgotten oldest first, so a long-running core (or a noisy routine) can't grow without bound.
     for (const [id, old] of tasks) { if (tasks.size <= MAX_TASKS) break; if (["done", "stopped", "failed", "blocked"].includes(old.status)) tasks.delete(id); }
+    saveTasks(tasksFile, tasks);
     push("task.updated", { task: t });
     notifyTask(t);
     return t;

@@ -4,6 +4,7 @@
 import type { Routine, Schedule } from "@belay/protocol";
 import { describe, nextRun } from "./schedule";
 import type { Result } from "./registry";
+import { readJson, writeJson } from "../persist/jsonfile";
 
 export const MAX_ROUTINES = 20;
 
@@ -12,7 +13,24 @@ export class Routines {
   /** When each routine was made: the point its first run counts from. */
   private born = new Map<string, Date>();
   private n = 0;
-  constructor(private now: () => Date = () => new Date()) {}
+  /** `file`: where routines are kept (0600), so they survive a restart. Absent: memory only (tests). */
+  constructor(private now: () => Date = () => new Date(), private file?: string) {
+    if (!file) return;
+    const saved = readJson(file)?.value as { n?: number; routines?: (Routine & { born?: string })[] } | undefined;
+    if (!saved || !Array.isArray(saved.routines)) return;
+    for (const r of saved.routines) {
+      if (!r || typeof r.id !== "string" || typeof r.buddy !== "string" || typeof r.goal !== "string" || !r.schedule) continue;
+      const { born, ...routine } = r;
+      this.list.push({ ...routine, paused: !!routine.paused, lastRunAt: routine.lastRunAt ?? null });
+      const when = born ? new Date(born) : null;
+      this.born.set(r.id, when && !Number.isNaN(when.getTime()) ? when : this.now());
+    }
+    const top = this.list.reduce((m, r) => Math.max(m, Number(/^r(\d+)$/.exec(r.id)?.[1] ?? 0)), 0);
+    this.n = Math.max(top, Number(saved.n) || 0);
+  }
+  private save() {
+    if (this.file) writeJson(this.file, { n: this.n, routines: this.list.map((r) => ({ ...r, born: this.born.get(r.id)?.toISOString() })) });
+  }
 
   get all(): readonly Routine[] { return this.list; }
   get(id: string): Routine | undefined { return this.list.find((r) => r.id === id); }
@@ -25,6 +43,7 @@ export class Routines {
     const r: Routine = { id: `r${++this.n}`, buddy, goal: goal.trim(), schedule, paused: false, lastRunAt: null };
     this.list.push(r);
     this.born.set(r.id, this.now());
+    this.save();
     return { ok: true, value: r };
   }
 
@@ -32,6 +51,7 @@ export class Routines {
     const had = this.list.some((r) => r.id === id);
     this.list = this.list.filter((r) => r.id !== id);
     this.born.delete(id);
+    if (had) this.save();
     return had;
   }
 
@@ -48,6 +68,7 @@ export class Routines {
     r.paused = paused;
     // Resuming doesn't owe the time spent paused: count from now.
     if (!paused) this.born.set(id, this.now());
+    this.save();
     return true;
   }
 
@@ -70,6 +91,7 @@ export class Routines {
     }
     // A one-off is done once it has run.
     for (const r of out) if (r.schedule.kind === "once") this.remove(r.id);
+    if (out.length) this.save();
     return out;
   }
 
