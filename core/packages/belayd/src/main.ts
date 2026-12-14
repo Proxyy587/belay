@@ -5,6 +5,8 @@ if (process.argv[2] === "--hook") {
   await hookMain(process.argv.slice(3));
 }
 
+const { installCrashGuard } = await import("./crashguard");
+installCrashGuard();
 const { currentPlatform } = await import("./platform");
 const { join } = await import("node:path");
 const { realDeps } = await import("./engines/detect");

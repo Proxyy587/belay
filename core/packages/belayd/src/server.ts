@@ -683,7 +683,12 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     let env;
     try { env = Envelope.parse(JSON.parse(line)); } catch { return send(s, "", "error", { type: "error", message: "bad envelope" }); }
     const parsed = ShellRequest.safeParse({ type: env.type, ...(env.data as object | undefined) });
-    if (!parsed.success) return send(s, env.id, "error", { type: "error", message: `unknown request ${env.type}` });
+    if (!parsed.success) {
+      // Say which of the two it is: a type nobody serves, or a known type whose fields are wrong (the first problem, never the value itself).
+      const known = (ShellRequest.options as { shape: { type: { value: string } } }[]).some((o) => o.shape.type.value === env.type);
+      const first = parsed.error.issues[0];
+      return send(s, env.id, "error", { type: "error", message: known ? `invalid request ${env.type.slice(0, 64)}: ${first ? `${first.path.join(".") || "request"} ${first.message}`.slice(0, 200) : "bad fields"}` : `unknown request ${env.type.slice(0, 64)}` });
+    }
     const req = parsed.data;
     const refuseRace = (why: string) => send(s, env.id, "race.refused", { type: "race.refused", why });
     const refuse = (why: string) => send(s, env.id, "workspace.refused", { type: "workspace.refused", why });
@@ -1773,7 +1778,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         while ((nl = s.data.buf.indexOf("\n")) >= 0) {
           const line = s.data.buf.slice(0, nl);
           s.data.buf = s.data.buf.slice(nl + 1);
-          if (line.trim()) handle(s, line).catch(() => send(s, "", "error", { type: "error", message: "request failed" }));
+          if (line.trim()) handle(s, line).catch(() => send(s, /"id"\s*:\s*"([^"\\]{0,64})"/.exec(line.slice(0, 400))?.[1] ?? "", "error", { type: "error", message: "request failed" }));
         }
       },
   });
