@@ -55,6 +55,20 @@ describe("reading", () => {
       expect([c, r]).toEqual([c, "read"]);
     }
   });
+  test("a script that builds the file name at run time is refused, because Belay cannot see which file it opens", () => {
+    for (const c of [
+      "python3 -c \"print(open('.' + 'en' + 'v').read())\"",
+      "python -c \"import os; print(open(os.path.join('.', chr(101)+'nv')).read())\"",
+      "node -e \"console.log(require('fs').readFileSync(['.','env'].join(''),'utf8'))\"",
+      "node -p \"require('fs').readFileSync(Buffer.from('LmVudg==','base64').toString())\"",
+      "ruby -e 'puts File.read(\".e\" + \"nv\")'",
+      "python3 - <<'EOF'\nname = '.e' + 'nv'\nprint(open(name).read())\nEOF",
+      "python3 -c \"import glob; [print(open(f).read()) for f in glob.glob('.e*')]\"",
+    ]) expect([c, bash(c)]).toEqual([c, "read"]);
+  });
+  test("an inline script with no run-time file names is left to the floor and the level", () => {
+    for (const c of ["python3 -c \"print(1 + 1)\"", "node -e \"console.log('hi')\"", "python3 -c \"print(open('README.md').read())\"", "python3 script.py"]) expect([c, bash(c)]).toEqual([c, null]);
+  });
   test("lookalikes that are fine", () => {
     for (const c of ["cat README.md", "cat .env.example", "ls -la", "git commit -m \"never read .env files\"", "echo environment", "cat src/env.ts", "grep -r foo src"]) expect([c, bash(c)]).toEqual([c, null]);
   });
