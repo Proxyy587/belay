@@ -2,14 +2,14 @@
 // The token travels only app -> belayd (`bridges.configure`) and is never returned: state carries `hasToken`, nothing more.
 import { z } from "zod";
 
-export const BridgeKind = z.enum(["telegram", "discord"]);
+export const BridgeKind = z.enum(["telegram", "discord", "slack"]);
 export type BridgeKind = z.infer<typeof BridgeKind>;
 
 export const BridgeRow = z.object({
   kind: BridgeKind,
   enabled: z.boolean(),
   hasToken: z.boolean(),
-  /** Telegram: private chat ids. Discord: user ids. Only these may answer, and only with an option the card offered. */
+  /** Telegram: private chat ids. Discord: user ids. Slack: member ids (U...). Only these may answer, and only with an option the card offered. */
   allow: z.array(z.string().max(32)).max(10),
   /** Connected right now (the last call to the service worked). */
   running: z.boolean(),
@@ -39,7 +39,7 @@ export type BridgesState = z.infer<typeof BridgesState>;
 export const BridgesRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("bridges.state.get") }),
   /** `token` is optional: omitted keeps the saved one. Chat ids are digits (Telegram may be negative for groups, which are refused anyway). */
-  z.object({ type: z.literal("bridges.configure"), kind: BridgeKind, enabled: z.boolean(), token: z.string().min(10).max(200).optional(), allow: z.array(z.string().regex(/^-?\d{1,20}$/)).max(10) }),
+  z.object({ type: z.literal("bridges.configure"), kind: BridgeKind, enabled: z.boolean(), token: z.string().min(10).max(200).optional(), allow: z.array(z.string().regex(/^(-?\d{1,20}|[UW][A-Z0-9]{2,20})$/)).max(10) }),
   z.object({ type: z.literal("bridges.token.clear"), kind: BridgeKind }),
   z.object({ type: z.literal("bridges.buddy.set"), buddy: z.string().min(1).max(40), off: z.boolean() }),
   /** Send "Belay is connected" to the allow-listed chats. */
