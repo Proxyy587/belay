@@ -106,6 +106,7 @@ struct AgentsPage: View {
                     }
                 }
                 ChatAgentGroup()
+                FailoverGroup()
                 HooksGroup()
                 ToolReachGroup()
                 CustomAgentsGroup()

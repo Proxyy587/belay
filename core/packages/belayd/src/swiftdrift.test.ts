@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
 import { BoardEvent, BoardRequest, BulkItem, BulkSkip } from "@belay/protocol";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo, ProviderSetup, ProviderTest, WebhookDelivery } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo, ProviderSetup, ProviderTest, WebhookDelivery, FailoverConfig, PausedTurn, LimitRow } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -233,4 +233,11 @@ test("event cursor and pointer DTOs match their zod schemas (T-43, T-46)", () =>
 test("webhook delivery DTO matches its zod schema", () => {
   const auto = readFileSync(join(mac, "../BaseCamp/AutomationModels.swift"), "utf8");
   same(swiftFields(auto, "AutoDeliveryDTO"), keys(WebhookDelivery), { swiftOnly: ["id"] });
+});
+
+test("failover DTOs match their zod schemas", () => {
+  const fo = readFileSync(join(mac, "FailoverModels.swift"), "utf8");
+  same(swiftFields(fo, "FailoverConfigDTO"), keys(FailoverConfig));
+  same(swiftFields(fo, "PausedTurnDTO"), keys(PausedTurn), { swiftOnly: ["id"] });
+  same(swiftFields(fo, "LimitRowDTO"), keys(LimitRow), { swiftOnly: ["id"] });
 });

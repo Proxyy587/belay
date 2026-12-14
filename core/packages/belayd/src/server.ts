@@ -471,7 +471,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   const failoverLimits = new Limits();
   const agents: AgentManager = new AgentManager({
     runs, router, prefsFile: join(state, "agent-prefs.json"), failover: { policy: failoverPolicy, limits: failoverLimits, heldFile: join(state, "agent-held.json") },
-    onLoad: () => push("agent.load.result", agents.load()),
+    onLoad: () => { push("agent.load.result", agents.load()); pushFailover(false); },
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
@@ -502,6 +502,14 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     type: "failover.state" as const, config: failoverPolicy.get(), limits: failoverLimits.rows(),
     paused: agents.heldList().map((h) => ({ workspaceId: h.workspaceId, engine: h.engine, preview: h.text.replace(/\s+/g, " ").slice(0, 120), resumesAt: new Date(h.resumeAt).toISOString() })),
   });
+  // Held messages and limits change under the agent manager; the shell's Settings and Usage pages hear of it here (only when it changed).
+  let lastFailover = "";
+  function pushFailover(force: boolean) {
+    const st = failoverState(), j = JSON.stringify(st);
+    if (!force && j === lastFailover) return;
+    lastFailover = j;
+    push("failover.state", st);
+  }
   races = new Races({ workspaces, agents, file: join(state, "races.json"), env: deps.env, push: (race) => push("race.updated", { race }) });
   agents.onStop = (thread) => { computer.revoke(thread); queuedReviews.delete(thread); };
   const rooms: Rooms = new Rooms({
@@ -873,9 +881,9 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "failover.set": {
         const why = failoverPolicy.set(req.config);
         if (why) return send(s, env.id, "failover.refused", { type: "failover.refused", why });
-        return send(s, env.id, "failover.state", failoverState());
+        return pushFailover(true);
       }
-      case "failover.cancel": agents.cancelHeld(req.workspaceId); return send(s, env.id, "failover.state", failoverState());
+      case "failover.cancel": agents.cancelHeld(req.workspaceId); return pushFailover(true);
       case "agent.fork": {
         const src = workspaces.workspace(req.workspaceId);
         if (!src || src.archived) return push("agent.refused", { workspaceId: req.workspaceId, why: "only a workspace can be forked, and not an archived one" });
