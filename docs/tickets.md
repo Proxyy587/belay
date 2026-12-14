@@ -11,9 +11,13 @@ Status: `todo` | `current` | `done` | `parked`. "Built" in STATE.md means code e
 | T-01 | Driver interface + Claude driver: send a turn, stream, resume after restart, typed errors (login refused, usage limit) | 1, 2 | `core/packages/belayd/src/agents/{manager,claude,process,usage-limit}.ts`, `protocol/src/agents.ts` | current |
 | T-02 | Codex driver (`codex app-server`), nothing outside the driver changes | 3 | `agents/codex.ts`, `agents/codex.test.ts` | todo |
 | T-03 | API-key driver: OpenAI-compatible + local Ollama, own tool loop, key in a 0600 file | 4 | `agents/openai.ts`, `providers/providers.ts` | done (2449846, merged 5843dba; owner hand-check skipped by owner's choice) |
-| T-04 | Provider setup screen: Ready / Needs sign-in / Not installed, exact command to run, test call | 5 | `engines/{detect,connect,catalog}.ts`, Swift Settings > Agents | done (engine only), commit 988e8c1 |
-| T-05 | Buddies as contacts: templates, job description reaches every driver, provider + model + folder | 6-9 | `crew/`, `agents/custom.ts`, Swift buddy list + profile | built, owner check pending |
-| T-06 | Streaming chat, collapsible tool steps, Stop, chats survive restart | 10-12 | `sessions/`, `agents/transcript.ts`, Swift ConversationView | built, owner check pending |
+| T-04 | Provider setup screen: Ready / Needs sign-in / Not installed, exact command to run, test call | 5 | `engines/{detect,connect,catalog}.ts`, Swift Settings > Agents | done, engine 988e8c1, screen 19bfeb2 (merged 03db570); self-verified live 2026-12-14 |
+| T-04F | Setup screen in the Mac app: coloured dot, Copy command, Test under the row, welcome lists providers | 5 | `Settings/AgentsPage.swift`, `ProviderSetupRow.swift`, `SetupModels.swift` | done, 19bfeb2 (merged 03db570); first-run welcome logic self-tested, not seen on screen |
+| T-17 | Save buddies, routines and tasks to disk (atomic, 0600, quarantine a broken file, in backups) | - | `persist/jsonfile.ts`, `crew/{registry,routines}.ts`, `tasks/store.ts` | done, d6bd5c7 (merged 4590a71); live restart check `e2e/live-persist.ts` |
+| T-05 | Buddies as contacts: templates, job description reaches every driver, provider + model + folder | 6-9 | `crew/`, `agents/custom.ts`, Swift buddy list + profile | done, fad52c5 + 9841ed2 (merged 03db570); live `e2e/live-buddy-drivers.ts` ALL PASSED |
+| T-05F | Buddy list, New buddy sheet (all roles, provider picker, Ready only), profile, Computer tab renamed Browser | - | `BaseCamp/{NewBuddySheet,BuddyProfile}.swift` | done, 9841ed2 (merged 03db570); sheet and profile seen on screen |
+| T-06 | Streaming chat, collapsible tool steps, Stop, chats survive restart | 10-12 | `sessions/`, `agents/transcript.ts`, Swift ConversationView | done, fc879fa (merged ba7cac1); live `e2e/live-chat.ts` passes on claude and opencode |
+| T-06F | Chat error banners per errorKind, Show details, Stop visible, idle CPU 0% | - | `BaseCamp/{ErrorKindLogic,ErrorNoticeRow}.swift` | done, f8472f8 (merged 2a09503); four banners seen on screen with a fake claude |
 | T-07 | Approval cards (once / always / deny), level per buddy, safety floor, fail closed on timeout or closed app | 13-16 | `agents/rules.ts`, `sessions/`, `rules/` | built, owner check pending |
 | T-08 | Schedules, run log, desktop notifications, catch-up once after sleep | 17-19 | `automations/`, `runs/`, `notify/` | built, owner check pending |
 
@@ -56,3 +60,10 @@ Cluster branches B-084 to B-113 (git hosts, side chats, browser pane, bridges, c
 - Keep a buddy's notes and description under one size budget per driver; today a very long description is only capped at 4,000 characters.
 - Codex has no live check for the buddy job (not installed on the dev Mac): run `bun e2e/live-buddy-drivers.ts` once it is.
 - More starter roles (Meeting notes, Study buddy) once people say which ones they want.
+
+## Ideas for later (from T-17, T-05F, T-06F, not built)
+- Task ids come from a counter (`t57`); a task that was `running` when belayd stopped is reloaded as `running` with nothing driving it: mark it `stopped` ("belayd restarted") on load.
+- Chat banners: tool steps are hidden in buddy chats (only workspace chats show collapsible steps). Decide whether a buddy chat should show one collapsed "Used 3 tools" row.
+- Show queued-message chips and the first-run welcome list on screen: self-tests cover the text, nothing was captured live.
+- The profile has no approval-level control yet (T-05F says "approval level"); it lives under Advanced today.
+- A model picker (not a text field) in the New buddy sheet once providers.setup also lists each provider's models.

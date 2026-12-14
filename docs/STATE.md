@@ -1,9 +1,16 @@
 # STATE: Belay
-Updated 2026-12-13. Branch: `main`. Plan: `docs/tickets.md`. Goal: ship v0.1 on Tue 2026-12-22, then fix and add what users ask for. Competitors: T3 Code, Paradev, dusk bot.
+Updated 2026-12-14. Branch: `main`. Plan: `docs/tickets.md`. Goal: ship v0.1 on Tue 2026-12-22, then fix and add what users ask for. Competitors: T3 Code, Paradev, dusk bot.
 
 ## Loop (every ticket)
 1. Plan mode: files + tests, owner approves. 2. Tests first, build until green. 3. Owner checks by hand (exact steps given). 4. Commit, update this file, explain-back quiz, one question at a time.
 Before any commit: `.claude/skills/belay/scripts/verify-repo.sh`; `cd core/packages/belayd && bun test`; `cd apps/mac && swift build` (0 warnings).
+
+## 2026-12-14: T-04, T-04F, T-17, T-05, T-05F, T-06, T-06F done (self-verified, on `main`, NOT pushed)
+belayd 1200 pass, `swift build` 0 warnings, Swift self-tests pass, verify-repo PASS. Seen on screen against a temp state dir: Settings > Agents (Claude Ready + Test = Working, Codex not installed + Copy command), New buddy sheet (all 9 roles, provider chips, grouped "Not installed" line), profile ("Browser" tab), pip + routine back after restart, the four chat banners (login, limit "resets at 3 pm", other + Show details, not installed + install command), Stop visible, idle CPU 0.0%.
+Live: `e2e/live-buddy-drivers.ts`, `live-chat.ts` (claude + opencode), `live-persist.ts`, `live-provider-setup.ts`. Owner has NOT checked any of it by hand.
+Not seen: first-run welcome screen, queued chips, a tool step opening (buddy chats hide steps; see ideas in tickets.md). Codex live still pending; Windows/Linux unverified.
+Left alone in the checkout: uncommitted Codex work (`agents/codex.ts`, `codex.real.test.ts`, `e2e/live-codex.ts`) belongs to T-02; old T-04F/T-05/T-06 branches and worktrees are now merged and can be removed.
+**Next: owner hand-check of T-04F/T-05F/T-06F, then T-02 (Codex live) or T-12 (ACP agents live).**
 
 ## 2026-12-13 swarm merge (T-05..T-16, all on `main`, NOT pushed)
 Eight agents built in parallel worktrees; merged and re-tested by the lead: belayd 1096 pass in unix mode AND `BELAY_TRANSPORT=tcp` mode, `swift build` clean, verify-repo PASS.
@@ -12,7 +19,7 @@ UNVERIFIED: anything on Windows/Linux (T-10, T-15 backends, CI never run); Codex
 UI: workspace tabs are icon-only, side panel keeps one width on every tab, side panel stays reachable in small windows (full-width with "Back to chat"). Compiled and checked only on a 1010pt window; small widths not yet seen.
 
 ## Current ticket
-**T-04** DONE (engine) on `t-04-provider-setup` (2026-12-13). `providers.setup` returns state + install/sign-in command per provider; `providers.test` runs one tiny prompt on the cheapest model. Live: real Claude ready and test ok (haiku, ~4 s), empty config gives needs-signin and `errorKind: login`, Codex not-installed, local OpenAI-style server ready then error. Unverified: Codex live, Windows/Linux. **Next: T-12 (ACP agents live) or the Settings screen for T-04.**
+**T-04** DONE (engine) on `t-04-provider-setup` (2026-12-13). `providers.setup` returns state + install/sign-in command per provider; `providers.test` runs one tiny prompt on the cheapest model. Live: real Claude ready and test ok (haiku, ~4 s), empty config gives needs-signin and `errorKind: login`, Codex not-installed, local OpenAI-style server ready then error. Unverified: Codex live, Windows/Linux. 
 **T-01** DONE on `feat/t01-t02-drivers` (2026-12-12). Failed turns now carry `errorKind` (login | usage-limit | not-started | other) from one classifier, `agents/errors.ts`; `contract.test.ts` runs the same scenarios on the Claude, Codex, ACP and API-key drivers. Verified by Claude against the real `claude`: e2e live smoke 24/24; quit, restart, same session id and memory kept; empty config folder gives `errorKind: login`. Owner hand-check PASSED 2026-12-12: streaming, Stop, quit and resume, and the not-signed-in message all work on screen. Still open: the chat UI does not yet show a tailored message for usage-limit / not-started (Swift decodes `errorKind` but only login was seen). Next: explain-back quiz, then ACP registry ticket (plan first).
 **T-02** Codex: contract tests pass on recorded frames; Codex is not installed on the dev Mac, so live check pending.
 ACP registry now merged (see hand-checks).
