@@ -191,6 +191,14 @@ describe("handoffs", () => {
     expect(rest.sent.every((x) => !x.thread.endsWith("-sprout"))).toBe(true);
   });
 
+  test("room.event carries the seq and epoch it was given, so a late app can order and dedupe", () => {
+    const pushed: any[] = [];
+    const rooms = new Rooms({ buddyName: (id) => names[id] ?? null, send: async () => ({ ok: true }), stop() {}, approve: () => true, push: (type, data) => void pushed.push({ type, data }) });
+    const room = (rooms.create("Build", ["beepo"]) as any).value;
+    rooms.onEvent(threadOf(room.id, "beepo"), { kind: "text", text: "hi" } as AgentEvent, { seq: 7, epoch: "ep1" });
+    expect(pushed.find((p) => p.type === "room.event")!.data).toMatchObject({ seq: 7, epoch: "ep1" });
+  });
+
   test("an approval from a member's agent is shown in the room and answered through the room", async () => {
     const approved: [string, string, string][] = [];
     const pushed: any[] = [];

@@ -270,10 +270,10 @@ export class Rooms {
   }
 
   /** What one member's agent did. The finished reply becomes a message in the log. */
-  onEvent(thread: string, e: AgentEvent) {
+  onEvent(thread: string, e: AgentEvent, cursor?: { seq: number; epoch: string }) {
     const info = this.threadInfo(thread);
     if (!info) return;
-    this.d.push("room.event", { roomId: info.roomId, buddy: info.buddy, event: e });
+    this.d.push("room.event", { roomId: info.roomId, buddy: info.buddy, event: e, ...(cursor ? { seq: cursor.seq, epoch: cursor.epoch } : {}) });
     const t = this.turns.get(thread);
     if (e.kind === "text" && t) t.text = (t.text + e.text).slice(0, 100_000);
     if (e.kind === "done") {

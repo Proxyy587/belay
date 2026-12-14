@@ -65,7 +65,7 @@ export const RoomReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("room.removed"), roomId: RoomId }),
   z.object({ type: z.literal("room.message"), roomId: RoomId, message: RoomMessage }),
   /** What one member's agent is doing now (text as it streams, tool rows, approval cards). The finished reply also arrives as `room.message`. */
-  z.object({ type: z.literal("room.event"), roomId: RoomId, buddy: BuddyId, event: AgentEvent }),
+  z.object({ type: z.literal("room.event"), roomId: RoomId, buddy: BuddyId, event: AgentEvent, seq: z.number().int().positive().optional(), epoch: z.string().max(40).optional() }),
   z.object({ type: z.literal("room.history.result"), roomId: RoomId, messages: z.array(RoomMessage) }),
   z.object({ type: z.literal("room.refused"), why: z.string().max(400) }),
 ]);
