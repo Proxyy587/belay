@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Themes (T-25).** Three new built-in themes (Graphite, Dusk, Moss) beside Midnight, Smoke, Soft and Terminal; all pass a contrast check. Importing a theme file now accepts partial files, clamps out-of-range values, shows the result on the notch before it is kept (Keep or Undo) and lists what it corrected. Settings names any text or accent colour that is hard to read. Format documented in `docs/theme-format.md`; `scripts/themes-selftest.sh`. Terminal's accent was darkened so it reads in a light window.
+- **Keyboard settings.** A clash or a refused key now shows on the row being edited, with Swap and Keep beside it; Delete while recording restores the original key.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 
