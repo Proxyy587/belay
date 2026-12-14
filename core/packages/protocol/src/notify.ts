@@ -37,6 +37,8 @@ export const NotifyLink = z.object({
   taskId: z.string().max(64).optional(),
   automationId: z.string().max(64).optional(),
   runId: z.string().max(64).optional(),
+  /** A routine run (T-08): the shell opens the buddy's chat at that run. */
+  routineRunId: z.string().max(64).optional(),
 });
 export type NotifyLink = z.infer<typeof NotifyLink>;
 

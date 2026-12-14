@@ -1,12 +1,14 @@
-// Routines (docs/buddies.md §7): a goal on a schedule. A routine never runs anything itself: when its time comes it makes
-// a task for its buddy, and that task waits for your OK to its plan like any other (ADR 0026). A Mac that was asleep through
-// several runs makes one task, not a pile: missed runs are collapsed, never replayed.
+// Routines (docs/buddies.md §7): a goal on a schedule. This file keeps the list and says which are due; RoutineRunner (routine-runner.ts)
+// sends the goal to the buddy and records what happened. A Mac that was asleep through several runs makes one run, not a pile:
+// missed runs are collapsed, never replayed.
 import type { Routine, Schedule } from "@belay/protocol";
 import { describe, nextRun } from "./schedule";
 import type { Result } from "./registry";
 import { readJson, writeJson } from "../persist/jsonfile";
 
 export const MAX_ROUTINES = 20;
+/** A run that starts this much after its time is a catch-up (the Mac slept or belayd was off). */
+export const LATE_MS = 90_000;
 
 export class Routines {
   private list: Routine[] = [];
@@ -21,7 +23,7 @@ export class Routines {
     for (const r of saved.routines) {
       if (!r || typeof r.id !== "string" || typeof r.buddy !== "string" || typeof r.goal !== "string" || !r.schedule) continue;
       const { born, ...routine } = r;
-      this.list.push({ ...routine, paused: !!routine.paused, lastRunAt: routine.lastRunAt ?? null });
+      this.list.push({ ...routine, paused: !!routine.paused, lastRunAt: routine.lastRunAt ?? null, mode: routine.mode === "fresh" ? "fresh" : "continue", overlap: routine.overlap === "queue" ? "queue" : "skip" });
       const when = born ? new Date(born) : null;
       this.born.set(r.id, when && !Number.isNaN(when.getTime()) ? when : this.now());
     }
@@ -35,14 +37,28 @@ export class Routines {
   get all(): readonly Routine[] { return this.list; }
   get(id: string): Routine | undefined { return this.list.find((r) => r.id === id); }
 
-  create(buddy: string, goal: string, schedule: Schedule): Result<Routine> {
+  create(buddy: string, goal: string, schedule: Schedule, opts: { mode?: Routine["mode"]; overlap?: Routine["overlap"] } = {}): Result<Routine> {
     if (!goal.trim()) return { ok: false, why: "say what the routine is for" };
     if (this.list.length >= MAX_ROUTINES) return { ok: false, why: `that's ${MAX_ROUTINES} routines; remove one first` };
-    if (schedule.kind === "every" && schedule.minutes < 5) return { ok: false, why: "a routine can run at most every 5 minutes" };
+    if (schedule.kind === "every" && schedule.minutes < 1) return { ok: false, why: "a routine can run at most every minute" };
     if (schedule.kind === "once" && Date.parse(schedule.at) <= this.now().getTime()) return { ok: false, why: "that time has already passed" };
-    const r: Routine = { id: `r${++this.n}`, buddy, goal: goal.trim(), schedule, paused: false, lastRunAt: null };
+    const r: Routine = { id: `r${++this.n}`, buddy, goal: goal.trim(), schedule, paused: false, lastRunAt: null, mode: opts.mode ?? "continue", overlap: opts.overlap ?? "skip" };
     this.list.push(r);
     this.born.set(r.id, this.now());
+    this.save();
+    return { ok: true, value: r };
+  }
+
+  /** Change what you can change about a routine. Only the fields given. A new schedule counts from now. */
+  update(id: string, p: { goal?: string; schedule?: Schedule; mode?: Routine["mode"]; overlap?: Routine["overlap"] }): Result<Routine> {
+    const r = this.get(id);
+    if (!r) return { ok: false, why: "that routine is gone" };
+    if (p.goal !== undefined && !p.goal.trim()) return { ok: false, why: "say what the routine is for" };
+    if (p.schedule?.kind === "once" && Date.parse(p.schedule.at) <= this.now().getTime()) return { ok: false, why: "that time has already passed" };
+    if (p.goal !== undefined) r.goal = p.goal.trim();
+    if (p.schedule) { r.schedule = p.schedule; r.lastRunAt = null; this.born.set(id, this.now()); }
+    if (p.mode) r.mode = p.mode;
+    if (p.overlap) r.overlap = p.overlap;
     this.save();
     return { ok: true, value: r };
   }
@@ -81,6 +97,20 @@ export class Routines {
 
   words(r: Routine): string { return describe(r.schedule); }
 
+  /** Routines whose time has come, with the time each was due and whether it is late (a catch-up). Each is marked as run now, so however many runs
+   *  were missed it is due once. */
+  dueRuns(): { routine: Routine; scheduledFor: Date; catchUp: boolean }[] {
+    const now = this.now();
+    const out: { routine: Routine; scheduledFor: Date; catchUp: boolean }[] = [];
+    for (const r of this.list) {
+      const t = this.next(r);
+      if (t && t.getTime() <= now.getTime()) { r.lastRunAt = now.toISOString(); out.push({ routine: r, scheduledFor: t, catchUp: now.getTime() - t.getTime() > LATE_MS }); }
+    }
+    for (const o of out) if (o.routine.schedule.kind === "once") this.remove(o.routine.id);
+    if (out.length) this.save();
+    return out;
+  }
+
   /** Routines whose time has come. Each is marked as run now, so however many runs were missed it is due once. */
   due(): Routine[] {
     const now = this.now();
@@ -95,6 +125,6 @@ export class Routines {
     return out;
   }
 
-  /** "Run now": makes the routine's task without touching its schedule. */
+  /** "Run now": a run outside the schedule; the schedule itself is not touched. */
   runNow(id: string): Routine | undefined { return this.get(id); }
 }

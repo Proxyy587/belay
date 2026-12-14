@@ -904,6 +904,8 @@ export class AgentManager {
   }
 
   /** The agent this thread last used (live session, else the saved one), or null if it never ran. */
+  /** The agent session this thread is on now, or null. */
+  sessionIdOf(ws: string): string | null { return this.sessions.get(ws)?.adapter.sessionId() ?? this.saved[ws]?.sessionId ?? null; }
   /** A turn is running in this thread. */
   isRunning(ws: string): boolean { return this.sessions.get(ws)?.running === true; }
 

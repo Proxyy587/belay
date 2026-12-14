@@ -5,6 +5,14 @@ Updated 2026-12-14. Branch: `main`. Plan: `docs/tickets.md`. Goal: ship v0.1 on 
 1. Plan mode: files + tests, owner approves. 2. Tests first, build until green. 3. Owner checks by hand (exact steps given). 4. Commit, update this file, explain-back quiz, one question at a time.
 Before any commit: `.claude/skills/belay/scripts/verify-repo.sh`; `cd core/packages/belayd && bun test`; `cd apps/mac && swift build` (0 warnings).
 
+## 2026-12-14 (later): T-07, T-07F, T-08, T-08F built, self-verified, NOT merged, NOT pushed
+Branches: `t-07-approval-levels` (T-07, plus a "wip(T-02)" commit holding the owner's Codex work as found), then `t-07f-t-08-t-08f` on top (T-08, T-07F, T-08F). Wait for the owner's OK, then merge both `--no-ff` into main.
+belayd 1362 pass, `swift build` 0 warnings, Swift self-tests pass (approval, routine, widgets, errorkind, gap), verify-repo PASS.
+Seen: `bun e2e/floor-demo.ts` (every floor action asks at every level); 9 floor actions in Full access made 9 cards (`approval-log.test.ts`); real Claude: a routine ran every 2 min, runs recorded with cost, one catch-up after the Mac slept (`e2e/live-routines.ts`); screenshots of the profile picker, the chat card for `sudo` at Full access, the Routines page with a real run.
+NOT seen: the notch Allow/Deny bar (opens on hover), a real notification click, the New routine form, Codex/ACP drivers live (recorded frames only), Windows/Linux. Owner has checked nothing by hand.
+Decisions: ADR 0047 (fail closed, three levels, floor in one file). `routine` level now reads as `edits`. Routine minimum is 1 minute. Ideas at the bottom of `docs/tickets.md`.
+**Next: owner hand-check of T-07/T-07F/T-08/T-08F (list in the last message), merge, then T-02 (Codex live), T-12 (ACP live) or T-19F (keep Mac awake, uses `activity`).**
+
 ## 2026-12-14: T-04, T-04F, T-17, T-05, T-05F, T-06, T-06F done (self-verified, on `main`, NOT pushed)
 belayd 1200 pass, `swift build` 0 warnings, Swift self-tests pass, verify-repo PASS. Seen on screen against a temp state dir: Settings > Agents (Claude Ready + Test = Working, Codex not installed + Copy command), New buddy sheet (all 9 roles, provider chips, grouped "Not installed" line), profile ("Browser" tab), pip + routine back after restart, the four chat banners (login, limit "resets at 3 pm", other + Show details, not installed + install command), Stop visible, idle CPU 0.0%.
 Live: `e2e/live-buddy-drivers.ts`, `live-chat.ts` (claude + opencode), `live-persist.ts`, `live-provider-setup.ts`. Owner has NOT checked any of it by hand.
@@ -61,12 +69,3 @@ None under the new list. Code already on `main` (from the old board, tests green
 
 ## Owner to-do
 Apple Developer ID + notarization (B-027); ask Anthropic about launching the user's own `claude` (B-028); accept or change ADR 0042 (B-029); pick 5 testers (Claude, ChatGPT, API key, local model).
-
-## Handoff for the next agent (2026-12-12)
-- Branch `feat/t01-t02-drivers` (merged into `main` with `--no-ff`). Read `docs/tickets.md` for the order; **T-01 is done, T-02 (Codex) is built but unverified live (Codex not installed on the dev Mac)**, next is the quiz for T-01, then T-02/T-03.
-- Owner is not a software engineer and wants YOU to test: run the app or the live scripts and show results, then ask only for what you cannot do. No computer-use tools existed in the last session, so clicking in the app was not possible; a screenshot of one window works via `screencapture -l <window id>`.
-- Setup: `cd core && bun install` first (tests fail with "Cannot find module @belay/protocol" without it). Tests: `cd core/packages/belayd && bun test` (970 pass). Mac: `cd apps/mac && swift build`; run with `apps/mac/scripts/run.sh`. Checks: `.claude/skills/belay/scripts/verify-repo.sh`.
-- Live scripts (real `claude`, about a cent): start `bun core/packages/belayd/src/main.ts --headless --state-dir <tmp>`, then `bun e2e/live-smoke.ts <tmp>/belayd.sock` (24 checks), `e2e/live-resume.ts` (restart memory), `e2e/live-signedout.ts` (typed login error). Never use the owner's real Belay state dir.
-- Idea awaiting owner OK: read the official ACP registry `https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json` (47 agents: Qwen, Kimi, Cline, Droid, Kiro, goose...) so Settings lists every harness with its real launch command; user taps Add after seeing the exact command (most use `npx`). API-key and local providers (OpenAI, OpenRouter, Groq, Ollama) stay as provider presets (T-03). Swift UI should use `errorKind` to show a sign-in or wait message.
-- T-03 DONE (2449846): `openai.ts` saves history to `<state>/api-history/<session>.json` (0600, no key, no pictures), trims old exchanges with a visible notice, sends tool pictures only to models that look like they see them (else a text note), and cleans the key out of streamed text, errors and history. Next: T-02 live check, T-04 test-call button, then the hand-checks above. Ideas at the bottom of `docs/tickets.md`.
-- Git: one branch per major update, `--no-ff` into `main`, then push. Six old cluster worktrees under `.claude/worktrees/` are untouched on purpose.

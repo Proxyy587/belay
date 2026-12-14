@@ -22,6 +22,8 @@ struct BuddyEntry: Identifiable, Equatable {
     var provider: String = ""
     var model: String = ""
     var folder: String = ""
+    /// How much it may do without asking, in the core's word: ask, edits or full (T-07).
+    var autonomy: String = "ask"
 }
 
 struct ChatStep: Equatable, Identifiable {
@@ -170,7 +172,8 @@ final class BuddyStore: ObservableObject {
     /// A name for a new buddy with this face: its own, or the next one in its pool.
     func suggestedName(for c: BuddyID) -> String { BuddyLogic.suggestName(character: c.rawValue, taken: buddies.map(\.name)) }
     var activeTasks: [TaskEntry] { tasks.filter { $0.state.isActive } }
-    var needsYouCount: Int { tasks.filter { $0.state.needsYou }.count }
+    /// Tasks waiting on your OK, plus cards an agent is holding in a chat.
+    var needsYouCount: Int { tasks.filter { $0.state.needsYou }.count + approvals.count }
     var taskSummary: String {
         let n = needsYouCount
         if n > 0 { return "\(n) need\(n == 1 ? "s" : "") you" }
@@ -218,7 +221,7 @@ final class BuddyStore: ObservableObject {
         let old = Dictionary(uniqueKeysWithValues: buddies.map { ($0.id, $0) })
         buddies = roster.compactMap { b in
             guard let face = BuddyID(rawValue: b.sprite) else { return nil }
-            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers, description: b.description ?? "", provider: b.provider ?? "", model: b.model ?? "", folder: b.folder ?? "")
+            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers, description: b.description ?? "", provider: b.provider ?? "", model: b.model ?? "", folder: b.folder ?? "", autonomy: b.autonomy)
         }
         if let s = selected, !buddies.contains(where: { $0.id == s }) { selected = buddies.first?.id }
         BuddyVoices.shared.ensure(buddies.map(\.id))

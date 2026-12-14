@@ -315,6 +315,13 @@ struct ConversationPanel: View {
     /// A workspace chat is a developer chat; a buddy chat is personal and hides tool rows.
     private var devChat: Bool { dev }
 
+    @ObservedObject private var runFocus = RunFocus.shared
+    private func openRunPoint(_ lines: [ChatLine], _ proxy: ScrollViewProxy) {
+        guard let want = runFocus.pending, want.thread == threadKey else { return }
+        runFocus.pending = nil
+        if let i = RoutineLogic.focusIndex(lineStart: want.line, lineCount: lines.count) { withAnimation(Tok.open) { proxy.scrollTo(lines[i].id, anchor: .top) } }
+    }
+
     private var thread: some View {
         let lines = store.thread(threadKey)
         let current: UUID? = finding && !matches.isEmpty ? matches[min(hit, matches.count - 1)].id : nil
@@ -363,6 +370,9 @@ struct ConversationPanel: View {
         .onChange(of: store.approvals[threadKey]?.id) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo("bottom", anchor: .bottom) } }
         .onChange(of: scrollTarget) { _, id in if let id { withAnimation(Tok.open) { proxy.scrollTo(id, anchor: .center) } } }
+        // A routine run opened from the Routines page: the chat opens at the line where that run started (T-08F).
+        .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { openRunPoint(lines, proxy) } }
+        .onChange(of: runFocus.pending) { _, _ in openRunPoint(lines, proxy) }
         } // ScrollViewReader
     }
 

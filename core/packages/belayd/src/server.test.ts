@@ -112,15 +112,29 @@ test("a trading task is blocked, never planned", async () => {
   expect(r.at(-1).data.task.status).toBe("blocked");
 });
 
-test("a routine is made on request, and 'run now' makes a task that still waits for a plan", async () => {
+test("a routine is made on request, and 'run now' really runs it and records the run (T-08)", async () => {
   const made = await ask("crew.routine.create", { buddy: "beepo", goal: "summarise my inbox", schedule: { kind: "daily", time: "08:30", days: [] } }, (m) => m.type === "crew.routines");
   const r = made.at(-1).data;
   expect(r.routines.length).toBe(1);
   expect(r.when[r.routines[0].id]).toContain("08:30");
-  const ran = await ask("crew.routine.runNow", { id: r.routines[0].id }, (m) => m.type === "task.updated");
-  expect(ran.at(-1).data.task.status).toBe("planning");
+  const ran = await ask("crew.routine.runNow", { id: r.routines[0].id }, (m) => m.type === "crew.routine.run");
+  expect(ran.find((m: any) => m.type === "crew.routine.run").data.run).toMatchObject({ routineId: r.routines[0].id, buddy: "beepo", goal: "summarise my inbox", trigger: "manual" });
+  const hist = await ask("crew.routine.history", { id: r.routines[0].id }, (m) => m.type === "crew.routine.runs");
+  expect(hist.at(-1).data.runs).toHaveLength(1);
+  const parsed = await ask("crew.routine.parse", { text: "every 2 minutes" }, (m) => m.type === "crew.routine.parsed");
+  expect(parsed.at(-1).data).toMatchObject({ ok: true, schedule: { kind: "every", minutes: 2 } });
+  expect(parsed.at(-1).data.next).toHaveLength(3);
+  const nope = await ask("crew.routine.parse", { text: "sometimes" }, (m) => m.type === "crew.routine.parsed");
+  expect(nope.at(-1).data).toMatchObject({ ok: false, why: expect.stringContaining("don't understand") });
   const bad = await ask("crew.routine.create", { buddy: "ghost", goal: "x", schedule: { kind: "every", minutes: 60 } }, (m) => m.type === "crew.refused");
   expect(bad.at(-1).data.why).toContain("ghost");
+});
+
+test("the safety floor is listed in plain sentences for the profile screen (T-07F)", async () => {
+  const r = await ask("crew.floor", {}, (m) => m.type === "crew.floor.result");
+  const lines = r.find((m: any) => m.type === "crew.floor.result").data.lines;
+  expect(lines.map((l: any) => l.id)).toContain("send-message");
+  expect(lines.every((l: any) => l.plain.length > 10)).toBe(true);
 });
 
 test("workspace.list answers, and a non-repo is refused with a reason", async () => {

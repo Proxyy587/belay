@@ -8,7 +8,25 @@ import SwiftUI
 struct NeedsYouBar: View {
     @ObservedObject var store: BuddyStore
     var body: some View {
-        if let t = store.tasks.filter({ $0.state.needsYou }).sorted(by: { $0.state.urgency < $1.state.urgency }).first {
+        // A card an agent is holding in a chat comes first (nothing runs until you answer, ADR 0005): Allow and Deny right here, and the chat updates too.
+        if let key = store.approvals.keys.sorted().first, let a = store.approvals[key] {
+            let who = store.buddy(key)
+            let allow = ApprovalPick.allow(a.options.map { ApprovalOption(id: $0.id, allow: $0.allow, label: $0.label) })
+            let deny = ApprovalPick.deny(a.options.map { ApprovalOption(id: $0.id, allow: $0.allow, label: $0.label) })
+            HStack(spacing: Tok.s2) {
+                BuddyView(id: store.sprite(of: key), style: .smooth, mood: .idle, size: 22)
+                Text(ApprovalPick.line(buddy: who?.name ?? WorkspaceStore.shared.workspace(key)?.title ?? "An agent", title: a.title, more: store.needsYouCount - 1))
+                    .font(Tok.rowTitle).foregroundStyle(Tok.ink).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: Tok.s2)
+                if let deny { PillButton(title: "Deny") { store.answer(key, option: deny.id) }.accessibilityLabel("Deny: \(a.title)") }
+                if let allow { PillButton(title: "Allow") { store.answer(key, option: allow.id) }.accessibilityLabel("Allow: \(a.title)") }
+            }
+            .padding(.horizontal, Tok.s3).padding(.vertical, Tok.s2)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: Tok.rCard, style: .continuous).fill(Tok.warning.opacity(0.14)))
+            .transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace))
+            .accessibilityElement(children: .contain)
+        } else if let t = store.tasks.filter({ $0.state.needsYou }).sorted(by: { $0.state.urgency < $1.state.urgency }).first {
             let more = store.needsYouCount - 1
             HStack(spacing: Tok.s2) {
                 BuddyView(id: store.sprite(of: t.buddy), style: .smooth, mood: .idle, size: 22)

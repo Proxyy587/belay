@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Approvals (T-07): three levels per buddy (Ask first, Auto edits, Full access; the old "routine" reads as Auto edits), applied to Claude, Codex, ACP and API-key agents; the safety floor is one readable file (`agents/floor.ts`) and asks at every level; every decision is written to the run log; fail closed on timeout, closed app and restart (ADR 0047).
+- Routines run for real (T-08): the goal goes to the buddy's chat (continue or fresh), each run is recorded, no overlap (skip or queue), one catch-up run after sleep, notifications for cards and failures, a busy / next-run-soon state, plain-word schedules (`crew.routine.parse`).
+- Mac app: approval picker in the buddy profile, Allow / Deny in the notch bar, notification click opens the card (T-07F); Routines page with history (T-08F).
 - Settings > Agents and the first-run welcome show each provider with a coloured dot, version, plan usage, a Copy button for the exact install or sign-in command and a Test button; the welcome lets you continue once one provider is Ready (T-04F).
 - A buddy can be renamed (`crew.buddy.update` takes `name`; the id stays); `agent.refused` carries an `errorKind` (login or not-started) when the chosen agent is not signed in or not installed; starting roles Inbox helper and Daily planner; a four-driver contract test for a buddy's job description and notes (T-05).
 - `providers.setup` lists every provider (CLIs, your own ACP agents, API-key and local) as Ready / Needs sign-in / Not installed / Error with the exact install or sign-in command, and `providers.test` sends one tiny prompt to the cheapest model. Belay never runs install or sign-in (T-04).

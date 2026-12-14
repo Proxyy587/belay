@@ -4,10 +4,14 @@ const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch {
 import { dirname, isAbsolute } from "node:path";
 import { handleFiles } from "./files/handler";
 import { readRepoConfig } from "./workspaces/repoconfig";
-import { Envelope, ShellRequest, type EngineId, type EngineRow } from "@belay/protocol";
+import { Envelope, ShellRequest, type AgentId, type EngineId, type EngineRow } from "@belay/protocol";
 import type { AgentEvent, Task } from "@belay/protocol";
 import { Registry } from "./crew/registry";
 import { Routines } from "./crew/routines";
+import { FLOOR } from "./agents/floor";
+import { RoutineRuns } from "./crew/routine-runs";
+import { RoutineRunner } from "./crew/routine-runner";
+import { parseWords } from "./crew/words";
 import { Talk } from "./crew/talk";
 import * as M from "./tasks/machine";
 import { loadTasks, saveTasks } from "./tasks/store";
@@ -440,7 +444,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     persona: (thread) => { const b = buddyOfThread(thread); return b ? personaFor(registry.get(b)) : null; },
     defaults: (thread) => { const b = registry.get(thread); return b?.provider ? { engine: b.provider, model: b.model } : null; },
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); { const mine = routineRunner.owns(workspaceId); routineRunner.observe(workspaceId, event); if (!mine) notifyAgent(workspaceId, event); } races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnStart: (ws, turnId, prompt) => turnDiffs.begin(ws, turnId, prompt),
@@ -563,19 +567,36 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     notifyTask(t);
     return t;
   };
+  const routineRuns = new RoutineRuns(join(dataDir, "routine-runs.json"));
   const routineState = () => ({
     routines: routines.all,
     nextRun: Object.fromEntries(routines.all.map((r) => [r.id, routines.next(r)?.toISOString() ?? null])),
     when: Object.fromEntries(routines.all.map((r) => [r.id, routines.words(r)])),
+    activity: routineRunner.activity(),
   });
-  /** A routine's time came (or you pressed run now): it makes a task, which waits for your OK to its plan like any other. */
-  const fire = async (r: { buddy: string; goal: string }) => put(M.create(r.buddy, r.goal, undefined, await world()));
-  // Every task ends: a clock enforces the time limit and fires due routines while the core runs.
+  /** A routine's time came (or you pressed Run now): its goal goes to the buddy as a chat turn and the run is recorded (T-08). */
+  const routineRunner: RoutineRunner = new RoutineRunner({
+    now: () => new Date(), routines, runs: routineRuns,
+    send: async (thread, text) => {
+      const b = registry.get(thread);
+      const r = await agents.send({ workspaceId: thread, engine: (b?.provider ?? "claude") as AgentId, text, failover: true });
+      return r.ok ? { ok: true } : { ok: false, why: r.why, full: r.full };
+    },
+    busy: (thread) => agents.isRunning(thread) || agents.state(thread).state === "blocked",
+    fresh: (thread) => agents.useSession(thread, null),
+    lines: (thread) => agents.transcripts.lines(thread).length,
+    sessionId: (thread) => agents.sessionIdOf(thread),
+    cost: (thread) => runs.list(thread)[0]?.cost ?? null,
+    name: (buddy) => registry.get(buddy)?.name ?? "A Crew buddy",
+    notify: (c) => { const n = notify(c); if (n) void bridges?.text(n, c.buddy); },
+    changed: () => push("crew.routines", routineState()),
+    emit: (run) => push("crew.routine.run", { run }),
+  });
+  // Every task ends: a clock enforces the time limit and starts due routines while the core runs.
   const clock = setInterval(() => {
     for (const t of tasks.values()) { const n = M.tick(t, new Date()); if (n !== t) put(n); }
     void automations.tick().catch(() => {});
-    const due = routines.due();
-    if (due.length) { due.forEach((r) => fire(r).catch(() => {})); push("crew.routines", routineState()); }
+    routineRunner.tick();
   }, tickMs);
   clock.unref();
 
@@ -921,13 +942,24 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         return send(s, env.id, "crew.routines", { type: "crew.routines", ...routineState() });
       case "crew.routine.create": {
         if (!registry.get(req.buddy)) return send(s, env.id, "crew.refused", { type: "crew.refused", why: `${req.buddy} is not on your crew` });
-        const r = routines.create(req.buddy, req.goal, req.schedule);
+        const r = routines.create(req.buddy, req.goal, req.schedule, { mode: req.mode, overlap: req.overlap });
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
         return push("crew.routines", routineState());
       }
-      case "crew.routine.remove": routines.remove(req.id); return push("crew.routines", routineState());
+      case "crew.floor": return send(s, env.id, "crew.floor.result", { type: "crew.floor.result", lines: FLOOR.map((l) => ({ id: l.id, plain: l.plain })) });
+      case "crew.routine.update": {
+        const r = routines.update(req.id, { goal: req.goal, schedule: req.schedule, mode: req.mode, overlap: req.overlap });
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        return push("crew.routines", routineState());
+      }
+      case "crew.routine.parse": {
+        const p = parseWords(req.text, new Date());
+        return send(s, env.id, "crew.routine.parsed", p.ok ? { type: "crew.routine.parsed", text: req.text, ok: true, schedule: p.schedule, next: p.next.map((d) => d.toISOString()), say: p.say } : { type: "crew.routine.parsed", text: req.text, ok: false, next: [], why: p.why });
+      }
+      case "crew.routine.history": return send(s, env.id, "crew.routine.runs", { type: "crew.routine.runs", id: req.id ?? null, runs: routineRuns.list(req.id, req.limit) });
+      case "crew.routine.remove": routines.remove(req.id); routineRunner.forget(req.id); notifyPolicy.forgetRoutine(req.id); return push("crew.routines", routineState());
       case "crew.routine.pause": routines.setPaused(req.id, req.paused); return push("crew.routines", routineState());
-      case "crew.routine.runNow": { const r = routines.runNow(req.id); if (r) await fire(r); return; }
+      case "crew.routine.runNow": { await routineRunner.runNow(req.id); return; }
       case "crew.buddy.create": {
         const r = registry.create(req.by, req.spec);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
