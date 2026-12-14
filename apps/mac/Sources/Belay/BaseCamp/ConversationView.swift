@@ -1003,11 +1003,15 @@ struct Composer: View {
     @State private var dropping = false
     @State private var sessionsFrame: CGRect = .zero
     @State private var plusFrame: CGRect = .zero
+    /// Buddy chats keep the simple one-row box; its model picker opens above it from the plus menu.
+    @State private var pickerOpen = false
     @State private var recall = PromptRecall()
     @State private var stashOpen = false
     @FocusState private var focused: Bool
 
     private var isAgentThread: Bool { threadKey.hasPrefix("ws-") || store.buddy(threadKey) != nil }
+    /// A coding workspace chat gets the workbench box (chips for model and mode inside it). A buddy chat keeps the simple box.
+    private var workbench: Bool { threadKey.hasPrefix("ws-") }
 
     var body: some View {
         let draft = store.draft(for: threadKey)
@@ -1018,13 +1022,16 @@ struct Composer: View {
         let slashItems = slash.map { SlashLogic.items($0, agent: core.slashCommands[threadKey] ?? []) } ?? []
         let mention = task || !isAgentThread || slash != nil ? nil : MentionLogic.query(text)
         let hash = task || !isAgentThread || slash != nil || mention != nil ? nil : HashLogic.query(text)
-        let dollar = task || !isAgentThread || slash != nil || mention != nil || hash != nil ? nil : DollarLogic.query(text)
+        let dollar = task || !workbench || slash != nil || mention != nil || hash != nil ? nil : DollarLogic.query(text)
         let hits = mention != nil ? Array((core.fileHits[threadKey]?.items ?? []).prefix(8)) : []
         let extra = mentionItems(mention: mention, hash: hash, dollar: dollar)
         let atts = extras.list(threadKey)
         let sessions = core.sessions[threadKey] ?? []
         VStack(alignment: .leading, spacing: 6) {
-                        if let waiting = store.held[threadKey], !waiting.isEmpty { QueuedChips(thread: threadKey, items: waiting, running: running, store: store).padding(.horizontal, 8) }
+            if pickerOpen && isAgentThread && !workbench { AgentPickerBar(thread: threadKey).padding(.horizontal, 8).transition(.opacity) }
+            if let waiting = store.held[threadKey], !waiting.isEmpty { QueuedChips(thread: threadKey, items: waiting, running: running, store: store).padding(.horizontal, 8) }
+            Group {
+            if workbench {
             VStack(alignment: .leading, spacing: 6) {
                 if !atts.isEmpty { AttachmentChips(items: atts) { extras.remove(threadKey, $0) }.padding(.horizontal, 4) }
                 VStack(alignment: .leading, spacing: 4) {
@@ -1068,9 +1075,52 @@ struct Composer: View {
                     }
                 }
             }
+            } else {
+            VStack(alignment: .leading, spacing: 8) {
+                if !atts.isEmpty { AttachmentChips(items: atts) { extras.remove(threadKey, $0) } }
+                HStack(alignment: .bottom, spacing: 8) {
+                    // One plus holds everything that is not typing: attach, Ask or Task, and earlier sessions.
+                    BCIconButton(symbol: "plus", label: "Attach, mode, sessions", size: 32, round: true, active: task) { plusMenu(sessions: sessions, draft: draft) }
+                        .bcAnchor($plusFrame)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if task {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checklist").font(.system(size: 10))
+                                Text("Task").font(BC.text(12, .medium))
+                                Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                                TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).frame(width: 40)
+                                Button { task = false } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }.buttonStyle(.plain).accessibilityLabel("Back to Ask")
+                            }
+                            .foregroundStyle(Tok.ink2).help("The most this task may spend. Leave empty if it spends nothing.")
+                        }
+                        inputField(draft, empty: empty, slash: slash, slashItems: slashItems, mention: mention, hash: hash, dollar: dollar, extra: extra, hits: hits)
+                    }
+                    .frame(minHeight: 32, alignment: .center)
+                    if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }
+                    if empty && !running && !task && isAgentThread && (store.held[threadKey] ?? []).isEmpty {
+                        // Nothing typed: the round button starts a call instead (hands-free talk, read aloud).
+                        Button { CallMode.shared.start(thread: threadKey, buddy: buddy) } label: {
+                            WaveGlyph(color: BC.frame).frame(width: 32, height: 32).background(Circle().fill(Tok.ink))
+                        }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
+                    } else {
+                        // While the buddy works a message waits its turn (shown above the box); Stop lives beside "Working", where the work is.
+                        if running && !empty && !task && isAgentThread {
+                            // Working: two calm choices. Queue (Return) waits for the turn to end; Send now cancels it and goes first.
+                            Button { send(draft, steer: .interrupt) } label: { Text("Send now").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.field)) }
+                                .buttonStyle(.plain).bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
+                            Button { send(draft) } label: { Text("Queue").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)) }
+                                .buttonStyle(.plain).accessibilityLabel("Queue: send this when it has finished")
+                        } else {
+                            BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
+                        }
+                    }
+                }
+            }
+            }
+            }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BC.card))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
+            .background(RoundedRectangle(cornerRadius: workbench ? 22 : 26, style: .continuous).fill(BC.card))
+            .overlay(RoundedRectangle(cornerRadius: workbench ? 22 : 26, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
             .overlay(alignment: .top) {
                 popup(slash: slash, slashItems: slashItems, mention: mention, hash: hash, dollar: dollar, extra: extra, hits: hits, sessions: sessions, draft: draft)
                     .alignmentGuide(.top) { $0[.bottom] + 8 }
@@ -1099,7 +1149,7 @@ struct Composer: View {
     }
 
     private func inputField(_ draft: Binding<String>, empty: Bool, slash: String?, slashItems: [SlashItem], mention: String?, hash: String?, dollar: String?, extra: [MentionItem], hits: [FileHitDTO]) -> some View {
-                        TextField(task ? "Tell \(buddy.name) what to do" : isAgentThread ? "Ask anything. @ files, $ skills, / commands" : "Message \(buddy.name)", text: draft, axis: .vertical)
+                        TextField(task ? "Tell \(buddy.name) what to do" : workbench ? "Ask anything. @ files, $ skills, / commands" : "Message \(buddy.name)", text: draft, axis: .vertical)
                             .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
                             .lineLimit(1...8).focused($focused)
                             .onAppear { RegionFocus.shared.appear(.composer) }
@@ -1163,10 +1213,12 @@ struct Composer: View {
         if !task && isAgentThread && !sessions.isEmpty { items.append(.line); items += sessionItems(sessions) }
         let stashed = StashStore.shared.stash.entries.count
         if isAgentThread { items.append(.line); items.append(BCMenuItem(id: "stash", title: "Stashed drafts", symbol: "tray", detail: stashed == 0 ? "Cmd+S" : "\(stashed)")) }
+        if isAgentThread && !workbench { items.append(BCMenuItem(id: "engine", title: "Agent and model", symbol: "cpu", checked: pickerOpen)) }
         host.show(anchor: plusFrame, items: items, minWidth: 240) { choice in
             switch choice {
             case "attach": extras.choose(threadKey)
             case "stash": stashOpen.toggle(); focused = true
+            case "engine": withAnimation(Tok.hover) { pickerOpen.toggle() }
             case "ask": task = false
             case "task": task = true
             default: store.useSession(threadKey, id: choice == "new" ? nil : choice)
@@ -1257,8 +1309,11 @@ struct Composer: View {
     }
 
     private func choose(_ h: FileHitDTO, _ draft: Binding<String>) {
-        // A file stays a mention in the words ("@path"), which the agent reads in place; a folder keeps the menu open to go deeper.
-        draft.wrappedValue = MentionLogic.replacing(draft.wrappedValue, with: "@" + h.path + (h.dir ? "" : " "))
+        if h.dir { draft.wrappedValue = MentionLogic.replacing(draft.wrappedValue, with: "@" + h.path) }
+        else if workbench {
+            // In a workspace a file stays a mention in the words ("@path"), which the agent reads in place.
+            draft.wrappedValue = MentionLogic.replacing(draft.wrappedValue, with: "@" + h.path + " ")
+        } else { extras.add(threadKey, relative: h.path); draft.wrappedValue = MentionLogic.replacing(draft.wrappedValue, with: "") }   // a buddy chat attaches it
     }
 
     private func runNative(_ name: String) {
