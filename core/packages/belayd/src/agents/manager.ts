@@ -572,7 +572,7 @@ export class AgentManager {
     if (!hit || Date.now() - hit.at > 10_000) {
       let files: string[] = [];
       try {
-        const p = Bun.spawn(["git", "ls-files", "-co", "--exclude-standard"], { cwd, stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+        const p = Bun.spawn(["git", "-c", "core.quotePath=false", "ls-files", "-co", "--exclude-standard"], { cwd, stdout: "pipe", stderr: "ignore", stdin: "ignore" });
         const text = await new Response(p.stdout).text();
         if ((await p.exited) === 0) files = text.split("\n").filter(Boolean).slice(0, 20_000);
       } catch { /* not git */ }

@@ -114,7 +114,7 @@ export async function allFiles(root: string): Promise<string[]> {
 }
 
 async function scan(root: string): Promise<string[]> {
-  const g = (await isRepoRoot(root)) ? await run(["git", "ls-files", "-co", "--exclude-standard"], root) : { code: -1, out: "" };
+  const g = (await isRepoRoot(root)) ? await run(["git", "-c", "core.quotePath=false", "ls-files", "-co", "--exclude-standard"], root) : { code: -1, out: "" };
   if (g.code === 0) return g.out.split("\n").filter(Boolean).slice(0, 50_000);
   const files: string[] = [];
   const walk = (dir: string, rel: string, depth: number) => {
@@ -170,7 +170,7 @@ export async function search(root: string, workspaceId: string, q: string, max =
     }
     return hits;
   }
-  const r = await run(["git", "grep", "-n", "-I", "-i", "-F", "--untracked", "--no-color", "-e", q, "--"], root);
+  const r = await run(["git", "-c", "core.quotePath=false", "grep", "-n", "-I", "-i", "-F", "--untracked", "--no-color", "-e", q, "--"], root);
   if (r.code !== 0 && r.code !== 1) return [];
   for (const line of r.out.split("\n")) {
     const m = /^(.+?):(\d+):(.*)$/.exec(line);

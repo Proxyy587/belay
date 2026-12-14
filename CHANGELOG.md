@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- Files: search and quick open showed names with accents or non-Latin letters as git's quoted octal (`"na\303\257ve.txt"`), so those files could not be opened from a result. belayd now asks git for plain names everywhere. New `e2e/live-panel.ts` drives the panel's engine side (files, search, stage, commit, push, terminals, run script) against a real temp repo.
 - Chat: when a backup agent answers (T-13), the transcript gets one quiet line, "continued on <agent>", with the reason on hover, and the first reply carries a small chip with the agent's name. belayd's `resumed` event gains `continuedOn`.
 - Buddy list: right-click a buddy for Pin, Mark as unread, Duplicate and Hide. Hidden buddies collect under a quiet "n hidden" row with an Unhide button. Marks are saved by belayd (`crew.buddy.mark`, `crew.buddy.duplicate`).
 
