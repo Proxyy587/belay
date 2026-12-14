@@ -108,7 +108,7 @@ export interface ManagerDeps {
 /** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
 const NO_ASK_MODES = new Set(["bypassPermissions", "dontAsk", "full", "yolo"]);
 
-interface Session { /** The turn's wrap-up (diff recorded, slot freed). A send that arrives meanwhile waits for it instead of being refused. */ settling?: Promise<void>; /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; /** The job description this session was started with. */ persona: string | null; ctx: string | null }
+interface Session { /** The turn's wrap-up (diff recorded, slot freed). A send that arrives meanwhile waits for it instead of being refused. */ settling?: Promise<void>; /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; /** The run record of the turn in flight (for a hard stop). */ turnId?: string | null; /** Set when Stop ended the turn by force: the adapter's own late wrap-up must not run again. */ hardStopped?: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; /** The job description this session was started with. */ persona: string | null; ctx: string | null }
 export type Settled = "idle" | "blocked" | "timeout";
 export interface ThreadState { state: "idle" | "working" | "blocked"; /** What it is waiting for you to answer, in words. */ waiting: string | null; engine: AgentId | null }
 export interface McpSpec { name: string; command: string; args: string[]; env: Record<string, string> }
@@ -181,6 +181,8 @@ export class AgentManager {
   /** What happens to a message sent while a turn runs (queue, or interrupt and send first). */
   readonly steering: Steering;
   /** How each thread's last turn ended, so the steering state machine can tell a normal end from Stop or a failure. */
+  /** Adapters ended by force: anything they still say is ignored. */
+  private muted = new WeakSet<Adapter>();
   private lastDone = new Map<string, "end" | "cancelled" | "error">();
   /** How a thread's last turn failed (for failover). */
   private lastErr = new Map<string, { kind: string; message: string }>();
@@ -408,6 +410,7 @@ export class AgentManager {
     if (s && (s.engine !== req.engine || s.account !== account || s.mcpKey !== mcpKey || s.persona !== persona || s.cwd !== cwd)) { this.drop(ws, s); s = undefined; }
     if (!s) {
       const sink: Sink = (raw) => {
+        if (adapter && this.muted.has(adapter)) return;
         const e = raw.kind === "done" && raw.reason === "error" && !raw.friendly ? { ...raw, friendly: friendlyError(raw.errorKind, raw.message) } : raw;
         if (e.kind === "approval") { this.track(ws).set(e.id, e.title); this.arm(ws, e); }
         if (e.kind === "approval.resolved") { this.asking.get(ws)?.delete(e.id); this.disarm(e.id); }
@@ -485,6 +488,7 @@ export class AgentManager {
     session.briefed = true;
     const runTurnId = this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route) ?? null;
     session.running = true;
+    session.turnId = runTurnId;
     // Kept until the turn ends, so a restart in the middle can pick it up again (resumeInterrupted).
     this.inflight[ws] = { engine: req.engine, account, text: req.text, model: req.model, mode: req.mode ?? session.mode, effort: req.effort, at: new Date().toISOString() };
     this.saveSide("inflight", this.inflight);
@@ -492,6 +496,7 @@ export class AgentManager {
     if (runTurnId && this.d.onTurnStart) { try { await this.d.onTurnStart(ws, runTurnId, req.text); } catch { /* no snapshot: this turn just has no diff */ } }
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(async () => {
+      if (session.hardStopped) return; // Stop already wrapped this turn up
       this.d.runs?.settle(ws);
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
       // The slot stays taken until the turn's diff is recorded, so a queued message never starts on a half-written record.
@@ -694,7 +699,44 @@ export class AgentManager {
   stop(ws: string): boolean {
     // Whatever was waiting to be sent is handed back, never sent behind your back.
     this.steering.stopped(ws);
-    return this.cancelTurn(ws);
+    const s = this.sessions.get(ws);
+    const was = s?.running === true;
+    const ok = this.cancelTurn(ws);
+    if (ok && was && s) this.armHardStop(ws, s);
+    return ok;
+  }
+
+  /**
+   * An agent may ignore the cancel. If the turn has not ended `steerTimeoutMs` (8 s) after Stop, the session is ended by force, the turn is
+   * closed as cancelled in the history, and the place is freed, so a chat is never left "working" forever. The resume id is kept.
+   */
+  private armHardStop(ws: string, s: Session) {
+    const timer = setTimeout(() => {
+      if (this.sessions.get(ws) !== s || !s.running || s.hardStopped) return;
+      void this.hardStop(ws, s);
+    }, this.d.steerTimeoutMs ?? 8000);
+    (timer as { unref?: () => void }).unref?.();
+  }
+
+  private async hardStop(ws: string, s: Session) {
+    s.hardStopped = true;
+    this.muted.add(s.adapter);
+    this.lastDone.delete(ws);
+    this.lastErr.delete(ws);
+    try { this.drop(ws, s); } catch { /* it is going away anyway */ }
+    // The dead session may still say "done" a moment later: its events are muted, so the turn ends exactly once, here.
+    const done: AgentEvent = { kind: "done", reason: "cancelled", message: null };
+    this.transcripts.event(ws, done);
+    this.d.runs?.observe(ws, done);
+    this.d.push(ws, done);
+    this.d.runs?.settle(ws);
+    try { await this.d.onTurnEnd?.(ws, s.turnId ?? null); } catch { /* a listener must not break the manager */ }
+    s.running = false;
+    try { this.d.afterTurn?.(ws); } catch { /* same */ }
+    if (!this.closing) { delete this.inflight[ws]; this.saveSide("inflight", this.inflight); }
+    this.d.onLoad?.();
+    void this.drain();
+    void this.steering.turnEnded(ws, "cancelled");
   }
 
   /** Cancel the running turn: every card Belay raised and every card the agent asked is refused, never allowed. */
