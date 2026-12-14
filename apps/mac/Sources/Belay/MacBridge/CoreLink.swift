@@ -205,6 +205,7 @@ struct RegistryStateDTO: Decodable, Equatable {
 struct ProviderDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let baseUrl: String; let models: [String]; let hasKey: Bool; let checkedAt: String }
 private struct ProvidersData: Decodable { let providers: [ProviderDTO] }
 private struct AgentEventData: Decodable { let workspaceId: String; let event: AgentEventDTO }
+private struct CardsData: Decodable { let cards: [AgentEventData] }
 private struct AgentRefusedData: Decodable { let workspaceId: String; let why: String }
 
 /// Crew and task shapes, hand-mirrored from core/packages/protocol/src/crew.ts and tasks.ts until codegen.
@@ -807,6 +808,7 @@ final class CoreLink: ObservableObject {
             setAgentLimit(AppSettings.shared.effectiveAgentLimit)
             setAutoResume(AppSettings.shared.autoResume)
             request("agent.load")
+            request("agent.cards")   // approval cards still open from before this connection (a late or reconnected app would never see them)
             LiveSessions.shared.connected()
             onConnected?()
             // A core that came back (restart) forgets who was watching: ask again for every terminal still on screen.
@@ -1485,6 +1487,9 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<BrowserViewDTO>.self, from: data) { browserViews[r.data.workspaceId] = r.data }
         case "agent.refused":
             if let r = try? dec.decode(Reply<AgentRefusedData>.self, from: data) { onAgentRefused?(r.data.workspaceId, r.data.why) }
+        case "agent.cards.result":
+            // Open approval cards, replayed as if they had just arrived: the chat shows them and the notch asks.
+            if let r = try? dec.decode(Reply<CardsData>.self, from: data) { for c in r.data.cards { onAgentEvent?(c.workspaceId, c.event) } }
         case "agent.history.result":
             if let r = try? dec.decode(Reply<HistoryData>.self, from: data) { onAgentHistory?(r.data.workspaceId, r.data.lines) }
         case "accounts.result":
