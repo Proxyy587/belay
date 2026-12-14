@@ -175,6 +175,25 @@ describe("codex adapter", () => {
     auto.p.out(completed()); await d2; auto.a.close();
   });
 
+  test("a file change card names the files from the request itself when the item was never announced", async () => {
+    const p = codexAgent({ onTurn: (_m, out) => out({ id: "s7", method: "item/fileChange/requestApproval", params: { threadId: THREAD, turnId: "t1", itemId: "zz", grantRoot: null, fileChanges: { "/w/src/b.ts": { type: "update" } } } }) });
+    const { a, events } = adapter(p);
+    const done = a.prompt("go", {});
+    await until(() => events.some((e) => e.kind === "approval"));
+    expect((events.find((e) => e.kind === "approval") as any).title).toBe("Edit src/b.ts");
+    p.out(completed()); await done; a.close();
+  });
+
+  test("a changes map on the announced item still names the files, and a bare request names its folder", async () => {
+    expect(itemRow({ type: "fileChange", id: "f", status: "completed", changes: { "/w/a.ts": { diff: "+x" } } }, "/w")!.title).toBe("Edited a.ts");
+    const p = codexAgent({ onTurn: (_m, out) => out({ id: "s7", method: "item/fileChange/requestApproval", params: { threadId: THREAD, turnId: "t1", itemId: "nope", grantRoot: "/w/pkg" } }) });
+    const { a, events } = adapter(p);
+    const done = a.prompt("go", {});
+    await until(() => events.some((e) => e.kind === "approval"));
+    expect((events.find((e) => e.kind === "approval") as any).title).toBe("Edit files under /w/pkg");
+    p.out(completed()); await done; a.close();
+  });
+
   test("a file change card, and declining sends decline", async () => {
     const p = codexAgent({ onTurn: (_m, out) => out({ id: "s7", method: "item/fileChange/requestApproval", params: { threadId: THREAD, turnId: "t1", itemId: "f1", reason: "Write a.ts", grantRoot: "/w" } }) });
     const { a, events } = adapter(p);
