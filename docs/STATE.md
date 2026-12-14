@@ -1,78 +1,39 @@
 # STATE: Belay
-Updated 2026-12-14. Branch: `main`. Plan: `docs/tickets.md`. Goal: ship v0.1 on Tue 2026-12-22, then fix and add what users ask for. Competitors: T3 Code, Paradev, dusk bot.
-
-**New agent? Read `docs/HANDOVER.md` first.**
+Updated 2026-12-14. Branch: `main` (pushed to 8c4c131). Plan: `docs/tickets.md`. Goal: ship v0.1 on Tue 2026-12-22. Competitors: T3 Code, Paradev, dusk bot.
+**New agent? Read `docs/HANDOVER.md` first**, then `docs/tickets.md` (next batch T-40..T-47) and `docs/dogfood-clarity.md`.
 
 ## Loop (every ticket)
-1. Plan mode: files + tests, owner approves. 2. Tests first, build until green. 3. Owner checks by hand (exact steps given). 4. Commit, update this file, explain-back quiz, one question at a time.
-Before any commit: `.claude/skills/belay/scripts/verify-repo.sh`; `cd core/packages/belayd && bun test`; `cd apps/mac && swift build` (0 warnings).
+Swarm: parallel agents, one worktree + branch each (`git merge main` first, `bun install` in `core/`); Claude merges `--no-ff`, rebuilds, gives the owner a short hand-test list; STATE updated and `main` pushed only after the owner says so.
+Before any commit: `.claude/skills/belay/scripts/verify-repo.sh`; `cd core/packages/belayd && bun test`; `cd apps/mac && swift build` (0 warnings). Never use `scripts/run.sh` while other Belay instances run (it pkills them): `--build-only`, then `open -n`.
 
-## 2026-12-14 (latest): T-19F done, T-07/T-07F/T-08/T-08F merged into `main` (cd071a8), NOT pushed
-T-19F (73be84c): `WorkAwake` holds one `PreventUserIdleSystemSleep` assertion while a turn runs or waits or a routine is due within 5 min (setting on by default, off under 20% battery); Cmd+Q with work asks "Quit anyway?" and Quit cancels turns first; menu bar menu Open Belay / Stop all / Quit. Owner hand-checked it works. Seen live with `e2e/live-awake.ts` + `pmset -g assertions`. Not seen live: battery under 20%, setting off, routine due soon (self-test only).
-belayd 1362 pass, `swift build` 0 warnings, Swift self-tests pass, verify-repo PASS.
-**Next: T-09 (platform folder), then T-20 (safe computer use), then audit T-01 and T-02/T-12 (need Codex/ACP agents installed).**
-
-## 2026-12-14 (later): T-07, T-07F, T-08, T-08F built (now merged, see above)
-Branches: `t-07-approval-levels` (T-07, plus a "wip(T-02)" commit holding the owner's Codex work as found), then `t-07f-t-08-t-08f` on top (T-08, T-07F, T-08F). Wait for the owner's OK, then merge both `--no-ff` into main.
-belayd 1362 pass, `swift build` 0 warnings, Swift self-tests pass (approval, routine, widgets, errorkind, gap), verify-repo PASS.
-Seen: `bun e2e/floor-demo.ts` (every floor action asks at every level); 9 floor actions in Full access made 9 cards (`approval-log.test.ts`); real Claude: a routine ran every 2 min, runs recorded with cost, one catch-up after the Mac slept (`e2e/live-routines.ts`); screenshots of the profile picker, the chat card for `sudo` at Full access, the Routines page with a real run.
-NOT seen: the notch Allow/Deny bar (opens on hover), a real notification click, the New routine form, Codex/ACP drivers live (recorded frames only), Windows/Linux. Owner has checked nothing by hand.
-Decisions: ADR 0047 (fail closed, three levels, floor in one file). `routine` level now reads as `edits`. Routine minimum is 1 minute. Ideas at the bottom of `docs/tickets.md`.
-**Next: owner hand-check of T-07/T-07F/T-08/T-08F (list in the last message), merge, then T-02 (Codex live), T-12 (ACP live) or T-19F (keep Mac awake, uses `activity`).**
-
-## 2026-12-14: T-04, T-04F, T-17, T-05, T-05F, T-06, T-06F done (self-verified, on `main`, NOT pushed)
-belayd 1200 pass, `swift build` 0 warnings, Swift self-tests pass, verify-repo PASS. Seen on screen against a temp state dir: Settings > Agents (Claude Ready + Test = Working, Codex not installed + Copy command), New buddy sheet (all 9 roles, provider chips, grouped "Not installed" line), profile ("Browser" tab), pip + routine back after restart, the four chat banners (login, limit "resets at 3 pm", other + Show details, not installed + install command), Stop visible, idle CPU 0.0%.
-Live: `e2e/live-buddy-drivers.ts`, `live-chat.ts` (claude + opencode), `live-persist.ts`, `live-provider-setup.ts`. Owner has NOT checked any of it by hand.
-Not seen: first-run welcome screen, queued chips, a tool step opening (buddy chats hide steps; see ideas in tickets.md). Codex live still pending; Windows/Linux unverified.
-Left alone in the checkout: uncommitted Codex work (`agents/codex.ts`, `codex.real.test.ts`, `e2e/live-codex.ts`) belongs to T-02; old T-04F/T-05/T-06 branches and worktrees are now merged and can be removed.
-**Next: owner hand-check of T-04F/T-05F/T-06F, then T-02 (Codex live) or T-12 (ACP agents live).**
-
-## 2026-12-13 swarm merge (T-05..T-16, all on `main`, NOT pushed)
-Eight agents built in parallel worktrees; merged and re-tested by the lead: belayd 1096 pass in unix mode AND `BELAY_TRANSPORT=tcp` mode, `swift build` clean, verify-repo PASS.
-Live-verified against real `claude` (temp state dirs): T-05 job description reaches Claude; T-06 streaming/Stop/restart (`e2e/live-chat.ts`); T-07 held/allow/deny/timeout/app-closed (`e2e/live-approvals.ts`); T-08 scheduled run + sleep catch-up (`e2e/live-schedule.ts`); T-13 failover signed-out Claude to real opencode (`e2e/live-failover.ts`); T-15 real macOS Keychain; T-16 `belay doctor`; T-10 TCP+token path on Mac; T-11 Tauri spike builds and shows buddies (native window).
-UNVERIFIED: anything on Windows/Linux (T-10, T-15 backends, CI never run); Codex live (not installed); Swift screens for T-05 profile, T-13/T-14 (no UI yet) beyond one screenshot of the profile; new deps for `apps/desktop` (vite, tauri crates) need owner OK; ADR 0005 "fail open" vs T-07 "fail closed" needs a short ADR; AGENTS.md rule 6 "No TCP ports" needs updating for ADR 0046.
-UI: workspace tabs are icon-only, side panel keeps one width on every tab, side panel stays reachable in small windows (full-width with "Back to chat"). Compiled and checked only on a 1010pt window; small widths not yet seen.
-
-## Current ticket
-**T-04** DONE (engine) on `t-04-provider-setup` (2026-12-13). `providers.setup` returns state + install/sign-in command per provider; `providers.test` runs one tiny prompt on the cheapest model. Live: real Claude ready and test ok (haiku, ~4 s), empty config gives needs-signin and `errorKind: login`, Codex not-installed, local OpenAI-style server ready then error. Unverified: Codex live, Windows/Linux. 
-**T-01** DONE on `feat/t01-t02-drivers` (2026-12-12). Failed turns now carry `errorKind` (login | usage-limit | not-started | other) from one classifier, `agents/errors.ts`; `contract.test.ts` runs the same scenarios on the Claude, Codex, ACP and API-key drivers. Verified by Claude against the real `claude`: e2e live smoke 24/24; quit, restart, same session id and memory kept; empty config folder gives `errorKind: login`. Owner hand-check PASSED 2026-12-12: streaming, Stop, quit and resume, and the not-signed-in message all work on screen. Still open: the chat UI does not yet show a tailored message for usage-limit / not-started (Swift decodes `errorKind` but only login was seen). Next: explain-back quiz, then ACP registry ticket (plan first).
-**T-02** Codex: contract tests pass on recorded frames; Codex is not installed on the dev Mac, so live check pending.
-ACP registry now merged (see hand-checks).
-
-## Hand-checks the owner still owes (all merged into `main` 2026-12-12, NOT pushed; no new work until these are checked)
-Nothing below has been seen on screen by Claude; tests only (1003 pass, 0 fail). Build is frozen: T-05 and T-06 wait.
-1. Chat error messages: sign `claude` out, send a message, see "Sign in to Claude Code to continue" + Copy command; then Try again after signing in. (usage-limit and not-started wording not seen live.)
-2. ACP registry: Settings > Agents > Agent registry lists about 20 agents, each with `Runs: <exact command>`.
-3. Registry Add: tap Add on one (e.g. Gemini CLI); only that row says Checking…, then it appears under "Your own agents"; nothing ran before the tap.
-4. Registry offline: Wi-Fi off + Reload keeps the list with an "Offline: showing the list saved on …" line; download-only agents say "Download only".
-5. T-03 API-key chats (live-checked with a stand-in server, `bun e2e/live-apikey.ts`): add a real Ollama or OpenAI-compatible provider, chat "My name is Ada", quit and restart, ask "What's my name?"; owner skipped the by-hand check.
-6. T-09 platform: `belay ports` shows a dev server running in a workspace; `belay service install` prints the plist and writes nothing; `belay status` still connects.
-7. T-04 Not installed rows: each shows `Run: <install command>` and the folders searched. Codex is installed only under Paradev's folder, so run `npm install -g @openai/codex` and confirm it moves to Installed. (Engine call `providers.setup` + `providers.test` done 2026-12-13; `e2e/live-provider-setup.ts`.)
-8. Agents at once: stepper starts at 4 with no upper cap; above 8 the slow-down warning appears; the **No limit** chip in the same row dims the stepper and shows ∞, **Set a limit** brings it back; the choice survives a restart.
-
-## Open follow-ups (not started)
-T-04 UI: no screen shows `providers.setup` / Test yet (engine only); T-02 Codex live check (needs Codex on PATH); belayd's own default is still 6 when run without the app; old agent worktrees under `.claude/worktrees/` need cleanup.
-
-## Done tickets
-None under the new list. Code already on `main` (from the old board, tests green at 817+ on 2026-12-10, but mostly NOT checked live): Claude/Codex/ACP/OpenAI agents, buddies, workspaces + diffs, approvals and rope rules, automations + runs + notify, usage, fork/continue, headless belayd + pairing, plugins, onboarding. 2026-12-12: docs cut from 43 files to 17; tickets rewritten; ADR 0045.
+## 2026-12-14 (latest): UI swarm + build loop merged and pushed
+belayd 1644 pass, `swift build` 0 warnings, verify-repo PASS. Merged: UI-A sidebar (live status, settled, search, footer), UI-B chat (collapsed "Ran N commands", image grid, composer pickers, jump to latest), UI-C panel (meters, file icons, search), UI-D computer-use bar/pointer/summon chat + New workspace + screens for T-22..T-26/T-35, AGENT-F (dev servers, `check_my_work`, browser pane tools), QA-E (9 engine bugs fixed), T-40/T-41 (`.belay/policy.json` refuses for every agent even at Full access; one-click worktrees; ADR 0052), T-43 (pointer flies before the click), T-44 (branch picker, Commit dropdown, Search + Git tabs, Run row), T-45 (footer, `workspace.rename`, real turn times, coding empty state, stuck-Stop fix), T-46 (event seq + `agent.replay`).
+Owner fixes this session: buddy chats keep the simple one-row composer (workbench box only for `ws-` chats); one settings gear; usage as rings; Stop lives in the composer send button; pointer cursors (`bcPointer`/`bcTextCursor`); compact job description; idle CPU 30-43% to 0-3% (faces hold a pose and blink, no per-frame redraw).
+**Seen on screen (demo build):** sidebar, collapsed step rows, image grid, meters, buddy composer, plus menu, notch pages, job description, footer. **NOT seen:** Stop square while really running, cursor shapes, branch/Commit/Run menus, Settings > Workflows / Your Mac / Safety pages, computer-use bar and pointer live, notch Allow/Deny bar.
+**Open:** owner reports a notch dialog out of position (not reproduced; need a screenshot of it open). Owner has hand-checked none of the swarm work.
 
 ## Open bugs and unverified
-- Never seen on screen, only compiled: Notifications page, Import from Paradev, Ports list, macOS banner click-through, Settings save bar, "open PR or branch" field, Run button, per-day quiet hours.
-- Real Codex, `gh` and Linear output shapes UNVERIFIED; real Claude usage-limit wording UNVERIFIED; real agent hooks UNVERIFIED (B-016, B-023, B-055, B-071).
-- `lsof` output format on other macOS versions UNVERIFIED.
-- Swift types for notify and migrate protocols are hand-mirrored; `swiftdrift.test.ts` catches renamed fields, not changed types.
-- Leftovers from B-083: `failing` set never prunes deleted routines; Ports list says "Nothing yet" beside ports; stale ports after a refused `workspace.ports`.
-- Not built: Paradev session import; `cli.approval` dialog never clicked.
-- Unmerged work: 6 cluster branches in `.claude/worktrees/` (about 70 uncommitted files, 7.8 GB). Do not delete. Branch fresh from `main` if ever resumed.
+- Codex/ACP drivers never run live (Codex not installed: `npm install -g @openai/codex` needs the owner's OK). Windows/Linux and T-10 CI never run.
+- Pointer position maths tested, never seen on a Retina or second display. Rooms (`rooms.onEvent`) events carry no `seq`.
+- `agent.cards` on connect and replay may both deliver one card: check the Swift handler tolerates a repeat.
+- Policy (ADR 0052) can be slipped by computed file names (`python -c`); reads outside the folder not covered; "shown on the notch" only partly done.
+- Rename was Mac-local before T-45; old renames are handed to belayd once.
+- One flaky engine test seen twice in full runs, cause unknown.
+- Real Claude usage-limit wording, `gh`/Linear output shapes, real agent hooks, `lsof` on other macOS versions UNVERIFIED.
+- `e2e/live-panel.ts` and `live-policy-worktree.ts` create worktrees under the real `~/.belay/worktrees`; `~/.belay/worktrees/belay-*` leftovers are old.
+- Old merged worktrees outside the repo: `~/Developer/belay-t04f`, `belay-t05`, `belay-t05f`, `belay-t06` (removable). `~/belay-backups/b094-browser-pane-wip.patch` is already applied by AGENT-F.
+
+## Next (see docs/tickets.md)
+Owner hand-test list (last message), then fix what they see. T-42 checks panel, T-47 fan-out + audit recipes + merge-back helper, then the UI pass against T3 Code and Paradev. Clarity: 4 fixes on `belay/improve` in `~/Developer/worktrees/clarity-belay` (not pushed); 5 more issues listed in the dogfood log.
+Owner decisions pending: `check_my_work` needs a Chromium-family browser (kept); `dev_start` asks every time (done); Codex install; Apple Developer ID (B-027); ADR 0042.
 
 ## Decisions (with reasons)
-- 2026-12-12 Keep belayd (Bun/TS) as the cross-platform brain; Tauri is the single desktop shell for Mac, Windows and Linux; Swift app ships v0.1 only, retired when Tauri matches it; OS code only in `platform/` (ADR 0045). Why: only ~8 of 157 files are Mac-only, a rewrite loses ~800 tests, and one shell beats three.
-- 2026-12-12 One ticket at a time, test by hand before moving on. Why: 100+ tickets were built but never verified live.
-- 2026-12-12 MVP = Claude, Codex, API key + local models; ACP is month 1. Approvals are never cut. Why: approvals are the product edge over T3 Code and Paradev (both default to full access).
-- Swift renders, TypeScript decides (ADR 0001). Never touch agent logins; run the user's own CLIs (0004). Fail open to the agent's own prompt, never auto-allow (0005). Why: trust is the whole pitch.
-- No GPL code; dusk bot is study-only, never copied (0003, 0008). Why: keeps Belay MIT.
-- Free and open source now; paid only for hosted services later (0042 proposed). Why: reach first.
-- No idle animations. Why: a shimmer cost 22% CPU.
+- 2026-12-12 belayd (Bun/TS) is the cross-platform brain; Tauri is the single desktop shell; Swift app ships v0.1 only; OS code only in `platform/` (ADR 0045). Why: ~8 of 157 files are Mac-only; a rewrite loses ~800 tests.
+- 2026-12-12 MVP = Claude, Codex, API key + local models; ACP month 1. Approvals are never cut. Why: approvals are the edge over T3 Code and Paradev.
+- 2026-12-14 Project policy file refuses, never asks, at every level (ADR 0052). Money and message gate in the floor (ADR 0050). Workflows fail closed (ADR 0049).
+- 2026-12-14 Buddy chat = simple composer; workspace chat = workbench composer. Why: owner wants buddies simple.
+- 2026-12-14 No continuous face animation; stills + blink. Why: one animated face cost ~40% CPU (rule: no idle animations).
+- Swift renders, TypeScript decides (ADR 0001). Never touch agent logins (0004). Fail open to the agent's own prompt, never auto-allow (0005). No GPL; dusk bot study-only (0003, 0008). Free and open source now (0042 proposed).
 
 ## Owner to-do
-Apple Developer ID + notarization (B-027); ask Anthropic about launching the user's own `claude` (B-028); accept or change ADR 0042 (B-029); pick 5 testers (Claude, ChatGPT, API key, local model).
+Apple Developer ID + notarization (B-027); ask Anthropic about launching the user's own `claude` (B-028); accept or change ADR 0042 (B-029); pick 5 testers; `git remote set-url origin https://github.com/Proxyy587/belay.git` (GitHub says the repo moved).
