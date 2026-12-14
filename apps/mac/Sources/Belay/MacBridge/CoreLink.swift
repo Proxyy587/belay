@@ -1124,6 +1124,8 @@ final class CoreLink: ObservableObject {
     }
     func agentSteerDrop(workspace: String, id: String) { request("agent.steer.drop", ["workspaceId": workspace, "id": id]) }
     func agentStopAll() { request("agent.stopAll") }
+    /// Buddies with a turn running right now (belayd narrates each working thread), for the quit question (T-19F).
+    var workingNames: [String] { narration.keys.sorted().compactMap { id in buddies.first(where: { $0.id == id })?.name } }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
 

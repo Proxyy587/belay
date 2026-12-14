@@ -42,7 +42,7 @@ final class SystemStatus: ObservableObject {
         if b != battery { battery = b }
     }
 
-    private static func readBattery() -> Battery? {
+    static func readBattery() -> Battery? {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
         for source in list {

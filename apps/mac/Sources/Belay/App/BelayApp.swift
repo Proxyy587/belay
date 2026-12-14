@@ -5,7 +5,7 @@ import os
 /// Settings), not the app. Installed from a DMG (scripts/make-dmg.sh).
 @main
 @MainActor
-final class BelayApp: NSObject, NSApplicationDelegate {
+final class BelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var notch: NotchController?
     private var statusItem: NSStatusItem?
 
@@ -44,6 +44,7 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         installStatusItem()
         BelayNotifier.shared.attach()
         CoreLink.shared.startIfRequested()
+        WorkAwake.shared.start()
         BuddyStore.shared.attach(CoreLink.shared)
         WorkspaceStore.shared.attach(CoreLink.shared)
         CampExtras.shared.attach(CoreLink.shared)
@@ -92,6 +93,28 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         let a = CommandLine.arguments
         guard let i = a.firstIndex(of: flag), i + 1 < a.count else { return nil }
         return a[i + 1]
+    }
+
+    /// Quitting with work running asks first; Quit stops the turns, then the core (T-19F).
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let work = WorkAwake.shared
+        guard let q = AwakeLogic.quitPrompt(names: CoreLink.shared.workingNames, working: work.working + work.queued) else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = q.title
+        alert.informativeText = q.detail
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: q.cancel)   // first = Return = the safe answer
+        alert.addButton(withTitle: q.quit)
+        guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        CoreLink.shared.agentStopAll()
+        // Give belayd a moment to cancel the turns cleanly before the core goes (never longer than 2 seconds).
+        let started = Date()
+        func check() {
+            if CoreLink.shared.agentLoad.running == 0 || Date().timeIntervalSince(started) > 2 { NSApp.reply(toApplicationShouldTerminate: true) }
+            else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { MainActor.assumeIsolated { check() } } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { MainActor.assumeIsolated { check() } }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) { CoreLink.shared.stop() }
@@ -170,14 +193,22 @@ final class BelayApp: NSObject, NSApplicationDelegate {
         item.button?.image = BeepoMark.menuBarImage()
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Belay", action: #selector(openBaseCamp), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Open notch", action: #selector(openNotch), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: AwakeLogic.menuTitles[1], action: #selector(stopAllWork), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Belay", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: AwakeLogic.menuTitles[2], action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        menu.autoenablesItems = false   // Stop all is switched by menuNeedsUpdate, not by the responder chain
+        menu.delegate = self
         item.menu = menu
         statusItem = item
     }
 
+    /// Stop all is greyed unless something runs or waits.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let work = WorkAwake.shared
+        menu.items.first(where: { $0.title == AwakeLogic.menuTitles[1] })?.isEnabled = AwakeLogic.stopAllEnabled(working: work.working, queued: work.queued)
+    }
+
+    @objc private func stopAllWork() { CoreLink.shared.agentStopAll() }
     @objc private func openNotch() { notch?.open() }
     @objc private func openBaseCamp() { BaseCampController.shared.show() }
     @objc private func openSettings() { BaseCampController.shared.showSettings() }
