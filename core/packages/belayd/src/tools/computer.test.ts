@@ -35,10 +35,12 @@ const mk = (o: { logDir?: string; nodes?: AxNode[]; windows?: WindowInfo[] } = {
   const timers: { fn: () => void; at: number; live: boolean }[] = [];
   const changes: string[] = [];
   const logs: ActionLog[] = [];
+  const intents: { phase: string; kind: string; label: string; x?: number; y?: number; shot?: { width: number; height: number; scale: number }; at: number; seen: string[] }[] = [];
   const comp = new Computer({
-    backend: f.b, now: () => t, settleMs: 0, logDir: o.logDir, blocked: () => ["terminal", "system settings"],
+    backend: f.b, now: () => t, settleMs: 0, leadMs: 0, logDir: o.logDir, blocked: () => ["terminal", "system settings"],
     schedule: (fn, ms) => { const e = { fn, at: t + ms, live: true }; timers.push(e); return () => { e.live = false; }; },
     onChange: (th, on, why) => changes.push(`${th}:${on}${why ? `:${why}` : ""}`), onLog: (e) => logs.push(e),
+    onIntent: (_t, i) => intents.push({ ...i, at: t, seen: [...f.calls] }),
   });
   const host = new ToolHost({ computer: true });
   host.add(...computerTools({ computer: comp }));
@@ -53,7 +55,7 @@ const mk = (o: { logDir?: string; nodes?: AxNode[]; windows?: WindowInfo[] } = {
   const call = (name: string, a: object = {}) => host.call(name, a, ctx());
   /** Leases TextEdit: windows listing + window card both allowed. */
   const lease = async (win = TEXTEDIT) => { answers.push("once", "once"); await call("computer_windows"); const r = await call("computer_screenshot", { window: win.id }); cards.length = 0; return r; };
-  return { ...f, comp, host, cards, answers, ctx, tick, call, lease, changes, logs };
+  return { ...f, intents, comp, host, cards, answers, ctx, tick, call, lease, changes, logs };
 };
 
 describe("computer lease", () => {
@@ -373,5 +375,86 @@ describe("platform backends", () => {
   });
   test("other platforms say plainly that it is not built yet", async () => {
     await expect(unsupportedBackend("win32").listWindows()).rejects.toThrow("not built for win32");
+  });
+});
+
+describe("visible pointer intent (T-43)", () => {
+  const node = (name: string, x: number, y: number): AxNode => ({ role: "AXButton", name, x, y, w: 80, h: 30 });
+
+  test("the target is sent BEFORE the click runs, then acting, then done", async () => {
+    const m = mk({ nodes: [node("Send", 500, 300)] });
+    await m.lease();
+    m.answers.push("once");
+    await m.call("computer_click", { x: 410, y: 260 });
+    expect(m.intents.map((i) => i.phase)).toEqual(["pending", "acting", "done"]);
+    const [pending, acting] = m.intents;
+    expect(pending!.seen.some((c) => c.startsWith("click:"))).toBe(false); // nothing had been clicked when the pointer was told
+    expect(acting!.seen.some((c) => c.startsWith("click:"))).toBe(false);
+    expect(m.intents[2]!.seen.some((c) => c.startsWith("click:"))).toBe(true);
+    expect(pending).toMatchObject({ kind: "click", x: 510, y: 310, label: "click Send" }); // TEXTEDIT at 100,50; scale 1
+  });
+
+  test("the point is converted with the picture's real scale, not an assumed 1280", async () => {
+    const wide: WindowInfo = { id: 44, app: "Notes", pid: 9, title: "n", x: -1600, y: 100, w: 1600, h: 1000 }; // a second display on the left, 1600 pt wide
+    const m = mk({ windows: [wide, TEXTEDIT] });
+    await m.lease(wide);
+    m.answers.push("once");
+    await m.call("computer_click", { x: 640, y: 400 });
+    const i = m.intents[0]!;
+    expect(i.shot).toEqual({ width: 1280, height: 800, scale: 1.25 });
+    expect({ x: i.x, y: i.y }).toEqual({ x: -800, y: 600 });
+    expect(m.calls.filter((c) => c.startsWith("click:"))).toEqual(["click:-800,600:click"]); // the intent is exactly where the click lands
+  });
+
+  test("a refused card sends pending then refused, and nothing is clicked", async () => {
+    const m = mk();
+    await m.lease();
+    m.answers.push(null);
+    expect((await m.call("computer_click", { x: 10, y: 10 })).error).toBe(true);
+    expect(m.intents.map((i) => i.phase)).toEqual(["pending", "refused"]);
+    expect(m.calls.some((c) => c.startsWith("click:"))).toBe(false);
+  });
+
+  test("a failed action ends refused, not done", async () => {
+    const m = mk();
+    await m.lease();
+    m.b.click = async () => { throw new Error("blocked"); };
+    m.answers.push("once");
+    await m.call("computer_click", { x: 10, y: 10 });
+    expect(m.intents.at(-1)!.phase).toBe("refused");
+  });
+
+  test("typing and keys have no point; a password field's name is never put in the label", async () => {
+    const m = mk({ nodes: [{ role: "AXTextField", name: "hunter2-secret", x: 105, y: 55, w: 100, h: 20, secure: true }] });
+    await m.lease();
+    m.answers.push("once", "once");
+    await m.call("computer_type", { text: "hi" });
+    await m.call("computer_click", { x: 20, y: 20 });
+    const t = m.intents.find((i) => i.kind === "type")!;
+    expect(t.x).toBeUndefined();
+    const c = m.intents.find((i) => i.kind === "click")!;
+    expect(c.label).toBe("click password field");
+  });
+
+  test("a point outside the picture sends no coordinates (the guard refuses the click itself)", async () => {
+    const m = mk();
+    await m.lease();
+    m.answers.push("once");
+    expect((await m.call("computer_click", { x: 5000, y: 5 })).error).toBe(true);
+    expect(m.intents).toHaveLength(0); // refused by the guard before any intent
+  });
+
+  test("taking control during the flight cancels the action", async () => {
+    const f = fakeBackend();
+    const phases: string[] = [];
+    const comp = new Computer({ backend: f.b, settleMs: 0, leadMs: 30, blocked: () => [], onIntent: (_t, i) => phases.push(i.phase), schedule: () => () => {} });
+    comp.start("ws-aaaaaa", TEXTEDIT);
+    await comp.look("ws-aaaaaa");
+    const ctx: ToolCtx = { thread: "ws-aaaaaa", engine: "claude", note: () => {}, ask: async () => true, askChoice: async () => "once" };
+    const run = comp.perform(ctx, { kind: "click", x: 10, y: 10, click: "click" });
+    setTimeout(() => comp.takeControl("ws-aaaaaa"), 10);
+    await expect(run).rejects.toThrow("taken control");
+    expect(phases).toEqual(["pending", "acting", "refused"]);
+    expect(f.calls.some((c) => c.startsWith("click:"))).toBe(false);
   });
 });

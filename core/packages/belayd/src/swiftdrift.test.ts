@@ -218,3 +218,14 @@ test("provider setup DTOs match their zod schemas (T-04F)", () => {
   same(swiftFields(setupModels, "ProviderSetupDTO"), keys(ProviderSetup));
   same(swiftFields(setupModels, "ProviderTestDTO"), keys(ProviderTest));
 });
+
+test("event cursor and pointer DTOs match their zod schemas (T-43, T-46)", () => {
+  const find = (t: string) => AgentReply.options.find((o) => o.shape.type.value === t)!;
+  same(swiftFields(link, "AgentEventData"), keys(find("agent.event")), { zodOnly: ["type"] });
+  same(swiftFields(link, "ReplayData"), keys(find("agent.replay.result")), { zodOnly: ["type"] });
+  // The app reads only the point and the words from `computer.intent`; the rest (window, shot, picture) is for tools and logs.
+  same(swiftFields(link, "ComputerIntentData"), keys(find("computer.intent")), { zodOnly: ["type", "window", "shot", "picture"] });
+  const req = AgentRequest.options.find((o) => o.shape.type.value === "agent.replay")!;
+  expect(keys(req).sort()).toEqual(["afterSeq", "epoch", "type", "workspaceId"]);
+  expect(link).toContain('"afterSeq": after');
+});

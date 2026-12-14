@@ -65,7 +65,7 @@ enum ComputerLogic {
     enum Kind: Equatable { case click, doubleClick, rightClick, scroll, type, key, open }
     struct Action: Equatable {
         let kind: Kind
-        /// Where it acted, in the pixels of the picture the agent was given (not yet screen points).
+        /// Where it acted, in the pixels of the picture the agent was given (NOT screen points: never draw with it).
         let point: CGPoint?
         let failed: Bool
     }
@@ -94,20 +94,8 @@ enum ComputerLogic {
         return CGPoint(x: x, y: y)
     }
 
-    /// The engine's pictures are at most 1280 px wide; a wider window is shrunk, so a picture pixel is `width / 1280` points.
-    /// (UNVERIFIED against a live Retina window: the engine's own scale is `shot.scale`.)
-    static func scale(windowWidth: Double) -> Double { windowWidth > 1280 ? windowWidth / 1280 : 1 }
-
-    /// A picture pixel to a point on the screen (top-left origin, like the window list).
-    static func screenPoint(_ p: CGPoint, window: CGRect) -> CGPoint {
-        let s = scale(windowWidth: window.width)
-        return CGPoint(x: window.minX + p.x * s, y: window.minY + p.y * s)
-    }
-
-    /// Clamp into the window so a stale or odd number never draws the pointer somewhere unrelated.
-    static func clamped(_ p: CGPoint, to window: CGRect) -> CGPoint {
-        CGPoint(x: min(max(p.x, window.minX), window.maxX), y: min(max(p.y, window.minY), window.maxY))
-    }
+    // Where the pointer goes is no longer read from this sentence: belayd sends `computer.intent` with the point in screen points before it
+    // acts (PointerLogic.swift). The "at (x, y)" here is picture pixels and is only kept for the activity line.
 
     /// The short line under the bar's title: what the agent just did, without the app name it already shows.
     static func lastLine(_ events: [Event]) -> String? {

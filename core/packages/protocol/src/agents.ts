@@ -171,6 +171,9 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.approve"), workspaceId: ThreadKey, approvalId: z.string().max(64), optionId: z.string().max(200) }),
   /** The saved conversation of a thread, so it is there after a restart. */
   z.object({ type: z.literal("agent.history"), workspaceId: ThreadKey }),
+  /** Catch up after a dropped connection (T-46): every event of this workspace after `afterSeq`, in order. Send the `epoch` you last saw; a different one
+   *  (belayd restarted) or a gap (the log kept only the newest events) answers `reset: true`, and you reload `agent.history` instead. */
+  z.object({ type: z.literal("agent.replay"), workspaceId: ThreadKey, afterSeq: z.number().int().min(0), epoch: z.string().max(40).optional() }),
   /** The approval cards open right now, in every thread. A client that connects late (the app restarted while belayd kept running) asks once, then follows `agent.event`. */
   z.object({ type: z.literal("agent.cards") }),
   /** How many agents may work at once (protects plan rate limits). Messages over the limit wait their turn. */
@@ -227,7 +230,27 @@ export const AgentRequest = z.discriminatedUnion("type", [
 ]);
 
 export const AgentReply = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("agent.event"), workspaceId: z.string(), event: AgentEvent }),
+  /** `seq` counts this workspace's events from 1 and never repeats inside one `epoch` (a new epoch starts each time belayd starts). A client keeps the last
+   *  `seq` it applied: a lower or equal one is a duplicate to drop, a jump of more than one means it missed events and asks `agent.replay`. Absent on replies to a request. */
+  z.object({ type: z.literal("agent.event"), workspaceId: z.string(), event: AgentEvent, seq: z.number().int().positive().optional(), epoch: z.string().max(40).optional() }),
+  /** What a reconnecting app missed. `latest` is the newest `seq` now. `reset` means the app cannot be caught up exactly: reload `agent.history`, then follow `agent.event`. */
+  z.object({
+    type: z.literal("agent.replay.result"), workspaceId: z.string(), epoch: z.string().max(40), latest: z.number().int().nonnegative(), reset: z.boolean(),
+    events: z.array(z.object({ seq: z.number().int().positive(), event: z.lazy(() => AgentEvent) })).max(5000),
+  }),
+  /** Sent BEFORE the agent clicks or scrolls in the lent window (T-43), so the app can fly its pointer there first. The point is in screen points (top-left origin of the
+   *  primary display, y down, any display), already converted from the agent's picture using `shot`; the app never guesses a scale. `pending`: a card is up and the
+   *  pointer may fly now; `acting`: allowed, the action runs in a moment; `done` / `refused`: fade the pointer out. Typing and keys have no point. */
+  z.object({
+    type: z.literal("computer.intent"), workspaceId: z.string(), id: z.string().max(24),
+    phase: z.enum(["pending", "acting", "done", "refused"]),
+    kind: z.enum(["click", "double", "right", "scroll", "type", "key", "open"]),
+    label: z.string().max(80),
+    x: z.number().optional(), y: z.number().optional(),
+    window: z.object({ app: z.string().max(120), x: z.number(), y: z.number(), w: z.number(), h: z.number() }).optional(),
+    shot: z.object({ width: z.number().int().positive(), height: z.number().int().positive(), scale: z.number().positive() }).optional(),
+    picture: z.object({ x: z.number(), y: z.number() }).optional(),
+  }),
   /** The request was not accepted, and why in words. */
   z.object({ type: z.literal("agent.stopAll.result"), stopped: z.number().int().min(0) }),
   /** `errorKind` is set when the agent itself cannot answer (not installed, signed out), so the screen can offer the right next step (T-05). */

@@ -84,6 +84,26 @@ enum PaneScripts {
         "(() => { const b = window.__belay; return { ok: true, text: b ? b['\(which)'].slice(-60).join('\\n') : '', url: location.href, title: document.title }; })()"
     }
 
+    /// Where a click or typing is about to land, in page (CSS) pixels, so the visible pointer can fly there first (T-43). It changes nothing but the scroll
+    /// position, which the click or typing that follows does too. A password field gives no name; the page's own words are only ever shown, never obeyed.
+    static func locate(selector: String?, text: String?, x: Double?, y: Double?) -> String {
+        """
+        (() => {
+          \(prelude)
+          const px = \(x.map { String($0) } ?? "null"), py = \(y.map { String($0) } ?? "null");
+          const sel = \(lit(selector));
+          let el = null;
+          if (px !== null && py !== null) el = document.elementFromPoint(px, py);
+          else if (sel || \(lit(text)) !== null) el = find(sel, \(lit(text)));
+          else el = document.activeElement;
+          if (!el || el === document.body) return { ok: false };
+          el.scrollIntoView({ block: 'center', inline: 'center' });
+          const r = el.getBoundingClientRect();
+          return { ok: true, cx: (px !== null && py !== null) ? px : r.left + r.width / 2, cy: (px !== null && py !== null) ? py : r.top + r.height / 2, label: isSecret(el) ? 'password field' : label(el) };
+        })()
+        """
+    }
+
     static func click(selector: String?, text: String?, x: Double?, y: Double?) -> String {
         """
         (() => {
