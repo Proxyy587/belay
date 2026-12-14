@@ -44,7 +44,7 @@ export class Registry {
     }
     const beepo = kept.find((b) => b.id === BEEPO.id);
     // beepo is always first and always exists; what was saved of it (its description, agent, model, folder) is kept, its reach is not.
-    this.list = [{ ...BEEPO, ...(beepo ? { description: beepo.description, provider: beepo.provider, model: beepo.model, folder: beepo.folder, job: beepo.job } : {}) }, ...kept.filter((b) => b.id !== BEEPO.id)];
+    this.list = [{ ...BEEPO, ...(beepo ? { description: beepo.description, provider: beepo.provider, model: beepo.model, folder: beepo.folder, job: beepo.job, pinned: beepo.pinned, unread: beepo.unread } : {}) }, ...kept.filter((b) => b.id !== BEEPO.id)];
   }
   private save() { if (this.file) writeJson(this.file, this.list); }
   get buddies(): readonly Buddy[] { return this.list; }
@@ -133,6 +133,42 @@ export class Registry {
     this.list = this.list.map((b) => (b.id === id ? next : b));
     this.save();
     return { ok: true, value: next };
+  }
+
+  /** Pin, mark unread or hide: marks you set on your own list. false clears the mark (the field is dropped, so the file stays small). beepo is the front door and is never hidden. */
+  mark(id: string, m: { pinned?: boolean; unread?: boolean; hidden?: boolean }): Result<Buddy> {
+    const cur = this.get(id);
+    if (!cur) return { ok: false, why: `${id} is not on your crew` };
+    if (m.hidden && id === BEEPO.id) return { ok: false, why: "beepo stays in the list: it is how you reach the rest" };
+    const next: Buddy = { ...cur };
+    for (const k of ["pinned", "unread", "hidden"] as const) {
+      if (m[k] === undefined) continue;
+      if (m[k]) next[k] = true; else delete next[k];
+    }
+    this.list = this.list.map((b) => (b.id === id ? next : b));
+    this.save();
+    return { ok: true, value: next };
+  }
+
+  /** A copy under "<name> copy" (then "copy 2", ...): the same job, reach, freedom, agent and folder. Made by you, so it counts against nobody's helper limit; chats, notes and routines stay behind. */
+  duplicate(id: string): Result<Buddy> {
+    const src = this.get(id);
+    if (!src) return { ok: false, why: `${id} is not on your crew` };
+    if (id === BEEPO.id) return { ok: false, why: "beepo is the one front door: there is only one" };
+    let name = "";
+    for (let n = 1; n < 100; n++) {
+      const tail = n === 1 ? " copy" : ` copy ${n}`;
+      const cand = `${src.name.slice(0, 24 - tail.length).trimEnd()}${tail}`;
+      if (!this.list.some((b) => b.id === slug(cand) || b.name.toLowerCase() === cand.toLowerCase())) { name = cand; break; }
+    }
+    if (!name) return { ok: false, why: "too many copies of that Crew buddy already" };
+    const copy: Buddy = {
+      id: slug(name), name, sprite: src.sprite, job: src.job, engine: src.engine, tiers: [...src.tiers], autonomy: src.autonomy, createdBy: "you", description: src.description,
+      ...(src.provider ? { provider: src.provider } : {}), ...(src.model ? { model: src.model } : {}), ...(src.folder ? { folder: src.folder } : {}),
+    };
+    this.list.push(copy);
+    this.save();
+    return { ok: true, value: copy };
   }
 
   /** You can remove any buddy but beepo. A buddy can remove only ones it made. Whatever a buddy made goes with it. */

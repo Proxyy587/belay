@@ -24,6 +24,10 @@ struct BuddyEntry: Identifiable, Equatable {
     var folder: String = ""
     /// How much it may do without asking, in the core's word: ask, edits or full (T-07).
     var autonomy: String = "ask"
+    /// Marks you set on your list (T-21): pinned rises to the top, unread shows a dot, hidden leaves the list until you unhide it.
+    var pinned = false
+    var unread = false
+    var hidden = false
 }
 
 struct ChatStep: Equatable, Identifiable {
@@ -59,6 +63,12 @@ struct ChatLine: Identifiable, Equatable {
     var notice: ChatErrorNotice?
     /// On your lines: the turn id that names the checkpoint saved before it (Rewind). Nil until belayd says.
     var turnId: String?
+    /// On the first line a backup agent wrote (T-13): who answered, shown as a small chip under the bubble.
+    var answeredBy: String?
+    /// A quiet one-line note in the transcript ("continued on OpenCode"), not a message: it has no bubble and is never read aloud.
+    var marker = false
+    /// On a marker: the reason in words (why the first agent did not answer), shown on hover.
+    var why: String?
 }
 
 struct TaskStepEntry: Identifiable, Equatable {
@@ -139,6 +149,8 @@ final class BuddyStore: ObservableObject {
     }
     /// The assistant message being written in each conversation, so streamed text lands in one bubble.
     private var openLine: [String: UUID] = [:]
+    /// Per thread: the backup agent that took this turn, until its first line is drawn (T-13, T-21).
+    private var answerer: [String: String] = [:]
     /// Threads whose saved conversation was already asked for.
     private var historyAsked: Set<String> = []
     @Published private(set) var isDemo = false
@@ -221,7 +233,7 @@ final class BuddyStore: ObservableObject {
         let old = Dictionary(uniqueKeysWithValues: buddies.map { ($0.id, $0) })
         buddies = roster.compactMap { b in
             guard let face = BuddyID(rawValue: b.sprite) else { return nil }
-            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers, description: b.description ?? "", provider: b.provider ?? "", model: b.model ?? "", folder: b.folder ?? "", autonomy: b.autonomy)
+            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers, description: b.description ?? "", provider: b.provider ?? "", model: b.model ?? "", folder: b.folder ?? "", autonomy: b.autonomy, pinned: b.pinned ?? false, unread: b.unread ?? false, hidden: b.hidden ?? false)
         }
         if let s = selected, !buddies.contains(where: { $0.id == s }) { selected = buddies.first?.id }
         BuddyVoices.shared.ensure(buddies.map(\.id))
@@ -255,6 +267,28 @@ final class BuddyStore: ObservableObject {
         let dashed = name.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber) ? String($0) : "-" }.joined()
         let parts = dashed.split(separator: "-", omittingEmptySubsequences: true)
         return String(parts.joined(separator: "-").prefix(24)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    }
+
+    /// Pin, mark unread or hide a buddy in your list. belayd keeps the marks (they survive a restart); the demo roster keeps them in memory.
+    func mark(_ id: String, pinned: Bool? = nil, unread: Bool? = nil, hidden: Bool? = nil) {
+        guard let i = buddies.firstIndex(where: { $0.id == id }) else { return }
+        if hidden == true, id == "beepo" { return }
+        if isDemo {
+            if let pinned { buddies[i].pinned = pinned }
+            if let unread { buddies[i].unread = unread }
+            if let hidden { buddies[i].hidden = hidden }
+        } else { CoreLink.shared.markBuddy(id, pinned: pinned, unread: unread, hidden: hidden) }
+    }
+
+    /// A copy under a new name (same job, reach, agent and folder). belayd makes it and answers with the roster.
+    func duplicate(_ id: String) {
+        guard id != "beepo", let b = buddy(id) else { return }
+        if isDemo {
+            var n = 1, key = Self.slug(b.name + " copy")
+            while buddies.contains(where: { $0.id == key }) { n += 1; key = Self.slug("\(b.name) copy \(n)") }
+            let c = BuddyEntry(id: key, sprite: b.sprite, name: key.replacingOccurrences(of: "-", with: " "), job: b.job, state: .idle, detail: nil, tiers: b.tiers)
+            buddies.append(c)
+        } else { CoreLink.shared.duplicateBuddy(id) }
     }
 
     func remove(_ id: String) {
@@ -370,7 +404,9 @@ final class BuddyStore: ObservableObject {
     /// The assistant message being written, started if there is none.
     private func openMessage(_ key: String) -> Int {
         if let i = lineIndex(key) { return i }
-        let line = ChatLine(from: owner(of: key), text: "")
+        var line = ChatLine(from: owner(of: key), text: "")
+        // The first words of a turn a backup agent answers carry its name; later lines of the same turn do not repeat it.
+        line.answeredBy = answerer.removeValue(forKey: key)
         threads[key, default: []].append(line)
         openLine[key] = line.id
         return threads[key]!.count - 1
@@ -455,12 +491,20 @@ final class BuddyStore: ObservableObject {
             // Waiting is shown as its own row, not as working: the turn has not started (position 0: it has).
             if let p = e.position, p > 0 { queuePosition[key] = p } else { queuePosition[key] = nil }
         case "resumed":
-            // Belay picked this up after a restart. A note, not words of yours.
-            if let m = e.message { threads[key, default: []].append(ChatLine(from: owner(of: key), text: m)) }
+            // Belay picked this up after a restart, or a backup agent took the message. A note, not words of yours.
+            if let c = e.continuedOn {
+                // Failover: one quiet line, and the reason in words when you hover it. The answer below carries the agent's name.
+                var m = ChatLine(from: owner(of: key), text: FailoverLogic.marker(c.name), marker: true)
+                m.why = e.message
+                threads[key, default: []].append(m)
+                answerer[key] = c.name
+                openLine[key] = nil
+            } else if let m = e.message { threads[key, default: []].append(ChatLine(from: owner(of: key), text: m)) }
         case "done":
             queuePosition[key] = nil
+            answerer[key] = nil
             if agentRunning.contains(key) {
-                if AppSettings.shared.readRepliesAloud, CallMode.shared.session == nil, let last = threads[key]?.last(where: { $0.from != nil }) { Speaker.shared.toggle("auto-\(key)", text: last.text, buddy: last.from) }
+                if AppSettings.shared.readRepliesAloud, CallMode.shared.session == nil, let last = threads[key]?.last(where: { $0.from != nil && !$0.marker }) { Speaker.shared.toggle("auto-\(key)", text: last.text, buddy: last.from) }
             }
             // belayd is about to send the next message: keep the working row up so the box does not flicker between turns.
             if !steerBusy.contains(key) { agentRunning.remove(key) }
@@ -611,9 +655,9 @@ final class BuddyStore: ObservableObject {
             BuddyEntry(id: "otto", sprite: .otto, name: "otto", job: "inbox and calendar", state: .idle, detail: nil),
             BuddyEntry(id: "fizz", sprite: .fizz, name: "fizz", job: "music", state: .paused, detail: nil),
             BuddyEntry(id: "bramble", sprite: .sprout, name: "bramble", job: "the settings screen, in its own worktree", state: .working, detail: "editing Settings.swift"),
-            BuddyEntry(id: "tester", sprite: .toby, name: "tester", job: "runs the tests", state: .working, detail: "running the suite"),
-            BuddyEntry(id: "lint", sprite: .gloop, name: "lint", job: "checks style", state: .working, detail: "checking style"),
-            BuddyEntry(id: "docs", sprite: .fig, name: "docs", job: "keeps the docs in step", state: .idle, detail: nil),
+            BuddyEntry(id: "tester", sprite: .toby, name: "tester", job: "runs the tests", state: .working, detail: "running the suite", unread: true),
+            BuddyEntry(id: "lint", sprite: .gloop, name: "lint", job: "checks style", state: .working, detail: "checking style", hidden: true),
+            BuddyEntry(id: "docs", sprite: .fig, name: "docs", job: "keeps the docs in step", state: .idle, detail: nil, pinned: true),
         ]
         selected = "beepo"
         threads = [
@@ -625,6 +669,9 @@ final class BuddyStore: ObservableObject {
                 ChatLine(from: "beepo", text: "pip is waiting on sprout. It will ask before it opens the PR."),
                 ChatLine(from: nil, text: "make a gym routine for me, I train three days a week"),
                 ChatLine(from: "beepo", text: "I couldn't finish. The agent stopped.", failed: true),
+                ChatLine(from: nil, text: "summarise today's calendar"),
+                { var m = ChatLine(from: "beepo", text: FailoverLogic.marker("OpenCode"), marker: true); m.why = "Claude Code is at its limit. Belay sent your message to OpenCode instead."; return m }(),
+                { var l = ChatLine(from: "beepo", text: "Three things today: standup at 10, a design review at 2, and dinner at 7."); l.answeredBy = "OpenCode"; return l }(),
             ],
             "ws-theme": [
                 ChatLine(from: nil, text: "Move the theme controls into their own tab, and keep the live preview working."),

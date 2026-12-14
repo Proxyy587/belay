@@ -123,7 +123,10 @@ struct AgentEventDTO: Decodable, Equatable {
     let name: String?
     let state: String?          // running | waiting | done | failed | stopped
     let last: String?
+    // resumed: set when a backup agent took the message (T-13); names who answers now
+    let continuedOn: ContinuedOnDTO?
 }
+struct ContinuedOnDTO: Decodable, Equatable { let engine: String; let name: String }
 struct SteerItemDTO: Decodable, Equatable { let id: String; let text: String }
 /// A workspace made from an earlier turn of another (protocol `agent.fork.result`).
 struct SubagentsData: Decodable { let workspaceId: String; let items: [SubagentDTO] }
@@ -218,6 +221,10 @@ struct BuddyDTO: Decodable, Equatable, Identifiable {
     let provider: String?
     let model: String?
     let folder: String?
+    /// Your marks on the list (T-21). Absent means off.
+    let pinned: Bool?
+    let unread: Bool?
+    let hidden: Bool?
 }
 /// One line of the safety floor in plain words: what always asks, at every level (T-07F). The core owns the list.
 struct FloorLineDTO: Decodable, Equatable, Identifiable { let id: String; let plain: String }
@@ -861,6 +868,15 @@ final class CoreLink: ObservableObject {
 
     /// Changes a buddy's job description, agent, model or folder. Only the given keys change; an empty string clears one. The core checks and answers with the roster.
     func updateBuddy(_ id: String, patch: [String: String]) { request("crew.buddy.update", ["id": id, "patch": patch]) }
+    /// Pin, mark unread or hide a buddy in your list. Only the given marks change; the core keeps them and answers with the roster.
+    func markBuddy(_ id: String, pinned: Bool? = nil, unread: Bool? = nil, hidden: Bool? = nil) {
+        var body: [String: Any] = ["id": id]
+        if let pinned { body["pinned"] = pinned }
+        if let unread { body["unread"] = unread }
+        if let hidden { body["hidden"] = hidden }
+        request("crew.buddy.mark", body)
+    }
+    func duplicateBuddy(_ id: String) { request("crew.buddy.duplicate", ["id": id]) }
     func createBuddy(name: String, sprite: String, job: String, tiers: [String], provider: String = "") {
         var spec: [String: Any] = ["name": name, "sprite": sprite, "job": job, "tiers": tiers]
         if !provider.isEmpty { spec["provider"] = provider }

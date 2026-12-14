@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { MAX_CHILDREN, SPRITES, Registry, slug } from "./registry";
 import { MAX_HOPS, Talk } from "./talk";
 
@@ -204,4 +207,51 @@ describe("roster on disk", () => {
     expect(fs.readFileSync(path.join(d, names.find((n) => n.startsWith("crew.json.broken-"))!), "utf8")).toBe("[{ broken");
     fs.rmSync(d, { recursive: true, force: true });
   });
+});
+
+describe("roster flags: pin, unread, hide (T-21)", () => {
+  test("a flag is set, kept across a restart, and cleared by false", () => {
+    const dir = mkdtempSync(join(tmpdir(), "reg-"));
+    const f = join(dir, "crew.json");
+    const r = new Registry(f);
+    r.create("you", spec("sprout", "sprout"));
+    expect(r.mark("sprout", { pinned: true, unread: true }).ok).toBe(true);
+    expect(r.get("sprout")).toMatchObject({ pinned: true, unread: true });
+    const again = new Registry(f);
+    expect(again.get("sprout")).toMatchObject({ pinned: true, unread: true });
+    again.mark("sprout", { pinned: false, unread: false });
+    expect(again.get("sprout")?.pinned).toBeUndefined();
+    expect(new Registry(f).get("sprout")?.unread).toBeUndefined();
+  });
+  test("beepo can be pinned but never hidden", () => {
+    const r = new Registry();
+    expect(r.mark("beepo", { pinned: true }).ok).toBe(true);
+    const h = r.mark("beepo", { hidden: true });
+    expect(h.ok).toBe(false);
+  });
+  test("an unknown buddy is refused", () => expect(new Registry().mark("nobody", { pinned: true }).ok).toBe(false));
+});
+
+describe("duplicate (T-21)", () => {
+  test("copies the job, reach, freedom, agent and folder under a new name; not the flags or the children", () => {
+    const r = new Registry();
+    r.create("you", spec("sprout", "sprout", { tiers: ["observe", "errands"], description: "be kind", provider: "codex", model: "m1" }));
+    r.setAutonomy("sprout", "edits");
+    r.mark("sprout", { pinned: true, unread: true });
+    r.create("sprout", spec("kid", "pip"));
+    const d = r.duplicate("sprout");
+    expect(d.ok && d.value).toMatchObject({ id: "sprout-copy", name: "sprout copy", sprite: "sprout", tiers: ["observe", "errands"], autonomy: "edits", description: "be kind", provider: "codex", model: "m1", createdBy: "you" });
+    expect(d.ok && d.value.pinned).toBeUndefined();
+    expect(r.children("sprout-copy")).toEqual([]);
+  });
+  test("a second copy gets a number, and a long name still fits", () => {
+    const r = new Registry();
+    r.create("you", spec("sprout", "sprout"));
+    r.duplicate("sprout");
+    expect(r.duplicate("sprout")).toMatchObject({ ok: true, value: { name: "sprout copy 2" } });
+    r.create("you", spec("a-very-long-name-indeed", "pip"));
+    const d = r.duplicate("a-very-long-name-indeed");
+    expect(d.ok && d.value.name.length).toBeLessThanOrEqual(24);
+  });
+  test("beepo is not copied", () => expect(new Registry().duplicate("beepo").ok).toBe(false));
 });
