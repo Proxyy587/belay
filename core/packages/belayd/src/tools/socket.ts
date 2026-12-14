@@ -23,11 +23,11 @@ export class ToolServer {
 
   /** For an engine that runs inside belayd (a model reached by address): the same tools, the same token rules, no socket. */
   list(token: string) { const c = this.tokens.get(token); return c ? this.host.list(c().thread) : []; }
-  async invoke(token: string, name: string, args: unknown): Promise<{ text: string; isError: boolean; image?: { mime: string; data: string } }> {
+  async invoke(token: string, name: string, args: unknown): Promise<{ text: string; isError: boolean; image?: { mime: string; data: string }; images?: { mime: string; data: string }[] }> {
     const ctx = this.tokens.get(token);
     if (!ctx) return { text: "This session is over.", isError: true };
     const { result, error } = await this.host.call(name, args, ctx());
-    return { text: result.text, isError: error, image: result.image };
+    return { text: result.text, isError: error, image: result.image, images: result.images };
   }
 
   start() {

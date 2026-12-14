@@ -74,6 +74,9 @@ import { openScript } from "./cli/scriptrun";
 import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
 import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
+import { PaneBridge } from "./tools/pane";
+import { DevServers } from "./loop/devserver";
+import { loopTools } from "./loop/tools";
 import { Computer, blockedFromFile, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { toolkitTools } from "./tools/toolkit";
@@ -429,6 +432,12 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   // Shells a previous run left in the daemon come back with their output and keep running.
   if (ptyClient) void ptyClient.list().then((rows) => terminals.adopt(rows, (tid, on) => ptyClient.pty(tid, on))).catch(() => undefined);
   const browser = new Browser({ profileDir: join(state, "browser"), headless: headlessBrowser });
+  // The in-app pane: commands go to the app as pushes and come back as `pane.result`. A workspace has one; a buddy chat does not.
+  const pane = new PaneBridge({
+    send: (c) => { if (!clients.size) return false; push("pane.command", c); return true; },
+    status: (st) => push("pane.status", st),
+    canDrive: (thread) => !!workspaces.workspace(thread) && clients.size > 0,
+  });
   const computer = new Computer({
     logDir: state, blocked: blockedFromFile(join(state, "computer-blocked.json")),
     onChange: (thread, active, why) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended", active ? undefined : why),
@@ -439,6 +448,11 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       note(e.thread, "computer", e.ok ? e.what : `${e.what} (failed)`, pics.trim() || undefined);
       runs.step(e.thread, e.ok ? e.what : `${e.what} (failed)`, e.ok ? "done" : "failed", `${e.app}${e.window ? ` - ${e.window}` : ""}.${pics}${e.error ? ` ${e.error}` : ""}`);
     },
+  });
+  // The build loop: dev servers Belay watches and restarts, and "check my work" (AGENT-F, ADR 0051).
+  const devs = new DevServers({
+    terminals, env: deps.env, note: (thread, text) => note(thread, "terminal", text),
+    listPorts: async (thread) => { const r = await ports.list(thread); return r.ok ? r.value.map((p) => p.port) : []; },
   });
   const toolSocket = join(state, "tools.sock");
   const toolServer = new ToolServer(toolSocket, toolHost);
@@ -529,7 +543,8 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     }),
     ...helperTools({ agents, workspaces, created: (workspace) => push("workspace.updated", { workspace }) }),
     ...terminalTools({ terminals, cwdOf, wake: (t, text) => agents.wake(t, text) }),
-    ...browserTools({ browser }),
+    ...browserTools({ browser, pane, devUrl: (t) => devs.urlOf(t) }),
+    ...loopTools({ devs, terminals, browser, pane, cwdOf }),
     ...computerTools({ computer }),
     ...gitTools({ workspaces, flow }),
   );
@@ -967,6 +982,9 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         return browserView(req.workspaceId, s, env.id);
       }
       case "browser.view": return browserView(req.workspaceId, s, env.id);
+      case "pane.result": { const { type: _t, ...r } = req; pane.result(r); return; }
+      case "pane.control": pane.setControl(req.workspaceId, req.mode); return send(s, env.id, "pong", { type: "pong" });
+      case "pane.state": return send(s, env.id, "pane.status", pane.state(req.workspaceId));
       case "computer.revoke": computer.revoke(req.workspaceId, "You stopped it"); return send(s, env.id, "pong", { type: "pong" });
       case "computer.control": {
         for (const t of req.workspaceId ? [req.workspaceId] : computer.threads()) { if (req.take) computer.takeControl(t); else await computer.handBack(t); }
@@ -1630,6 +1648,6 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); workflows.close(); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
+    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); pane.close(); devs.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); workflows.close(); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
   };
 }

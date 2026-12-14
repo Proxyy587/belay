@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### The build loop (feat/agent-f-build-loop, ADR 0051)
+
+- **An agent can build a whole app and see it.** New tools for every driver (Claude, Codex, ACP, API-key): `dev_start`, `dev_status`, `dev_log`, `dev_restart`, `dev_stop` (Belay learns the dev server's address, restarts it on a crash, keeps its log), `terminal_list`, `terminal_restart`, and `check_my_work` (loads the app at a desktop and a phone width and returns one report of console errors, failed requests, sideways scroll, broken images and error pages, with a screenshot per width).
+- **The browser tools see more.** `browser_outline` (page structure), `browser_network` (failed requests), `browser_resize` and sized or full-page `browser_screenshot`; `browser_open` with no address opens the dev server. They drive the in-app pane inside a workspace (`target: pane`) and fall back to the Chromium window when the pane cannot be reached. The pane records console lines and failed requests once first used. Typing into a password or card field is refused. Re-applies the saved B-094 work (pane bridge, Take control banner). The pane is not yet wired into `BrowserPanel` (see STATE).
+- `e2e/live-build-app.ts`: a real `claude` starts a tiny app, checks it, finds a seeded phone-layout bug, fixes it and checks again (passes).
+- Tool results can carry several pictures. `BELAY_HEADLESS_BROWSER=1` makes a headless daemon's browser invisible.
+
 - Chat: when a backup agent answers (T-13), the transcript gets one quiet line, "continued on <agent>", with the reason on hover, and the first reply carries a small chip with the agent's name. belayd's `resumed` event gains `continuedOn`.
 - Buddy list: right-click a buddy for Pin, Mark as unread, Duplicate and Hide. Hidden buddies collect under a quiet "n hidden" row with an Unhide button. Marks are saved by belayd (`crew.buddy.mark`, `crew.buddy.duplicate`).
 

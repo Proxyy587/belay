@@ -15,3 +15,7 @@ UNVERIFIED: whether `PermissionRequest` fires in headless `claude -p`; if not, d
 ## Live Codex (2026-12-13, T-02)
 
 `bun e2e/live-codex.ts <dir that holds the codex binary> [state dir]` starts its own headless `belayd` on a throwaway state dir and drives the user's real `codex app-server`: detection, streamed text, an approval card that waits (Deny, then Allow), Stop, restart with the same session, and a signed-out account giving `errorKind: login`. Codex uses its own login; Belay reads no credential file. It spends a few cents of Codex usage. Set `CODEX_MODEL` if the default model (`gpt-6-luna`) is not one your account can use. The signed-out step makes and removes an empty `~/.codex-belaylive` folder.
+
+## Live build loop (2026-12-14, AGENT-F)
+
+`bun e2e/live-build-app.ts` starts its own headless `belayd` (with a headless Chromium-family browser) and has a real `claude` start a tiny todo app with `dev_start`, look at it with `check_my_work`, fix a seeded phone-layout bug in `style.css`, and check again; then it runs the same check itself and expects a clean report. It spends a few cents of Claude usage and needs Brave, Chrome, Chromium or Edge.

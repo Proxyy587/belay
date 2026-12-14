@@ -168,3 +168,10 @@ Source: https://learn.chatgpt.com/codex/sign-in-with-chatgpt, read 2026-11-24.
 - "Do all the tasks for me" (computer use) is a second product on top of agent supervision. MausBot has 27k stars and a whole team-of-bots app around it.
 - **Keep v0.1 as planned** (supervision + voice + notch life).
 - Phase "Hands" in as v0.2, using **strategy 1 only**: delegate to the user's own agents, supervised by Belay. Cua and Accessibility control come in v0.3+.
+
+## Computer use and the build loop (AGENT-F, 2026-12-14)
+
+Read for ideas only; no code copied or adapted, so no provenance header or notice row is needed (both are MIT, which would allow it).
+- **Clicky** (MIT, `refs/clicky`, Farza): screenshot of the screen, the model answers with where to look or click, a cursor overlay shows it. Belay's T-20 does the same with a leased single window and a card per action; the idea we may add later is the visible pointer that flies to the target before a click.
+- **OpenClicky** (MIT, `refs/openclicky`, Sasikumar and contributors): the same plus draw-to-explain and handing tasks to a Codex agent. Nothing taken.
+- **Paradev** (`paradev:browser`, `paradev:panes`): the idea of an agent driving a browser pane with a visible "agent is driving" state. Belay's pane bridge is its own code (B-094).
