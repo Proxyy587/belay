@@ -8,7 +8,9 @@ export const BuddyId = z.string().regex(/^[a-z][a-z0-9-]{1,23}$/);
 export const Tier = z.enum(["observe", "errands", "hands", "sandbox"]);
 
 /** How much a buddy may do without asking. Outward and write-outside actions always ask, at every level (ADR 0005, 0011). */
-export const Autonomy = z.enum(["ask", "edits", "routine"]);
+/** Ask first / Auto-approve edits in its folder / Full access. Full access still asks for everything on the safety floor (belayd agents/floor.ts).
+ *  "routine" was the old name of a narrower middle step; it is read back as "edits" (never wider) so a saved buddy never gains freedom. */
+export const Autonomy = z.preprocess((v) => (v === "routine" ? "edits" : v), z.enum(["ask", "edits", "full"]));
 
 export const JOB_DESCRIPTION_MAX = 4000;
 

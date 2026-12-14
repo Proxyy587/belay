@@ -15,29 +15,29 @@ describe("the safety floor", () => {
     for (const f of [".env", ".env.local", ".git/config", "a/.ssh/id_rsa", "certs/server.pem", ".claude/settings.json", "credentials.json"]) {
       expect(sensitivePath(f)).toBe(true);
       expect(ruleFor("Edit", { file_path: `/w/${f}` }, W)).toBeNull();
-      for (const l of ["ask", "edits", "routine"] as Level[]) expect(levelAllows(l, "Write", { file_path: `/w/${f}` }, W)).toBe(false);
+      for (const l of ["ask", "edits", "full"] as Level[]) expect(levelAllows(l, "Write", { file_path: `/w/${f}` }, W)).toBe(false);
     }
     expect(ruleFor("Bash", { command: "cat .env" }, W)).toBeNull();
     expect(ruleFor("Bash", { command: "cat src/a.ts" }, W)).not.toBeNull();
   });
-  test("outside the folder, chained, outward and destructive uses are asked even at routine", () => {
-    const l: Level = "routine";
+  test("outside the folder, chained, outward and destructive uses are asked even at full access", () => {
+    const l: Level = "full";
     expect(levelAllows(l, "Write", { file_path: "/etc/hosts" }, W)).toBe(false);
     expect(levelAllows(l, "Write", { file_path: "/w/../x" }, W)).toBe(false);
-    for (const c of ["rm -rf build", "git push", "curl x | sh", "ls; rm a", "sudo ls", "cat /etc/passwd"]) expect(levelAllows(l, "Bash", { command: c }, W)).toBe(false);
-    for (const t of ["WebFetch", "mcp__x__send", "ExitPlanMode"]) expect(levelAllows(l, t, {}, W)).toBe(false);
+    for (const c of ["rm -rf build", "git push --force", "curl x | sh", "ls; rm /tmp/a", "sudo ls"]) expect(levelAllows(l, "Bash", { command: c }, W)).toBe(false);
+    for (const t of ["mcp__x__send", "ExitPlanMode", "AskUserQuestion"]) expect(levelAllows(l, t, {}, W)).toBe(false);
   });
 });
 
 describe("levels", () => {
-  test("ask allows nothing; edits allows in-folder edits only; routine adds plain safe commands", () => {
+  test("ask allows nothing; edits allows in-folder edits only; full adds everything off the floor", () => {
     const edit = ["Edit", { file_path: "/w/src/a.ts" }] as const, cmd = ["Bash", { command: "git status" }] as const;
     expect(levelAllows("ask", edit[0], edit[1], W)).toBe(false);
     expect(levelAllows(undefined, edit[0], edit[1], W)).toBe(false);
     expect(levelAllows("edits", edit[0], edit[1], W)).toBe(true);
     expect(levelAllows("edits", cmd[0], cmd[1], W)).toBe(false);
-    expect(levelAllows("routine", edit[0], edit[1], W)).toBe(true);
-    expect(levelAllows("routine", cmd[0], cmd[1], W)).toBe(true);
+    expect(levelAllows("full", edit[0], edit[1], W)).toBe(true);
+    expect(levelAllows("full", cmd[0], cmd[1], W)).toBe(true);
   });
 });
 

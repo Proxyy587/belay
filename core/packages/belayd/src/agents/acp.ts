@@ -23,6 +23,23 @@ export interface AcpOptions {
   connectors?: McpServerSpec[];
   /** The buddy's job description. ACP has no system prompt, so it is put before the first message of each session this adapter opens. */
   instructions?: string;
+  /** May this use go ahead with no card? Decided by the buddy's approval level and the safety floor (T-07). Absent: every use asks. */
+  auto?: (tool: string, input: Record<string, unknown>, title?: string) => boolean;
+}
+
+/** An ACP tool call as the tool name and input the safety floor understands, or null when Belay cannot tell what it does. */
+export function acpUse(call: Json): { tool: string; input: Json } | null {
+  const raw = (call.rawInput && typeof call.rawInput === "object" ? call.rawInput : {}) as Json;
+  const paths = (Array.isArray(call.locations) ? call.locations : []).map((l: any) => l?.path).filter((p: unknown): p is string => typeof p === "string" && !!p);
+  switch (call.kind) {
+    case "execute": {
+      const c = Array.isArray(raw.command) ? raw.command.join(" ") : raw.command;
+      return typeof c === "string" && c ? { tool: "Bash", input: { command: c } } : null;
+    }
+    case "edit": return paths.length === 1 ? { tool: "Edit", input: { file_path: paths[0] } } : null;
+    case "delete": return paths.length ? { tool: "Bash", input: { command: `rm ${paths.map((p) => JSON.stringify(p)).join(" ")}` } } : null;
+    default: return null;
+  }
 }
 
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
@@ -116,9 +133,13 @@ export class AcpAdapter implements Adapter {
     const opts = (Array.isArray(m.params?.options) ? m.params.options : []) as Json[];
     const options = opts.slice(0, 8).map((o) => ({ id: cap(o.optionId, 200), label: cap(o.name, 120) || cap(o.optionId, 120), allow: String(o.kind ?? "").startsWith("allow") }));
     if (!options.length) return this.send({ id: m.id, result: { outcome: { outcome: "cancelled" } } });
+    const call = (m.params?.toolCall ?? {}) as Json;
+    // The level may answer "yes" for a use it recognises (a command, an edit, a delete); anything else, or anything it cannot read, is a card.
+    const yes = options.find((x) => x.allow && /once/.test(x.id)) ?? options.find((x) => x.allow);
+    const use = acpUse(call);
+    if (yes && use && this.o.auto?.(use.tool, use.input, cap(call.title, 300) || undefined)) return this.send({ id: m.id, result: { outcome: { outcome: "selected", optionId: yes.id } } });
     const id = `ap-${++this.n}`;
     this.approvals.set(id, { rpcId: m.id, options });
-    const call = (m.params?.toolCall ?? {}) as Json;
     const raw = call.rawInput && typeof call.rawInput === "object" ? JSON.stringify(call.rawInput).slice(0, 500) : null;
     this.o.sink({ kind: "approval", id, title: cap(call.title, 300) || "The agent asks to continue", detail: raw, options });
   }

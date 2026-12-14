@@ -37,6 +37,8 @@ export const CODEX_POLICY: Record<string, { approvalPolicy: string; sandbox: str
 export const DEFAULT_CODEX_MODE = "untrusted";
 
 export interface CodexOptions {
+  /** May this use go ahead with no card? Decided by the buddy's approval level and the safety floor (T-07). Absent: every use asks. */
+  auto?: (tool: string, input: Record<string, unknown>, title?: string) => boolean;
   command: string[];
   cwd: string;
   env: Record<string, string | undefined>;
@@ -252,6 +254,11 @@ export class CodexAdapter implements Adapter {
     const cancelAt = options.findIndex((x) => x.id === "cancel");
     if (cancelAt >= 0 && !options.some((x) => x.id === "decline")) options.splice(cancelAt, 0, { id: "decline", allow: false, value: "decline" });
     if (!options.length) return this.send({ id: m.id, result: { decision: "cancel" } });
+    // Only commands can be judged: a file-change request carries no file names, so it always asks.
+    const yes = options.find((x) => x.id === "accept");
+    if (command && yes && typeof p.command === "string" && this.o.auto?.("Bash", { command: unwrapShell(p.command) }) && this.o.auto?.("Bash", { command: p.command })) {
+      return this.send({ id: m.id, result: { decision: yes.value } });
+    }
     const id = `ap-${++this.n}`;
     this.approvals.set(id, { rpcId: m.id, options });
     const title = command ? `Run ${cap(verb(unwrapShell(String(p.command ?? "a command"))), 220)}` : cap(p.reason, 200) || "Edit files";

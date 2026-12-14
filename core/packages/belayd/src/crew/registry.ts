@@ -9,7 +9,7 @@ import type { Autonomy, Buddy, BuddySpec, Tier } from "@belay/protocol";
 export const MAX_CHILDREN = 3;
 
 const TIERS: Tier[] = ["observe", "errands", "hands", "sandbox"];
-const AUTONOMY: Autonomy[] = ["ask", "edits", "routine"];
+const AUTONOMY: Autonomy[] = ["ask", "edits", "full"];
 /** The sprites that exist (brand/buddies/buddies.json). */
 export const SPRITES = ["beepo", "sprout", "willo", "pip", "gloop", "barnaby", "fig", "poko", "crush", "fizz", "otto", "bram", "breeze", "ziggy", "toby"] as const;
 
