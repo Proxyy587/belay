@@ -138,6 +138,12 @@ enum SkillsImportLogic {
         return t
     }
 
+    /// What to say after one skill was written out as a SKILL.md folder.
+    static func exported(path: String) -> String {
+        let t = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? "Exported." : "Exported as a SKILL.md folder at \(t). It holds the skill's text only, never which buddies use it."
+    }
+
     static func done(added: [String], skipped: [(name: String, why: String)]) -> String {
         if added.isEmpty && skipped.isEmpty { return "No skills found there. A skill is a folder with a SKILL.md file." }
         var s = added.isEmpty ? "Nothing was added." : "Added \(PackLogic.plural(added.count, "skill", "skills")), switched off for every buddy until you turn them on."

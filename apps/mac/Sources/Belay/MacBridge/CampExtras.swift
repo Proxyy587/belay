@@ -292,7 +292,7 @@ final class CampExtras: ObservableObject {
             if let r = try? dec.decode(Env<Why>.self, from: data) { pluginNotice = r.data.why; pluginBusy = false; plan = nil }
         case "remote.state": if let r = try? dec.decode(Env<RemoteStateDTO>.self, from: data) { remote = r.data }
         case "bridges.state": BridgesStore.shared.apply(data)
-        case "workflow.list.result", "workflow.started", "workflow.updated", "workflow.get.result", "workflow.refused", "team.pack.preview.result", "team.pack.done", "team.pack.refused", "skills.imported":
+        case "workflow.list.result", "workflow.started", "workflow.updated", "workflow.get.result", "workflow.refused", "team.pack.preview.result", "team.pack.done", "team.pack.refused", "skills.imported", "skills.exported":
             AutomationToolsStore.shared.receive(type, data)
         case "policy.result", "policy.suggested", "policy.active", "policy.refused", "worktree.plan.result", "worktree.create.result", "worktree.list.result", "worktree.remove.warning", "worktree.removed", "worktree.refused":
             ProjectSafetyStore.shared.receive(type, data)
