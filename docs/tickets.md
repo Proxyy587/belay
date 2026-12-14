@@ -101,3 +101,16 @@ Goal: a user picks Belay over those four. Not yet built; each agent works in `fe
 | Parked, needs owner decision | Phone relay + push (new protocol / hosting), connected-apps OAuth marketplace (new deps), design mode in browser pane, guest links, i18n | | |
 
 Status of T-21 to T-26 (2026-12-14): all merged into local `main`, engine tests green, none hand-checked. Also merged: T-20 (computer use engine), T-34 (money/message gate, ADR 0050), T-35 (SKILL.md skills), pixel buddy style setting. Next: T-28, T-36, T-21F/T-22F. Full handover: `docs/HANDOVER.md`.
+
+## Next batch (2026-12-14, from the UI/agent swarm and the Clarity dogfood, `docs/dogfood-clarity.md`)
+| # | Ticket | Status |
+|---|---|---|
+| T-40 | Per-project policy file: deny-read `.env*`, deny `db:*`, `drizzle-kit`, `git push`, deploys, protected branches; enforced for every agent, shown on the notch | todo |
+| T-41 | One-click worktree: branch + install command + env profile (placeholder/copy/none), listed with dirty state and agent | todo |
+| T-42 | Checks panel (typecheck, lint, tests per worktree, auto re-run, failures link to file:line) | todo |
+| T-43 | Visible agent pointer that flies to the target before a click (Clicky idea, MIT, ideas only) | todo |
+| T-44 | Branch picker + Commit dropdown + Search and Git tabs in the right panel (T3 parity) | todo |
+| T-45 | Footer: avatar, usage, "Update all"; thread rename in belayd (`workspace.rename`); real started-at per thread | todo |
+| T-46 | Event cursors so a reconnecting app replays missed deltas (T3 does this); today only `agent.history` + `agent.cards` | todo |
+| T-47 | Fan-out from findings, saved audit recipes, alarm when an agent works outside its worktree, merge-back helper | todo |
+| Bug | Stuck Stop square after reconnect (fixed by `agent.cards`? re-check); dev chat empty state shows buddy starter card; render empty ports list after a refused `workspace.ports` | open |
