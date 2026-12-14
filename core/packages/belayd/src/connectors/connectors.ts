@@ -90,7 +90,10 @@ export class Connectors {
     }
     this.list.push({ id, name: nm.slice(0, 40), transport: link ? "http" : "stdio", command: parts, url: link, buddies: [] });
     if (Object.keys(env).length) this.secrets[id] = { ...env };
-    this.save();
+    try { this.save(); } catch {
+      this.list = this.list.filter((c) => c.id !== id); delete this.secrets[id];
+      return { ok: false, why: "Could not save the connector: the OS keychain is locked or refused, or the folder is not writable. Nothing was added." };
+    }
     return { ok: true, value: this.view().find((c) => c.id === id)! };
   }
 

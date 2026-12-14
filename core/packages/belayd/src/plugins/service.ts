@@ -25,13 +25,18 @@ type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 const no = (why: string): { ok: false; why: string } => ({ ok: false, why });
 
 /** git is the only program run, and only to fetch: no hooks, no submodules, no other transports. */
-export async function gitClone(url: string, dest: string) {
-  const p = Bun.spawn(["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--no-recurse-submodules", "--", url, dest],
-    { stdout: "ignore", stderr: "pipe", stdin: "ignore", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-  const timer = setTimeout(() => p.kill(), 120_000);
-  const err = await new Response(p.stderr).text();
+export async function gitClone(url: string, dest: string, env: Record<string, string | undefined> = process.env) {
+  let p: ReturnType<typeof Bun.spawn>;
+  try {
+    p = Bun.spawn(["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--no-recurse-submodules", "--", url, dest],
+      { stdout: "ignore", stderr: "pipe", stdin: "ignore", env: { ...env, GIT_TERMINAL_PROMPT: "0" } });
+  } catch { return { ok: false, why: "git is not installed or could not be started, so the plugin cannot be fetched. Install git, or point Belay at a folder instead." }; }
+  let killed = false;
+  const timer = setTimeout(() => { killed = true; p.kill(); }, 120_000);
+  const err = await new Response(p.stderr as ReadableStream).text();
   const code = await p.exited;
   clearTimeout(timer);
+  if (killed) return { ok: false, why: "git clone took more than two minutes and was stopped. Check the address and your connection." };
   return { ok: code === 0, why: code === 0 ? "" : `git clone failed: ${err.trim().split("\n").pop()?.slice(0, 200) ?? ""}` };
 }
 
@@ -100,7 +105,7 @@ export class Plugins {
     this.file = join(d.stateDir, "plugins.json");
     this.cacheRoot = join(d.stateDir, "plugins-cache");
     this.clone = d.clone ?? gitClone;
-    if (existsSync(this.file)) { try { this.list = JSON.parse(readFileSync(this.file, "utf8")); } catch { this.list = []; } }
+    if (existsSync(this.file)) { try { const raw = JSON.parse(readFileSync(this.file, "utf8")); this.list = Array.isArray(raw) ? raw.filter((p) => p && typeof p.id === "string" && typeof p.cache === "string" && p.agents && Array.isArray(p.skills)) : []; } catch { this.list = []; } }
   }
 
   private save() { mkdirSync(this.d.stateDir, { recursive: true }); writeFileSync(this.file, JSON.stringify(this.list, null, 2), { mode: 0o600 }); }
@@ -125,6 +130,11 @@ export class Plugins {
   }
 
   private plan(source: string, root: string, agents: PluginAgent[], fallbackName: string): Result<{ plan: PluginPlan; pkg: Pkg }> {
+    try { return this.planUnsafe(source, root, agents, fallbackName); }
+    catch (e) { return no(`could not read the plugin's files: ${String(e instanceof Error ? e.message : e).slice(0, 200)}`); }
+  }
+
+  private planUnsafe(source: string, root: string, agents: PluginAgent[], fallbackName: string): Result<{ plan: PluginPlan; pkg: Pkg }> {
     const pkg = readPackage(root, fallbackName);
     if (!pkg.ok) return pkg;
     const p = pkg.value;
@@ -169,7 +179,7 @@ export class Plugins {
       return r.ok ? { ok: true, value: r.value.plan } : r;
     }
     if (!arg.source) return no("give a folder or a git URL");
-    const snap = await this.snapshot(arg.source.trim());
+    const snap = await this.snapshot(arg.source.trim()).catch((e): Result<string> => no(`could not fetch the plugin: ${String(e instanceof Error ? e.message : e).slice(0, 200)}`));
     if (!snap.ok) return snap;
     const fallback = arg.source.replace(/\.git$/, "").replace(/\/+$/, "").split(/[/:]/).pop()!.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "") || "plugin";
     const r = this.plan(arg.source.trim(), snap.value, arg.agents, fallback);
@@ -198,7 +208,7 @@ export class Plugins {
   }
 
   async install(source: string, planId: string, agents: PluginAgent[]): Promise<Result<InstalledPlugin[]>> {
-    const snap = await this.snapshot(source.trim());
+    const snap = await this.snapshot(source.trim()).catch((e): Result<string> => no(`could not fetch the plugin: ${String(e instanceof Error ? e.message : e).slice(0, 200)}`));
     if (!snap.ok) return snap;
     const fallback = source.replace(/\.git$/, "").replace(/\/+$/, "").split(/[/:]/).pop()!.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "") || "plugin";
     const r = this.plan(source.trim(), snap.value, agents, fallback);
