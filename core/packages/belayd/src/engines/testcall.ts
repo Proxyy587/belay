@@ -43,9 +43,14 @@ export async function runTest(id: string, d: TestDeps): Promise<ProviderTest> {
   const s = (await d.setup()).find((p) => p.id === id);
   if (!s) return done(id, t0, now, { ...fail("other", "Belay doesn't know that provider."), model: null });
   if (s.state === "not-installed") return done(id, t0, now, { ...fail("not-started", `${s.name} is not installed, so there is nothing to test.`), model: null });
-  const model = cheapestModel(s, await d.models(s).catch(() => []));
+  // A model list that never arrives must not hold the test hostage: give it a few seconds, then let the agent pick its own default.
+  let listTimer: ReturnType<typeof setTimeout> | undefined;
+  const listed = await Promise.race([d.models(s).catch(() => [] as string[]), new Promise<string[]>((r) => { listTimer = setTimeout(() => r([]), Math.min(8000, d.timeoutMs ?? TEST_TIMEOUT_MS)); })]);
+  clearTimeout(listTimer);
+  const model = cheapestModel(s, listed);
   let outcome: Omit<ProviderTest, "id" | "ms"> | null = null;
   let adapter: Adapter | null = null;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
     let text = "";
     const result = new Promise<Omit<ProviderTest, "id" | "ms">>((resolve) => {
@@ -62,12 +67,13 @@ export async function runTest(id: string, d: TestDeps): Promise<ProviderTest> {
       if (!adapter) return resolve({ ...fail("not-started", `Belay can't talk to ${s.name} yet.`), model });
       adapter.prompt(TEST_PROMPT, { model: model ?? undefined }).catch((err) => resolve({ ...fail("not-started", `${s.name} did not start: ${err instanceof Error ? err.message : String(err)}`), model }));
     });
-    const timeout = new Promise<null>((r) => setTimeout(() => r(null), d.timeoutMs ?? TEST_TIMEOUT_MS));
+    const timeout = new Promise<null>((r) => { deadline = setTimeout(() => r(null), d.timeoutMs ?? TEST_TIMEOUT_MS); });
     outcome = await Promise.race([result, timeout]);
     if (!outcome) outcome = { ...fail("other", `${s.name} did not answer in time (it took too long).`), model };
   } catch (e) {
     outcome = { ...fail("not-started", `${s.name} did not start: ${e instanceof Error ? e.message : String(e)}`), model };
   } finally {
+    clearTimeout(deadline);
     try { (adapter as Adapter | null)?.cancel(); } catch { /* already gone */ }
     try { (adapter as Adapter | null)?.close(); } catch { /* already gone */ }
   }

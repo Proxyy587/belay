@@ -42,7 +42,7 @@ async function apiRow(p: Provider, d: SetupDeps): Promise<ProviderSetup> {
   const base = { id: p.id, kind: "api-key" as const, name: p.name, version: null, path: null, install: null, signin: null };
   const r = await d.probe(p).catch((): Result<string[]> => ({ ok: false, why: "the check failed" }));
   if (r.ok) return { ...base, state: "ready", detail: `${p.baseUrl} answered with ${r.value.length} model${r.value.length === 1 ? "" : "s"}.` };
-  if (/refused the key/i.test(r.why)) return { ...base, state: "needs-signin", detail: `The address ${p.baseUrl} refused the key. Change the key in Settings > Agents.` };
+  if (/refused the key|needs an api key/i.test(r.why)) return { ...base, state: "needs-signin", detail: `The address ${p.baseUrl} refused the key. Remove it and add it again with the right key in Settings > Agents.` };
   return { ...base, state: "error", detail: `${p.baseUrl}: ${r.why}` };
 }
 
