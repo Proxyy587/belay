@@ -27,6 +27,8 @@ import { Workspaces } from "./workspaces/service";
 import { Board } from "./workspaces/board";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
+import { WorktreeKit } from "./workspaces/kit";
+import { describe as describePolicy, loadPolicy, savePolicy, suggestPolicy } from "./agents/policy";
 import { Pulls } from "./workspaces/pulls";
 import { HostFlow } from "./hosts/flow";
 import { HostTokens, type HostOptions } from "./hosts/host";
@@ -449,7 +451,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       runs.step(e.thread, e.ok ? e.what : `${e.what} (failed)`, e.ok ? "done" : "failed", `${e.app}${e.window ? ` - ${e.window}` : ""}.${pics}${e.error ? ` ${e.error}` : ""}`);
     },
   });
-  // The build loop: dev servers Belay watches and restarts, and "check my work" (AGENT-F, ADR 0051).
+  // The build loop: dev servers Belay watches and restarts, and "check my work" (AGENT-F, ADR 0052).
   const devs = new DevServers({
     terminals, env: deps.env, note: (thread, text) => note(thread, "terminal", text),
     listPorts: async (thread) => { const r = await ports.list(thread); return r.ok ? r.value.map((p) => p.port) : []; },
@@ -549,12 +551,20 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     ...gitTools({ workspaces, flow }),
   );
   /** Archive and let go of what the workspace held (shells, browser tab, Mac lease): one path for the app and the command line. */
-  const archiveWs = async (id: string, removeWorktree: boolean) => {
+  const archiveWs = async (id: string, removeWorktree: boolean, force = false) => {
     const before = workspaces.workspace(id);
     if (before && !before.archived) await runTeardown(before, workspaces, terminals, deps.env);
-    const r = await workspaces.archive(id, removeWorktree);
+    const r = await workspaces.archive(id, removeWorktree, force);
     if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
     return r;
+  };
+  // One-click worktrees (T-41) and the project policy (T-40, ADR 0052).
+  const worktreeKit = new WorktreeKit({ ws: workspaces, git: gitRun, archive: (id, rm, force) => archiveWs(id, rm, force), agentOf: (id) => ({ buddy: buddyOfThread(id) ?? workspaces.workspace(id)?.buddy ?? "", running: agents.isRunning(id) }) });
+  const policyResult = (projectId: string) => {
+    const p = workspaces.project(projectId);
+    if (!p) return null;
+    const l = loadPolicy(p.path);
+    return { type: "policy.result", projectId, found: l.file !== null, file: l.file, policy: l.policy, error: l.error ?? null, line: describePolicy(l) };
   };
   const board = new Board({ stateDir: stateDir ?? dirname(socketPath), ws: workspaces, run: gitRun, archive: archiveWs });
   const cli = new CliService({ askMs: askTimeoutMs, workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
@@ -1369,7 +1379,48 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         if (!r.ok) return refuse(r.why);
         runSetup(r.value, workspaces, terminals, deps.env); // the user's own scripts, or the repo's after approval; watch it in the "setup" terminal
         send(s, env.id, "workspace.create.result", { type: "workspace.create.result", workspace: r.value });
-        return push("workspace.updated", { workspace: r.value });
+        push("workspace.updated", { workspace: r.value });
+        return push("policy.active", { workspaceId: r.value.id, line: describePolicy(loadPolicy(r.value.path)) });
+      }
+      case "worktree.plan": {
+        const r = worktreeKit.plan(req.projectId);
+        return r.ok ? send(s, env.id, "worktree.plan.result", { type: "worktree.plan.result", projectId: req.projectId, ...r.value }) : send(s, env.id, "worktree.refused", { type: "worktree.refused", why: r.why });
+      }
+      case "worktree.create": {
+        const r = await worktreeKit.create(req);
+        if (!r.ok) return send(s, env.id, "worktree.refused", { type: "worktree.refused", why: r.why });
+        // When the repo has its own install/setup scripts (approved by you), they run in the setup terminal as for any workspace.
+        runSetup(r.value.workspace, workspaces, terminals, deps.env);
+        send(s, env.id, "worktree.create.result", { type: "worktree.create.result", ...r.value });
+        push("workspace.updated", { workspace: r.value.workspace });
+        return push("policy.active", { workspaceId: r.value.workspace.id, line: describePolicy(loadPolicy(r.value.workspace.path)) });
+      }
+      case "worktree.list": {
+        const r = await worktreeKit.list(req.projectId);
+        return r.ok ? send(s, env.id, "worktree.list.result", { type: "worktree.list.result", projectId: req.projectId, rows: r.value }) : send(s, env.id, "worktree.refused", { type: "worktree.refused", why: r.why });
+      }
+      case "worktree.remove": {
+        const r = await worktreeKit.remove(req.workspaceId, req.force);
+        if (!r.ok) return send(s, env.id, "worktree.refused", { type: "worktree.refused", why: r.why });
+        if (!r.value.removed) return send(s, env.id, "worktree.remove.warning", { type: "worktree.remove.warning", workspaceId: req.workspaceId, dirty: r.value.dirty, message: r.value.message });
+        return push("worktree.removed", { workspaceId: req.workspaceId, branch: r.value.branch, branchKept: true });
+      }
+      case "policy.get": {
+        const r = policyResult(req.projectId);
+        return r ? send(s, env.id, "policy.result", r) : send(s, env.id, "policy.refused", { type: "policy.refused", why: "no such project" });
+      }
+      case "policy.suggest": {
+        const p = workspaces.project(req.projectId);
+        if (!p) return send(s, env.id, "policy.refused", { type: "policy.refused", why: "no such project" });
+        return send(s, env.id, "policy.suggested", { type: "policy.suggested", projectId: req.projectId, ...suggestPolicy(p.path) });
+      }
+      case "policy.set": {
+        // Only the app can write the file (a user action). Writing it never allows anything: it can only add refusals.
+        const p = workspaces.project(req.projectId);
+        if (!p) return send(s, env.id, "policy.refused", { type: "policy.refused", why: "no such project" });
+        const w = savePolicy(p.path, req.policy);
+        if (!w.ok) return send(s, env.id, "policy.refused", { type: "policy.refused", why: w.why });
+        return push("policy.result", policyResult(req.projectId)!);
       }
       case "workspace.status": {
         const r = await workspaces.status(req.id);

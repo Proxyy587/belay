@@ -22,6 +22,7 @@ import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
 import { AlwaysRules, levelAllows, type Level } from "./rules";
 import { floorHit } from "./floor";
+import { claudeDenyRules, policyDeny } from "./policy";
 import { Steering, type SteerRequest, type SteerResult } from "./steer";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
@@ -450,27 +451,33 @@ export class AgentManager {
         if (ok) this.d.runs?.decision(ws, { by: `level:${level}`, what: title ?? this.describe(tool, input), answer: "allowed" });
         return ok;
       };
+      // The project's policy (T-40, ADR 0052): refused with no card, for every driver and every level. Logged like any decision.
+      const deny = (tool: string, input: Record<string, unknown>): string | null => {
+        const r = policyDeny(tool, input, cwd);
+        if (r) this.d.runs?.decision(ws, { by: `policy:${r.rule}`, what: this.describe(tool, input), answer: "denied" });
+        return r?.reason ?? null;
+      };
       let adapter: Adapter;
       if (provider) {
         const model = (req.model || provider.models[0])!;
         const t = this.d.tools;
-        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, auto, system: persona ? `${PROVIDER_PROMPT}\n\n${persona}` : PROVIDER_PROMPT,
+        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, auto, deny, system: persona ? `${PROVIDER_PROMPT}\n\n${persona}` : PROVIDER_PROMPT,
           resume, historyDir: this.d.stateFile ? join(dirname(this.d.stateFile), "api-history") : undefined,
           tools: t && tokenOf ? { list: () => t.server.list(tokenOf!), invoke: (n, a) => t.server.invoke(tokenOf!, n, a) } : undefined });
       } else if (custom) {
-        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined, auto });
+        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined, auto, deny });
       } else {
         const path = status!.path!;
         // BELAY_MANAGED_SESSION: the hook shim ignores this session (it already reports through the engine, so no second row).
         const env = { ...subscriptionEnv(this.d.env), ...accountEnv, BELAY_MANAGED_SESSION: "1", PATH: childPath(path, this.d.env, this.d.home) };
         adapter = req.engine === "claude"
-          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona),
+          ? new ClaudeAdapter({ command: path, cwd, env, deny, denyRules: claudeDenyRules(cwd), spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona),
             // "covered" is the user's earlier choice: an Always rule, or the buddy's level. Both stop at the safety floor (rules.ts `ruleFor`).
             always: { covered: (t, i) => { if (this.rules?.covered(ws, cwd, t, i)) { this.d.runs?.decision(ws, { by: "always-rule", what: this.describe(t, i), answer: "allowed" }); return true; } return auto(t, i); }, offer: (t, i) => this.rules?.offer(cwd, t, i) ?? null, add: (t, i) => { if (!this.rules) return; this.rules.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules.list(ws).map(({ id, label }) => ({ id, label })) }); } } })
           : req.engine === "codex"
             // Codex over its app-server RPC. Belay's tools and the buddy's connectors are lent through the thread's `config` (UNVERIFIED live).
-            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona), auto })
-            : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined, auto });
+            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona), auto, deny })
+            : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined, auto, deny });
       }
       s = { fresh: resume === null, briefed: false, engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, persona, ctx: null };
       this.sessions.set(ws, s);

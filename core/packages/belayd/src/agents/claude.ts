@@ -30,6 +30,10 @@ export interface ClaudeOptions {
   connectors?: McpServerSpec[];
   /** Added to the agent's system prompt (what Belay's tools are for). */
   prompt?: string;
+  /** The project's policy (T-40): a refusal reason when this use is forbidden outright. It is refused with no card, at every level. */
+  deny?: (tool: string, input: Record<string, unknown>) => string | null;
+  /** The policy's deny rules for the CLI's own `--disallowedTools`, so its built-in Read (which never asks) is refused too (UNVERIFIED live). */
+  denyRules?: string[];
   /** The user's "Always allow" rules for this workspace (B-042). Absent: every tool use asks. */
   always?: {
     covered(tool: string, input: Record<string, unknown>): boolean;
@@ -214,6 +218,7 @@ export class ClaudeAdapter implements Adapter {
       ...(this.o.mcp || this.o.connectors?.length ? ["--mcp-config", claudeMcpConfig(this.o.mcp ?? null, this.o.connectors ?? [])] : []),
       // Belay's own tools carry the rope themselves; connectors are not listed here, so each of their tools asks.
       ...(this.o.mcp ? ["--allowedTools", `mcp__${this.o.mcp.name}`] : []),
+      ...(this.o.denyRules?.length ? ["--disallowedTools", ...this.o.denyRules] : []),
       ...(this.o.prompt ? ["--append-system-prompt", this.o.prompt] : []),
     ];
     const proc = this.o.spawn([this.o.command, ...args], { cwd: this.o.cwd, env: this.o.env });
@@ -366,6 +371,13 @@ export class ClaudeAdapter implements Adapter {
     const r = m.request as Json;
     const input = (r.input && typeof r.input === "object" ? r.input : {}) as Json;
     if (r.tool_name === "AskUserQuestion" && this.question(String(m.request_id), input)) return;
+    // The project's policy (T-40) refuses outright: no card, whatever the level.
+    const refused = typeof r.tool_name === "string" ? this.o.deny?.(r.tool_name, input) : null;
+    if (refused) {
+      this.o.sink({ kind: "tool", id: `deny-${++this.n}`, title: "Refused by the project's policy", status: "failed", detail: refused });
+      this.write({ type: "control_response", response: { subtype: "success", request_id: String(m.request_id), response: { behavior: "deny", message: refused } } });
+      return;
+    }
     const mcp = mcpParts(cap(r.tool_name, 80));
     const connector = mcp && mcp.server !== "belay" ? mcp.server : undefined;
     // The money and message floor (T-34, ADR 0050): paying, buying, sending and posting always get their own card. No earlier "allow for this

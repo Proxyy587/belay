@@ -22,6 +22,8 @@ import { Task, TaskEvent, TaskRequest } from "./tasks";
 import { RaceEvent, RaceRequest } from "./races";
 import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest, TurnDiffEvent, TurnDiffRequest } from "./gitflow";
 import { CheckpointEvent, CheckpointRequest } from "./checkpoints";
+import { PolicyEvent, PolicyRequest } from "./policy";
+import { WorktreeEvent, WorktreeRequest } from "./worktrees";
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 import { BoardEvent, BoardRequest } from "./board";
@@ -77,6 +79,8 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...GitFlowRequest.options,
   ...TurnDiffRequest.options,
   ...CheckpointRequest.options,
+  ...PolicyRequest.options,
+  ...WorktreeRequest.options,
   ...PullsRequest.options,
   ...SessionRequest.options,
   ...NotifyRequest.options,
@@ -128,6 +132,8 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...GitFlowEvent.options,
   ...TurnDiffEvent.options,
   ...CheckpointEvent.options,
+  ...PolicyEvent.options,
+  ...WorktreeEvent.options,
   ...PullsEvent.options,
   ...SessionEvent.options,
   ...NotifyReply.options,

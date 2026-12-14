@@ -197,3 +197,6 @@ export async function floorAsk(ctx: ToolCtx, v: FloorVerdict): Promise<void> {
   const ok = await ctx.ask({ title: v.title, detail: v.why, always: true });
   if (!ok) throw new ToolError("The user did not allow that. It looked like paying or sending, which always needs their tap.");
 }
+
+// The project's own policy (T-40, ADR 0052) lives in policy.ts and is read here as part of the floor: it REFUSES (no card) where the lines above ASK.
+export { policyDeny, type Refusal } from "./policy";

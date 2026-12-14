@@ -33,6 +33,8 @@ export interface OpenAiOptions {
   mode?: string;
   /** May this use go ahead with no card? Decided by the buddy's approval level and the safety floor (T-07). Absent: every use asks. */
   auto?: (tool: string, input: Record<string, unknown>, title?: string) => boolean;
+  /** The project's policy (T-40): a refusal reason when this use is forbidden outright. It is refused with no card, at every level. */
+  deny?: (tool: string, input: Record<string, unknown>) => string | null;
   maxSteps?: number;
   /** Where this chat's history is kept (one 0600 file per session id). Absent: memory only. */
   historyDir?: string;
@@ -309,6 +311,10 @@ export class OpenAiAdapter implements Adapter {
   }
 
   private async dispatch(id: string, name: string, a: Json, mode: string): Promise<{ text: string; ok: boolean; image?: { mime: string; data: string }; images?: { mime: string; data: string }[] }> {
+    if (this.o.deny && (name === "read_file" || name === "list_dir" || name === "write_file")) {
+      const no = this.o.deny(name === "write_file" ? "Write" : name === "read_file" ? "Read" : "LS", { file_path: String(a.path ?? ".") });
+      if (no) return { text: no, ok: false };
+    }
     if (name === "read_file") {
       const p = confine(this.o.cwd, String(a.path ?? ""));
       if (!p) return { text: "That path is outside the workspace folder.", ok: false };
