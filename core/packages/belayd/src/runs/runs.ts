@@ -113,6 +113,15 @@ export class RunLog {
     this.changed(true);
   }
 
+  /** A step Belay itself performed (a computer action), added to the run in progress on the thread. No run in progress, no step. */
+  step(thread: string, label: string, status: "done" | "failed", detail?: string) {
+    const l = this.live.get(thread);
+    if (!l || l.run.steps.length >= MAX_STEPS) return;
+    const at = Math.max(0, this.now() - l.t0);
+    l.run.steps.push({ id: "belay-" + randomBytes(4).toString("hex"), label: label.slice(0, 300), status, at, ms: 0, ...(detail ? { detail: detail.slice(0, 1500) } : {}) });
+    this.changed(true);
+  }
+
   /** The turn's promise settled. A run still open at this point never got its end event (the agent vanished): close it as failed. */
   settle(thread: string) { this.finish(thread, "error", "The agent ended without saying how it finished"); }
 

@@ -11,6 +11,11 @@ export interface ToolCtx {
   mode?: string;
   /** Ask the user. Resolves true only when the user allowed it (never on a timer). `grant` names a reach the user may allow for the whole chat. */
   ask(q: { title: string; detail?: string; grant?: string; always?: boolean }): Promise<boolean>;
+  /**
+   * Like `ask`, with one extra choice on the card (for example "Allow the next 5 steps"). Resolves to "once", the extra choice's id, or null
+   * when refused. Never saved as a standing grant. Absent when the host cannot offer it: fall back to `ask`.
+   */
+  askChoice?(q: { title: string; detail?: string; extra?: { id: string; label: string } }): Promise<string | null>;
   /** Tell the shell what just happened, as a line in the activity feed. */
   note(kind: Reach, title: string, detail?: string): void;
 }

@@ -432,7 +432,7 @@ export class AgentManager {
         const t = this.d.tools;
         const token = t.server.issue((): ToolCtx => ({
           thread: ws, engine: req.engine, mode: this.sessions.get(ws)?.mode,
-          ask: (q) => this.ask(ws, q), note: (k, title, detail) => t.note(ws, k, title, detail),
+          ask: (q) => this.ask(ws, q), askChoice: (q) => this.askChoice(ws, q), note: (k, title, detail) => t.note(ws, k, title, detail),
         }));
         tokenOf = token;
         mcp = { name: "belay", command: t.command[0]!, args: [...t.command.slice(1), "--mcp"], env: { BELAY_TOOL_TOKEN: token, BELAY_TOOLS_SOCKET: t.socketPath } };
@@ -860,18 +860,26 @@ export class AgentManager {
 
   /** A card raised by a Belay tool. Resolves true only when you chose to allow it; stop, a timeout or "Don't allow" resolve false. */
   ask(ws: string, q: { title: string; detail?: string; grant?: string; always?: boolean }): Promise<boolean> {
-    if (q.grant && !q.always && this.grants.get(ws)?.has(q.grant)) return Promise.resolve(true);
+    return this.askChoice(ws, q).then((o) => o !== null);
+  }
+
+  /** `ask` with one optional extra button. Resolves to the id of the allowing option chosen ("once", "chat" or the extra's), or null when refused. */
+  askChoice(ws: string, q: { title: string; detail?: string; grant?: string; always?: boolean; extra?: { id: string; label: string } }): Promise<string | null> {
+    if (q.grant && !q.always && this.grants.get(ws)?.has(q.grant)) return Promise.resolve("once");
     const id = `bt-${++this.askN}`;
     const options = [
       { id: "once", label: "Allow", allow: true },
+      ...(q.extra ? [{ id: q.extra.id, label: q.extra.label, allow: true }] : []),
       ...(q.grant && !q.always ? [{ id: "chat", label: "Allow for this chat", allow: true }] : []),
       { id: "deny", label: "Don't allow", allow: false },
     ];
-    return new Promise<boolean>((resolve) => {
+    return new Promise<string | null>((resolve) => {
       let done = false;
-      const finish = (allowed: boolean, optionId: string) => {
+      const finish = (allowedIn: boolean, optionId: string) => {
         if (done) return;
         done = true;
+        // Fail closed: only an option this card actually offered, and that allows, counts as a yes.
+        const allowed = allowedIn && options.some((o) => o.id === optionId && o.allow);
         clearTimeout(timer);
         this.asking.get(ws)?.delete(id);
         if (allowed && optionId === "chat" && q.grant) { let g = this.grants.get(ws); if (!g) this.grants.set(ws, (g = new Set())); g.add(q.grant); }
@@ -879,7 +887,7 @@ export class AgentManager {
         this.d.runs?.observe(ws, resolved);
         this.why.delete(id);
         this.d.push(ws, resolved);
-        resolve(allowed);
+        resolve(allowed ? optionId : null);
       };
       const timer = setTimeout(() => { this.brokered.delete(id); this.mark(id, "timeout"); finish(false, "deny"); }, this.d.askTimeoutMs ?? 600_000);
       timer.unref?.();

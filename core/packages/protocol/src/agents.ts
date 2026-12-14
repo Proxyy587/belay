@@ -211,6 +211,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("browser.nav"), workspaceId: ThreadKey, action: z.enum(["back", "forward", "reload", "go"]), url: z.string().max(2000).optional() }),
   /** Take back the Mac: ends a computer lease at once. */
   z.object({ type: z.literal("computer.revoke"), workspaceId: ThreadKey.optional() }),
+  /** Take the wheel from the agent (every action it tries is refused) or hand it back. No thread means every thread with a lease. */
+  z.object({ type: z.literal("computer.control"), workspaceId: ThreadKey.optional(), take: z.boolean() }),
   z.object({ type: z.literal("agents.custom.list") }),
   /** Add an agent by command. Belay runs it once to check it speaks ACP, and asks it for its models and modes. It installs nothing. */
   z.object({ type: z.literal("agents.custom.add"), name: z.string().min(1).max(60), command: z.string().min(1).max(1000) }),
