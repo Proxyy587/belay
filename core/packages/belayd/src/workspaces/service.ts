@@ -440,6 +440,15 @@ export class Workspaces {
 
   private emptyDir(p: string): boolean { try { return readdirSync(p).length === 0; } catch { return false; } }
 
+  /** The workspace now stands on another branch (switched, created or renamed in its folder): remember it. */
+  setBranch(id: string, branch: string): Workspace | null {
+    const ws = this.workspace(id);
+    if (!ws || ws.branch === branch) return ws ?? null;
+    ws.branch = branch;
+    this.save();
+    return ws;
+  }
+
   /** The workspace if it can be worked on (exists, not archived, folder present). */
   live(id: string): Result<Workspace> {
     if (!validWorkspaceId(id)) return no("no such workspace");
@@ -618,7 +627,7 @@ export class Workspaces {
       const project = this.projects.find((p) => p.id === ws.projectId);
       if (!ws.local && existsSync(ws.path)) return no("its folder is still there");
       let branchDeleted = false;
-      if (!ws.local && project && validBranch(ws.branch) && !this.workspaces.some((w) => w.id !== id && !w.archived && w.branch === ws.branch)) {
+      if (!ws.local && project && validBranch(ws.branch) && ws.branch !== ws.base && ws.branch !== project.defaultBranch && !this.workspaces.some((w) => w.id !== id && !w.archived && w.branch === ws.branch)) {
         branchDeleted = (await this.git(["branch", "-d", "--", ws.branch], project.path)).code === 0;
       }
       this.workspaces = this.workspaces.filter((w) => w.id !== id);

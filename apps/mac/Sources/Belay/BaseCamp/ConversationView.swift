@@ -14,7 +14,7 @@ struct WorkspaceScreen: View {
     @State private var panel = true
     @State private var quickOpen = false
     #if DEBUG
-    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--runs-tab") ? EnvTab.runs : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : CommandLine.arguments.contains("--files") ? EnvTab.files : CommandLine.arguments.contains("--browser") ? EnvTab.browser : EnvTab.overview   // screenshots
+    @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--runs-tab") ? EnvTab.runs : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : CommandLine.arguments.contains("--files") ? EnvTab.files : CommandLine.arguments.contains("--browser") ? EnvTab.browser : CommandLine.arguments.contains("--git-tab") ? EnvTab.git : CommandLine.arguments.contains("--search-tab") ? EnvTab.search : EnvTab.overview   // screenshots
     #else
     @State private var tab = EnvTab.overview
     #endif

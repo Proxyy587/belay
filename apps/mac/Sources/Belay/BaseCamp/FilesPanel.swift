@@ -256,7 +256,7 @@ struct FilesPanel: View {
     }
 }
 
-private struct RowButton: ButtonStyle {
+struct RowButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(configuration.isPressed ? BC.selected : .clear))
     }

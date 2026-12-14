@@ -3,6 +3,7 @@
 import type { Workspace } from "@belay/protocol";
 import type { Terminals, Term } from "../tools/terminal";
 import type { Workspaces } from "./service";
+import { scriptById } from "./panelgit";
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -34,6 +35,20 @@ export function runRun(ws: Workspace, workspaces: Workspaces, terminals: Termina
   const { scripts } = workspaces.effectiveScripts(ws.projectId);
   if (!scripts.run) return p.settings.scripts.run ? "no run script" : "this project has no run script, or its repository script is not approved yet";
   try { return terminals.open(ws.id, ws.path, "run", scriptCommand(shellOf(env), scripts.run, ws, p.path)); } catch (e) { return e instanceof Error ? e.message : "could not open a terminal"; }
+}
+
+/**
+ * The user picked one of the folder's own scripts (a package.json script or a Makefile target) and pressed Run. The command is found
+ * again here from the id, never taken from the request. It is repository text, run only on this press, in a terminal you can watch.
+ * Pressing it again while it still runs shows that terminal instead of starting a second one.
+ */
+export function runListed(ws: Workspace, terminals: Terminals, env: Record<string, string | undefined>, id: string): Term | string {
+  const found = scriptById(ws.path, id);
+  if (!found) return "that script is not in this folder any more";
+  const name = `run:${found.choice.name}`.slice(0, 40);
+  const live = terminals.list(ws.id).find((t) => t.name === name && t.exit === null);
+  if (live) return live;
+  try { return terminals.open(ws.id, ws.path, name, [shellOf(env), "-ic", found.shell]); } catch (e) { return e instanceof Error ? e.message : "could not open a terminal"; }
 }
 
 /** Before the workspace is archived: run teardown and wait for it (up to a minute), so the folder is still there. A failure does not block archiving. */
