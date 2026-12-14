@@ -50,6 +50,30 @@ try {
     rec("parallel: slots free within 1.5 s of the last done event", load.data.running === 0 && Date.now() - t0 < 1500, `${Date.now() - t0} ms, ${JSON.stringify(load.data)}`);
   }
 
+  if (on("always")) {
+    const { ws } = await openWorkspace(c, repo, "always");
+    const from = c.msgs.length; let opts: any[] = [];
+    c.send("agent.send", { workspaceId: ws.id, engine: "claude", text: "Run exactly this shell command and nothing else: git add -A", model: "haiku", mode: "manual", effort: "low" });
+    const s = new Session(c, ws.id);
+    for (let i = 0; i < 600 && !s.events(from).some((e) => e.kind === "approval"); i++) await Bun.sleep(50);
+    const card = s.events(from).find((e) => e.kind === "approval");
+    opts = card?.options ?? [];
+    if (!card) console.log("  events:", s.events(from).map((e) => e.kind + (e.title ? `(${e.title})` : e.message ? `(${e.message})` : "")).join(", "));
+    console.log("  options:", opts.map((o) => `${o.id}:${o.label}`).join(" | "));
+    const always = opts.find((o) => o.allow && o.id !== opts.find((x) => x.allow)?.id) ?? opts.find((o) => /always/i.test(o.label));
+    rec("always: the card offers an Always option for a read-only command", !!always, opts.map((o) => o.label).join("/"));
+    if (card && always) {
+      c.send("agent.approve", { workspaceId: ws.id, approvalId: card.id, optionId: always.id });
+      for (let i = 0; i < 600 && !s.events(from).some((e) => e.kind === "done"); i++) await Bun.sleep(50);
+      const r2 = await s.turn("Run exactly this shell command and nothing else: git add util.ts", { answer: "none", ms: 90_000 });
+      rec("always: the same kind of command then runs with no card", r2.approvals === 0 && r2.done?.reason === "end", `${r2.approvals} cards`);
+      const r3 = await s.turn("Run exactly this shell command and nothing else: rm -rf build", { answer: "deny", ms: 90_000 });
+      rec("always: a different command (rm) still asks", r3.approvals >= 1, `${r3.approvals} cards`);
+      const rules = await c.ask("agent.rules", { workspaceId: ws.id }, "agent.rules.result").catch(() => null);
+      console.log("  rules:", JSON.stringify(rules?.data ?? null).slice(0, 160));
+    }
+  }
+
   if (on("stop")) {
     const { ws } = await openWorkspace(c, repo, "stopper");
     const s = new Session(c, ws.id);

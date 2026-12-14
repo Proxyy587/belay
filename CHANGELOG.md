@@ -11,7 +11,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Mac: keeps the Mac awake while buddies work or a routine is due within 5 minutes (setting, on by default, off under 20% battery); quitting with work running asks first; menu bar menu is Open Belay, Stop all, Quit (T-19F).
 
+### Fixed (QA-E engine pass)
+- Cancelling a workflow run now closes its open approval card and the run stays cancelled (before, the card stayed and the run flipped to failed).
+- "Continued on <agent>" and "Belay restarted, carried on" notes are written to the chat history, so they are still there after a restart.
+- Codex file-change cards name the files (taken from the item Codex announced just before) and the level may allow in-folder edits; unknown files still ask.
+- ACP `read` and `fetch` tool calls are judged by the approval level (reads inside the folder from Auto edits up, fetches at Full access only; secrets and checkout pages always ask).
+- A refused `workspace.ports` also sends an empty ports list, so the app never keeps showing old ports.
+- Deleting a routine (or its buddy, or a one-time run finishing) now clears its failure mark and mute; leftovers are pruned at start.
+- Claude Code's made-up "Not logged in" message is no longer shown as the agent's words when the turn fails (it showed before the backup agent's answer).
+- `BELAY_ASK_TIMEOUT_MS` now also applies to cards raised for workflows and CLI commands.
+
 ### Added
+- `agent.cards`: a client that connects late (the app restarted while belayd kept running) can fetch the approval cards still open. QA-E live scripts: `e2e/live-qa-sessions.ts`, `e2e/live-qa-engine.ts`.
 - Money and message gate (T-34, ADR 0047): a step that looks like paying, buying, subscribing, sending money, sending a message or posting always raises its own card, at every approval level. The card says so in plain words and offers no "Allow for this chat" or "Always"; no earlier grant or rule covers it. Applies to Belay's browser and other tools, Claude Code permission requests and Codex command approvals. Detection patterns live in one data file (`agents/floor-rules.json`).
 - Skills use the standard SKILL.md folder format (T-35): the store is one folder per skill, the old `skills.json` migrates once, and `skills.import` brings in a folder or git address (such as `~/.claude/skills`, only when the user names it, reading only SKILL.md files) with every skill switched off until turned on per buddy. `skills.export` writes a standard SKILL.md folder.
 - Event triggers (T-22): GitHub, Linear, Sentry and generic webhooks can be signed (HMAC with the automation's secret) instead of sending a bearer; repeats by delivery id are dropped and each automation is limited to 30 deliveries a minute. Slack chat bridge (reactions on a DM answer cards, "status" works), outbound only (ADR 0048).
