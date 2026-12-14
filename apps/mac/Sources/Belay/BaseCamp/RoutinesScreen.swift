@@ -82,6 +82,7 @@ struct RoutinesScreen: View {
                 }
                 choice("Chat", [("continue", "Continue chat"), ("fresh", "Start fresh")], r.mode, sentence: RoutineLogic.modeSentence(r.mode), routine: r.id, key: "mode")
                 choice("If a run is still going", [("skip", "Skip"), ("queue", "Queue")], r.overlap, sentence: RoutineLogic.overlapSentence(r.overlap), routine: r.id, key: "overlap")
+                RoutineBudgetView(routine: r).id(r.id)
                 HStack(spacing: 8) {
                     action("Run now", "play.fill") { core.runRoutineNow(r.id); core.loadRoutineRuns(r.id) }
                     action("Delete", "trash", destructive: true) { confirmRemove = true }

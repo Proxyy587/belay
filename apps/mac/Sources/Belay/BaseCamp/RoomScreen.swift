@@ -107,10 +107,23 @@ struct RoomScreen: View {
     @ViewBuilder private func row(_ m: RoomMessageDTO) -> some View {
         switch m.kind {
         case "you":
-            Text(m.text).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled).lineSpacing(4)
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BC.field))
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(m.text).font(BC.text(15)).foregroundStyle(Tok.ink).textSelection(.enabled).lineSpacing(4)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(BC.field))
+                // Why this buddy answered, when you named nobody: Belay chose, and says how.
+                if let r = m.route, RouteLogic.shows(by: r.by) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.turn.down.right").font(.system(size: 9, weight: .medium))
+                        Text("\(name(r.buddy)) · \(RouteLogic.chip(by: r.by, reason: r.reason))").lineLimit(1)
+                    }
+                    .font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.trailing, 4)
+                    .help(r.reason)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Sent to \(name(r.buddy)). \(RouteLogic.chip(by: r.by, reason: r.reason))")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         case "handoff":
             if let h = m.handoff {
                 VStack(alignment: .leading, spacing: 4) {

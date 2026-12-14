@@ -48,6 +48,7 @@ final class BelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         BuddyStore.shared.attach(CoreLink.shared)
         WorkspaceStore.shared.attach(CoreLink.shared)
         CampExtras.shared.attach(CoreLink.shared)
+        ComputerDesk.shared.start()
 
         let args = CommandLine.arguments
         #if DEBUG

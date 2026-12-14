@@ -22,13 +22,14 @@ enum BridgesLogic {
         let parts = text.split(whereSeparator: { ", \n\t;".contains($0) }).map(String.init)
         var seen = Set<String>(); var out: [String] = []
         for p in parts {
-            guard p.range(of: #"^-?\d{1,20}$"#, options: .regularExpression) != nil else { return nil }
+            // Telegram and Discord ids are digits (Telegram groups may start with a minus); a Slack member id is U or W and then letters and digits.
+            guard p.range(of: #"^(-?\d{1,20}|[UW][A-Z0-9]{2,20})$"#, options: .regularExpression) != nil else { return nil }
             if seen.insert(p).inserted { out.append(p) }
         }
         return out.count <= 10 ? out : nil
     }
 
-    static func title(_ kind: String) -> String { kind == "telegram" ? "Telegram" : "Discord" }
+    static func title(_ kind: String) -> String { kind == "telegram" ? "Telegram" : kind == "slack" ? "Slack" : "Discord" }
 
     /// One calm line for the status row.
     static func status(_ r: BridgeRowDTO) -> String {
@@ -40,9 +41,11 @@ enum BridgesLogic {
     }
 
     static func idHint(_ kind: String) -> String {
-        kind == "telegram"
-            ? "Your own chat id (digits). Message your bot once: the refused message below shows the id to add. Only private chats work."
-            : "Your Discord user id (digits; turn on Developer Mode and copy it). You must share a server with the bot."
+        switch kind {
+        case "telegram": "Your own chat id (digits). Message your bot once: the refused message below shows the id to add. Only private chats work."
+        case "slack": "Your Slack member id (starts with U: open your profile, More, Copy member ID). A card arrives as a direct message and you answer with a number reaction. Needs the scopes chat:write, im:write, im:history, reactions:read and reactions:write. Slack never sends text to an agent."
+        default: "Your Discord user id (digits; turn on Developer Mode and copy it). You must share a server with the bot."
+        }
     }
 
     static func logLine(_ l: BridgeLogDTO) -> String {

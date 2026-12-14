@@ -18,6 +18,8 @@ struct SkillsPage: View {
     @State private var summary = ""
     @State private var text = ""
     @State private var history: String?
+    @ObservedObject private var tools = AutomationToolsStore.shared
+    @State private var importSource = ""
 
     var body: some View {
         SPage(title: "Skills", subtitle: "Instructions you write once for your Crew buddies, like how you want a weekly report or a research brief done.") {
@@ -37,8 +39,32 @@ struct SkillsPage: View {
                     }
                 }
             }
+            importGroup
         }
         .onAppear { core.request("skills.list"); core.request("skills.templates") }
+    }
+
+    /// Bring in SKILL.md folders from a folder or a git address you name. They arrive switched off for every buddy and are read as untrusted text.
+    private var importGroup: some View {
+        SGroup(title: "Import skills", footer: tools.skillsNotice ?? "Point at a folder (or a git address) that holds SKILL.md files. Imported skills are switched off for every buddy until you turn them on, and they never grant permission.") {
+            SRow(title: "From a folder or a git address") {
+                HStack(spacing: 8) {
+                    TextField("~/skills or https://…", text: $importSource).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                        .padding(.horizontal, 10).frame(width: 220, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+                        .onSubmit { tools.importSkills(from: importSource) }.accessibilityLabel("Folder or git address to import skills from")
+                    chip("Choose a folder…") { chooseFolder() }
+                    chip(tools.busy ? "Importing…" : "Import") { tools.importSkills(from: importSource) }
+                        .disabled(SkillsImportLogic.source(importSource) == nil || tools.busy).opacity(SkillsImportLogic.source(importSource) == nil ? 0.5 : 1)
+                }
+            }
+        }
+    }
+
+    private func chooseFolder() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = false
+        p.prompt = "Choose"; p.message = "Choose a folder that holds skills (folders with a SKILL.md)"
+        if p.runModal() == .OK, let url = p.url { importSource = url.path }
     }
 
     private func card(_ s: SkillDTO) -> some View {
