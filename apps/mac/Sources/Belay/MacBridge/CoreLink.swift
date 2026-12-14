@@ -333,6 +333,8 @@ private struct TurnUpdatedData: Decodable { let id: String; let turn: TurnDiffEn
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
 private struct InsightData: Decodable { let insight: EngineInsightDTO }
+private struct ProviderSetupData: Decodable { let providers: [ProviderSetupDTO] }
+private struct ProviderTestData: Decodable { let test: ProviderTestDTO }
 private struct Reply<T: Decodable>: Decodable { let id: String; let type: String; let data: T }
 private struct Head: Decodable { let id: String; let type: String }
 
@@ -481,6 +483,10 @@ final class CoreLink: ObservableObject {
     /// Why the core is not running, when Belay knows (shown on the pages that need it, with Retry).
     @Published private(set) var startFailure: String?
     @Published private(set) var engines: [EngineRowDTO] = []
+    /// Every provider with its state and the command to fix it (T-04), the last Test answer for each, and which Tests are running now.
+    @Published private(set) var providerSetup: [ProviderSetupDTO] = []
+    @Published private(set) var providerTests: [String: ProviderTestDTO] = [:]
+    @Published private(set) var providerTesting: Set<String> = []
     /// The engine whose sign-in is open in Terminal, until the CLI reports it signed in (or the user cancels).
     @Published private(set) var signingIn: String?
     /// What each agent said when asked for its models, modes and plan usage, and which are being asked now.
@@ -784,6 +790,17 @@ final class CoreLink: ObservableObject {
 
     func refresh() {
         request("engines.list")
+        request("providers.setup")
+    }
+
+    /// One tiny prompt to the provider's cheapest model, only when the person presses Test (belayd's `providers.test`, T-04).
+    func testProvider(_ id: String) {
+        guard state == .ready, !providerTesting.contains(id) else { return }
+        providerTesting.insert(id)
+        providerTests[id] = nil
+        request("providers.test", ["id": id])
+        // belayd stops a test at 30 s; if no answer ever arrives, the button must not stay stuck.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in self?.providerTesting.remove(id) }
     }
 
     /// Ask belayd to ask the agent's own CLI for its models, modes and usage. The core keeps an answer for 30 s; `refresh` asks again.
@@ -806,8 +823,10 @@ final class CoreLink: ObservableObject {
 
     /// Changes a buddy's job description, agent, model or folder. Only the given keys change; an empty string clears one. The core checks and answers with the roster.
     func updateBuddy(_ id: String, patch: [String: String]) { request("crew.buddy.update", ["id": id, "patch": patch]) }
-    func createBuddy(name: String, sprite: String, job: String, tiers: [String]) {
-        request("crew.buddy.create", ["by": "you", "spec": ["name": name, "sprite": sprite, "job": job, "tiers": tiers]])
+    func createBuddy(name: String, sprite: String, job: String, tiers: [String], provider: String = "") {
+        var spec: [String: Any] = ["name": name, "sprite": sprite, "job": job, "tiers": tiers]
+        if !provider.isEmpty { spec["provider"] = provider }
+        request("crew.buddy.create", ["by": "you", "spec": spec])
     }
     /// `schedule` is the protocol's Schedule: {"kind": "daily", "time": "08:30", "days": [1,2,3,4,5]} or {"kind": "every", "minutes": 60}.
     func createRoutine(buddy: String, goal: String, schedule: [String: Any]) {
@@ -1308,6 +1327,7 @@ final class CoreLink: ObservableObject {
                     fflush(stdout)
                     NSApp.terminate(nil)
                 }
+                if head.type == "engines.updated" { request("providers.setup") }   // a sign-in finished: the rows' states may have changed
                 if head.type == "engines.updated", let s = signingIn, engines.first(where: { $0.id == s })?.status.auth == "signed-in" { signingIn = nil }
             }
         case "agent.event":
@@ -1404,6 +1424,13 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<RegistryStateDTO>.self, from: data) { registry = r.data; registryBusy = false }
         case "agents.custom.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { customNotice = r.data.why; customBusy = false }
+        case "providers.setup.result":
+            if let r = try? dec.decode(Reply<ProviderSetupData>.self, from: data) { providerSetup = r.data.providers }
+        case "providers.test.result":
+            if let r = try? dec.decode(Reply<ProviderTestData>.self, from: data) {
+                providerTests[r.data.test.id] = r.data.test
+                providerTesting.remove(r.data.test.id)
+            }
         case "engines.insight.result":
             if let r = try? dec.decode(Reply<InsightData>.self, from: data) {
                 insights[r.data.insight.id] = r.data.insight

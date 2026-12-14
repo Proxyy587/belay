@@ -35,7 +35,7 @@ struct BCProfile: View {
                     Text(buddy.name).font(BC.text(17, .semibold)).foregroundStyle(Tok.ink)
                     Text(buddy.job).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
-                BCSegmented(items: [(.details, "Details"), (.computer, "Computer"), (.advanced, "Advanced")], selection: $tab)
+                BCSegmented(items: [(.details, "Details"), (.computer, "Browser"), (.advanced, "Advanced")], selection: $tab)
                 VStack(alignment: .leading, spacing: Tok.s3) {
                     switch tab {
                     case .details: details
@@ -103,13 +103,17 @@ struct BCProfile: View {
 
     /// Which agent, model and folder this buddy uses. Empty means the app's choice and the buddy's own folder.
     @ViewBuilder private var contactCard: some View {
-        let ready = core.engines.filter { $0.status.installed }.map { (value: $0.status.id, title: $0.status.name) }
+        let ready = (core.providerSetup.isEmpty ? core.engines.filter { $0.status.installed }.map { (value: $0.status.id, title: $0.status.name) }
+                     : SetupLogic.pickable(core.providerSetup).map { (value: $0.id, title: $0.name) })
         Text("Works with").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
         card {
             HStack {
                 Text("Agent").font(BC.text(14)).foregroundStyle(Tok.ink)
                 Spacer(minLength: Tok.s3)
                 BCDropdown(options: [(value: "", title: "App's choice")] + ready, selection: Binding(get: { buddy.provider }, set: { core.updateBuddy(buddy.id, patch: ["provider": $0]) }), width: 200, placeholder: "App's choice")
+            }
+            ForEach(SetupLogic.unavailableLines(core.providerSetup), id: \.self) { l in
+                Text(l).font(BC.text(12)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, alignment: .trailing)
             }
             HStack {
                 Text("Model").font(BC.text(14)).foregroundStyle(Tok.ink)
@@ -170,7 +174,7 @@ struct BCProfile: View {
     @ViewBuilder private var computer: some View {
         HStack(spacing: 8) {
             BuddyView(id: buddy.sprite, mood: .idle, size: 20)
-            Text("\(buddy.name)'s screen").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+            Text("\(buddy.name)'s browser").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
             Spacer(minLength: 0)
         }
         BrowserPane(workspace: buddy.id)

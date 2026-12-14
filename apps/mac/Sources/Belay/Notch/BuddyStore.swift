@@ -232,7 +232,7 @@ final class BuddyStore: ObservableObject {
     }
 
     /// Makes a buddy. The core checks the rules (names, the crew's size, one of each character) and answers with the roster.
-    func create(name: String, job: String, character: BuddyID, reach: [String]) {
+    func create(name: String, job: String, character: BuddyID, reach: [String], provider: String = "") {
         notice = nil
         let clean = name.trimmingCharacters(in: .whitespaces)
         if isDemo {
@@ -243,7 +243,7 @@ final class BuddyStore: ObservableObject {
             selected = key
             return
         }
-        CoreLink.shared.createBuddy(name: clean, sprite: character.rawValue, job: job, tiers: reach)
+        CoreLink.shared.createBuddy(name: clean, sprite: character.rawValue, job: job, tiers: reach, provider: provider)
         selected = Self.slug(clean)
     }
 
