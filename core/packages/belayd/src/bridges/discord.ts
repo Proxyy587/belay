@@ -67,7 +67,11 @@ export class Discord implements Transport {
           if (!this.open.has(key)) break;
           let users: { id: string }[];
           try { users = await this.api<{ id: string }[]>("GET", `/channels/${p.channel}/messages/${p.message}/reactions/${encodeURIComponent(KEYCAPS[i]!)}`); }
-          catch (e) { if (/404|Unknown/.test(word(e))) break; this.d.log("error", word(e)); return; }
+          catch (e) {
+            if (/404|Unknown/.test(word(e))) break;
+            if (/refused the token/.test(word(e))) { this.stop(); this.d.fatal?.(word(e)); return; }
+            this.d.log("error", word(e)); return;
+          }
           const who = users.filter((u) => u.id !== this.botId);
           if (!who.length) continue;
           const allowed = who.find((u) => p.user === u.id && this.d.allow.includes(u.id));

@@ -16,6 +16,8 @@ interface Sent { workspaceId: string; id: string; options: Approval["options"]; 
 const CARD_TTL_MS = 10 * 60_000;
 const KINDS: BridgeKind[] = ["telegram", "discord", "slack"];
 const blank = (): Saved => ({ enabled: false, token: "", allow: [] });
+/** Telegram and Discord ids are digits (Telegram groups may start with a minus); a Slack member id is U or W, then letters and digits. */
+const ALLOW_ID = /^(-?\d{1,20}|[UW][A-Z0-9]{2,20})$/;
 
 export interface BridgesDeps {
   file: string;
@@ -27,7 +29,24 @@ export interface BridgesDeps {
   apiBase?: Partial<Record<BridgeKind, string>>;
   pollSeconds?: number;
   pollMs?: number;
+  /** How long one call to a chat service may take before it counts as unanswered (default 40 s; Telegram holds a poll open for 25). */
+  timeoutMs?: number;
   now?: () => number;
+}
+
+/** A fetch that gives up after `ms` with a sentence, so a server that accepts the connection and never answers cannot hang a bridge. */
+export function withTimeout(f: Fetch, ms: number): Fetch {
+  return async (url, init) => {
+    const ac = new AbortController();
+    let timedOut = false;
+    const t = setTimeout(() => { timedOut = true; ac.abort(); }, ms);
+    const outer = init?.signal;
+    const onOuter = () => ac.abort();
+    if (outer) { if (outer.aborted) ac.abort(); else outer.addEventListener("abort", onOuter, { once: true }); }
+    try { return await f(url, { ...init, signal: ac.signal }); }
+    catch (e) { if (timedOut) throw new Error(`no answer within ${Math.max(1, Math.round(ms / 1000))} seconds (the service did not answer)`); throw e; }
+    finally { clearTimeout(t); outer?.removeEventListener("abort", onOuter); }
+  };
 }
 
 export class Bridges {
@@ -48,7 +67,7 @@ export class Bridges {
         const j = JSON.parse(readFileSync(d.file, "utf8"));
         for (const k of KINDS) {
           const s = j?.[k];
-          if (s && typeof s === "object") this.saved[k] = { enabled: s.enabled === true, token: typeof s.token === "string" ? s.token : "", allow: Array.isArray(s.allow) ? s.allow.filter((x: unknown): x is string => typeof x === "string" && /^(-?\d{1,20}|[UW][A-Z0-9]{2,20})$/.test(x)).slice(0, 10) : [] };
+          if (s && typeof s === "object") this.saved[k] = { enabled: s.enabled === true, token: typeof s.token === "string" ? s.token : "", allow: Array.isArray(s.allow) ? s.allow.filter((x: unknown): x is string => typeof x === "string" && ALLOW_ID.test(x)).slice(0, 10) : [] };
         }
         if (Array.isArray(j?.offBuddies)) this.off = j.offBuddies.filter((x: unknown): x is string => typeof x === "string").slice(0, 500);
       } catch { /* unreadable settings are empty settings */ }
@@ -67,15 +86,24 @@ export class Bridges {
   }
 
   private note(kind: BridgeKind, what: LogWhat, note: string) {
-    this.log.push({ at: this.now(), kind, what, note: note.slice(0, 300) });
-    if (this.log.length > 50) this.log.shift();
+    const text = note.slice(0, 300), last = this.log[this.log.length - 1];
+    // The same line again (a poll failing every few seconds) is one row, moved to now, so it never pushes real events out of the log.
+    if (what === "error" && last && last.kind === kind && last.what === what && last.note === text) last.at = this.now();
+    else { this.log.push({ at: this.now(), kind, what, note: text }); if (this.log.length > 50) this.log.shift(); }
     this.d.changed();
   }
 
   private make(kind: BridgeKind): Transport {
     const s = this.saved[kind];
+    const mine = this.gen.get(kind) ?? 0;
     const deps = {
-      allow: s.allow, fetch: this.d.fetch ?? ((u: string, i?: RequestInit) => fetch(u, i)),
+      allow: s.allow, fetch: withTimeout(this.d.fetch ?? ((u: string, i?: RequestInit) => fetch(u, i)), this.d.timeoutMs ?? 40_000),
+      fatal: (why: string) => {
+        if ((this.gen.get(kind) ?? 0) !== mine) return;
+        this.live.get(kind)?.stop(); this.live.delete(kind);
+        this.info.set(kind, { botName: null, error: why.slice(0, 280) });
+        this.note(kind, "error", why);
+      },
       choose: (key: string, index: number) => this.choose(kind, key, index),
       status: () => this.d.status(),
       log: (what: LogWhat, note: string) => this.note(kind, what, note),
@@ -123,14 +151,16 @@ export class Bridges {
   state(): BridgesState {
     const row = (k: BridgeKind): BridgeRow => {
       const s = this.saved[k], i = this.info.get(k);
-      return { kind: k, enabled: s.enabled, hasToken: s.token !== "", allow: s.allow, running: this.live.has(k), botName: i?.botName ?? null, error: i?.error ?? null };
+      return { kind: k, enabled: s.enabled, hasToken: s.token !== "", allow: s.allow, running: this.live.has(k), botName: i?.botName ?? null, error: i?.error ?? (s.enabled && !s.token ? "Add a bot token to turn this on." : null) };
     };
     return { type: "bridges.state", bridges: KINDS.map(row), offBuddies: this.off, log: this.log };
   }
 
   configure(kind: BridgeKind, enabled: boolean, token: string | undefined, allow: string[]) {
     const s = this.saved[kind];
-    s.enabled = enabled; s.allow = [...new Set(allow)].slice(0, 10);
+    const bad = allow.filter((x) => !ALLOW_ID.test(x));
+    if (bad.length) this.note(kind, "refused", `${bad.slice(0, 3).map((x) => x.slice(0, 30)).join(", ")} ${bad.length === 1 ? "is not an id" : "are not ids"}: ids are digits (Slack: U or W and letters), so ${bad.length === 1 ? "it was" : "they were"} left out`);
+    s.enabled = enabled; s.allow = [...new Set(allow.filter((x) => ALLOW_ID.test(x)))].slice(0, 10);
     if (token !== undefined) s.token = token.trim();
     this.save();
     if (enabled && s.token) void this.connect(kind);

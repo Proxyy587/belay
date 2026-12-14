@@ -274,7 +274,7 @@ test("telegram: stop ends the polling (no more getUpdates)", async () => {
 
 // ---- Discord ----
 const KEY = (i: number) => `${i}️⃣`;
-async function discordUp(allow = ["u1"]) {
+async function discordUp(allow = ["1001"]) {
   const x = build();
   x.b.configure("discord", true, DTOKEN, allow);
   expect(await until(() => x.b.state().bridges[1]!.running)).toBe(true);
@@ -286,14 +286,14 @@ test("discord: a card is a direct message with numbered reactions; an allowed us
   expect(b.state().bridges[1]).toMatchObject({ botName: "belay-dc-bot", hasToken: true });
   await b.card("ws-1", approval(), notice, null);
   const posted = dc.calls.find((c) => c.method === "POST" && /messages$/.test(c.path))!;
-  expect(posted.path).toBe("/channels/dm-u1/messages");
+  expect(posted.path).toBe("/channels/dm-1001/messages");
   expect(posted.body.content).toContain("Ada needs you\nBash: ls");
   expect(posted.body.content).toContain("1️⃣ Allow once");
   expect(posted.body.content).not.toContain("SECRET FILE");
   expect(dc.calls.filter((c) => c.method === "PUT").length).toBe(2);
   await sleep(150);
   expect(answers).toEqual([]);
-  dc.reactions.set(`${dc.msg}:${KEY(2)}`, ["BOT", "u1"]);
+  dc.reactions.set(`${dc.msg}:${KEY(2)}`, ["BOT", "1001"]);
   expect(await until(() => answers.length === 1)).toBe(true);
   expect(answers[0]).toEqual(["ws-1", "a1", "deny"]);
 });
@@ -302,7 +302,7 @@ test("discord: a reaction from a user who is not on the list, or a number the ca
   const { b } = await discordUp();
   await b.card("ws-1", approval(), notice, null);
   dc.reactions.set(`${dc.msg}:${KEY(1)}`, ["BOT", "stranger"]);
-  dc.reactions.set(`${dc.msg}:${KEY(3)}`, ["BOT", "u1"]); // only 2 options
+  dc.reactions.set(`${dc.msg}:${KEY(3)}`, ["BOT", "1001"]); // only 2 options
   await sleep(400);
   expect(answers).toEqual([]);
   expect(b.state().log.filter((l) => l.what === "refused").length).toBe(1); // said once, not every poll
@@ -313,14 +313,14 @@ test("discord: answered in the app first: the message is edited and later reacti
   await b.card("ws-1", approval(), notice, null);
   b.observe("ws-1", { kind: "approval.resolved", id: "a1", allowed: false });
   expect(await until(() => dc.calls.some((c) => c.method === "PATCH"))).toBe(true);
-  dc.reactions.set(`${dc.msg}:${KEY(1)}`, ["BOT", "u1"]);
+  dc.reactions.set(`${dc.msg}:${KEY(1)}`, ["BOT", "1001"]);
   await sleep(300);
   expect(answers).toEqual([]);
 });
 
 test("discord: a wrong token is a plain error without the token", async () => {
   const { b } = build();
-  b.configure("discord", true, "not-the-right-token-123", ["u1"]);
+  b.configure("discord", true, "not-the-right-token-123", ["1001"]);
   expect(await until(() => b.state().bridges[1]!.error !== null)).toBe(true);
   expect(b.state().bridges[1]!.error).toContain("refused the token");
   expect(JSON.stringify(b.state())).not.toContain("not-the-right");

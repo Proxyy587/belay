@@ -13,6 +13,8 @@ export interface TransportDeps {
   /** A short status line for /status in an allow-listed chat. */
   status(): string;
   log(what: LogWhat, note: string): void;
+  /** The service refused this bot for good (a revoked token): stop retrying and show the sentence in Settings. */
+  fatal?(why: string): void;
 }
 
 /** One outbound-only connection to a chat service. Nothing listens; every call is Belay asking out. */
