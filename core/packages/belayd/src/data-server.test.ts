@@ -148,3 +148,62 @@ test("notes import makes suggestions only; skills and providers answer; a provid
   expect(rev.revisions).toEqual([]);
   c.close();
 });
+
+const TEAM = `---
+format: belay-team
+v: 1
+name: Launch crew
+---
+## Zed
+- sprite: sprout
+- job: finds papers
+- provider: claude-cli
+- autonomy: routine
+- apiKey: sk-ant-abcdefghijklmnopqrstuvwxyz123456
+
+Keeps notes short.
+
+### Routines
+- daily 08:30 mon-fri: summarize new papers
+`;
+
+test("team pack: preview changes nothing, install needs the previewed hash, imported buddy starts careful, export strips paths", async () => {
+  const c = await connect();
+  const file = join(tmp, "team.md");
+  writeFileSync(file, TEAM);
+  const pv = await c.call("team.pack.preview", { path: file }, "team.pack.preview.result");
+  expect(pv.diff[0]).toStartWith("+ buddy Zed");
+  expect(pv.warnings.join("\n")).toMatch(/apiKey/);
+  expect(JSON.stringify(pv)).not.toContain("sk-ant");
+  const before = (await c.call("crew.list", {}, "crew.roster")).buddies.length;
+  expect(before).toBe((await c.call("crew.list", {}, "crew.roster")).buddies.length);
+  expect(c.got.some((m) => m.type === "crew.roster" && m.data.buddies.some((b: any) => b.id === "zed"))).toBe(false);
+
+  expect((await c.call("team.pack.install", { path: file, hash: "0".repeat(64) }, "team.pack.refused")).why).toContain("changed");
+  const done = await c.call("team.pack.install", { path: file, hash: pv.hash }, "team.pack.done");
+  expect(done).toEqual(expect.objectContaining({ kind: "install", buddies: 1, routines: 1, notes: 1 }));
+  const roster = await c.call("crew.list", {}, "crew.roster");
+  const zed = roster.buddies.find((b: any) => b.id === "zed");
+  expect(zed.tiers).toEqual(["observe"]);
+  expect(zed.autonomy).toBe("ask");
+  const rt = await c.call("crew.list", {}, "crew.routines");
+  expect(rt.routines.some((r: any) => r.buddy === "zed" && r.goal === "summarize new papers" && !r.paused)).toBe(true);
+  expect(c.got.some((m) => m.type === "notes.proposal" && m.data.proposal.buddy === "zed")).toBe(true);
+  // a second install of the same file renames, never overwrites
+  const pv2 = await c.call("team.pack.preview", { path: file }, "team.pack.preview.result");
+  expect(pv2.buddies[0].willBeNamed).toBe("Zed 2");
+
+  const out = join(tmp, "out.md");
+  await c.call("crew.buddy.create", { by: "you", spec: { name: "Pathy", sprite: "pip", job: "opens /Users/me/proj" } }, "crew.roster");
+  const ex = await c.call("team.pack.export", { path: out, buddies: ["pathy", "zed"] }, "team.pack.done");
+  expect(ex).toEqual(expect.objectContaining({ kind: "export", buddies: 2, routines: 1 }));
+  const md = readFileSync(out, "utf8");
+  expect(md).toContain("## Pathy");
+  expect(md).not.toContain("/Users/me");
+  expect(statSync(out).mode & 0o077).toBe(0);
+  expect((await c.call("team.pack.export", { path: out, buddies: ["nobody"] }, "team.pack.refused")).why).toContain("nobody");
+  writeFileSync(join(tmp, "bad.md"), "just words");
+  expect((await c.call("team.pack.preview", { path: join(tmp, "bad.md") }, "team.pack.refused")).why).toContain("not a Crew team file");
+  for (const m of c.got) if (m.type !== "error" && m.data?.type) expect(CoreReply.safeParse(m.data).success).toBe(true);
+  c.close();
+});

@@ -31,6 +31,8 @@ export const COMMANDS: Cmd[] = [
   { path: ["service", "uninstall"], summary: "remove the launchd agent Belay wrote", args: [], flags: [], asks: false },
   { path: ["service", "status"], summary: "is the launchd agent installed and loaded", args: [], flags: [], asks: false },
   { path: ["doctor"], summary: "check agents, providers, ports and saved data, and say how to fix each problem", args: [], flags: [], asks: false },
+  { path: ["pack", "import"], summary: "install a team from one Markdown file (shows what it would add first)", args: ["file"], flags: [f("yes", "install it after you read the preview")], asks: false },
+  { path: ["pack", "export"], summary: "write buddies (or the whole crew) to a team file, secrets and paths stripped", args: ["file", "buddy..."], flags: [f("name", "the team's name", "name")], asks: false },
   { path: ["completion"], summary: "print a shell completion script", args: ["zsh|bash|fish"], flags: [], asks: false },
   { path: ["schema"], summary: "print every command as JSON", args: [], flags: [], asks: false },
   { path: ["mcp"], summary: "serve these commands to another agent over MCP (stdio)", args: [], flags: [], asks: false },

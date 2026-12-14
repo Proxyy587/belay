@@ -7,7 +7,7 @@ import { readRepoConfig } from "./workspaces/repoconfig";
 import { Envelope, ShellRequest, type AgentId, type EngineId, type EngineRow } from "@belay/protocol";
 import type { AgentEvent, Task } from "@belay/protocol";
 import { Registry } from "./crew/registry";
-import { Routines } from "./crew/routines";
+import { MAX_ROUTINES, Routines } from "./crew/routines";
 import { FLOOR } from "./agents/floor";
 import { RoutineRuns } from "./crew/routine-runs";
 import { RoutineRunner } from "./crew/routine-runner";
@@ -78,6 +78,7 @@ import { Vault } from "./vault/vault";
 import { exportBackup, openBackup, restoreBackup } from "./backup/backup";
 import { importNotes } from "./notes/import";
 import { buildPack, freeName, parsePack } from "./packs/pack";
+import { buildTeam, installTeam, parseTeam, previewTeam } from "./packs/team";
 import { SPRITES, slug } from "./crew/registry";
 import { personaFor } from "./crew/persona";
 import { Skills, TEMPLATES } from "./skills/skills";
@@ -1057,6 +1058,46 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         const pack = buildPack(b, notes.list(b.id), mine);
         try { writeFileSync(req.path, JSON.stringify(pack, null, 1), { mode: 0o600 }); } catch { return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "the file could not be written there" }); }
         return send(s, env.id, "buddy.pack.done", { type: "buddy.pack.done", kind: "export", buddy: b.id, name: b.name, notes: pack.notes.length, skills: pack.skills.length });
+      }
+      case "team.pack.preview":
+      case "team.pack.install": {
+        const refuse = (why: string) => send(s, env.id, "team.pack.refused", { type: "team.pack.refused", why });
+        let text: string;
+        try { text = readFileSync(req.path, "utf8"); } catch { return refuse("that file could not be read"); }
+        const p = parseTeam(text);
+        if (!p.ok) return refuse(p.why);
+        const taken = (n: string) => { const id = slug(n); return id.length < 2 || id.startsWith("ws-") || id === "about-me" || !!registry.get(id); };
+        if (req.type === "team.pack.preview") {
+          const pv = previewTeam(p.value.pack, taken);
+          const room = routines.all.length + p.value.pack.buddies.reduce((n, b) => n + b.routines.length, 0);
+          const warnings = [...p.value.warnings, ...(room > MAX_ROUTINES ? [`this adds routines past the limit of ${MAX_ROUTINES}: some will be skipped`] : [])];
+          return send(s, env.id, "team.pack.preview.result", { type: "team.pack.preview.result", hash: p.value.hash, name: p.value.pack.name, description: p.value.pack.description, buddies: pv.buddies, warnings: warnings.slice(0, 100), diff: pv.diff.slice(0, 400) });
+        }
+        if (p.value.hash !== req.hash) return refuse("the file changed since you previewed it: preview it again");
+        const done = installTeam(p.value.pack, {
+          taken,
+          createBuddy: (spec) => {
+            const r = registry.create("you", spec);
+            if (r.ok) push("crew.created", { buddy: r.value, by: "you" });
+            return r;
+          },
+          addRoutine: (buddy, goal, schedule) => routines.create(buddy, goal, schedule),
+          proposeNote: (buddy, t) => { const r = notes.propose(buddy, "howto", t); if (r.ok) push("notes.proposal", { proposal: r.value }); return r.ok; },
+        });
+        push("crew.roster", roster());
+        push("crew.routines", routineState());
+        return send(s, env.id, "team.pack.done", { type: "team.pack.done", kind: "install", ...done, skipped: done.skipped.slice(0, 100) });
+      }
+      case "team.pack.export": {
+        const ids = req.buddies.length ? req.buddies : registry.buddies.filter((b) => b.id !== "beepo").map((b) => b.id);
+        const missing = ids.filter((id) => !registry.get(id) || id === "beepo");
+        if (missing.length) return send(s, env.id, "team.pack.refused", { type: "team.pack.refused", why: `${missing[0]} is not a Crew buddy you can share` });
+        if (!ids.length) return send(s, env.id, "team.pack.refused", { type: "team.pack.refused", why: "there is no Crew buddy to share yet" });
+        const picked = ids.map((id) => registry.get(id)!);
+        const md = buildTeam(req.name ?? "My crew", picked.map((b) => ({ name: b.name, sprite: b.sprite, job: b.job, engine: b.engine, routines: routines.all.filter((r) => r.buddy === b.id).map((r) => ({ schedule: r.schedule, goal: r.goal })) })));
+        try { writeFileSync(req.path, md, { mode: 0o600 }); } catch { return send(s, env.id, "team.pack.refused", { type: "team.pack.refused", why: "the file could not be written there" }); }
+        const rc = picked.reduce((n, b) => n + routines.all.filter((r) => r.buddy === b.id && r.schedule.kind !== "once").length, 0);
+        return send(s, env.id, "team.pack.done", { type: "team.pack.done", kind: "export", buddies: picked.length, routines: rc, notes: 0, skipped: [] });
       }
       case "buddy.template.list": return send(s, env.id, "buddy.template.result", { type: "buddy.template.result", templates: templateList() });
       case "buddy.template.use":
