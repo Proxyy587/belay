@@ -442,6 +442,8 @@ final class BuddyStore: ObservableObject {
         func make(_ l: TranscriptLineDTO) -> ChatLine {
             var c = ChatLine(from: l.role == "you" ? nil : who, text: l.text, steps: l.steps.map { ChatStep(label: $0.label, toolId: $0.id, status: $0.status, detail: $0.detail) }, at: nil)
             c.turnId = l.turnId
+            // A failover note saved in history: the same quiet marker as when it happened live.
+            if let o = l.continuedOn { c.text = FailoverLogic.marker(o.name); c.marker = true; c.why = l.text }
             return c
         }
         if rewound.remove(key) != nil { threads[key] = lines.map(make); openLine[key] = nil; return }

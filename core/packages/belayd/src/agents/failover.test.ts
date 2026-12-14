@@ -84,6 +84,24 @@ describe("backup provider (T-13)", () => {
     r.m.closeAll();
   });
 
+  test("the failover marker is kept in the saved history, once, in order, for both the mid-turn and the up-front path", async () => {
+    const r = rig();
+    await r.m.send({ workspaceId: "ws-a", engine: "claude", text: "fix the bug", failover: true });
+    await until(() => texts(r.pushed) === "from backup");
+    await until(() => r.m.transcripts.lines("ws-a").some((l) => l.text === "from backup"));
+    const lines = r.m.transcripts.lines("ws-a");
+    const marker = lines.findIndex((l) => l.role === "agent" && l.text.includes("is at its limit") && l.text.includes("OpenCode"));
+    expect(marker).toBeGreaterThan(0);
+    expect(lines.filter((l) => l.text.includes("is at its limit"))).toHaveLength(1);
+    expect(lines.findIndex((l) => l.text === "from backup")).toBeGreaterThan(marker);
+    expect(lines[marker]!.continuedOn?.engine).toBe("opencode"); // a client rebuilding from history sees who answered
+    const so = rig({ signedOut: true });
+    await so.m.send({ workspaceId: "ws-b", engine: "claude", text: "hi", failover: true });
+    await until(() => so.m.transcripts.lines("ws-b").some((l) => l.text === "from backup"));
+    expect(so.m.transcripts.lines("ws-b").some((l) => l.text.includes("not available"))).toBe(true);
+    r.m.closeAll(); so.m.closeAll();
+  });
+
   test("a signed-out agent sends straight to the backup without starting it", async () => {
     const r = rig({ signedOut: true });
     expect(await r.m.send({ workspaceId: "ws-a", engine: "claude", text: "hello", failover: true })).toEqual({ ok: true });
