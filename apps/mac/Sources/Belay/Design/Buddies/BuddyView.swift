@@ -41,7 +41,21 @@ private struct ArtShape: Shape {
     func path(in rect: CGRect) -> Path { path.applying(CGAffineTransform(scaleX: scale, y: scale)) }
 }
 
+/// Whether any Belay window can be seen. A face that keeps moving behind a locked screen, a full-screen app or a closed lid is pure cost:
+/// the app's occlusion state says so, and every moving face pauses on it (the sidebar of a demo with many working buddies sat at 21-46% CPU).
+@MainActor final class MotionGate: ObservableObject {
+    static let shared = MotionGate()
+    @Published private(set) var visible = true
+    private init() {
+        visible = NSApp?.occlusionState.contains(.visible) ?? true
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { let v = NSApp.occlusionState.contains(.visible); if v != MotionGate.shared.visible { MotionGate.shared.visible = v } }
+        }
+    }
+}
+
 private struct SmoothBuddy: View {
+    @ObservedObject private var gate = MotionGate.shared
     let art: BuddyArt.Smooth
     let mood: BuddyMood
     let size: CGFloat
@@ -65,7 +79,7 @@ private struct SmoothBuddy: View {
                     ArtShape(path: layer.path, scale: k).fill(tint ?? layer.color)
                 }
             }
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !mood.animated || Tok.reduceMotion)) { tl in
+            TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !mood.animated || Tok.reduceMotion || !gate.visible)) { tl in
                 let m = MoodMotion.at(tl.date.timeIntervalSinceReferenceDate, mood: mood)
                 let shape = mood.eyeShape
                 let anchor = UnitPoint(x: 0.5, y: art.eyeCenterY / art.size.height)

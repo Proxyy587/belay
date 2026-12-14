@@ -568,6 +568,21 @@ export class Workspaces {
     });
   }
 
+  /** A new title (one line, trimmed, 80 characters). It also ends the automatic retitle: the words are the user's now. Works on archived ones too. */
+  rename(id: string, title: string): Promise<Result<Workspace>> {
+    return this.serial(async () => {
+      if (!validWorkspaceId(id)) return no("no such workspace");
+      const ws = this.workspace(id);
+      if (!ws) return no("no such workspace");
+      const t = (title.split(/\r?\n/)[0] ?? "").trim().slice(0, 80).trim();
+      if (!t) return no("give the workspace a title");
+      ws.title = t;
+      delete ws.autoTitle;
+      this.save();
+      return ok(ws);
+    });
+  }
+
   archive(id: string, removeWorktree: boolean): Promise<Result<Workspace>> {
     return this.serial(async () => {
       if (!validWorkspaceId(id)) return no("no such workspace");

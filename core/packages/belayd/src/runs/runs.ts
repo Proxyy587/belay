@@ -61,6 +61,19 @@ export class RunLog {
     this.changed();
   }
 
+  /** Each thread's newest turn: when it began and, once over, when it ended. Newest threads first, at most `limit`. */
+  latest(limit = 300): { thread: string; startedAt: string; endedAt: string | null; outcome: Run["outcome"] }[] {
+    const seen = new Set<string>();
+    const out: { thread: string; startedAt: string; endedAt: string | null; outcome: Run["outcome"] }[] = [];
+    for (let i = this.runs.length - 1; i >= 0 && out.length < limit; i--) {
+      const r = this.runs[i]!;
+      if (seen.has(r.thread)) continue;
+      seen.add(r.thread);
+      out.push({ thread: r.thread, startedAt: r.startedAt, endedAt: r.endedAt, outcome: r.outcome });
+    }
+    return out;
+  }
+
   /** A turn begins. A run still open on the thread is closed first as cancelled. */
   begin(thread: string, prompt: string, engine: string | null, model: string | null, route: string | null = null) {
     this.finish(thread, "cancelled", null);

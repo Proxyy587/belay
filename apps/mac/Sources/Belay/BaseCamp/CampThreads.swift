@@ -19,11 +19,19 @@ import AppKit
     }
 }
 
-/// Renames the user typed. belayd has no rename yet, so they live on this Mac only.
+/// Titles typed before belayd could rename a workspace lived on this Mac only. They are handed to belayd once (so every window agrees) and dropped here.
 @MainActor enum ThreadTitles {
     private static let key = "belay.threadTitles"
     static var all: [String: String] { UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:] }
-    static func set(_ id: String, _ title: String) { var d = all; d[id] = title; UserDefaults.standard.set(d, forKey: key) }
+    static func migrate(_ workspaces: [WorkspaceEntry], send: (String, String) -> Void) {
+        var d = all
+        guard !d.isEmpty else { return }
+        for (id, title) in d {
+            if let w = workspaces.first(where: { $0.id == id }) { if w.title != title { send(id, title) }; d[id] = nil }
+            else if workspaces.count > 0 { d[id] = nil }
+        }
+        UserDefaults.standard.set(d, forKey: key)
+    }
 }
 
 extension BuddyRunState {
@@ -42,13 +50,14 @@ extension BuddyRunState {
 extension CampSidebar {
     /// Every workspace as a plain item, in the app's own order (the layout sorts it).
     func threadItems() -> [ThreadItem] {
-        let titles = ThreadTitles.all
+        let turns = Dictionary(core.agentLoad.turns.map { ($0.workspaceId, $0) }, uniquingKeysWith: { a, _ in a })
         return work.workspaces.map { w in
             let b = store.buddy(w.buddy).map { store.shown($0) }
             let phase = w.archived ? ThreadPhase.done : (b?.state.phase ?? .idle)
             let p = work.project(w.projectId)
-            return ThreadItem(id: w.id, title: titles[w.id] ?? w.title, project: p?.name ?? "", folder: SidebarLogic.folderName(w.local ? (p?.path ?? w.path) : w.path),
-                              phase: phase, since: w.archived ? w.createdAt : ThreadClock.shared.since(w.id, phase, created: w.createdAt),
+            return ThreadItem(id: w.id, title: w.title, project: p?.name ?? "", folder: SidebarLogic.folderName(w.local ? (p?.path ?? w.path) : w.path),
+                              phase: phase, since: w.archived ? w.createdAt : ThreadTurnLogic.since(working: phase == .working, settled: phase == .done || phase == .idle, turn: turns[w.id],
+                                                                         fallback: ThreadClock.shared.since(w.id, phase, created: w.createdAt)),
                               pinned: core.boardPinned.contains(w.id), archived: w.archived, agent: b?.provider ?? "")
         }
     }

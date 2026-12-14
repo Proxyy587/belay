@@ -5,7 +5,10 @@ import Foundation
 // belayd adds up what the agents reported; nothing here estimates a number, and a missing cost reads "not reported", never $0.
 
 /// How busy the agents are (protocol `agent.load.result`): turns running, the limit, the threads whose message waits, and whether an interrupted turn resumes.
-struct AgentLoadDTO: Decodable, Equatable { let running: Int; let limit: Int; let queued: [String]; let autoResume: Bool }
+struct AgentLoadDTO: Decodable, Equatable { let running: Int; let limit: Int; let queued: [String]; let autoResume: Bool; let turns: [AgentTurnDTO] }
+
+/// One thread's newest turn as belayd's run record has it: `running` is the truth now, `startedAt` when the turn began, `endedAt` when it ended (nil while running).
+struct AgentTurnDTO: Decodable, Equatable { let workspaceId: String; let running: Bool; let startedAt: String; let endedAt: String? }
 
 /// What the agents reported using. A nil cost is "not reported", never zero.
 struct UsageFiguresDTO: Decodable, Equatable {

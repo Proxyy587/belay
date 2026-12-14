@@ -38,4 +38,13 @@ enum StarterLogic {
 
     /// The buddy's one opening line: who it is and that it wants one real job. Its job line lives in its profile, not in a sentence made up from it.
     static func greeting(name: String) -> String { "Hi! I'm \(name). Hand me one real job and I'll get it done." }
+
+    /// The empty state of a coding chat (a workspace): a plain question and three jobs most repositories have. Never the buddy's own greeting.
+    static let devTitle = "what should we build?"
+    struct DevAsk: Equatable { let label: String; let prompt: String }
+    static let devAsks: [DevAsk] = [
+        DevAsk(label: "Add tests where missing", prompt: "Find the parts of this repo that have no tests, add tests for the most important ones, and run them."),
+        DevAsk(label: "Explain this repo", prompt: "Explain this repo to me: what it does, how it is laid out, and where to start reading."),
+        DevAsk(label: "Fix the failing build", prompt: "Run the build and the tests, and fix whatever fails. Tell me what you changed."),
+    ]
 }

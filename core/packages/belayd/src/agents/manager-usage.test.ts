@@ -68,6 +68,25 @@ function rig(over: { max?: number; files?: boolean; dir?: string } = {}) {
   return { m, runs, pushed, procs, finish, kinds, dir, spawnsFor, loads: () => loads };
 }
 
+describe("load carries each thread's real turn times", () => {
+  test("a running thread says when its turn began; a finished one says when it ended; both survive in the run record", async () => {
+    const r = rig({ max: 2 });
+    await r.m.send({ workspaceId: "ws-a", engine: "claude", text: "one" }, { queue: true });
+    await until(() => r.procs.get("ws-a")!.sent.some((x) => x.type === "user"));
+    const a = r.m.load().turns.find((t) => t.workspaceId === "ws-a")!;
+    expect(a.running).toBe(true);
+    expect(a.endedAt).toBeNull();
+    expect(Date.now() - Date.parse(a.startedAt)).toBeLessThan(5000);
+    r.finish("ws-a");
+    await until(() => r.m.load().running === 0);
+    const b = r.m.load().turns.find((t) => t.workspaceId === "ws-a")!;
+    expect(b.running).toBe(false);
+    expect(b.startedAt).toBe(a.startedAt);
+    expect(b.endedAt).not.toBeNull();
+    r.m.closeAll();
+  });
+});
+
 describe("queue past the limit", () => {
   test("a message over the limit waits, then starts by itself when a place frees, in order", async () => {
     const r = rig({ max: 1 });

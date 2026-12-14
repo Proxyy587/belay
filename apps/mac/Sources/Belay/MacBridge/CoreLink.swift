@@ -542,6 +542,8 @@ final class CoreLink: ObservableObject {
     private var cursors = EventCursors<AgentEventDTO>()
     /// Called each time the connection to belayd is (re)established.
     var onConnected: (() -> Void)?
+    /// Every `agent.load.result`: what belayd says is really running (the store drops a "working" it missed the end of).
+    var onAgentLoad: ((AgentLoadDTO) -> Void)?
     var onAgentRefused: ((String, String) -> Void)?
     /// A thread now answers with another agent (its box should show that agent).
     var onAgentSwitched: ((String, String) -> Void)?
@@ -649,7 +651,7 @@ final class CoreLink: ObservableObject {
     /// The workspace an issue just made, so the page can send its first prompt and open it.
     @Published private(set) var issueStarted: IssueStartedDTO?
     /// How busy the agents are, what they reported using, and a fork the core just made (consumed by whoever opens it).
-    @Published private(set) var agentLoad = AgentLoadDTO(running: 0, limit: 6, queued: [], autoResume: true)
+    @Published private(set) var agentLoad = AgentLoadDTO(running: 0, limit: 6, queued: [], autoResume: true, turns: [])
     @Published private(set) var usageReport: UsageReportDTO?
     @Published private(set) var forkCreated: ForkResultDTO?
     /// The race just made, so the new-workspace screen can open it.
@@ -1404,6 +1406,8 @@ final class CoreLink: ObservableObject {
     func archiveWorkspace(_ id: String) { request("workspace.archive", ["id": id, "removeWorktree": true]) }
 
     // The board (B-109). A bulk action is two requests: the preview changes nothing; the confirm carries the preview's token.
+    /// A new title, kept by belayd: every window and the chat header read it back from `workspace.updated`.
+    func renameWorkspace(_ id: String, _ title: String) { request("workspace.rename", ["id": id, "title": title]) }
     func pinWorkspace(_ id: String, _ pinned: Bool) { request("workspace.pin", ["id": id, "pinned": pinned]) }
     func groupWorkspaces(_ ids: [String], _ group: String) { request("workspace.group", ["ids": ids, "group": group]) }
     func bulkPreview(_ action: String, _ ids: [String]) { bulkResult = nil; request("workspace.bulk", ["action": action, "ids": ids]) }
@@ -1464,7 +1468,10 @@ final class CoreLink: ObservableObject {
         case "pane.status":
             if let r = try? dec.decode(Reply<PaneStatusDTO>.self, from: data) { PaneRegistry.shared.status[r.data.workspaceId] = r.data }
         case "agent.load.result":
-            if let r = try? dec.decode(Reply<AgentLoadDTO>.self, from: data), r.data != agentLoad { agentLoad = r.data }
+            if let r = try? dec.decode(Reply<AgentLoadDTO>.self, from: data) {
+                if r.data != agentLoad { agentLoad = r.data }
+                onAgentLoad?(r.data)
+            }
         case "usage.report.result":
             if let r = try? dec.decode(Reply<UsageReportData>.self, from: data) { usageReport = r.data.report }
         case "agent.subagents.result":

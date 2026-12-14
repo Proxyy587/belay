@@ -1567,6 +1567,10 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         if (!r.ok) return refuse(r.why);
         return send(s, env.id, "workspace.archive.result", { type: "workspace.archive.result", workspace: r.value });
       }
+      case "workspace.rename": {
+        const r = await workspaces.rename(req.id, req.title);
+        return r.ok ? push("workspace.updated", { workspace: r.value }) : refuse(r.why);
+      }
       case "workspace.board.get": return send(s, env.id, "workspace.board.result", { type: "workspace.board.result", ...board.state() });
       case "workspace.pin": {
         const r = board.pin(req.id, req.pinned);

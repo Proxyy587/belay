@@ -139,6 +139,8 @@ export const WorkspaceRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("workspace.diff"), id: z.string().max(16), path: z.string().max(4096).optional() }),
   /** Commits locally. Belay never pushes from here: pushing is outward and needs the rope. */
   z.object({ type: z.literal("workspace.commit"), id: z.string().max(16), message: z.string().max(10000), /** true: commit only what is staged (refused if nothing is). false: stage everything first. */ onlyStaged: z.boolean().default(false) }),
+  /** A new title. belayd keeps it and answers every window with `workspace.updated`, so the sidebar, tabs and chat header agree. */
+  z.object({ type: z.literal("workspace.rename"), id: z.string().max(16), title: z.string().max(200) }),
   z.object({ type: z.literal("workspace.archive"), id: z.string().max(16), removeWorktree: z.boolean().default(false) }),
 ]);
 

@@ -503,7 +503,23 @@ struct ConversationPanel: View {
         }
     }
 
+    /// A coding chat opens on one quiet question and three jobs; it never shows the buddy's greeting card.
+    private var devEmptyState: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(StarterLogic.devTitle).font(BC.text(20, .medium)).foregroundStyle(Tok.ink)
+            DevChips(asks: StarterLogic.devAsks) { ask in
+                store.send(thread: threadKey, from: buddy.id, text: ask.prompt, pick: AgentPrefs.shared.resolved(thread: threadKey))
+            }
+        }
+        .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity).padding(.top, 48).padding(.horizontal, 20)
+    }
+
     private var emptyState: some View {
+        if devChat { return AnyView(devEmptyState) }
+        return AnyView(buddyEmptyState)
+    }
+
+    private var buddyEmptyState: some View {
         let isHelper = store.buddies.first?.id == buddy.id
         return VStack(alignment: .leading, spacing: 14) {
             Text(StarterLogic.greeting(name: buddy.name))
@@ -516,6 +532,56 @@ struct ConversationPanel: View {
             }
         }
         .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity).padding(.top, 36).padding(.horizontal, 20)
+    }
+}
+
+/// Three neutral pills in a row (wrapping when the column is narrow). Pressing one sends it.
+private struct DevChips: View {
+    let asks: [StarterLogic.DevAsk]
+    let pick: (StarterLogic.DevAsk) -> Void
+    @State private var hover: String?
+    var body: some View {
+        WrapLayout(spacing: 8) {
+            ForEach(asks, id: \.label) { a in
+                Button { pick(a) } label: {
+                    Text(a.label).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 14).frame(height: 32)
+                        .background(Capsule().fill(hover == a.label ? BC.selected : BC.hover)).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h ? a.label : (hover == a.label ? nil : hover) } }
+                .accessibilityLabel(a.label)
+            }
+        }
+    }
+}
+
+/// Lays children out left to right and wraps to the next line when the row is full.
+private struct WrapLayout: Layout {
+    var spacing: CGFloat = 8
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let r = rows(proposal.width ?? .infinity, subviews)
+        return CGSize(width: r.map(\.width).max() ?? 0, height: r.reduce(0) { $0 + $1.height } + CGFloat(max(0, r.count - 1)) * spacing)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(bounds.width, subviews) {
+            var x = bounds.minX
+            for i in row.items { let sz = subviews[i].sizeThatFits(.unspecified); subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz)); x += sz.width + spacing }
+            y += row.height + spacing
+        }
+    }
+    private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+    private func rows(_ maxW: CGFloat, _ subviews: Subviews) -> [Row] {
+        var out = [Row()]
+        for i in subviews.indices {
+            let sz = subviews[i].sizeThatFits(.unspecified)
+            let add = (out[out.count - 1].items.isEmpty ? 0 : spacing) + sz.width
+            if out[out.count - 1].width + add > maxW, !out[out.count - 1].items.isEmpty { out.append(Row()) }
+            let k = out.count - 1
+            out[k].width += (out[k].items.isEmpty ? 0 : spacing) + sz.width
+            out[k].height = max(out[k].height, sz.height)
+            out[k].items.append(i)
+        }
+        return out
     }
 }
 

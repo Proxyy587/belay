@@ -120,7 +120,14 @@ final class BuddyStore: ObservableObject {
     /// Why the last attempt was refused, in the core's words (a full crew, a limit): shown until the next try.
     @Published var notice: String?
     /// Conversations whose agent is working now, and the question each is waiting on (keyed by the workspace's id).
-    @Published private(set) var agentRunning: Set<String> = []
+    @Published private(set) var agentRunning: Set<String> = [] {
+        didSet {
+            for k in agentRunning.subtracting(oldValue) { runningSince[k] = Date() }
+            for k in oldValue.subtracting(agentRunning) { runningSince[k] = nil }
+        }
+    }
+    /// When the app began believing each thread was working (see `reconcileRunning`).
+    private var runningSince: [String: Date] = [:]
     /// Threads whose message waits for a free place (over the working-at-once limit), and their place in line (1 is next).
     @Published private(set) var queuePosition: [String: Int] = [:]
     /// The question showing for each thread (the oldest still waiting). An agent can ask several at once, so the rest wait in `queue` and none is lost.
@@ -204,6 +211,7 @@ final class BuddyStore: ObservableObject {
         core.onAgentEvent = { [weak self] ws, e in self?.agentEvent(ws, e) }
         core.onAgentRefused = { [weak self] ws, why in self?.agentRefused(ws, why) }
         core.onConnected = { [weak self] in self?.coreReconnected() }
+        core.onAgentLoad = { [weak self] load in self?.reconcileRunning(load) }
         core.onAgentHistory = { [weak self] key, lines in self?.restore(key, lines) }
         core.onCheckpoints = { key in CoreLink.shared.request("agent.history", ["workspaceId": key]) }
         core.onRewound = { [weak self] key in self?.rewound.insert(key) }
@@ -570,6 +578,14 @@ final class BuddyStore: ObservableObject {
         if waiting.isEmpty { steerBusy.remove(key) } else { steerBusy.insert(key) }
         if e.phase == "returned" && waiting.isEmpty && !stopped.contains(key) { agentRunning.remove(key) }
         if let why = e.why, !why.isEmpty { notice = why }
+    }
+
+    /// belayd says which turns are really running. A thread this app still shows as working that belayd does not know about missed its "done"
+    /// (the connection dropped, or belayd restarted): let it go, so the Stop square does not stay for ever.
+    func reconcileRunning(_ load: AgentLoadDTO) {
+        guard !isDemo else { return }
+        let stale = ThreadTurnLogic.staleRunning(since: runningSince.filter { !steerBusy.contains($0.key) && !stopped.contains($0.key) }, now: Date(), load: load)
+        for key in stale { agentRunning.remove(key); queuePosition[key] = nil; openLine[key] = nil }
     }
 
     /// belayd handed the connection back after a restart: it forgot what it held, so those messages stay here as ones you send or remove yourself.

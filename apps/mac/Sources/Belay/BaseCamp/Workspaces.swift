@@ -193,6 +193,12 @@ final class WorkspaceStore: ObservableObject {
         CoreLink.shared.commitWorkspace(id, message: message, onlyStaged: onlyStaged)
     }
 
+    /// belayd keeps the title and tells every window, so the sidebar, the tabs and the chat header read the same words.
+    func rename(_ id: String, _ title: String) {
+        if isDemo { if let i = workspaces.firstIndex(where: { $0.id == id }) { workspaces[i].title = title } }
+        else { CoreLink.shared.renameWorkspace(id, title) }
+    }
+
     func archive(_ id: String) {
         if isDemo { if let i = workspaces.firstIndex(where: { $0.id == id }) { workspaces[i].archived = true } }
         else { CoreLink.shared.archiveWorkspace(id) }
@@ -207,6 +213,7 @@ final class WorkspaceStore: ObservableObject {
             guard let self, !self.isDemo, let st else { return }
             self.projects = st.projects
             self.workspaces = st.workspaces
+            ThreadTitles.migrate(st.workspaces) { core.renameWorkspace($0, $1) }
         })
         cancellables.append(core.$workspaceStatuses.sink { [weak self] map in
             guard let self, !self.isDemo else { return }

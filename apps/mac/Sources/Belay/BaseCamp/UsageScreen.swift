@@ -46,11 +46,8 @@ struct UsageRingsRow: View {
                 .accessibilityLabel("\(w.label), \(w.percent.map { "\(Int($0.rounded())) percent used" } ?? "not reported")")
             }
             Spacer(minLength: 0)
-            if !windows.isEmpty {
-                Button { withAnimation(Tok.hover) { nav.open(.usage) } } label: { Text("Usage").font(BC.text(11)).foregroundStyle(Tok.ink3) }
-                    .buttonStyle(.plain).accessibilityLabel("Open usage")
-            }
         }
+        .contentShape(Rectangle()).onTapGesture { if !windows.isEmpty { withAnimation(Tok.hover) { nav.open(.usage) } } }
         .onAppear { for e in core.engines where e.status.installed && e.status.auth == "signed-in" && core.insights[e.id] == nil { core.loadInsight(e.id) } }
     }
 }

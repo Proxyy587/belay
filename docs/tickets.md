@@ -110,7 +110,7 @@ Status of T-21 to T-26 (2026-12-14): all merged into local `main`, engine tests 
 | T-42 | Checks panel (typecheck, lint, tests per worktree, auto re-run, failures link to file:line) | todo |
 | T-43 | Visible agent pointer that flies to the target before a click (Clicky idea, MIT, ideas only) | built (branch feat/t43-t46-pointer-cursors), not seen on screen |
 | T-44 | Branch picker + Commit dropdown + Search and Git tabs in the right panel (T3 parity) | todo |
-| T-45 | Footer: avatar, usage, "Update all"; thread rename in belayd (`workspace.rename`); real started-at per thread | todo |
+| T-45 | Footer: avatar, usage, "Update all"; thread rename in belayd (`workspace.rename`); real started-at per thread | done (feat/t45-sidebar-chat-fixes) |
 | T-46 | Event cursors so a reconnecting app replays missed deltas (T3 does this); today only `agent.history` + `agent.cards` | built (branch feat/t43-t46-pointer-cursors) |
 | T-47 | Fan-out from findings, saved audit recipes, alarm when an agent works outside its worktree, merge-back helper | todo |
-| Bug | Stuck Stop square after reconnect (fixed by `agent.cards`? re-check); dev chat empty state shows buddy starter card; render empty ports list after a refused `workspace.ports` | open |
+| Bug | Stuck Stop square after reconnect and dev chat empty state: fixed in feat/t45-sidebar-chat-fixes. Still open: render empty ports list after a refused `workspace.ports` | open |
