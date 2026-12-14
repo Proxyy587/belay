@@ -77,6 +77,7 @@ import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
 import { PaneBridge } from "./tools/pane";
 import { DevServers } from "./loop/devserver";
 import { loopTools } from "./loop/tools";
+import { EventLog } from "./agents/cursor";
 import { Computer, blockedFromFile, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { toolkitTools } from "./tools/toolkit";
@@ -409,6 +410,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   let saved: Partial<Record<Reach, boolean>> = {};
   try { saved = JSON.parse(readFileSync(toolsFile, "utf8")); } catch { /* defaults */ }
   const toolHost = new ToolHost(saved);
+  const eventLog = new EventLog();
   const toolSelections = new ToolSelections(join(state, "tool-selection.json"));
   toolHost.visible = (thread, name) => { const b = buddyOfThread(thread); return !b || offered(toolSelections.get(b), name); };
   const skills = new Skills(join(state, "skills"), undefined, join(state, "skills.json"));
@@ -439,6 +441,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     canDrive: (thread) => !!workspaces.workspace(thread) && clients.size > 0,
   });
   const computer = new Computer({
+    onIntent: (thread, i) => push("computer.intent", { workspaceId: thread, ...i }),
     logDir: state, blocked: blockedFromFile(join(state, "computer-blocked.json")),
     onChange: (thread, active, why) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended", active ? undefined : why),
     onHold: (thread, held) => note(thread, "computer", held ? "You have control of the Mac" : "The agent has the Mac again"),
@@ -475,7 +478,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     persona: (thread) => { const b = buddyOfThread(thread); return b ? personaFor(registry.get(b)) : null; },
     defaults: (thread) => { const b = registry.get(thread); return b?.provider ? { engine: b.provider, model: b.model } : null; },
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); { const mine = routineRunner.owns(workspaceId); routineRunner.observe(workspaceId, event); if (!mine) notifyAgent(workspaceId, event); } workflows.observe(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event, seq: eventLog.append(workspaceId, event), epoch: eventLog.epoch }); { const mine = routineRunner.owns(workspaceId); routineRunner.observe(workspaceId, event); if (!mine) notifyAgent(workspaceId, event); } workflows.observe(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnStart: (ws, turnId, prompt) => turnDiffs.begin(ws, turnId, prompt),
@@ -553,7 +556,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     const before = workspaces.workspace(id);
     if (before && !before.archived) await runTeardown(before, workspaces, terminals, deps.env);
     const r = await workspaces.archive(id, removeWorktree);
-    if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); push("workspace.updated", { workspace: r.value }); }
+    if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); eventLog.forget(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
   const board = new Board({ stateDir: stateDir ?? dirname(socketPath), ws: workspaces, run: gitRun, archive: archiveWs });
@@ -822,6 +825,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         push("agent.sessions.result", { workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
         return push("agent.history.result", { workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       }
+      case "agent.replay": return send(s, env.id, "agent.replay.result", { type: "agent.replay.result", workspaceId: req.workspaceId, ...eventLog.after(req.workspaceId, req.afterSeq, req.epoch) });
       case "agent.cards": return send(s, env.id, "agent.cards.result", { type: "agent.cards.result", cards: agents.cards() });
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       case "agent.subagents": return send(s, env.id, "agent.subagents.result", { type: "agent.subagents.result", workspaceId: req.workspaceId, items: agents.subagents.list(req.workspaceId) });

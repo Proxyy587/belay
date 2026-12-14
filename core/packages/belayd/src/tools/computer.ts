@@ -13,6 +13,7 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { computerBackendFor, type AxNode, type ClickKind, type ComputerBackend, type WindowInfo } from "../platform/computer";
+import { intentLabel, pictureToScreen, shotOf, type Shot } from "../platform/pointer";
 import { ToolError, need, num, str, type ToolCtx, type ToolDef } from "./host";
 
 export { realExec, type Exec } from "../platform/computer";
@@ -33,7 +34,15 @@ export type Action =
 
 export interface ActionLog { n: number; at: string; thread: string; app: string; window: string; what: string; before: string | null; after: string | null; ok: boolean; error?: string }
 
-interface Lease { win: WindowInfo; until: number; scale: number; nodes: AxNode[]; cancel: () => void; botPointer: { x: number; y: number } | null }
+/** What the agent is about to do, sent BEFORE it happens so the app can fly a pointer there (T-43). Points are screen points, see platform/pointer.ts. */
+export interface ComputerIntent {
+  id: string; phase: "pending" | "acting" | "done" | "refused";
+  kind: "click" | "double" | "right" | "scroll" | "type" | "key" | "open"; label: string;
+  x?: number; y?: number; picture?: { x: number; y: number };
+  window?: { app: string; x: number; y: number; w: number; h: number }; shot?: Shot;
+}
+
+interface Lease { win: WindowInfo; until: number; scale: number; shot: Shot | null; nodes: AxNode[]; nodes: AxNode[]; cancel: () => void; botPointer: { x: number; y: number } | null }
 
 export interface ComputerOptions {
   backend?: ComputerBackend;
@@ -50,6 +59,10 @@ export interface ComputerOptions {
   onChange?: (thread: string, active: boolean, why?: string) => void;
   onHold?: (thread: string, held: boolean) => void;
   onLog?: (entry: ActionLog) => void;
+  /** Told before an action runs (and again when it ends) so a shell can show where the agent is about to act. */
+  onIntent?: (thread: string, intent: ComputerIntent) => void;
+  /** How long the pointer gets to fly before a click or scroll runs. Default 450 ms; tests pass 0. */
+  leadMs?: number;
 }
 
 const realSchedule = (fn: () => void, ms: number) => { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t); };
@@ -71,6 +84,7 @@ export class Computer {
   private allowance = new Map<string, { left: number; until: number }>();
   private listing = new Map<string, number>();
   private seq = 0;
+  private intents = 0;
   private logged = 0;
   readonly backend: ComputerBackend;
   constructor(private o: ComputerOptions = {}) { this.backend = o.backend ?? computerBackendFor(); }
@@ -90,7 +104,7 @@ export class Computer {
     this.leases.get(thread)?.cancel();
     const ms = this.o.leaseMs ?? LEASE_MS;
     const cancel = (this.o.schedule ?? realSchedule)(() => this.revoke(thread, "The lease ran out"), ms);
-    this.leases.set(thread, { win, until: this.now() + ms, scale: 1, nodes: [], cancel, botPointer: null });
+    this.leases.set(thread, { win, until: this.now() + ms, scale: 1, shot: null, nodes: [], cancel, botPointer: null });
     this.o.onChange?.(thread, true);
   }
   revoke(thread?: string, why = "Stopped") {
@@ -126,6 +140,7 @@ export class Computer {
     const win = await this.fresh(l);
     const shot = await this.backend.screenshot(win, SHOT_WIDTH);
     l.scale = shot.scale;
+    l.shot = shotOf(win, shot.width, shot.scale);
     const nodes = await this.backend.axNodes(win);
     l.nodes = nodes;
     const lines = nodes.slice(0, 120).map((n) => `- ${n.role.toLowerCase()}${n.secure ? " (password, never typed into)" : ""}${n.name ? ` "${n.name}"` : ""} at ${pt((n.x - win.x) / shot.scale)},${pt((n.y - win.y) / shot.scale)} size ${pt(n.w / shot.scale)}x${pt(n.h / shot.scale)}`);
@@ -182,10 +197,18 @@ export class Computer {
     const l = this.need(thread);
     await this.guard(thread, l, a);
     const what = this.describe(thread, a);
-    await this.consent(ctx, what, `${l.win.app} - ${l.win.title || "untitled"}. Stop or Esc ends the lease at once.`);
-    // The world may have changed while the card waited: look again before touching anything.
-    if (!this.active(thread)) throw new ToolError("The lease ended before the action ran.");
-    await this.guard(thread, l, a);
+    const intent = this.intentOf(l, a);
+    this.o.onIntent?.(thread, { ...intent, phase: "pending" });
+    try {
+      await this.consent(ctx, what, `${l.win.app} - ${l.win.title || "untitled"}. Stop or Esc ends the lease at once.`);
+      // The world may have changed while the card waited: look again before touching anything.
+      if (!this.active(thread)) throw new ToolError("The lease ended before the action ran.");
+      await this.guard(thread, l, a);
+      this.o.onIntent?.(thread, { ...intent, phase: "acting" });
+      // Let the pointer land first: you see where it is going, then it acts. Taking control during the flight cancels the action.
+      const lead = intent.x === undefined ? 0 : this.o.leadMs ?? 450;
+      if (lead > 0) { await new Promise((r) => setTimeout(r, lead)); if (this.holds.has(thread)) throw new ToolError("The user has taken control. Wait until they hand it back."); if (!this.active(thread)) throw new ToolError("The lease ended before the action ran."); }
+    } catch (e) { this.o.onIntent?.(thread, { ...intent, phase: "refused" }); throw e; }
     const before = await this.thumb(thread, l.win, "before");
     let ok = true, error: string | undefined;
     try { await this.run(l, a); } catch (e) { ok = false; error = e instanceof Error ? e.message : String(e); }
@@ -193,8 +216,24 @@ export class Computer {
     const win = (await this.backend.listWindows().catch(() => [])).find((w) => w.id === l.win.id) ?? l.win;
     const after = await this.thumb(thread, win, "after", before?.n);
     this.log(thread, l.win, a, before?.ref ?? null, after?.ref ?? null, ok, error, what);
+    this.o.onIntent?.(thread, { ...intent, phase: ok ? "done" : "refused" });
     if (!ok) throw new ToolError(error ?? "That failed.");
     return what;
+  }
+
+  /** The pointer's target: where the agent will act, as a screen point (never guessed from a fixed width), and a short label. */
+  private intentOf(l: Lease, a: Action): ComputerIntent {
+    const id = `i${++this.intents}`;
+    const window = { app: l.win.app, x: l.win.x, y: l.win.y, w: l.win.w, h: l.win.h };
+    if (a.kind === "click" || a.kind === "scroll") {
+      const shot = l.shot ?? shotOf(l.win, l.win.w / l.scale, l.scale);
+      const p = pictureToScreen(l.win, shot, a.x, a.y);
+      const node = this.nodeAt(l, a.x, a.y);
+      const verb = a.kind === "scroll" ? "scroll" : a.click === "double" ? "double-click" : a.click === "right" ? "right-click" : "click";
+      const kind = a.kind === "scroll" ? "scroll" : a.click === "click" ? "click" : a.click;
+      return { id, phase: "pending", kind, label: intentLabel(verb, node?.secure ? "password field" : node?.name), ...(p ? { x: p.x, y: p.y } : {}), picture: { x: a.x, y: a.y }, window, shot };
+    }
+    return { id, phase: "pending", kind: a.kind, label: intentLabel(a.kind === "type" ? "type" : a.kind === "key" ? `press ${[...a.mods, a.key].join("+")}` : "open"), window };
   }
 
   private async run(l: Lease, a: Action) {

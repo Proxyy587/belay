@@ -204,7 +204,9 @@ struct RegistryStateDTO: Decodable, Equatable {
 /// A model reached by address (Ollama, LM Studio, an OpenAI-compatible endpoint). The key is never sent here: only whether one is saved.
 struct ProviderDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let baseUrl: String; let models: [String]; let hasKey: Bool; let checkedAt: String }
 private struct ProvidersData: Decodable { let providers: [ProviderDTO] }
-private struct AgentEventData: Decodable { let workspaceId: String; let event: AgentEventDTO }
+private struct AgentEventData: Decodable { let workspaceId: String; let event: AgentEventDTO; let seq: Int?; let epoch: String? }
+private struct ReplayData: Decodable { struct Item: Decodable { let seq: Int; let event: AgentEventDTO }; let workspaceId: String; let epoch: String; let latest: Int; let reset: Bool; let events: [Item] }
+private struct ComputerIntentData: Decodable { let workspaceId: String; let id: String; let phase: String; let kind: String; let label: String; let x: Double?; let y: Double? }
 private struct CardsData: Decodable { let cards: [AgentEventData] }
 private struct AgentRefusedData: Decodable { let workspaceId: String; let why: String }
 
@@ -537,6 +539,7 @@ final class CoreLink: ObservableObject {
     /// What each agent said when asked for its models, modes and plan usage, and which are being asked now.
     /// An agent's events and refusals go to whoever shows the conversation (the chat store); the link only decodes and forwards.
     var onAgentEvent: ((String, AgentEventDTO) -> Void)?
+    private var cursors = EventCursors<AgentEventDTO>()
     /// Called each time the connection to belayd is (re)established.
     var onConnected: (() -> Void)?
     var onAgentRefused: ((String, String) -> Void)?
@@ -808,6 +811,7 @@ final class CoreLink: ObservableObject {
             setAgentLimit(AppSettings.shared.effectiveAgentLimit)
             setAutoResume(AppSettings.shared.autoResume)
             request("agent.load")
+            for a in cursors.reconnected() { requestReplay(a.workspaceId, after: a.after, epoch: a.epoch) }   // events missed while disconnected (T-46)
             request("agent.cards")   // approval cards still open from before this connection (a late or reconnected app would never see them)
             LiveSessions.shared.connected()
             onConnected?()
@@ -831,6 +835,37 @@ final class CoreLink: ObservableObject {
     }
 
     // MARK: requests
+
+    // MARK: event cursors (T-46)
+
+    private func applyCursorOutcome(_ o: EventCursors<AgentEventDTO>.Outcome, _ ws: String) {
+        for e in o.apply { applyAgentEvent(e, ws) }
+        if let after = o.replayAfter { requestReplay(ws, after: after, epoch: cursors.epoch) }
+        if o.reload { request("agent.history", ["workspaceId": ws]) }
+    }
+
+    private func requestReplay(_ ws: String, after: Int, epoch: String?) {
+        var d: [String: Any] = ["workspaceId": ws, "afterSeq": after]
+        if let epoch { d["epoch"] = epoch }   // an empty epoch would read as a different run and force a reload
+        request("agent.replay", d)
+    }
+
+    private func applyAgentEvent(_ e: AgentEventDTO, _ ws: String) {
+        if e.kind == "commands", let items = e.items { slashCommands[ws] = items }
+        if e.kind == "context", let u = e.used, let m = e.max { contexts[ws] = ContextDTO(used: u, max: m, percent: e.percent ?? 0, cost: e.cost, autoCompactAt: e.autoCompactAt) }
+        if e.kind == "rules" { alwaysRules[ws] = e.rules ?? [] }
+        if e.kind == "compacted" { loadContext(ws) }
+        if e.kind == "subagent", let id = e.id, let state = e.state {
+            subagents[ws] = SubagentsLogic.apply(subagents[ws] ?? [], id: id, name: e.name ?? "", state: state, last: e.last)
+        }
+        if e.kind == "narration", let t = e.text { narration[ws] = t }
+        if e.kind == "done" {
+            narration[ws] = nil
+            loadSessions(ws)
+            if let list = subagents[ws] { subagents[ws] = SubagentsLogic.endTurn(list, reason: e.reason ?? "end") }
+        }
+        onAgentEvent?(ws, e)
+    }
 
     func request(_ type: String, _ data: [String: Any] = [:], reply: ((String) -> Void)? = nil) {
         guard let socket else { return }
@@ -1412,22 +1447,18 @@ final class CoreLink: ObservableObject {
             }
         case "agent.event":
             if let r = try? dec.decode(Reply<AgentEventData>.self, from: data) {
-                let e = r.data.event
-                if e.kind == "commands", let items = e.items { slashCommands[r.data.workspaceId] = items }
-                if e.kind == "context", let u = e.used, let m = e.max { contexts[r.data.workspaceId] = ContextDTO(used: u, max: m, percent: e.percent ?? 0, cost: e.cost, autoCompactAt: e.autoCompactAt) }
-                if e.kind == "rules" { alwaysRules[r.data.workspaceId] = e.rules ?? [] }
-                if e.kind == "compacted" { loadContext(r.data.workspaceId) }
-                if e.kind == "subagent", let id = e.id, let state = e.state {
-                    subagents[r.data.workspaceId] = SubagentsLogic.apply(subagents[r.data.workspaceId] ?? [], id: id, name: e.name ?? "", state: state, last: e.last)
-                }
-                if e.kind == "narration", let t = e.text { narration[r.data.workspaceId] = t }
-                if e.kind == "done" {
-                    narration[r.data.workspaceId] = nil
-                    loadSessions(r.data.workspaceId)
-                    if let list = subagents[r.data.workspaceId] { subagents[r.data.workspaceId] = SubagentsLogic.endTurn(list, reason: e.reason ?? "end") }
-                }
-                onAgentEvent?(r.data.workspaceId, e)
+                // T-46: numbered events are applied once, in order; a gap asks belayd for the missed ones (EventCursor.swift).
+                let o = cursors.live(r.data.workspaceId, seq: r.data.seq, epoch: r.data.epoch, event: r.data.event)
+                applyCursorOutcome(o, r.data.workspaceId)
             }
+        case "agent.replay.result":
+            if let r = try? dec.decode(Reply<ReplayData>.self, from: data) {
+                let o = cursors.replayed(r.data.workspaceId, epoch: r.data.epoch, latest: r.data.latest, reset: r.data.reset, events: r.data.events.map { ($0.seq, $0.event) })
+                applyCursorOutcome(o, r.data.workspaceId)
+            }
+        case "computer.intent":
+            if let r = try? dec.decode(Reply<ComputerIntentData>.self, from: data),
+               let i = PointerLogic.intent(id: r.data.id, phase: r.data.phase, kind: r.data.kind, label: r.data.label, x: r.data.x, y: r.data.y) { AgentPointer.shared.handle(i) }
         case "pane.command":
             if let r = try? dec.decode(Reply<PaneCommandDTO>.self, from: data) { PaneDriver.shared.run(r.data) }
         case "pane.status":

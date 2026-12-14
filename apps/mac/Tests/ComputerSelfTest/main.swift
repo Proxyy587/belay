@@ -42,12 +42,6 @@ check(ComputerLogic.action(from: "Click the point in Notes at (1, 2) (failed)")?
 check(ComputerLogic.action(from: "Mac lease started") == nil, "action: other lines are not actions")
 check(ComputerLogic.action(from: "Click the point in Notes at (a, b)")?.point == nil, "action: garbage numbers give no point")
 
-// screen point
-let win = CGRect(x: 100, y: 50, width: 800, height: 600)
-check(ComputerLogic.screenPoint(CGPoint(x: 10, y: 20), window: win) == CGPoint(x: 110, y: 70), "screen point: small window is 1:1")
-let big = CGRect(x: 0, y: 0, width: 2560, height: 1440)
-check(ComputerLogic.screenPoint(CGPoint(x: 100, y: 100), window: big) == CGPoint(x: 200, y: 200), "screen point: wide window is scaled by width/1280")
-check(ComputerLogic.clamped(CGPoint(x: 5000, y: -4), to: win) == CGPoint(x: 900, y: 50), "clamped: stays in the window")
 check(ComputerLogic.lastLine([E(title: "Mac lease started", detail: nil, at: t0), E(title: "Press cmd+s in Notes", detail: nil, at: t0), E(title: "You have control of the Mac", detail: nil, at: t0)]) == "Press cmd+s in Notes", "lastLine: latest action")
 check(ComputerLogic.lastLine([]) == nil, "lastLine: none")
 

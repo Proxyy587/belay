@@ -3,8 +3,8 @@ import Carbon.HIToolbox
 import Combine
 import SwiftUI
 
-// Computer use, on screen. While an agent holds a Mac lease this shows three things and nothing else: a small bar at the bottom of the
-// screen (which window is lent, how long is left, what it just did, Take control and Stop), a pointer ring where it last acted, and, on
+// Computer use, on screen. While an agent holds a Mac lease this shows two things and nothing else; the pointer that flies to the target before a click is AgentPointer.swift: a small bar at the bottom of the
+// screen (which window is lent, how long is left, what it just did, Take control and Stop) and, on
 // a shortcut, a small chat for asking for something on your Mac in one sentence. belayd decides what may be touched and asks before
 // every action; this only shows what it said and sends your stop. Esc ends every lease from anywhere (MacAccess).
 //
@@ -67,13 +67,9 @@ final class ComputerDesk: ObservableObject {
     private let core = CoreLink.shared
     private var cancellables = Set<AnyCancellable>()
     private var bar: ComputerPanel?
-    private var pointer: ComputerPanel?
     private var chat: ComputerPanel?
     private let hotKey = SummonHotKey()
     private var hotKeyOn = false
-    private var fade: Task<Void, Never>?
-    @Published private(set) var pointerShown = false
-    @Published private(set) var pointerLabel = ""
     @Published private(set) var summonTaken = false
 
     /// The thread whose lease the bar shows (the first, in a fixed order), and how many more there are.
@@ -81,8 +77,8 @@ final class ComputerDesk: ObservableObject {
 
     func start() {
         core.$macLeases.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.leasesChanged() }.store(in: &cancellables)
-        core.$activity.receive(on: RunLoop.main).sink { [weak self] _ in self?.activityChanged() }.store(in: &cancellables)
         applySummon()
+        if CommandLine.arguments.contains("--pointer-demo") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AgentPointer.shared.demo() } }
     }
 
     // MARK: summon
@@ -128,7 +124,7 @@ final class ComputerDesk: ObservableObject {
     private func leasesChanged() {
         let held = !core.macLeases.isEmpty
         MacAccess.shared.watchEscape(active: held)   // Esc works even when no Base camp window is open
-        if held { showBar() } else { hideBar(); hidePointer() }
+        if held { showBar() } else { hideBar(); AgentPointer.shared.hide() }
     }
 
     private func showBar() {
@@ -150,79 +146,6 @@ final class ComputerDesk: ObservableObject {
     private func hideBar() {
         guard let p = bar, p.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ c in c.duration = ComputerPrefs.reduceMotion ? 0 : 0.15; p.animator().alphaValue = 0 }, completionHandler: { MainActor.assumeIsolated { p.orderOut(nil) } })
-    }
-
-    private var lastPointerEvent: UUID?
-
-    /// The agent just did something: move the ring to where, if the engine's sentence said where and the window can be found.
-    private func activityChanged() {
-        guard let thread = shownThread, !core.macLeases.isEmpty else { return }
-        let events = ComputerBarModel.events(core.activity[thread] ?? [])
-        guard let line = (core.activity[thread] ?? []).last(where: { $0.kind == "computer" && ComputerLogic.action(from: $0.title) != nil }), line.id != lastPointerEvent else { return }
-        lastPointerEvent = line.id
-        guard !ComputerLogic.isHeld(events), let act = ComputerLogic.action(from: line.title) else { return }
-        guard let lease = ComputerLogic.lease(events), let frame = Self.windowFrame(app: lease.app) else { return }
-        guard let pt = act.point else { return }   // typing and keys have no place to point at
-        let screen = ComputerLogic.clamped(ComputerLogic.screenPoint(pt, window: frame), to: frame)
-        movePointer(to: screen, label: act.failed ? "Refused" : Self.verb(act.kind))
-    }
-
-    private static func verb(_ k: ComputerLogic.Kind) -> String {
-        switch k { case .click: "Click"; case .doubleClick: "Double-click"; case .rightClick: "Right-click"; case .scroll: "Scroll"; case .type: "Type"; case .key: "Key"; case .open: "Open" }
-    }
-
-    /// The front-most normal window of an app, in screen points with the top-left origin (`CGWindowList`'s own).
-    private static func windowFrame(app: String) -> CGRect? {
-        guard !app.isEmpty, let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        for w in list where (w[kCGWindowOwnerName as String] as? String) == app && (w[kCGWindowLayer as String] as? Int) == 0 {
-            if let b = w[kCGWindowBounds as String] as? [String: Double], let x = b["X"], let y = b["Y"], let wd = b["Width"], let ht = b["Height"], wd > 40, ht > 40 {
-                return CGRect(x: x, y: y, width: wd, height: ht)
-            }
-        }
-        return nil
-    }
-
-    private func movePointer(to cg: CGPoint, label: String) {
-        guard let primary = NSScreen.screens.first else { return }
-        let size = NSSize(width: 120, height: 64)
-        let appKit = CGPoint(x: cg.x, y: primary.frame.height - cg.y)
-        let target = NSRect(x: appKit.x - size.width / 2, y: appKit.y - size.height / 2 + 6, width: size.width, height: size.height)
-        let p = pointer ?? makePanel(size: size, key: false)
-        p.ignoresMouseEvents = true
-        pointerLabel = label
-        if pointer == nil {
-            pointer = p
-            p.contentView = NSHostingView(rootView: PointerRing(desk: self))
-            p.setFrame(target, display: false)
-            p.alphaValue = 0
-        }
-        pointerShown = true
-        if !p.isVisible { p.orderFrontRegardless() }
-        let reduce = ComputerPrefs.reduceMotion
-        NSAnimationContext.runAnimationGroup { c in
-            c.duration = reduce ? 0 : 0.25
-            c.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            p.animator().setFrame(target, display: true)
-            p.animator().alphaValue = 1
-        }
-        fade?.cancel()
-        fade = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled else { return }
-            self?.dimPointer()
-        }
-    }
-
-    private func dimPointer() {
-        guard let p = pointer else { return }
-        NSAnimationContext.runAnimationGroup({ c in c.duration = ComputerPrefs.reduceMotion ? 0 : 0.3; p.animator().alphaValue = 0 }, completionHandler: { MainActor.assumeIsolated { p.orderOut(nil) } })
-        pointerShown = false
-    }
-
-    private func hidePointer() {
-        fade?.cancel()
-        dimPointer()
-        lastPointerEvent = nil
     }
 
     private func makePanel(size: NSSize, key: Bool) -> ComputerPanel {
@@ -299,23 +222,6 @@ struct ComputerBar: View {
                 .padding(.horizontal, 12).frame(height: 28)
                 .background(Capsule().fill(prominent ? Tok.ink : BC.field)).contentShape(Capsule())
         }.buttonStyle(.plain)
-    }
-}
-
-/// The ring where the agent last acted, with one word under it. It moves once per action and fades after a few seconds: nothing loops.
-struct PointerRing: View {
-    @ObservedObject var desk: ComputerDesk
-    var body: some View {
-        VStack(spacing: 4) {
-            ZStack {
-                Circle().strokeBorder(Tok.accent, lineWidth: 2).frame(width: 30, height: 30)
-                Circle().fill(Tok.accent).frame(width: 6, height: 6)
-            }
-            Text(desk.pointerLabel).font(BC.text(11, .medium)).foregroundStyle(.white)
-                .padding(.horizontal, 8).frame(height: 18).background(Capsule().fill(Color.black.opacity(0.7)))
-        }
-        .frame(width: 120, height: 64)
-        .accessibilityHidden(true)
     }
 }
 

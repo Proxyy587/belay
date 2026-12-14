@@ -105,8 +105,16 @@ final class PaneDriver {
         case "outline": return await script(v, PaneScripts.outline)
         case "console": return await script(v, PaneScripts.recorded("console"))
         case "network": return await script(v, PaneScripts.recorded("net"))
-        case "click": return await script(v, PaneScripts.click(selector: c.selector, text: c.text, x: c.x, y: c.y), settleAfter: true)
-        case "type": return await script(v, PaneScripts.type(selector: c.selector, text: c.text ?? "", submit: c.submit ?? false), settleAfter: c.submit == true)
+        case "click":
+            let pid = await showPointer(v, PaneScripts.locate(selector: c.selector, text: c.text, x: c.x, y: c.y), verb: "click")
+            let out = await script(v, PaneScripts.click(selector: c.selector, text: c.text, x: c.x, y: c.y), settleAfter: true)
+            if let pid { AgentPointer.shared.finish(pid, refused: !out.ok) }
+            return out
+        case "type":
+            let pid = await showPointer(v, PaneScripts.locate(selector: c.selector, text: nil, x: nil, y: nil), verb: "type")
+            let out = await script(v, PaneScripts.type(selector: c.selector, text: c.text ?? "", submit: c.submit ?? false), settleAfter: c.submit == true)
+            if let pid { AgentPointer.shared.finish(pid, refused: !out.ok) }
+            return out
         case "screenshot":
             let cfg = WKSnapshotConfiguration()
             cfg.snapshotWidth = 1280
@@ -115,6 +123,19 @@ final class PaneDriver {
             return Outcome(png: png.base64EncodedString(), url: v.url?.absoluteString, title: v.title)
         default: return fail("The pane does not know that action.")
         }
+    }
+
+    /// Finds where the command is about to act, flies the visible pointer there, and gives it a moment to land before the page is touched (T-43).
+    /// Returns the pointer's id to finish with, or nil when the pane is not on screen or the target cannot be found (the command runs anyway).
+    private func showPointer(_ v: WKWebView, _ locate: String, verb: String) async -> String? {
+        guard let w = v.window, w.isVisible, let r = (try? await v.evaluateJavaScript(locate)) as? [String: Any], r["ok"] as? Bool == true,
+              let cx = (r["cx"] as? NSNumber)?.doubleValue, let cy = (r["cy"] as? NSNumber)?.doubleValue else { return nil }
+        let inView = PointerLogic.viewPoint(cssX: cx, cssY: cy, zoom: Double(v.pageZoom))
+        let screen = w.convertPoint(toScreen: v.convert(NSPoint(x: inView.x, y: inView.y), to: nil))   // `convert` honours the web view's flipped y
+        let name = (r["label"] as? String).map { PointerLogic.cleanLabel($0) } ?? ""
+        let id = AgentPointer.shared.pointAtAppKit(screen, label: name.isEmpty ? verb : "\(verb) \(name)")
+        try? await Task.sleep(for: .milliseconds(ComputerPrefs.reduceMotion ? 80 : 450))
+        return id
     }
 
     private func script(_ v: WKWebView, _ js: String, settleAfter: Bool = false) async -> Outcome {
