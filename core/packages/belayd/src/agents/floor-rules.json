@@ -1,0 +1,52 @@
+{
+  "_about": "The money and message gate (T-34, ADR 0047). One data file: add a pattern here, and a test in floor.test.ts, when a missed case is found. Patterns are case-insensitive regular expressions matched against text with zero-width characters removed and spaces collapsed. False positives are fine; false negatives get a test.",
+  "money": {
+    "why": "This looks like paying, buying or subscribing.",
+    "text": [
+      "\\bpay(?:ing)?\\s*(?:now|\\$|[€£]|securely|with|[0-9])",
+      "^\\s*pay\\b",
+      "\\b(?:place|submit|confirm|complete|finish)\\s+(?:your\\s+|my\\s+|the\\s+)?(?:order|purchase|payment|booking|reservation)",
+      "\\b(?:buy|purchase|order)\\s+(?:now|it|this)\\b",
+      "^\\s*(?:buy|purchase|checkout|check\\s*out)\\b",
+      "\\bsubscribe\\b",
+      "\\bstart\\s+(?:my\\s+|your\\s+|a\\s+)?(?:free\\s+)?(?:trial|subscription|membership)",
+      "\\b(?:upgrade|renew)\\s+(?:now|plan|to)\\b",
+      "\\bdonate\\b",
+      "\\b(?:send|transfer|wire)\\s+(?:money|funds|payment|\\$)",
+      "\\bconfirm\\s+(?:and\\s+)?pay",
+      "\\bapple\\s*pay\\b|\\bgoogle\\s*pay\\b|\\bpaypal\\b"
+    ],
+    "tool": [
+      "(?:^|[_.:-])(?:pay|payment|payments|purchase|buy|checkout|charge|refund|transfer|subscribe|invoice|payout|order)(?:$|[_.:-])",
+      "stripe|paypal|venmo|plaid"
+    ],
+    "command": [
+      "api\\.stripe\\.com|paypal\\.com/v[0-9]|api\\.venmo\\.com",
+      "\\b(?:stripe|paypal)\\s+(?:charges|payment|payouts?)\\b"
+    ],
+    "pageUrl": [
+      "/(?:checkout|payment|payments|billing|subscribe|subscription|purchase|order/confirm|cart/pay|pay)(?:[/?#.-]|$)"
+    ]
+  },
+  "message": {
+    "why": "This looks like sending a message or posting as you.",
+    "text": [
+      "^\\s*(?:send|send\\s+(?:email|message|mail|dm|reply|invite|it|now)|reply|reply\\s+all|forward)\\s*$",
+      "\\b(?:send|post|publish|tweet|share)\\s+(?:email|e-mail|message|mail|dm|reply|comment|update|tweet|post|it|now)\\b",
+      "^\\s*(?:post|publish|tweet|share|submit\\s+comment|comment)\\s*$",
+      "\\bsend\\s+to\\b",
+      "\\bpost\\s+(?:to|on)\\b"
+    ],
+    "tool": [
+      "(?:^|[_.:-])(?:send|post|publish|tweet|reply|forward)(?:$|[_.:-])",
+      "(?:send|post|publish|reply|forward)[_-]?(?:email|mail|message|dm|sms|tweet|comment|update)",
+      "(?:^|[_.:-])(?:email|sms|dm|tweet)$",
+      "twilio|sendgrid|mailgun"
+    ],
+    "command": [
+      "\\b(?:sendmail|msmtp|mailx?\\s+-s|swaks)\\b",
+      "hooks\\.slack\\.com|api\\.telegram\\.org/bot|discord(?:app)?\\.com/api/webhooks|api\\.twilio\\.com",
+      "\\bgh\\s+(?:pr|issue)\\s+(?:comment|create)\\b"
+    ]
+  }
+}

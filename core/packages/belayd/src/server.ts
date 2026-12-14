@@ -375,7 +375,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const toolHost = new ToolHost(saved);
   const toolSelections = new ToolSelections(join(state, "tool-selection.json"));
   toolHost.visible = (thread, name) => { const b = buddyOfThread(thread); return !b || offered(toolSelections.get(b), name); };
-  const skills = new Skills(join(state, "skills.json"));
+  const skills = new Skills(join(state, "skills"), undefined, join(state, "skills.json"));
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
   const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
   const providers = new Providers({ file: join(state, "providers.json"), keyFile: join(state, "providers-keys.json") });
@@ -914,6 +914,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "skills.list": return send(s, env.id, "skills.result", { type: "skills.result", skills: skills.list() });
       case "skills.templates": return send(s, env.id, "skills.templates.result", { type: "skills.templates.result", templates: TEMPLATES });
       case "skills.save": { const r = skills.save_({ id: req.id, name: req.name, description: req.description, body: req.body }); return r.ok ? push("skills.result", { skills: skills.list() }) : send(s, env.id, "skills.refused", { type: "skills.refused", why: r.why }); }
+      case "skills.import": { const r = await skills.importFrom(req.source, { home: deps.home }); if (!r.ok) return send(s, env.id, "skills.refused", { type: "skills.refused", why: r.why }); push("skills.result", { skills: skills.list() }); return send(s, env.id, "skills.imported", { type: "skills.imported", added: r.value.added.map((x) => x.name), skipped: r.value.skipped.map((x) => ({ name: x.name.slice(0, 100), why: x.why.slice(0, 200) })) }); }
+      case "skills.export": { const r = skills.exportTo(req.id, req.folder); return r.ok ? send(s, env.id, "skills.exported", { type: "skills.exported", id: req.id, path: r.value.path }) : send(s, env.id, "skills.refused", { type: "skills.refused", why: r.why }); }
       case "skills.delete": skills.remove(req.id); return push("skills.result", { skills: skills.list() });
       case "skills.enable": skills.enable(req.id, req.buddy, req.on); return push("skills.result", { skills: skills.list() });
       case "skills.revisions": return send(s, env.id, "skills.revisions.result", { type: "skills.revisions.result", id: req.id, revisions: skills.revisions(req.id) });

@@ -15,6 +15,46 @@ describe("checkUrl", () => {
 });
 
 const live = findBrowser() ? describe : describe.skip;
+live("the money and message gate in a real page (T-34)", () => {
+  const browser = new Browser({ profileDir: mkdtempSync(join(tmpdir(), "belay-br-")), headless: true });
+  const host = new ToolHost();
+  host.add(...browserTools({ browser }));
+  const page = (body: string) => `<html><title>shop</title><body>${body}</body></html>`;
+  const server = Bun.serve({ port: 0, fetch: (r) => new Response(new URL(r.url).pathname.startsWith("/checkout")
+    ? page(`<form onsubmit="document.title='submitted';return false"><input id=card><button id=go type=submit>Continue</button></form><button onclick="document.title='paid'">Pay now</button><button onclick="document.title='sent'">Send email</button><button onclick="document.title='fine'">Details</button>`)
+    : page(`<button onclick="document.title='fine'">Details</button>`), { headers: { "content-type": "text/html" } }) });
+  afterAll(() => { browser.close(); server.stop(true); });
+  const cards: { title: string; grant?: string; always?: boolean }[] = [];
+  const ctx = (deny: string[] = []): ToolCtx => ({ thread: "ws-bbbbbb", engine: "claude", mode: "bypassPermissions", ask: async (q) => { cards.push(q); return !deny.some((d) => q.title.includes(d)) && !q.title.startsWith("Open "); }, note: () => {} });
+  const title = async (c: ToolCtx) => (await host.call("browser_eval", { expression: "document.title" }, c)).result.text;
+
+  test("Pay now, Send email and a submit on a checkout page each raise a card with no grant; denying does nothing", async () => {
+    const open = ctx();
+    await host.call("browser_open", { url: `http://localhost:${server.port}/checkout` }, { ...open, ask: async () => true });
+    for (const [args, word] of [[{ text: "Pay now" }, "Pay now"], [{ text: "Send email" }, "Send email"], [{ selector: "#go" }, "checkout"]] as const) {
+      cards.length = 0;
+      const r = await host.call("browser_click", args, ctx([""]));
+      expect(r.error).toBe(true);
+      const card = cards.find((c) => c.title.includes(word) || c.title.includes("Payment"))!;
+      expect(card).toBeTruthy();
+      expect(card.grant).toBeUndefined();
+      expect(card.always).toBe(true);
+    }
+    expect(await title(ctx())).not.toBe("paid");
+    expect(await title(ctx())).not.toBe("sent");
+    expect(await title(ctx())).not.toBe("submitted");
+  }, 60_000);
+
+  test("allowed once, it goes through; an ordinary button never asks", async () => {
+    cards.length = 0;
+    expect((await host.call("browser_click", { text: "Details" }, ctx())).error).toBe(false);
+    expect(cards.filter((c) => /Payment|Message/.test(c.title)).length).toBe(0);
+    expect((await host.call("browser_click", { text: "Pay now" }, ctx())).error).toBe(false);
+    expect(cards.filter((c) => c.title.startsWith("Payment")).length).toBe(1);
+    expect(await title(ctx())).toBe("paid");
+  }, 60_000);
+});
+
 live("browser tools (real headless Chromium, a local page)", () => {
   const browser = new Browser({ profileDir: mkdtempSync(join(tmpdir(), "belay-br-")), headless: true });
   const host = new ToolHost();

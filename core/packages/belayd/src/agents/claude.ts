@@ -1,6 +1,7 @@
 // Claude Code, driven as the user's own `claude` over its stream-json protocol (verified 2026-11-30 on 2.1.326): a user message in,
 // streaming events out, and with `--permission-prompt-tool=stdio` every tool request arrives as a `can_use_tool` control request that
 // only the user's answer settles. One process per workspace, kept between turns so the conversation continues.
+import { check as floorCheck } from "./floor";
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
 import { typedSink } from "./errors";
@@ -161,7 +162,7 @@ export class ClaudeAdapter implements Adapter {
   private proc: Proc | null = null;
   private session: string | null;
   private pending = new Map<string, { resolve(v: Json): void; reject(e: Error): void }>();
-  private approvals = new Map<string, { requestId: string; input: Json; tool?: string; connector?: string; sub?: string; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
+  private approvals = new Map<string, { floor?: boolean; requestId: string; input: Json; tool?: string; connector?: string; sub?: string; ask?: { questions: Json[]; i: number; answers: Record<string, string>; labels: string[] } }>();
   /** Connectors the user allowed for the rest of this chat. Memory only: a new chat asks again. */
   private trusted = new Set<string>();
   private turn: { finish(e: Extract<AgentEvent, { kind: "done" }>): void } | null = null;
@@ -362,13 +363,16 @@ export class ClaudeAdapter implements Adapter {
     if (r.tool_name === "AskUserQuestion" && this.question(String(m.request_id), input)) return;
     const mcp = mcpParts(cap(r.tool_name, 80));
     const connector = mcp && mcp.server !== "belay" ? mcp.server : undefined;
+    // The money and message floor (T-34, ADR 0047): paying, buying, sending and posting always get their own card. No earlier "allow for this
+    // chat", no "Always" rule and no remembered grant can answer it, and the card offers none.
+    const floor = floorCheck({ tool: cap(r.tool_name, 120), command: typeof input.command === "string" ? input.command : undefined });
     // A connector the user already allowed for this chat is answered by that earlier user choice, nothing else (ADR 0005). Always-rules never cover a connector.
-    if (connector && this.trusted.has(connector)) {
+    if (!floor && connector && this.trusted.has(connector)) {
       this.write({ type: "control_response", response: { subtype: "success", request_id: String(m.request_id), response: { behavior: "allow", updatedInput: input } } });
       return;
     }
     // A use the user already said "always" to is allowed without a card; the tool row still shows it.
-    if (!connector && typeof r.tool_name === "string" && this.o.always?.covered(r.tool_name, input)) {
+    if (!floor && !connector && typeof r.tool_name === "string" && this.o.always?.covered(r.tool_name, input)) {
       this.write({ type: "control_response", response: { subtype: "success", request_id: String(m.request_id), response: { behavior: "allow", updatedInput: input } } });
       return;
     }
@@ -376,19 +380,19 @@ export class ClaudeAdapter implements Adapter {
     // A sub-agent's request names it, so the card says whose it is. Where Claude Code puts the parent id is UNVERIFIED live: both places are read.
     const parent = typeof r.parent_tool_use_id === "string" ? r.parent_tool_use_id : typeof m.parent_tool_use_id === "string" ? m.parent_tool_use_id : null;
     const subName = parent ? this.subs.get(cap(parent, 200)) : undefined;
-    this.approvals.set(id, { requestId: String(m.request_id), input, tool: typeof r.tool_name === "string" ? r.tool_name : undefined, connector, ...(subName && parent ? { sub: cap(parent, 200) } : {}) });
+    this.approvals.set(id, { floor: !!floor, requestId: String(m.request_id), input, tool: typeof r.tool_name === "string" ? r.tool_name : undefined, connector, ...(subName && parent ? { sub: cap(parent, 200) } : {}) });
     if (subName && parent) this.o.sink({ kind: "subagent", id: cap(parent, 200), name: subName, state: "waiting", last: "waiting for your answer" });
     if (r.tool_name === "ExitPlanMode" && typeof input.plan === "string") {
       this.o.sink({ kind: "approval", id, title: "Approve this plan?", detail: cap(input.plan, 8000), options: [{ id: "allow", label: "Approve and start", allow: true }, { id: "deny", label: "Keep planning", allow: false }] });
       return;
     }
-    const offer = !connector && typeof r.tool_name === "string" ? this.o.always?.offer(r.tool_name, input) : null;
+    const offer = !floor && !connector && typeof r.tool_name === "string" ? this.o.always?.offer(r.tool_name, input) : null;
     this.o.sink({
-      kind: "approval", id, title: cap(`${subName ? `${subName}: ` : ""}${toolTitle(cap(r.tool_name, 80), input, this.o.cwd)}`, 300),
-      detail: connector ? `Outward: this reaches a connector you added, and what comes back is untrusted. ${JSON.stringify(input).slice(0, 400)}`.slice(0, 600) : cap(r.description, 600) || null,
+      kind: "approval", id, title: cap(`${subName ? `${subName}: ` : ""}${floor ? `${floor.title}: ` : ""}${toolTitle(cap(r.tool_name, 80), input, this.o.cwd)}`, 300),
+      detail: floor ? `${floor.why} ${cap(r.description, 300)}`.trim().slice(0, 600) : connector ? `Outward: this reaches a connector you added, and what comes back is untrusted. ${JSON.stringify(input).slice(0, 400)}`.slice(0, 600) : cap(r.description, 600) || null,
       options: [
         { id: "allow", label: "Allow", allow: true },
-        ...(connector ? [{ id: "allow-chat", label: "Allow for this chat", allow: true }] : []),
+        ...(connector && !floor ? [{ id: "allow-chat", label: "Allow for this chat", allow: true }] : []),
         ...(offer ? [{ id: "always", label: `Always allow: ${offer.toLowerCase()}`, allow: true }] : []),
         { id: "deny", label: "Don't allow", allow: false },
       ],
@@ -413,6 +417,8 @@ export class ClaudeAdapter implements Adapter {
       return true;
     }
     if (!a || (optionId !== "allow" && optionId !== "deny" && optionId !== "always" && !(optionId === "allow-chat" && a.connector))) return false;
+    // A made-up "remember this" answer to a payment or message card is refused, not read as a plain allow.
+    if (a.floor && (optionId === "always" || optionId === "allow-chat")) return false;
     // "always" is only honoured for a use that was offered it, so a made-up option id cannot create a rule.
     if (optionId === "always" && !(a.tool && this.o.always?.offer(a.tool, a.input))) return false;
     this.approvals.delete(id);

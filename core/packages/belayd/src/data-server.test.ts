@@ -147,3 +147,22 @@ test("notes import makes suggestions only; skills and providers answer; a provid
   expect(rev.revisions).toEqual([]);
   c.close();
 });
+
+test("skills: import a SKILL.md folder over the socket (off for every buddy), export it back out (T-35)", async () => {
+  const c = await connect();
+  const src = join(tmp, "public-skills");
+  mkdirSync(join(src, "pdf-tools"), { recursive: true });
+  writeFileSync(join(src, "pdf-tools", "SKILL.md"), "---\nname: pdf-tools\ndescription: Use when working with PDFs\n---\n\n1. read it\n");
+  const imp = await c.call("skills.import", { source: src }, "skills.imported");
+  expect(imp.added).toEqual(["pdf-tools"]);
+  const list = await c.call("skills.list", {}, "skills.result");
+  const sk = list.skills.find((s: any) => s.name === "pdf-tools");
+  expect(sk.buddies).toEqual([]);
+  const out = join(tmp, "exported");
+  const ex = await c.call("skills.export", { id: sk.id, folder: out }, "skills.exported");
+  expect(readFileSync(join(ex.path, "SKILL.md"), "utf8")).toContain("read it");
+  const bad = await c.call("skills.import", { source: join(tmp, "nope") }, "skills.refused");
+  expect(bad.why).toContain("does not exist");
+  expect(existsSync(join(state, "skills", "pdf-tools", "SKILL.md"))).toBe(true);
+  c.close();
+});

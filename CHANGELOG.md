@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Money and message gate (T-34, ADR 0047): a step that looks like paying, buying, subscribing, sending money, sending a message or posting always raises its own card, at every approval level. The card says so in plain words and offers no "Allow for this chat" or "Always"; no earlier grant or rule covers it. Applies to Belay's browser and other tools, Claude Code permission requests and Codex command approvals. Detection patterns live in one data file (`agents/floor-rules.json`).
+- Skills use the standard SKILL.md folder format (T-35): the store is one folder per skill, the old `skills.json` migrates once, and `skills.import` brings in a folder or git address (such as `~/.claude/skills`, only when the user names it, reading only SKILL.md files) with every skill switched off until turned on per buddy. `skills.export` writes a standard SKILL.md folder.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 
