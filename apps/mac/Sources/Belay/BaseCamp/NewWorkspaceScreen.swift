@@ -21,6 +21,8 @@ struct NewWorkspaceScreen: View {
     @State private var pending: (title: String, buddy: String, text: String, known: Set<String>)?
     @FocusState private var focused: Bool
     @State private var openingRef = false
+    @State private var setup = WorktreeSetup()
+    @ObservedObject private var safety = ProjectSafetyStore.shared
 
     /// The project you chose, else the one you used last, else the first: starting a task asks for nothing it can guess.
     private var project: ProjectEntry? {
@@ -70,7 +72,7 @@ struct NewWorkspaceScreen: View {
 
     private var column: some View {
         VStack(spacing: 10) {
-            if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips; suggestions; openExisting }
+            if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips; setupRow; suggestions; openExisting }
             if racing, let n = core.raceNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
             if let n = work.notice ?? store.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
         }
@@ -132,6 +134,15 @@ struct NewWorkspaceScreen: View {
             .help("Where the agent runs. Today that is this Mac.")
             Spacer(minLength: 0)
             Text(NewTaskLogic.hint(canSend: canSend, racing: racing, hasProject: project != nil)).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(1)
+        }
+    }
+
+    /// Install and env choices for a new worktree (T-41). Not shown for Local or a race.
+    @ViewBuilder private var setupRow: some View {
+        if !local && !racing {
+            WorktreeSetupRow(projectId: project?.id, setup: $setup)
+                .onAppear { if let id = project?.id { safety.loadPlan(id) } }
+                .onChange(of: project?.id) { _, id in setup = WorktreeSetup(); if let id { safety.loadPlan(id) } }
         }
     }
 
@@ -293,7 +304,11 @@ struct NewWorkspaceScreen: View {
         NewTaskLogic.remember(proj.id)
         let title = DiffLogic.title(from: text)
         let known = Set(work.workspaces.map(\.id))
-        if let id = work.create(project: proj.id, title: title, buddy: b.id, base: local ? nil : base, local: local) { finish(id, b.id, text) }
+        if !local && !setup.isDefault {
+            // One click, with setup: belayd makes the worktree, then (only if you ticked it) runs the detected install and copies the env file.
+            safety.createWorktree(project: proj.id, title: title, buddy: b.id, base: base, runInstall: setup.install, env: setup.env, confirmCopyEnv: setup.confirmCopy)
+            pending = (title, b.id, text, known)
+        } else if let id = work.create(project: proj.id, title: title, buddy: b.id, base: local ? nil : base, local: local) { finish(id, b.id, text) }
         else { pending = (title, b.id, text, known) }
     }
 

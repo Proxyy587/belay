@@ -583,7 +583,7 @@ export class Workspaces {
     });
   }
 
-  archive(id: string, removeWorktree: boolean): Promise<Result<Workspace>> {
+  archive(id: string, removeWorktree: boolean, force = false): Promise<Result<Workspace>> {
     return this.serial(async () => {
       if (!validWorkspaceId(id)) return no("no such workspace");
       const ws = this.workspace(id);
@@ -594,8 +594,8 @@ export class Workspaces {
         if (!this.insideRoot(ws.path)) return no("that folder is outside Belay's workspace folder, so Belay will not delete it");
         const project = this.projects.find((p) => p.id === ws.projectId);
         if (!project) return no("the project for this workspace is gone");
-        // No --force: a worktree with uncommitted work is refused by git rather than lost.
-        const r = await this.git(["worktree", "remove", "--", ws.path], project.path);
+        // No --force unless the user saw the dirty warning (worktree.remove): otherwise git refuses a worktree with uncommitted work.
+        const r = await this.git(["worktree", "remove", ...(force ? ["--force"] : []), "--", ws.path], project.path);
         if (r.code !== 0) return no(firstLine(r.stderr));
         await this.git(["worktree", "prune"], project.path);
       }

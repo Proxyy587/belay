@@ -34,3 +34,5 @@ export * from "./registry";
 export * from "./failover";
 export * from "./workflows";
 export * from "./browser";
+export * from "./policy";
+export * from "./worktrees";

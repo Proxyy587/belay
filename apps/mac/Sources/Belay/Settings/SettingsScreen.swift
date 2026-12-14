@@ -6,7 +6,7 @@ import SwiftUI
 // their existing settings, and Base camp gets its own.
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, voice, artifacts, aboutMe, basecamp, notifications, notch, widgets, appearance, agents, mac, models, connectors, skills, workflows, plugins, devices, bridges, data, privacy, keyboard, about
+    case general, voice, artifacts, aboutMe, basecamp, notifications, notch, widgets, appearance, agents, mac, models, connectors, skills, workflows, plugins, devices, bridges, safety, data, privacy, keyboard, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -22,6 +22,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .agents: "Agents"
         case .mac: "Your Mac"
         case .workflows: "Workflows"
+        case .safety: "Project safety"
         case .models: "Models"
         case .connectors: "Connectors"
         case .skills: "Skills"
@@ -48,6 +49,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .agents: "terminal"
         case .mac: "cursorarrow.rays"
         case .workflows: "point.3.connected.trianglepath.dotted"
+        case .safety: "lock.shield"
         case .models: "cpu"
         case .connectors: "puzzlepiece.extension"
         case .skills: "wand.and.stars"
@@ -313,7 +315,7 @@ struct SettingsNav: View {
     /// search also matches ("model" finds Agents).
     private static let groups: [(title: String, sections: [(SettingsSection, String)])] = [
         ("You", [(.general, "startup login dock menu bar language notifications sound"), (.voice, "voice speak read aloud call microphone speed pause talk"), (.artifacts, "reports documents library files made saved"), (.aboutMe, "memory name city work diet people family preferences remember"), (.basecamp, "sidebar width comfortable text size diff chat"), (.notifications, "quiet hours mute Crew buddy focus tell never routine banner sound")]),
-        ("Your Crew buddies", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.models, "model models search all provider context price reasoning default"), (.connectors, "mcp server tool connector files web database apps connect"), (.skills, "skill skills instructions how-to template prompt playbook"), (.data, "vault login password backup export restore import memory memories Crew buddy share file encrypted")]),
+        ("Your Crew buddies", [(.agents, "claude opencode codex model models effort usage quota plan acp provider router limit parallel"), (.models, "model models search all provider context price reasoning default"), (.connectors, "mcp server tool connector files web database apps connect"), (.skills, "skill skills instructions how-to template prompt playbook"), (.safety, "policy project safety env deny read command git push branch protected worktree worktrees install"), (.data, "vault login password backup export restore import memory memories Crew buddy share file encrypted")]),
         ("This app", [(.notch, "smart notch hover open close delay screen island"), (.widgets, "widget page grid clock weather calendar timer"), (.appearance, "theme colour color font size radius"), (.privacy, "permissions microphone accessibility data"), (.keyboard, "shortcuts keys hotkey"), (.about, "version licence license credits")]),
     ]
 
@@ -392,6 +394,7 @@ struct SettingsScreen: View {
                 case .agents: AgentsPage(nav: nav, accounts: accounts)
                 case .mac: ComputerPage()
                 case .workflows: WorkflowsPage()
+                case .safety: ProjectSafetyPage()
                 case .models: ModelsPage()
                 case .connectors: ConnectorsPage()
                 case .skills: SkillsPage()

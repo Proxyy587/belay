@@ -55,3 +55,4 @@ New decision: copy the newest file, bump the number, and link it here.
 | [0048](0048-signed-event-triggers-and-slack-bridge.md) | Event triggers proven by bearer or HMAC signature, dedupe and rate limit; Slack bridge, outbound only | accepted |
 | [0049](0049-workflows.md) | Workflows and orchestrate: buddies in a fixed order, levels only lower, approvals fail closed, restart-safe | accepted |
 | [0051](0051-the-build-loop.md) | The build loop: dev servers Belay watches and restarts, check_my_work at desktop and phone width, the pane and Chromium as browser targets, one tool list for every driver | accepted |
+| [0052](0052-project-policy-file.md) | A per-project `.belay/policy.json` that refuses (no card) at every level for every driver, and a one-click worktree with a detected install and a copy-only env profile | accepted |

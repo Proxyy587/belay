@@ -25,6 +25,8 @@ export interface AcpOptions {
   instructions?: string;
   /** May this use go ahead with no card? Decided by the buddy's approval level and the safety floor (T-07). Absent: every use asks. */
   auto?: (tool: string, input: Record<string, unknown>, title?: string) => boolean;
+  /** The project's policy (T-40): a refusal reason when this use is forbidden outright. It is refused with no card, at every level. */
+  deny?: (tool: string, input: Record<string, unknown>) => string | null;
 }
 
 /** An ACP tool call as the tool name and input the safety floor understands, or null when Belay cannot tell what it does. */
@@ -140,6 +142,15 @@ export class AcpAdapter implements Adapter {
     // The level may answer "yes" for a use it recognises (a command, an edit, a delete); anything else, or anything it cannot read, is a card.
     const yes = options.find((x) => x.allow && /once/.test(x.id)) ?? options.find((x) => x.allow);
     const use = acpUse(call);
+    if (use && this.o.deny) {
+      const no = this.o.deny(use.tool, use.input);
+      if (no) {
+        // Refused by the project's policy (T-40): choose "reject once" for the agent, or cancel; no card.
+        const rej = options.find((x) => !x.allow && /once/.test(x.id)) ?? options.find((x) => !x.allow);
+        this.o.sink({ kind: "tool", id: `deny-${++this.n}`, title: "Refused by the project's policy", status: "failed", detail: no });
+        return this.send({ id: m.id, result: rej ? { outcome: { outcome: "selected", optionId: rej.id } } : { outcome: { outcome: "cancelled" } } });
+      }
+    }
     if (yes && use && this.o.auto?.(use.tool, use.input, cap(call.title, 300) || undefined)) return this.send({ id: m.id, result: { outcome: { outcome: "selected", optionId: yes.id } } });
     const id = `ap-${++this.n}`;
     this.approvals.set(id, { rpcId: m.id, options });

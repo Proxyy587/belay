@@ -40,6 +40,8 @@ export const DEFAULT_CODEX_MODE = "untrusted";
 export interface CodexOptions {
   /** May this use go ahead with no card? Decided by the buddy's approval level and the safety floor (T-07). Absent: every use asks. */
   auto?: (tool: string, input: Record<string, unknown>, title?: string) => boolean;
+  /** The project's policy (T-40): a refusal reason when this use is forbidden outright. It is refused with no card, at every level. */
+  deny?: (tool: string, input: Record<string, unknown>) => string | null;
   command: string[];
   cwd: string;
   env: Record<string, string | undefined>;
@@ -250,6 +252,12 @@ export class CodexAdapter implements Adapter {
     const command = method === "item/commandExecution/requestApproval";
     if (!command && method !== "item/fileChange/requestApproval") return this.send({ id: m.id, error: { code: -32601, message: "Belay does not offer that." } });
     const p = (m.params ?? {}) as Json;
+    // The project's policy refuses outright: the agent is told "declined", nobody is asked (T-40).
+    if (this.o.deny) {
+      const files = !command ? this.changed.get(String(p.itemId)) : undefined;
+      const no = command && typeof p.command === "string" ? this.o.deny("Bash", { command: unwrapShell(p.command) }) ?? this.o.deny("Bash", { command: p.command }) : (files ?? []).map((f) => this.o.deny!("Edit", { file_path: f })).find(Boolean) ?? null;
+      if (no) { this.o.sink({ kind: "tool", id: `deny-${++this.n}`, title: "Refused by the project's policy", status: "failed", detail: no }); return this.send({ id: m.id, result: { decision: "decline" } }); }
+    }
     const avail = Array.isArray(p.availableDecisions) ? p.availableDecisions : ["accept", "decline"];
     // The money and message gate (T-34, ADR 0050): a command that pays or sends is offered only a plain yes or no, never "for this session".
     const gate = command ? floorCheck({ tool: "shell", command: unwrapShell(String(p.command ?? "")) }) : null;

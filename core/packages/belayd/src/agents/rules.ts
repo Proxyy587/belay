@@ -8,6 +8,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
 import { EDIT_TOOLS, ASKS_YOU, check, floorHit, insideRoot, sensitivePath } from "./floor";
+import { policyDeny } from "./policy";
 export { sensitivePath };
 
 type Json = Record<string, unknown>;
@@ -76,7 +77,8 @@ export function covers(rule: Rule, tool: string, input: Json, cwd: string): bool
 export type Level = "ask" | "edits" | "full";
 export function levelAllows(level: Level | undefined, tool: string, input: Json, cwd: string): boolean {
   if (!level || level === "ask") return false;
-  if (ASKS_YOU.has(tool) || floorHit(tool, input, cwd)) return false;
+  // A policy refusal never auto-allows either (the drivers refuse it outright first; this keeps a driver without that hook from allowing it).
+  if (ASKS_YOU.has(tool) || floorHit(tool, input, cwd) || policyDeny(tool, input, cwd)) return false;
   // Reading a file: never a secret; at "edits" only inside the workspace folder. Fetching a page: only at "full" (it reaches out), and never a checkout page.
   if (tool === "Read") { const p = input.file_path ?? input.path; return typeof p === "string" && !sensitivePath(p) && (level === "full" || insideRoot(cwd, p)); }
   if (tool === "WebFetch") return level === "full" && typeof input.url === "string" && check({ tool, url: input.url }) === null;
