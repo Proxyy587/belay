@@ -1,6 +1,6 @@
 // The crew roster (docs/buddies.md §2a; ADR 0027: no limit on how many, and a character may repeat under a new name). Buddies are never made on their own: you make one, or a buddy you already have
 // makes one, and either way it is shown. Rules here are the whole policy, so the tests can pin them.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readJson, writeJson } from "../persist/jsonfile";
 import { dirname, isAbsolute } from "node:path";
 import { AgentId, Buddy as BuddySchema, JOB_DESCRIPTION_MAX } from "@belay/protocol";
 import type { Autonomy, Buddy, BuddySpec, Tier } from "@belay/protocol";
@@ -33,30 +33,20 @@ export class Registry {
   private list: Buddy[] = [{ ...BEEPO }];
   /** `file`: where the roster is kept (0600), so buddies survive a restart. Absent: memory only (tests). */
   constructor(private file?: string) {
-    if (!file || !existsSync(file)) return;
-    try {
-      const raw = JSON.parse(readFileSync(file, "utf8"));
-      if (!Array.isArray(raw)) return;
-      const seen = new Set<string>();
-      const kept: Buddy[] = [];
-      for (const r of raw) {
-        const b = BuddySchema.safeParse(r);
-        if (b.success && !seen.has(b.data.id)) { seen.add(b.data.id); kept.push(b.data); }
-      }
-      const beepo = kept.find((b) => b.id === BEEPO.id);
-      // beepo is always first and always exists; what was saved of it (its description, agent, model, folder) is kept, its reach is not.
-      this.list = [{ ...BEEPO, ...(beepo ? { description: beepo.description, provider: beepo.provider, model: beepo.model, folder: beepo.folder, job: beepo.job } : {}) }, ...kept.filter((b) => b.id !== BEEPO.id)];
-    } catch { /* an unreadable roster starts as beepo alone; the file is left for you to look at */ }
+    if (!file) return;
+    const saved = readJson(file);
+    if (!saved || !Array.isArray(saved.value)) return;
+    const seen = new Set<string>();
+    const kept: Buddy[] = [];
+    for (const r of saved.value) {
+      const b = BuddySchema.safeParse(r);
+      if (b.success && !seen.has(b.data.id)) { seen.add(b.data.id); kept.push(b.data); }
+    }
+    const beepo = kept.find((b) => b.id === BEEPO.id);
+    // beepo is always first and always exists; what was saved of it (its description, agent, model, folder) is kept, its reach is not.
+    this.list = [{ ...BEEPO, ...(beepo ? { description: beepo.description, provider: beepo.provider, model: beepo.model, folder: beepo.folder, job: beepo.job } : {}) }, ...kept.filter((b) => b.id !== BEEPO.id)];
   }
-  private save() {
-    if (!this.file) return;
-    try {
-      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
-      const tmp = `${this.file}.tmp`;
-      writeFileSync(tmp, JSON.stringify(this.list, null, 1), { mode: 0o600 });
-      renameSync(tmp, this.file);
-    } catch { /* the roster still works this session */ }
-  }
+  private save() { if (this.file) writeJson(this.file, this.list); }
   get buddies(): readonly Buddy[] { return this.list; }
   get(id: string): Buddy | undefined { return this.list.find((b) => b.id === id); }
   children(of: string): Buddy[] { return this.list.filter((b) => b.createdBy === of); }

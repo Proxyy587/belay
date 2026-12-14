@@ -173,3 +173,35 @@ describe("renaming a buddy (T-05)", () => {
     expect(r.update("pip", { name: "Pip" }).ok).toBe(true);
   });
 });
+
+describe("roster on disk", () => {
+  const fs = require("node:fs") as typeof import("node:fs");
+  const os = require("node:os") as typeof import("node:os");
+  const path = require("node:path") as typeof import("node:path");
+  test("a restart brings back the same buddies, edits and removals", () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "belay-reg-")); const f = path.join(d, "crew.json");
+    const a = new Registry(f);
+    const pip = a.create("you", spec("pip", SPRITES[1]!));
+    const rex = a.create("you", spec("rex", SPRITES[2]!));
+    if (!pip.ok || !rex.ok) throw new Error("create failed");
+    a.update(pip.value.id, { description: "daily planner", provider: "claude", model: "haiku" } as never);
+    a.remove("you", rex.value.id);
+    const b = new Registry(f);
+    expect(b.buddies.map((x) => x.id)).toEqual(a.buddies.map((x) => x.id));
+    expect(b.get("pip")?.provider).toBe("claude");
+    expect(b.get("pip")?.model).toBe("haiku");
+    expect(b.get("rex")).toBeUndefined();
+    fs.rmSync(d, { recursive: true, force: true });
+  });
+  test("a broken roster is moved aside with a warning and the next save does not destroy it", () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "belay-reg-")); const f = path.join(d, "crew.json");
+    fs.writeFileSync(f, "[{ broken");
+    const a = new Registry(f);
+    expect(a.buddies.map((x) => x.id)).toEqual(["beepo"]);
+    a.create("you", spec("pip", SPRITES[1]!));
+    const names = fs.readdirSync(d);
+    expect(names.some((n) => n.startsWith("crew.json.broken-"))).toBe(true);
+    expect(fs.readFileSync(path.join(d, names.find((n) => n.startsWith("crew.json.broken-"))!), "utf8")).toBe("[{ broken");
+    fs.rmSync(d, { recursive: true, force: true });
+  });
+});

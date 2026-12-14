@@ -72,3 +72,56 @@ describe("routines", () => {
     expect(rs.all.map((r) => r.goal)).toEqual(["b"]);
   });
 });
+
+describe("routines on disk", () => {
+  const { mkdtempSync, rmSync, readdirSync, writeFileSync, statSync } = require("node:fs") as typeof import("node:fs");
+  const { tmpdir } = require("node:os") as typeof import("node:os");
+  const { join } = require("node:path") as typeof import("node:path");
+  const dir = () => mkdtempSync(join(tmpdir(), "belay-routines-"));
+
+  test("a restart brings back the same routines, paused flag, last run and next id", () => {
+    const d = dir(); const f = join(d, "routines.json");
+    set("2026-11-27T07:00:00Z");
+    const a = new Routines(() => clock, f);
+    const r1 = a.create("pip", "plan my day", { kind: "daily", time: "08:30", days: [] });
+    const r2 = a.create("pip", "tidy", { kind: "every", minutes: 60 });
+    if (!r1.ok || !r2.ok) throw new Error("create failed");
+    a.setPaused(r2.value.id, true);
+    set("2026-11-27T08:31:00Z");
+    a.due();
+    const b = new Routines(() => clock, f); // belayd restarted
+    expect(b.all).toEqual(a.all);
+    expect(b.get(r2.value.id)?.paused).toBe(true);
+    expect(b.get(r1.value.id)?.lastRunAt).not.toBeNull();
+    expect(b.next(b.get(r1.value.id)!)?.toISOString()).toBe(a.next(a.get(r1.value.id)!)?.toISOString());
+    const r3 = b.create("pip", "third", { kind: "every", minutes: 30 });
+    expect(r3.ok && r3.value.id).toBe("r3"); // ids never repeat
+    rmSync(d, { recursive: true, force: true });
+  });
+
+  test("removing a routine is saved at once", () => {
+    const d = dir(); const f = join(d, "routines.json");
+    const a = new Routines(() => clock, f);
+    const r = a.create("pip", "x", { kind: "every", minutes: 30 });
+    if (!r.ok) throw new Error("create failed");
+    a.remove(r.value.id);
+    expect(new Routines(() => clock, f).all).toEqual([]);
+    expect(readdirSync(d).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+    rmSync(d, { recursive: true, force: true });
+  });
+
+  test.skipIf(process.platform === "win32")("the file is 0600", () => {
+    const d = dir(); const f = join(d, "routines.json");
+    new Routines(() => clock, f).create("pip", "x", { kind: "every", minutes: 30 });
+    expect(statSync(f).mode & 0o777).toBe(0o600);
+    rmSync(d, { recursive: true, force: true });
+  });
+
+  test("a broken file is moved aside and the core starts with none", () => {
+    const d = dir(); const f = join(d, "routines.json");
+    writeFileSync(f, "}{");
+    expect(new Routines(() => clock, f).all).toEqual([]);
+    expect(readdirSync(d).some((n) => n.startsWith("routines.json.broken-"))).toBe(true);
+    rmSync(d, { recursive: true, force: true });
+  });
+});
