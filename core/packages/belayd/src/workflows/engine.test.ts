@@ -13,6 +13,7 @@ function rig(opts: { file?: string; reply?: (buddy: string, prompt: string) => s
   const sent: { thread: string; buddy: string; text: string }[] = [];
   const asked: { title: string; detail: string }[] = [];
   const pushed: string[] = [];
+  const dismissed: string[] = [];
   let wf!: Workflows;
   const deps: WorkflowDeps = {
     file: opts.file,
@@ -28,12 +29,16 @@ function rig(opts: { file?: string; reply?: (buddy: string, prompt: string) => s
       return { ok: true };
     },
     stop: () => {},
-    ask: async (title, detail) => { asked.push({ title, detail }); return opts.answerCard ? opts.answerCard(title) : { allow: true, by: "you" }; },
+    ask: (title, detail, signal) => {
+      asked.push({ title, detail });
+      const card = Promise.resolve(opts.answerCard ? opts.answerCard(title) : { allow: true, by: "you" });
+      return new Promise((resolve) => { void card.then(resolve); signal?.addEventListener("abort", () => { dismissed.push(title); resolve({ allow: false, by: "cancelled" }); }); });
+    },
     push: (type) => void pushed.push(type),
     stepTimeoutMs: 200,
   };
   wf = new Workflows(deps);
-  return { wf, sent, asked, pushed, deps };
+  return { wf, sent, asked, pushed, deps, dismissed };
 }
 const ended = async (wf: Workflows, run: WorkflowRun) => (await wf.wait([run.id], 3000)).runs[0]!;
 const ok = <T>(r: { ok: boolean } & any): T => { if (!r.ok) throw new Error(r.why); return r.value; };
@@ -112,6 +117,19 @@ describe("running a workflow", () => {
     await tick();
     expect(ok<WorkflowRun>(wf.cancel(run.id)).status).toBe("cancelled");
     expect(wf.cancel(run.id).ok).toBe(false);
+  });
+
+  test("cancelling a run that waits on an approval card closes the card and the run stays cancelled", async () => {
+    const { wf, dismissed } = rig({ answerCard: () => new Promise(() => {}) });
+    const run = ok<WorkflowRun>(wf.start(JSON.stringify({ name: "w", steps: [{ id: "ok", type: "approval", title: "Ship it?" }, { id: "b", type: "buddy", buddy: "pip", prompt: "x" }] }), "json"));
+    await tick();
+    expect(wf.get(run.id)!.status).toBe("waiting");
+    wf.cancel(run.id);
+    await tick(20);
+    expect(dismissed.length).toBe(1);
+    const r = wf.get(run.id)!;
+    expect(r.status).toBe("cancelled");
+    expect(r.steps.b!.status).toBe("pending");
   });
 });
 

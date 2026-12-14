@@ -552,7 +552,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       return r.ok ? { ok: true } : { ok: false, why: r.why };
     },
     stop: (thread) => { agents.stop(thread); },
-    ask: (title, detail) => cli.confirm(title, detail),
+    ask: (title, detail, signal) => cli.confirm(title, detail, signal),
     push: (type, data) => push(type, data),
   });
   // Paired devices (ADR 0041): the network listener is off unless the user turned it on (or started `--headless --listen`).
@@ -608,6 +608,9 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     activity: routineRunner.activity(),
   });
   /** A routine's time came (or you pressed Run now): its goal goes to the buddy as a chat turn and the run is recorded (T-08). */
+  // Failure marks and mutes left for routines or automations deleted before this fix (or while belayd was off) go now.
+  notifyPolicy.prune(new Set([...routines.all.map((r) => r.id), ...automations.state().automations.map((a) => a.id)]));
+  routines.onRemove = (id) => { routineRunner.forget(id); notifyPolicy.forgetRoutine(id); };
   const routineRunner: RoutineRunner = new RoutineRunner({
     now: () => new Date(), routines, runs: routineRuns,
     send: async (thread, text) => {
@@ -1276,7 +1279,10 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       }
       case "workspace.ports": {
         const r = await ports.list(req.id);
-        return r.ok ? send(s, env.id, "workspace.ports.result", { type: "workspace.ports.result", id: req.id, ports: r.value }) : refuse(r.why);
+        if (r.ok) return send(s, env.id, "workspace.ports.result", { type: "workspace.ports.result", id: req.id, ports: r.value });
+        // Say why, then say the list is empty: the app must never keep showing ports from an earlier scan that this one could not repeat.
+        refuse(r.why);
+        return send(s, env.id, "workspace.ports.result", { type: "workspace.ports.result", id: req.id, ports: [] });
       }
       case "workspace.ports.kill": {
         // Makes a card and pushes it; the process is stopped only by workspace.action.answer.

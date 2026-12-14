@@ -62,7 +62,7 @@ export class CliService {
   }
 
   /** A card in the app with no conversation to sit in. `by` says how it ended: you, timeout, or belayd-restarted (belayd quit). Unanswered is a no. */
-  confirm(title: string, detail: string): Promise<{ allow: boolean; by: string }> {
+  confirm(title: string, detail: string, signal?: AbortSignal): Promise<{ allow: boolean; by: string }> {
     const id = `cli-${++this.n}`;
     return new Promise((resolve) => {
       const done = (allow: boolean, by: string) => {
@@ -76,6 +76,8 @@ export class CliService {
       const timer = setTimeout(() => done(false, "timeout"), this.d.askMs ?? 600_000);
       timer.unref?.();
       this.cards.set(id, { resolve: done, timer });
+      if (signal?.aborted) return done(false, "cancelled");
+      signal?.addEventListener("abort", () => done(false, "cancelled"), { once: true });
       this.d.push("cli.approval", { id, title: title.slice(0, 300), detail: detail.slice(0, 600) });
     });
   }

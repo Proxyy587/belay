@@ -149,3 +149,12 @@ describe("budgets (T-24)", () => {
     expect(a.create("pip", "x", { kind: "every", minutes: 5 }, { maxRunsPerDay: 1.5 }).ok).toBe(false);
   });
 });
+
+test("onRemove fires for every way a routine goes away", () => {
+  const rs = mk(); const gone: string[] = []; rs.onRemove = (id) => gone.push(id);
+  const a = rs.create("b1", "x", { kind: "daily", at: "07:00" } as any);
+  const b = rs.create("b2", "y", { kind: "daily", at: "07:00" } as any);
+  if (!a.ok || !b.ok) throw new Error("add failed");
+  rs.remove(a.value.id); rs.removeFor("b2");
+  expect(gone).toEqual([a.value.id, b.value.id]);
+});

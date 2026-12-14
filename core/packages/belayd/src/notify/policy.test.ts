@@ -129,6 +129,19 @@ describe("deleted routines", () => {
   });
 });
 
+describe("pruning", () => {
+  test("prune drops failure marks and mutes for routines that no longer exist, and keeps live ones", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "belayd-notify-")), "notifications.json");
+    const a = mk(file);
+    for (const id of ["r1", "r2"]) a.decide(cand({ kind: "failed", title: "x failed", body: "b", link: { automationId: id }, routineId: id }));
+    a.muteRoutine("r1"); a.muteRoutine("r2");
+    a.prune(new Set(["r1"]));
+    const b = mk(file);
+    expect(b.settings.mutedRoutines).toEqual(["r1"]);
+    expect(JSON.parse(readFileSync(file, "utf8")).failing).toEqual(["r1"]);
+  });
+});
+
 describe("bug sweep (B-083)", () => {
   test("a day whose range is empty (start = end) does not hide the night before it", () => {
     // Friday 22:00 to 07:00 runs into Saturday; Saturday itself has start = end (no range). 03:00 Saturday is still quiet.

@@ -37,6 +37,9 @@ export function acpUse(call: Json): { tool: string; input: Json } | null {
       return typeof c === "string" && c ? { tool: "Bash", input: { command: c } } : null;
     }
     case "edit": return paths.length === 1 ? { tool: "Edit", input: { file_path: paths[0] } } : null;
+    // Reading a file and fetching a page are judged by the level (rules.ts levelAllows); no path or address means a card.
+    case "read": return paths.length === 1 ? { tool: "Read", input: { file_path: paths[0] } } : null;
+    case "fetch": { const u = raw.url ?? raw.uri; return typeof u === "string" && u ? { tool: "WebFetch", input: { url: u } } : null; }
     case "delete": return paths.length ? { tool: "Bash", input: { command: `rm ${paths.map((p) => JSON.stringify(p)).join(" ")}` } } : null;
     default: return null;
   }
