@@ -222,8 +222,8 @@ struct BCSendButton: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().fill(enabled || stop ? Tok.ink : Tok.ink.opacity(0.12))
-                if stop { RoundedRectangle(cornerRadius: 3, style: .continuous).fill(BC.frame).frame(width: 11, height: 11) }
+                Circle().fill(stop ? Tok.danger : enabled ? Tok.ink : Tok.ink.opacity(0.12))
+                if stop { RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.white).frame(width: 11, height: 11) }
                 else { Image(systemName: "arrow.up").font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(enabled ? BC.frame : Tok.ink.opacity(0.45)) }
             }
             .frame(width: size, height: size).contentShape(Circle())

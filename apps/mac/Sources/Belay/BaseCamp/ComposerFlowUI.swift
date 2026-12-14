@@ -63,7 +63,7 @@ struct MentionRow: View {
     let selected: Bool
     let action: () -> Void
     var body: some View {
-        PopupRow(symbol: item.kind == .workspace ? "square.stack.3d.up" : item.kind == .model ? "cpu" : "arrow.triangle.pull", title: item.title, detail: item.detail, selected: selected, action: action)
+        PopupRow(symbol: item.kind == .workspace ? "square.stack.3d.up" : item.kind == .model ? "cpu" : item.kind == .skill ? "wand.and.stars" : "arrow.triangle.pull", title: item.title, detail: item.detail, selected: selected, action: action)
     }
 }
 

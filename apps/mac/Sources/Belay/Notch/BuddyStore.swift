@@ -691,6 +691,19 @@ final class BuddyStore: ObservableObject {
                 ChatLine(from: "sprout", text: "Found it: a race in the cart reducer. Running the suite again.", steps: [ChatStep(label: "edited cart.ts"), ChatStep(label: "ran bun test · 8 s")]),
             ],
         ]
+        #if DEBUG
+        // `--buddies-demo`: a reply with many tool steps and two pictures, to look at the collapsed row and the grid. `--long-chat` adds 500 lines.
+        let pics = Self.demoPictures()
+        threads["ws-theme", default: []].append(ChatLine(from: "bramble", text: "All green. Here is how the new tab looks, light, dark and accent.\n\n\(pics.map { "![theme](\($0))" }.joined(separator: " "))", steps:
+            ["Read Settings.swift", "Read Theme.swift", "Ran ls Sources", "Ran cat Package.swift", "Ran rg \"Theme\"", "Edited SettingsWindow.swift", "Ran swift build · 41 s", "Ran bun test · 8 s"].map { ChatStep(label: $0) }))
+        threads["ws-theme", default: []].append(ChatLine(from: "bramble", text: "", steps: [ChatStep(label: "Running cat Theme.swift", status: "running"), ChatStep(label: "Ran git status")]))
+        if CommandLine.arguments.contains("--long-chat") {
+            for i in 0..<250 {
+                threads["ws-theme", default: []].append(ChatLine(from: nil, text: "Message \(i): please also adjust `padding` in row \(i)."))
+                threads["ws-theme", default: []].append(ChatLine(from: "bramble", text: "Done with row \(i). I changed `padding` to \(i % 12) and checked the preview.\n```swift\nlet row\(i) = Padding(\(i % 12))\n```", steps: [ChatStep(label: "Read Row\(i).swift"), ChatStep(label: "Edited Row\(i).swift"), ChatStep(label: "Ran swift build")]))
+            }
+        }
+        #endif
         buddies[buddies.firstIndex { $0.id == "fizz" }!].madeBy = "sprout"
         for k in ["tester", "lint", "docs"] { buddies[buddies.firstIndex { $0.id == k }!].madeBy = "bramble" }
         tasks = [
@@ -714,4 +727,24 @@ final class BuddyStore: ObservableObject {
             RoutineEntry(id: "r4", buddy: "fizz", goal: "Something calm at 22:00", when: "daily 22:00", next: nil, paused: true),
         ]
     }
+
+    #if DEBUG
+    /// Three small pictures written to the temp folder, for the demo's picture grid.
+    private static func demoPictures() -> [String] {
+        let dir = NSTemporaryDirectory() + "belay-demo-pics"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        return [("light", NSColor(white: 0.93, alpha: 1)), ("dark", NSColor(white: 0.14, alpha: 1)), ("accent", NSColor.systemTeal)].map { name, color in
+            let path = "\(dir)/theme-\(name).png"
+            let img = NSImage(size: NSSize(width: 480, height: 300), flipped: false) { r in
+                color.setFill(); r.fill()
+                NSColor.gray.withAlphaComponent(0.4).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 24, y: 200, width: 220, height: 76), xRadius: 12, yRadius: 12).fill()
+                NSBezierPath(roundedRect: NSRect(x: 24, y: 24, width: 432, height: 150), xRadius: 12, yRadius: 12).fill()
+                return true
+            }
+            if let t = img.tiffRepresentation, let rep = NSBitmapImageRep(data: t), let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: path)) }
+            return path
+        }
+    }
+    #endif
 }

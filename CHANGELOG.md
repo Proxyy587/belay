@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- Chat (UI-B): runs of tool steps collapse into one quiet row ("Ran 8 commands", "Running cat") that opens to the steps, in developer chats and buddy chats; pictures an agent made show as a grid under its reply; long chats are lazy (only visible rows are built), follow new words only while you are at the end, and show a "Jump to latest" pill when you have scrolled away; any reply has Try again and Fork from here in its menu. Composer: placeholder "Ask anything. @ files, $ skills, / commands", the model and effort chip and the mode pill sit in the box (no longer behind the plus menu), `$` lists your skills, `@` inserts the file as a mention instead of attaching it, a red Stop square replaces send while the agent works. Logic in `ChatLogic.swift`, tested by `apps/mac/scripts/chat-selftest.sh`.
 - Chat: when a backup agent answers (T-13), the transcript gets one quiet line, "continued on <agent>", with the reason on hover, and the first reply carries a small chip with the agent's name. belayd's `resumed` event gains `continuedOn`.
 - Buddy list: right-click a buddy for Pin, Mark as unread, Duplicate and Hide. Hidden buddies collect under a quiet "n hidden" row with an Unhide button. Marks are saved by belayd (`crew.buddy.mark`, `crew.buddy.duplicate`).
 

@@ -113,7 +113,7 @@ enum HashLogic {
 
 /// One row of the "@" or "#" menu that is not a file.
 struct MentionItem: Equatable, Identifiable {
-    enum Kind: String { case workspace, model, pull }
+    enum Kind: String { case workspace, model, pull, skill }
     let kind: Kind
     let key: String
     let title: String

@@ -48,12 +48,22 @@ struct MessageText: View {
         return out
     }
 
+    /// Inline Markdown, with `code` drawn as a quiet chip (a tinted ground and the mono face) the way T3 Code does.
+    static func chips(_ s: String) -> AttributedString {
+        guard var a = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(s) }
+        for run in a.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            a[run.range].backgroundColor = Tok.ink.opacity(0.10)
+            a[run.range].font = BC.mono(CGFloat(AppSettings.shared.campChatSize) - 2)
+        }
+        return a
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                 switch part {
                 case .prose(let s):
-                    Text((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s))
+                    Text(Self.chips(s))
                         .font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink).lineSpacing(CGFloat(AppSettings.shared.campChatSize) / 3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 case .code(let lang, let body):
                     CodeBlockView(language: lang, code: body)
@@ -135,7 +145,7 @@ struct ThinkingRow: View {
             if let stop {
                 Button(action: stop) {
                     HStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Tok.ink).frame(width: 8, height: 8)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Tok.danger).frame(width: 8, height: 8)
                         Text("Stop").font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
                     }
                     .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)).contentShape(Capsule())

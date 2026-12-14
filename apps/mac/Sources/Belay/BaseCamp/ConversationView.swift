@@ -299,6 +299,10 @@ struct ConversationPanel: View {
         scrollTarget = matches[hit].id
     }
     @State private var scrollTarget: UUID?
+    /// How far from the end of the chat you are: past a screen up (the "Jump to latest" pill shows) or within a hair of it (new lines follow).
+    @State private var away = false
+    @State private var nearEnd = true
+    @State private var leftAt = 0
     @ObservedObject private var marks = ChatMarks.shared
     /// How many lines this chat had when you last looked, for the New messages divider.
     @State private var seen: Int?
@@ -330,7 +334,8 @@ struct ConversationPanel: View {
         // Each agent turn that changed files gets a Changes row under its last line.
         let turnRows: [UUID: TurnDiffEntry] = devChat ? Dictionary(uniqueKeysWithValues: TurnDiffLogic.attach(lines: lines.map { (mine: $0.from == nil, text: $0.text) }, turns: core.turnDiffs[threadKey] ?? []).map { (lines[$0.key].id, $0.value) }) : [:]
         return ScrollViewReader { proxy in ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
+            // Lazy: only the rows on screen are built, so a chat of hundreds of messages scrolls as smoothly as a short one.
+            LazyVStack(alignment: .leading, spacing: 18) {
                 if lines.isEmpty && waiting == nil { emptyState }
                 ForEach(runs(lines, breaks: heads.union(divider.map { [$0] } ?? []))) { run in
                     VStack(spacing: 14) {
@@ -357,6 +362,8 @@ struct ConversationPanel: View {
                     Text(UsageLogic.place(place)).font(BC.text(13)).foregroundStyle(Tok.ink3).accessibilityLabel(UsageLogic.place(place))
                 } else if buddy.state == .working { ThinkingRow(label: devChat ? (buddy.detail == nil ? "Thinking" : "Working") + (buddy.detail.map { " · \($0)" } ?? "") : "Thinking", face: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail), stop: { store.stopAgent(threadKey) }) }
                 Color.clear.frame(height: 1).id("bottom")
+                    .onAppear { if !EndDistance.modern { away = false; nearEnd = true } }
+                    .onDisappear { if !EndDistance.modern { away = true; nearEnd = false } }
             }
             .animation(Tok.reveal, value: lines.count)
             .frame(maxWidth: 720, alignment: .leading)
@@ -365,7 +372,19 @@ struct ConversationPanel: View {
         }
         .defaultScrollAnchor(.bottom)
         .frame(maxHeight: .infinity)
-        .onChange(of: lines.count) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        .modifier(EndDistance(away: $away, nearEnd: $nearEnd))
+        // New words pull the view down only while you are at the end (or when you just sent one); scrolled up, you are reading.
+        .onChange(of: lines.count) { _, _ in
+            if lines.last?.from == nil || nearEnd { withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        }
+        .overlay(alignment: .bottom) {
+            if away {
+                JumpToLatest(newCount: max(0, lines.count - leftAt)) { withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
+                    .padding(.bottom, 10).transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace))
+            }
+        }
+        .animation(Tok.hover, value: away)
+        .onChange(of: away) { _, a in if a { leftAt = lines.count } }
         .onChange(of: extras.suggestions.count) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
         .onChange(of: store.approvals[threadKey]?.id) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo("bottom", anchor: .bottom) } }
@@ -382,6 +401,28 @@ struct ConversationPanel: View {
         guard let i = all.firstIndex(where: { $0.id == line.id }),
               let text = ChatRetry.resend(all.map { (mine: $0.from == nil, text: $0.text) }, failedAt: i) else { return }
         store.send(thread: threadKey, from: buddy.id, text: text, pick: AgentPrefs.shared.resolved(thread: threadKey))
+    }
+
+    /// The message's words without the pictures that the grid under it draws.
+    private func shownText(_ line: ChatLine) -> String {
+        let t = ImageRefs.withoutPictures(line.text, base: WorkspaceStore.shared.workspace(threadKey)?.path)
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func canRetry(_ line: ChatLine) -> Bool {
+        let all = store.thread(threadKey)
+        guard !store.agentRunning.contains(threadKey), let i = all.firstIndex(where: { $0.id == line.id }) else { return false }
+        return ChatRetry.resend(all.map { (mine: $0.from == nil, text: $0.text) }, failedAt: i) != nil
+    }
+
+    /// For a reply: the turn it answers and the words of your message that began it, for "Fork from here". nil outside a workspace.
+    private func forkTarget(_ line: ChatLine) -> (turn: Int, text: String)? {
+        guard devChat, WorkspaceStore.shared.workspace(threadKey) != nil else { return nil }
+        let all = store.thread(threadKey)
+        guard let i = all.firstIndex(where: { $0.id == line.id }) else { return nil }
+        let pairs = all.map { (mine: $0.from == nil, text: $0.text) }
+        guard let turn = TurnLogic.turn(of: i, lines: pairs), let text = ChatRetry.resend(pairs, failedAt: i) else { return nil }
+        return (turn, text)
     }
 
     /// Which of your messages this is, counting from 0 (what `agent.fork` calls a turn). nil when the thread is not a workspace (a buddy's own chat).
@@ -425,15 +466,15 @@ struct ConversationPanel: View {
                         HStack(alignment: .center, spacing: 6) {
                             if ChatBubble.emojiOnly(line.text) {
                                 Text(line.text).font(.system(size: 40)).padding(.vertical, 2)
-                            } else if !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                MessageText(text: line.text)
+                            } else if !shownText(line).isEmpty {
+                                MessageText(text: shownText(line))
                                     .padding(.horizontal, 14).padding(.vertical, 9)
                                     .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous).fill(Tok.ink.opacity(0.07)))
                                     .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: last ? 6 : 18, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)
                                         .strokeBorder(current == line.id ? Tok.warning : Tok.ink.opacity(0.05), lineWidth: current == line.id ? 2 : 1))
                                     .frame(maxWidth: 620, alignment: .leading)
                             }
-                            MessageToolbar(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, retry: line.failed ? { retry(line) } : nil, visible: pointing) { store.drafts[threadKey] = ChatExport.quote(line.text) }
+                            MessageToolbar(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, retry: canRetry(line) ? { retry(line) } : nil, fork: forkTarget(line), visible: pointing) { store.drafts[threadKey] = ChatExport.quote(line.text) }
                             Spacer(minLength: 0)
                         }
                         if let who = line.answeredBy {
@@ -444,7 +485,12 @@ struct ConversationPanel: View {
                         // Command and file rows belong to developer chats (workspaces). A buddy is a personal agent: it just talks.
                         // A file the buddy saved is always shown as a card, in any chat.
                         ForEach(line.steps.filter { $0.label.hasPrefix("Saved report ") }) { ReportFileCard(name: String($0.label.dropFirst("Saved report ".count))) }
-                        if devChat { ForEach(line.steps.filter { !$0.label.hasPrefix("Saved report ") }) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) } }
+                        // Tool steps: one alone is a row; two or more in a row are one quiet summary that opens to the steps (also in a buddy's chat).
+                        let tools = line.steps.filter { !$0.label.hasPrefix("Saved report ") }
+                        if StepGroupLogic.collapses(tools.count) { ToolGroupRow(steps: tools).padding(.leading, 6) }
+                        else if devChat, let one = tools.first { StepRow(label: one.label, status: one.status, detail: one.detail).padding(.leading, 6) }
+                        let pics = ImageRefs.find(in: [line.text] + tools.map(\.label), base: WorkspaceStore.shared.workspace(threadKey)?.path)
+                        if !pics.isEmpty { ImageGrid(paths: pics).padding(.leading, 2) }
                         ReactionChips(thread: threadKey, text: line.text, marks: marks)
                         if let t = turnRows[line.id] { TurnChangesRow(core: core, workspaceId: threadKey, turn: t, working: buddy.state == .working) }
                         if let n = line.notice { ErrorNoticeRow(notice: n) }
@@ -512,6 +558,8 @@ private struct MessageToolbar: View {
     @ObservedObject var marks: ChatMarks
     var mine = false
     var retry: (() -> Void)?
+    /// A reply only: the turn it answers and your words that began it. Adds "Fork from here" to the menu.
+    var fork: (turn: Int, text: String)? = nil
     /// Your message only, and only when its checkpoint exists: opens the Rewind sheet.
     var rewind: (() -> Void)? = nil
     var visible: Bool
@@ -547,6 +595,7 @@ private struct MessageToolbar: View {
         if !mine { items.append(BCMenuItem(id: "speak", title: speaker.speaking == key ? "Stop reading" : "Read aloud", symbol: speaker.speaking == key ? "stop.fill" : "speaker.wave.2")) }
         items.append(BCMenuItem(id: "pin", title: marks.isPinned(thread, text) ? "Unpin" : "Pin to the top", symbol: marks.isPinned(thread, text) ? "pin.slash" : "pin"))
         if let retry { _ = retry; items.append(BCMenuItem(id: "retry", title: "Try again", symbol: "arrow.clockwise")) }
+        if fork != nil { items.append(BCMenuItem(id: "fork", title: "Fork from here", symbol: "arrow.triangle.branch")) }
         items.append(.line)
         for e in ChatMarks.palette.prefix(4) { items.append(BCMenuItem(id: "react-\(e)", title: "React \(e)", symbol: "face.smiling")) }
         menuOpen = true
@@ -556,6 +605,7 @@ private struct MessageToolbar: View {
             case "speak": Speaker.shared.toggle(key, text: text, buddy: thread)
             case "pin": marks.togglePin(thread, text)
             case "retry": retry?()
+            case "fork": if let fork { ForkAction.present(host: host, anchor: dots, workspace: thread, turn: fork.turn, text: fork.text) }
             default: if choice.hasPrefix("react-") { marks.toggleReaction(thread, text, String(choice.dropFirst(6))) }
             }
         }
@@ -633,7 +683,7 @@ private struct YouBubble: View {
 
 /// "Fork from here", under one of your messages, shown while the pointer is on it: a new workspace that opens with the conversation up to this
 /// turn and carries a briefing of it, so the same agent or another one can carry on a different way. belayd does the work; this only asks.
-private struct ForkAction: View {
+struct ForkAction: View {
     let workspace: String
     let turn: Int
     let text: String
@@ -656,12 +706,15 @@ private struct ForkAction: View {
         .accessibilityLabel("Fork from this message")
     }
 
-    private func open() {
+    private func open() { Self.present(host: host, anchor: frame, workspace: workspace, turn: turn, text: text) }
+
+    static func present(host: BCMenuHost, anchor: CGRect, workspace: String, turn: Int, text: String) {
+        let prefs = AgentPrefs.shared
         let current = prefs.resolved(thread: workspace)?.engine
         var items: [BCMenuItem] = [BCMenuItem(id: "h", title: "Continue in a new workspace with", header: true)]
         for a in prefs.usable { items.append(BCMenuItem(id: a.id, title: a.name, detail: a.id == current ? "same agent" : nil)) }
         guard items.count > 1 else { return }
-        host.show(anchor: frame, items: items, trailing: true, minWidth: 220) { id in
+        host.show(anchor: anchor, items: items, trailing: true, minWidth: 220) { id in
             CoreLink.shared.forkWorkspace(workspace, turn: turn, expect: String(text.prefix(80)), engine: id)
         }
     }
@@ -687,7 +740,7 @@ private struct NewMessagesDivider: View {
 
 /// A tool call as a row, the way Paradev lists them: a small glyph and what was done. A call still running shows a live dot;
 /// one that failed reads in the danger colour. No animation: nothing here loops.
-private struct StepRow: View {
+struct StepRow: View {
     let label: String
     var status = "done"
     var detail: String? = nil
@@ -884,7 +937,6 @@ struct Composer: View {
     @State private var dropping = false
     @State private var sessionsFrame: CGRect = .zero
     @State private var plusFrame: CGRect = .zero
-    @State private var pickerOpen = false
     @State private var recall = PromptRecall()
     @State private var stashOpen = false
     @FocusState private var focused: Bool
@@ -900,58 +952,61 @@ struct Composer: View {
         let slashItems = slash.map { SlashLogic.items($0, agent: core.slashCommands[threadKey] ?? []) } ?? []
         let mention = task || !isAgentThread || slash != nil ? nil : MentionLogic.query(text)
         let hash = task || !isAgentThread || slash != nil || mention != nil ? nil : HashLogic.query(text)
+        let dollar = task || !isAgentThread || slash != nil || mention != nil || hash != nil ? nil : DollarLogic.query(text)
         let hits = mention != nil ? Array((core.fileHits[threadKey]?.items ?? []).prefix(8)) : []
-        let extra = mentionItems(mention: mention, hash: hash)
+        let extra = mentionItems(mention: mention, hash: hash, dollar: dollar)
         let atts = extras.list(threadKey)
         let sessions = core.sessions[threadKey] ?? []
         VStack(alignment: .leading, spacing: 6) {
-            if pickerOpen && isAgentThread { AgentPickerBar(thread: threadKey).padding(.horizontal, 8).transition(.opacity) }
-            if let waiting = store.held[threadKey], !waiting.isEmpty { QueuedChips(thread: threadKey, items: waiting, running: running, store: store).padding(.horizontal, 8) }
-            VStack(alignment: .leading, spacing: 8) {
-                if !atts.isEmpty { AttachmentChips(items: atts) { extras.remove(threadKey, $0) } }
-                HStack(alignment: .bottom, spacing: 8) {
+                        if let waiting = store.held[threadKey], !waiting.isEmpty { QueuedChips(thread: threadKey, items: waiting, running: running, store: store).padding(.horizontal, 8) }
+            VStack(alignment: .leading, spacing: 6) {
+                if !atts.isEmpty { AttachmentChips(items: atts) { extras.remove(threadKey, $0) }.padding(.horizontal, 4) }
+                VStack(alignment: .leading, spacing: 4) {
+                    if task {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checklist").font(.system(size: 10))
+                            Text("Task").font(BC.text(12, .medium))
+                            Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                            TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).frame(width: 40)
+                            Button { task = false } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }.buttonStyle(.plain).accessibilityLabel("Back to Ask")
+                        }
+                        .foregroundStyle(Tok.ink2).help("The most this task may spend. Leave empty if it spends nothing.")
+                    }
+                    inputField(draft, empty: empty, slash: slash, slashItems: slashItems, mention: mention, hash: hash, dollar: dollar, extra: extra, hits: hits)
+                }
+                .padding(.horizontal, 8).padding(.top, 4)
+                HStack(alignment: .center, spacing: 8) {
                     // One plus holds everything that is not typing: attach, Ask or Task, and earlier sessions.
                     BCIconButton(symbol: "plus", label: "Attach, mode, sessions", size: 32, round: true, active: task) { plusMenu(sessions: sessions, draft: draft) }
                         .bcAnchor($plusFrame)
-                    VStack(alignment: .leading, spacing: 4) {
-                        if task {
-                            HStack(spacing: 6) {
-                                Image(systemName: "checklist").font(.system(size: 10))
-                                Text("Task").font(BC.text(12, .medium))
-                                Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                                TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).frame(width: 40)
-                                Button { task = false } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }.buttonStyle(.plain).accessibilityLabel("Back to Ask")
-                            }
-                            .foregroundStyle(Tok.ink2).help("The most this task may spend. Leave empty if it spends nothing.")
-                        }
-                        inputField(draft, empty: empty, slash: slash, slashItems: slashItems, mention: mention, hash: hash, extra: extra, hits: hits)
-                    }
-                    .frame(minHeight: 32, alignment: .center)
+                    // The model and how hard it thinks, and how much it may do alone: set here, per conversation.
+                    if isAgentThread && !task { AgentPickerBar(thread: threadKey).transition(.opacity) }
+                    Spacer(minLength: 0)
                     if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }
-                    if empty && !running && !task && isAgentThread && (store.held[threadKey] ?? []).isEmpty {
+                    if running && buddy.state == .working && empty && !task && isAgentThread {
+                        // Working with nothing typed: the red square stops it, where the send button was.
+                        BCSendButton(size: 32, enabled: true, stop: true, label: "Stop") { store.stopAgent(threadKey) }
+                    } else if empty && !(running && buddy.state == .working) && !task && isAgentThread && (store.held[threadKey] ?? []).isEmpty {
                         // Nothing typed: the round button starts a call instead (hands-free talk, read aloud).
                         Button { CallMode.shared.start(thread: threadKey, buddy: buddy) } label: {
                             WaveGlyph(color: BC.frame).frame(width: 32, height: 32).background(Circle().fill(Tok.ink))
                         }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
+                    } else if running && !empty && !task && isAgentThread {
+                        // Working: two calm choices. Queue (Return) waits for the turn to end; Send now cancels it and goes first.
+                        Button { send(draft, steer: .interrupt) } label: { Text("Send now").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.field)) }
+                            .buttonStyle(.plain).bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
+                        Button { send(draft) } label: { Text("Queue").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)) }
+                            .buttonStyle(.plain).accessibilityLabel("Queue: send this when it has finished")
                     } else {
-                        // While the buddy works a message waits its turn (shown above the box); Stop lives beside "Working", where the work is.
-                        if running && !empty && !task && isAgentThread {
-                            // Working: two calm choices. Queue (Return) waits for the turn to end; Send now cancels it and goes first.
-                            Button { send(draft, steer: .interrupt) } label: { Text("Send now").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.field)) }
-                                .buttonStyle(.plain).bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
-                            Button { send(draft) } label: { Text("Queue").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)) }
-                                .buttonStyle(.plain).accessibilityLabel("Queue: send this when it has finished")
-                        } else {
-                            BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
-                        }
+                        BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
                     }
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(BC.card))
-            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(BC.card))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(dropping ? Tok.accent : BC.line, lineWidth: dropping ? 2 : 1))
             .overlay(alignment: .top) {
-                popup(slash: slash, slashItems: slashItems, mention: mention, hash: hash, extra: extra, hits: hits, sessions: sessions, draft: draft)
+                popup(slash: slash, slashItems: slashItems, mention: mention, hash: hash, dollar: dollar, extra: extra, hits: hits, sessions: sessions, draft: draft)
                     .alignmentGuide(.top) { $0[.bottom] + 8 }
             }
             .onDrop(of: [.fileURL, .image], isTargeted: $dropping) { extras.drop(threadKey, providers: $0) }
@@ -962,6 +1017,7 @@ struct Composer: View {
         .onAppear { if isAgentThread { core.loadCommands(threadKey); core.loadSessions(threadKey); core.loadContext(threadKey) } }
         .onChange(of: slash) { _, _ in pick = 0 }
         .onChange(of: mention) { _, _ in pick = 0 }
+        .onChange(of: dollar) { _, new in pick = 0; if new != nil, core.skills.isEmpty { core.request("skills.list") } }
         .onChange(of: hash) { _, new in pick = 0; if new != nil, !core.pulls.loaded, !core.pullsBusy { core.listPulls() } }
         .onChange(of: text) { _, new in if recall.active, !isRecalled(new) { recall.reset() } }
         .onReceive(NotificationCenter.default.publisher(for: .belayFocusComposer)) { n in if (n.userInfo?["thread"] as? String) == threadKey { focused = true } }
@@ -976,8 +1032,8 @@ struct Composer: View {
         }
     }
 
-    private func inputField(_ draft: Binding<String>, empty: Bool, slash: String?, slashItems: [SlashItem], mention: String?, hash: String?, extra: [MentionItem], hits: [FileHitDTO]) -> some View {
-                        TextField(task ? "Tell \(buddy.name) what to do" : "Message \(buddy.name)", text: draft, axis: .vertical)
+    private func inputField(_ draft: Binding<String>, empty: Bool, slash: String?, slashItems: [SlashItem], mention: String?, hash: String?, dollar: String?, extra: [MentionItem], hits: [FileHitDTO]) -> some View {
+                        TextField(task ? "Tell \(buddy.name) what to do" : isAgentThread ? "Ask anything. @ files, $ skills, / commands" : "Message \(buddy.name)", text: draft, axis: .vertical)
                             .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
                             .lineLimit(1...8).focused($focused)
                             .onAppear { RegionFocus.shared.appear(.composer) }
@@ -989,7 +1045,7 @@ struct Composer: View {
                             .onKeyPress(.downArrow) { menuKey(1, slashItems.count + extra.count + hits.count) == .handled ? .handled : recallKey(up: false, draft) }
                             .onKeyPress(.tab) { accept(draft, slashItems, extra, hits) ? .handled : .ignored }
                             .onKeyPress(keys: [.return], phases: .down) { press in
-                                if (slash != nil || mention != nil || hash != nil) && accept(draft, slashItems, extra, hits) { return .handled }
+                                if (slash != nil || mention != nil || hash != nil || dollar != nil) && accept(draft, slashItems, extra, hits) { return .handled }
                                 // Cmd+Return: send, then open the next thread that needs you.
                                 if press.modifiers.contains(.command) {
                                     guard !empty else { return .handled }
@@ -1007,7 +1063,7 @@ struct Composer: View {
 
     // MARK: menus
 
-    @ViewBuilder private func popup(slash: String?, slashItems: [SlashItem], mention: String?, hash: String?, extra: [MentionItem], hits: [FileHitDTO], sessions: [SessionRowDTO], draft: Binding<String>) -> some View {
+    @ViewBuilder private func popup(slash: String?, slashItems: [SlashItem], mention: String?, hash: String?, dollar: String?, extra: [MentionItem], hits: [FileHitDTO], sessions: [SessionRowDTO], draft: Binding<String>) -> some View {
         if stashOpen {
             StashList { id in stashOpen = false; restore(id, draft) }
         } else if resumeOpen {
@@ -1021,7 +1077,7 @@ struct Composer: View {
                     PopupRow(symbol: it.native ? "command" : "slash.circle", title: "/" + it.name + (it.hint.map { " \($0)" } ?? ""), detail: it.detail, selected: i == pick) { choose(it, draft) }
                 }
             }
-        } else if (mention != nil || hash != nil), !hits.isEmpty || !extra.isEmpty {
+        } else if (mention != nil || hash != nil || dollar != nil), !hits.isEmpty || !extra.isEmpty {
             ComposerPopup(count: extra.count + hits.count) {
                 ForEach(Array(extra.enumerated()), id: \.element.id) { i, it in
                     MentionRow(item: it, selected: i == pick) { choose(it, draft) }
@@ -1041,12 +1097,10 @@ struct Composer: View {
         if !task && isAgentThread && !sessions.isEmpty { items.append(.line); items += sessionItems(sessions) }
         let stashed = StashStore.shared.stash.entries.count
         if isAgentThread { items.append(.line); items.append(BCMenuItem(id: "stash", title: "Stashed drafts", symbol: "tray", detail: stashed == 0 ? "Cmd+S" : "\(stashed)")) }
-        if isAgentThread { items.append(BCMenuItem(id: "engine", title: "Agent and model", symbol: "cpu", checked: pickerOpen)) }
         host.show(anchor: plusFrame, items: items, minWidth: 240) { choice in
             switch choice {
             case "attach": extras.choose(threadKey)
             case "stash": stashOpen.toggle(); focused = true
-            case "engine": withAnimation(Tok.hover) { pickerOpen.toggle() }
             case "ask": task = false
             case "task": task = true
             default: store.useSession(threadKey, id: choice == "new" ? nil : choice)
@@ -1068,7 +1122,7 @@ struct Composer: View {
 
     private func accept(_ draft: Binding<String>, _ slash: [SlashItem], _ extra: [MentionItem], _ hits: [FileHitDTO]) -> Bool {
         if !slash.isEmpty, SlashLogic.query(draft.wrappedValue) != nil { choose(slash[min(pick, slash.count - 1)], draft); return true }
-        let typing = MentionLogic.query(draft.wrappedValue) != nil || HashLogic.query(draft.wrappedValue) != nil
+        let typing = MentionLogic.query(draft.wrappedValue) != nil || HashLogic.query(draft.wrappedValue) != nil || DollarLogic.query(draft.wrappedValue) != nil
         guard typing, !extra.isEmpty || !hits.isEmpty else { return false }
         let i = min(pick, extra.count + hits.count - 1)
         if i < extra.count { choose(extra[i], draft) } else { choose(hits[i - extra.count], draft) }
@@ -1078,7 +1132,12 @@ struct Composer: View {
     // MARK: flow (B-105)
 
     /// Workspaces and models after "@", pull requests after "#". Files come from belayd as before.
-    private func mentionItems(mention: String?, hash: String?) -> [MentionItem] {
+    private func mentionItems(mention: String?, hash: String?, dollar: String?) -> [MentionItem] {
+        if let q = dollar {
+            return DollarLogic.rank(q, skills: core.skills.map { DollarLogic.Ref(name: $0.name, description: $0.description) }).map {
+                MentionItem(kind: .skill, key: $0.name, title: "$" + $0.name.lowercased().replacingOccurrences(of: " ", with: "-"), detail: $0.description, insert: DollarLogic.insert($0.name))
+            }
+        }
         if let q = mention {
             let ws = WorkspaceStore.shared.workspaces.filter { !$0.archived }.map { MentionRank.WorkspaceRef(id: $0.id, title: $0.title, branch: $0.branch) }
             var models: [MentionRank.ModelRef] = []
@@ -1090,7 +1149,7 @@ struct Composer: View {
     }
 
     private func choose(_ it: MentionItem, _ draft: Binding<String>) {
-        draft.wrappedValue = it.kind == .pull ? HashLogic.replacing(draft.wrappedValue, with: it.insert) : MentionLogic.replacing(draft.wrappedValue, with: it.insert)
+        draft.wrappedValue = it.kind == .pull ? HashLogic.replacing(draft.wrappedValue, with: it.insert) : it.kind == .skill ? DollarLogic.replacing(draft.wrappedValue, with: it.insert) : MentionLogic.replacing(draft.wrappedValue, with: it.insert)
     }
 
     private var sentPrompts: [String] { store.thread(threadKey).filter { $0.from == nil }.map(\.text) }
@@ -1132,8 +1191,8 @@ struct Composer: View {
     }
 
     private func choose(_ h: FileHitDTO, _ draft: Binding<String>) {
-        if h.dir { draft.wrappedValue = MentionLogic.replacing(draft.wrappedValue, with: "@" + h.path) }
-        else { extras.add(threadKey, relative: h.path); draft.wrappedValue = MentionLogic.replacing(draft.wrappedValue, with: "") }
+        // A file stays a mention in the words ("@path"), which the agent reads in place; a folder keeps the menu open to go deeper.
+        draft.wrappedValue = MentionLogic.replacing(draft.wrappedValue, with: "@" + h.path + (h.dir ? "" : " "))
     }
 
     private func runNative(_ name: String) {
@@ -1214,5 +1273,19 @@ struct QueuedChips: View {
                 .accessibilityElement(children: .combine)
             }
         }
+    }
+}
+
+/// Tells the chat whether you are at its end, without re-drawing it on every scroll tick: only a change of answer is reported.
+private struct EndDistance: ViewModifier {
+    @Binding var away: Bool
+    @Binding var nearEnd: Bool
+    static let modern = ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0))
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content
+                .onScrollGeometryChange(for: Bool.self) { g in ScrollLogic.showJump(distanceFromEnd: g.contentSize.height - g.contentOffset.y - g.containerSize.height) } action: { _, v in away = v }
+                .onScrollGeometryChange(for: Bool.self) { g in ScrollLogic.followsEnd(distanceFromEnd: g.contentSize.height - g.contentOffset.y - g.containerSize.height) } action: { _, v in nearEnd = v }
+        } else { content }
     }
 }
