@@ -69,6 +69,15 @@ struct AutomationDTO: Decodable, Equatable, Identifiable {
     let last: AutoRunDTO?
     let runsToday: Int
     let issue: String?
+    let gate: String?
+}
+
+/// One webhook delivery in the log (protocol `WebhookDelivery`).
+struct AutoDeliveryDTO: Decodable, Equatable, Identifiable {
+    let at: String; let status: Int; let event: String?; let note: String; let runId: String?
+    var id: String { at + String(status) + note }
+    var date: Date? { AutoDates.parse(at) }
+    var accepted: Bool { status < 300 }
 }
 
 struct AutomationSecretDTO: Decodable, Equatable { let id: String; let secret: String; let socket: String; let path: String; let curl: String; let cli: String }
@@ -112,6 +121,8 @@ struct AutoDraft: Equatable {
     var maxRunsPerDay = 20
     var overlap = "skip"
     var enabled = true
+    /// A cheap check run before the agent; non-zero exit skips the run. Empty: none.
+    var gate = ""
 
     init() {}
 
@@ -127,7 +138,7 @@ struct AutoDraft: Equatable {
         filterPath = t.filters?.first?.path ?? ""; filterValue = t.filters?.first.map { $0.equals ?? $0.contains ?? "" } ?? ""
         folder = t.path ?? ""; debounceSeconds = max(1, (t.debounceMs ?? 2000) / 1000)
         repo = t.repo ?? ""; gitOn = t.on ?? "commit"; branch = t.branch ?? ""
-        maxRunsPerDay = a.limits.maxRunsPerDay; overlap = a.limits.overlap; enabled = a.enabled
+        maxRunsPerDay = a.limits.maxRunsPerDay; overlap = a.limits.overlap; enabled = a.enabled; gate = a.gate ?? ""
         if t.kind == "schedule" { parsed = AutoParseDTO(text: whenText, ok: true, schedule: t.schedule, cron: t.cron, words: a.when, next: a.next, why: nil) }
     }
 
@@ -162,8 +173,11 @@ struct AutoDraft: Equatable {
         default: break
         }
         let target: [String: Any] = targetKind == "project" ? ["kind": "project", "projectId": projectId] : ["kind": "workspace", "workspaceId": workspaceId]
-        return ["name": name, "prompt": prompt, "target": target, "agent": agent, "trigger": trigger, "enabled": enabled,
+        var out: [String: Any] = ["name": name, "prompt": prompt, "target": target, "agent": agent, "trigger": trigger, "enabled": enabled,
                 "limits": ["maxRunsPerDay": maxRunsPerDay, "overlap": overlap]]
+        let g = gate.trimmingCharacters(in: .whitespaces)
+        if !g.isEmpty { out["gate"] = g }
+        return out
     }
 }
 

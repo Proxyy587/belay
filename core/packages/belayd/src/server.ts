@@ -615,6 +615,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       send: (a) => agents.send({ workspaceId: a.workspaceId, engine: a.engine, text: a.text, model: a.model, mode: a.mode }),
       stop: (id) => agents.stop(id),
       changed: async (id) => { const r = await workspaces.status(id); return r.ok ? r.value.files.map((f) => f.path) : []; },
+      cwdOf: (t) => t.kind === "project" ? workspaces.list().projects.find((p) => p.id === t.projectId)?.path : workspaces.workspace(t.workspaceId)?.path,
       emit: (type, data) => push(type, data),
     },
   });
@@ -1033,6 +1034,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         const i = automations.secretInfo(req.id);
         return i ? send(s, env.id, "automation.secret.result", { type: "automation.secret.result", ...i }) : send(s, env.id, "automation.refused", { type: "automation.refused", why: "that automation is gone" });
       }
+      case "automation.deliveries": return send(s, env.id, "automation.deliveries.result", { type: "automation.deliveries.result", id: req.id, deliveries: automations.deliveriesOf(req.id) });
       case "automation.rotate": { const r = automations.rotate(req.id); if (!r.ok) return send(s, env.id, "automation.refused", { type: "automation.refused", why: r.why }); return send(s, env.id, "automation.secret.result", { type: "automation.secret.result", ...automations.secretInfo(req.id)! }); }
       case "automation.parse": {
         const p = parseWhen(req.text);

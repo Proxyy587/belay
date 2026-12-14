@@ -5,7 +5,7 @@
 // (ADR 0011, ADR 0034). A run blocked on a question shows as needs-you through the same approval the workspace already raises.
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
-import { Automation, AutomationRun, AutomationSpec, type AgentEvent, type AutomationRow, type RunSource } from "@belay/protocol";
+import { Automation, AutomationRun, AutomationSpec, WebhookDelivery, type AgentEvent, type AutomationRow, type RunSource } from "@belay/protocol";
 import type { Result } from "../crew/registry";
 import { gitRun, type Run } from "../workspaces/git";
 import { randomAlnum } from "../workspaces/names";
@@ -34,6 +34,8 @@ export interface ExecDeps {
   /** Stop the turn; false when nothing was running. */
   stop(workspaceId: string): boolean;
   changed(workspaceId: string): Promise<string[]>;
+  /** The folder a gate command runs in: the project's folder, or the workspace's. */
+  cwdOf?(target: AutomationSpec["target"]): string | undefined;
   emit(type: string, data: object): void;
 }
 
@@ -50,7 +52,40 @@ export interface Options {
   run?: Run;
   watch?: WatchFn;
   notify?: NotifyFn;
+  /** Runs a gate command (argv, no shell). `code` is null when it timed out or could not start. */
+  gate?: GateFn;
 }
+
+export type GateFn = (argv: string[], cwd: string | undefined) => Promise<{ code: number | null; why?: string }>;
+export const GATE_MS = 20_000;
+export const MAX_DELIVERIES = 30;
+
+/** Split a gate line into argv: spaces separate, single or double quotes group, a backslash escapes the next character. Null on an open quote. */
+export function gateArgv(line: string): string[] | null {
+  const out: string[] = [];
+  let cur = "", has = false, q: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (q) { if (c === q) q = null; else if (c === "\\" && q === '"' && i + 1 < line.length) cur += line[++i]; else cur += c; continue; }
+    if (c === '"' || c === "'") { q = c; has = true; continue; }
+    if (c === "\\" && i + 1 < line.length) { cur += line[++i]; has = true; continue; }
+    if (/\s/.test(c)) { if (has || cur) { out.push(cur); cur = ""; has = false; } continue; }
+    cur += c; has = true;
+  }
+  if (q) return null;
+  if (has || cur) out.push(cur);
+  return out;
+}
+
+const realGate: GateFn = async (argv, cwd) => {
+  try {
+    const p = Bun.spawn(argv, { cwd, stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+    const timer = setTimeout(() => p.kill(), GATE_MS);
+    const code = await p.exited;
+    clearTimeout(timer);
+    return p.killed ? { code: null, why: `timed out after ${GATE_MS / 1000} s` } : { code };
+  } catch (e) { return { code: null, why: e instanceof Error ? e.message.slice(0, 100) : "could not start" }; }
+};
 
 interface Rec extends Automation { secret: string; anchor: string | null; checkedAt: string | null }
 interface Payload { source: string; event: string; summary: string; body: string }
@@ -70,6 +105,7 @@ export function safeMode(engine: string, mode: string | undefined): Result<strin
 export class Automations {
   private recs: Rec[] = [];
   private runs: AutomationRun[] = [];
+  private deliveries: Record<string, WebhookDelivery[]> = {};
   private payloads = new Map<string, Payload>();
   private buffers = new Map<string, string>();
   private baselines = new Map<string, Refs>();
@@ -104,7 +140,12 @@ export class Automations {
         const r = AutomationRun.safeParse(x);
         if (r.success && this.recs.some((a) => a.id === r.data.automationId)) this.runs.push(r.data);
       }
-    } catch { this.recs = []; this.runs = []; }
+      const d = j?.deliveries;
+      if (d && typeof d === "object") for (const [id, list] of Object.entries(d)) {
+        if (!this.recs.some((a) => a.id === id) || !Array.isArray(list)) continue;
+        this.deliveries[id] = list.flatMap((x) => { const p = WebhookDelivery.safeParse(x); return p.success ? [p.data] : []; }).slice(0, MAX_DELIVERIES);
+      }
+    } catch { this.recs = []; this.runs = []; this.deliveries = {}; }
     // Whatever was in flight when belayd stopped is over: say so rather than leave it looking alive.
     const t = this.now().toISOString();
     for (const r of this.runs) if (ACTIVE.has(r.status)) { r.status = "interrupted"; r.endedAt = t; r.waiting = null; r.note = "Belay stopped while this was in progress"; }
@@ -117,7 +158,7 @@ export class Automations {
     try {
       mkdirSync(dirname(this.o.file), { recursive: true, mode: 0o700 });
       const tmp = `${this.o.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, automations: this.recs, runs: this.runs }), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify({ version: 1, automations: this.recs, runs: this.runs, deliveries: this.deliveries }), { mode: 0o600 });
       renameSync(tmp, this.o.file);
       chmodSync(this.o.file, 0o600);
     } catch { /* a lost write costs history, never a run */ }
@@ -127,6 +168,15 @@ export class Automations {
 
   get(id: string) { return this.recs.find((a) => a.id === id); }
   runsOf(id: string): AutomationRun[] { return this.runs.filter((r) => r.automationId === id).reverse(); }
+  /** The last webhook deliveries to `id`, newest first. */
+  deliveriesOf(id: string): WebhookDelivery[] { return this.deliveries[id] ?? []; }
+  logDelivery(id: string, d: { status: number; event: string | null; note: string; runId: string | null }) {
+    if (!this.get(id)) return;
+    const list = this.deliveries[id] ??= [];
+    list.unshift({ at: this.now().toISOString(), status: d.status, event: d.event ? d.event.slice(0, 100) : null, note: d.note.slice(0, 200), runId: d.runId as WebhookDelivery["runId"] });
+    list.length = Math.min(list.length, MAX_DELIVERIES);
+    this.save(false);
+  }
   private activeRun(id: string) { return this.runs.find((r) => r.automationId === id && ACTIVE.has(r.status)); }
   private running(id: string) { return this.runs.find((r) => r.automationId === id && (r.status === "running" || r.status === "needs-you")); }
 
@@ -185,9 +235,14 @@ export class Automations {
       if (t.branch !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(t.branch)) return no("that branch name is not allowed");
     }
     if (t.kind === "webhook" && t.event !== undefined && !/^[A-Za-z0-9_.:*-]+$/.test(t.event)) return no("that event type has characters that are not allowed");
+    if (spec.gate !== undefined) {
+      const g = spec.gate.trim();
+      if (g && !gateArgv(g)?.length) return no("the gate command has an open quote");
+    }
     if (spec.target.kind === "project" && !this.o.exec.projectAlive(spec.target.projectId)) return no("that project is not added yet");
     if (spec.target.kind === "workspace" && !this.o.exec.workspaceAlive(spec.target.workspaceId)) return no("that workspace is gone or archived");
-    return ok({ ...spec, name: name.slice(0, 80), agent: { ...spec.agent, mode: mode.value } });
+    const gate = spec.gate?.trim() || undefined;
+    return ok({ ...spec, gate, name: name.slice(0, 80), agent: { ...spec.agent, mode: mode.value } });
   }
 
   create(input: unknown): Result<AutomationRow> {
@@ -237,6 +292,7 @@ export class Automations {
     for (const r of this.runs.filter((x) => x.automationId === id && ACTIVE.has(x.status))) this.stopRun(r.id);
     this.recs = this.recs.filter((x) => x.id !== id);
     this.runs = this.runs.filter((r) => r.automationId !== id);
+    delete this.deliveries[id];
     this.baselines.delete(id);
     this.changed();
     return true;
@@ -322,6 +378,13 @@ export class Automations {
     if (!a.enabled && source !== "manual") return ok(this.skipped(a, source, cause, "it is switched off"));
     if (this.runsToday(id) >= a.limits.maxRunsPerDay) return ok(this.skipped(a, source, cause, `reached its limit of ${a.limits.maxRunsPerDay} runs a day`));
     if (source !== "manual") a.anchor = this.now().toISOString();
+    // The gate is the cheap check before the expensive agent: a manual "Run now" is you saying yes, so it skips the check.
+    if (a.gate && source !== "manual") {
+      const argv = gateArgv(a.gate);
+      if (!argv?.length) return ok(this.skipped(a, source, cause, "its gate command is not valid"));
+      const g = await (this.o.gate ?? realGate)(argv, this.o.exec.cwdOf?.(a.target));
+      if (g.code !== 0) return ok(this.skipped(a, source, cause, g.code === null ? `gate command ${g.why ?? "did not finish"}` : `gate command exited ${g.code}: nothing to do`));
+    }
     if (this.activeRun(id)) {
       if (a.limits.overlap === "skip") return ok(this.skipped(a, source, cause, "the last run is still going"));
       if (this.runs.filter((r) => r.automationId === id && r.status === "queued").length >= MAX_QUEUED) return ok(this.skipped(a, source, cause, "too many are already waiting"));
@@ -512,6 +575,19 @@ export class Automations {
 
   /** A webhook arrived for `id` (already authorised). Matches the declared or derived event type and the filters. */
   async deliver(id: string, i: Incoming): Promise<{ status: number; body: Record<string, unknown> }> {
+    const r = await this.deliverInner(id, i);
+    const b = r.body as { event?: string; matched?: boolean; runId?: string; error?: string; duplicate?: boolean; ignored?: string; status?: string; note?: string | null };
+    const note = r.status === 429 ? "too many deliveries"
+      : b.error ? b.error
+      : b.duplicate ? "already seen (duplicate delivery)"
+      : b.matched === false ? "no event or filter matched"
+      : b.ignored ? `matched, ${b.ignored}`
+      : b.runId ? (b.status === "skipped" ? `matched, run skipped: ${b.note ?? ""}` : "started a run") : "accepted";
+    this.logDelivery(id, { status: r.status, event: b.event ?? i.declared ?? null, note, runId: b.runId ?? null });
+    return r;
+  }
+
+  private async deliverInner(id: string, i: Incoming): Promise<{ status: number; body: Record<string, unknown> }> {
     const a = this.get(id);
     if (!a || a.trigger.kind !== "webhook") return { status: 400, body: { error: "this automation has no webhook trigger" } };
     const src = SOURCES[a.trigger.source];

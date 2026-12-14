@@ -29,9 +29,9 @@ export function startWebhook(svc: Automations, socketPath: string, maxBody = MAX
       const bearer = auth?.match(/^Bearer\s+(\S+)$/i)?.[1] ?? null;
       // A bearer is checked before the body is read: a caller without the secret learns nothing and costs nothing. A caller with no
       // bearer may instead sign the body (what GitHub, Linear and Sentry send); that needs the body, so it is read under the same cap.
-      if (bearer && !svc.authorize(id, bearer)) return json(401, { error: "bad or missing bearer secret" });
+      if (bearer && !svc.authorize(id, bearer)) { svc.logDelivery(id, { status: 401, event: null, note: "bad or missing secret", runId: null }); return json(401, { error: "bad or missing bearer secret" }); }
       const declared = Number(req.headers.get("content-length") ?? "0");
-      if (declared > maxBody) return json(413, { error: `body is over ${maxBody} bytes` });
+      if (declared > maxBody) { svc.logDelivery(id, { status: 413, event: null, note: "body too large", runId: null }); return json(413, { error: `body is over ${maxBody} bytes` }); }
       let buf: ArrayBuffer;
       try { buf = await req.arrayBuffer(); } catch { return json(413, { error: "body too large" }); }
       if (buf.byteLength > maxBody) return json(413, { error: `body is over ${maxBody} bytes` });
@@ -44,6 +44,7 @@ export function startWebhook(svc: Automations, socketPath: string, maxBody = MAX
       const incoming = { headers, declared: declaredEvent, body, raw };
       // A signature that was sent must be right, even next to a good bearer; without a bearer it is the only proof.
       const sig = svc.verify(id, incoming);
+      if (sig === "invalid" || (!bearer && sig !== "valid")) svc.logDelivery(id, { status: 401, event: declaredEvent, note: sig === "invalid" ? "signature did not match" : "no secret or signature", runId: null });
       if (sig === "invalid" || (!bearer && sig !== "valid")) return json(401, { error: "bad or missing bearer secret or signature" });
       const r = await svc.deliver(id, incoming);
       const res = json(r.status, r.body);
