@@ -6,7 +6,7 @@ import SwiftUI
 // their existing settings, and Base camp gets its own.
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, voice, artifacts, aboutMe, basecamp, notifications, notch, widgets, appearance, agents, models, connectors, skills, plugins, devices, bridges, data, privacy, keyboard, about
+    case general, voice, artifacts, aboutMe, basecamp, notifications, notch, widgets, appearance, agents, mac, models, connectors, skills, workflows, plugins, devices, bridges, data, privacy, keyboard, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -20,6 +20,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .widgets: "Notch widgets"
         case .appearance: "Notch appearance"
         case .agents: "Agents"
+        case .mac: "Your Mac"
+        case .workflows: "Workflows"
         case .models: "Models"
         case .connectors: "Connectors"
         case .skills: "Skills"
@@ -44,6 +46,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .widgets: "square.grid.2x2"
         case .appearance: "paintbrush"
         case .agents: "terminal"
+        case .mac: "cursorarrow.rays"
+        case .workflows: "point.3.connected.trianglepath.dotted"
         case .models: "cpu"
         case .connectors: "puzzlepiece.extension"
         case .skills: "wand.and.stars"
@@ -386,6 +390,8 @@ struct SettingsScreen: View {
                 case .widgets: WidgetsPage()
                 case .appearance: AppearancePage()
                 case .agents: AgentsPage(nav: nav, accounts: accounts)
+                case .mac: ComputerPage()
+                case .workflows: WorkflowsPage()
                 case .models: ModelsPage()
                 case .connectors: ConnectorsPage()
                 case .skills: SkillsPage()

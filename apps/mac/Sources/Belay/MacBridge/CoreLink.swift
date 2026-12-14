@@ -1133,6 +1133,8 @@ final class CoreLink: ObservableObject {
         if let thread { request("computer.revoke", ["workspaceId": thread]); macLeases.remove(thread) }
         else { request("computer.revoke"); macLeases = [] }
     }
+    /// Take the wheel from an agent that holds a Mac lease (every action it tries is refused) or hand it back. belayd reports it in the feed.
+    func computerControl(_ thread: String, take: Bool) { request("computer.control", ["workspaceId": thread, "take": take]) }
     /// Say something to an agent that is working: `queue` goes after the turn, `interrupt` cancels it and goes first. belayd decides the rest.
     func agentSteer(workspace: String, mode: String, engine: String, text: String, model: String?, permission: String?, effort: String? = nil, account: String? = nil, attachments: [[String: Any]] = [], auto: Bool = false) {
         var d: [String: Any] = ["workspaceId": workspace, "engine": engine, "text": text, "mode": mode]

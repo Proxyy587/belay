@@ -22,7 +22,10 @@ struct NewWorkspaceScreen: View {
     @FocusState private var focused: Bool
     @State private var openingRef = false
 
-    private var project: ProjectEntry? { projectId.flatMap { work.project($0) } ?? work.projects.first }
+    /// The project you chose, else the one you used last, else the first: starting a task asks for nothing it can guess.
+    private var project: ProjectEntry? {
+        projectId.flatMap { work.project($0) } ?? NewTaskLogic.project(last: NewTaskLogic.recall(), among: work.projects.map(\.id)).flatMap { work.project($0) }
+    }
     private var buddy: BuddyEntry? { buddyId.flatMap { store.buddy($0) } ?? store.buddies.first { $0.id != "beepo" } ?? store.buddies.first }
     /// A project's default agent (its page) becomes the box's agent while that project is chosen, if that agent can chat now.
     private func useProjectAgent() {
@@ -32,8 +35,7 @@ struct NewWorkspaceScreen: View {
     private var pick: AgentPick? { AgentPrefs.shared.resolved(thread: nil) }
     /// "Describe a task for Claude Code": the line names who will do it.
     private var placeholder: String {
-        guard let p = pick, let name = core.engines.first(where: { $0.id == p.engine })?.status.name else { return "Describe a task for a Crew buddy" }
-        return "Describe a task for \(name)"
+        NewTaskLogic.placeholder(agentName: pick.flatMap { p in core.engines.first(where: { $0.id == p.engine })?.status.name })
     }
     private var canSend: Bool {
         let text = !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && project != nil && pending == nil
@@ -68,7 +70,7 @@ struct NewWorkspaceScreen: View {
 
     private var column: some View {
         VStack(spacing: 10) {
-            if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips; openExisting }
+            if core.state != .ready { engineOffCard } else if work.projects.isEmpty { addProjectCard } else { composer; chips; suggestions; openExisting }
             if racing, let n = core.raceNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
             if let n = work.notice ?? store.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
         }
@@ -125,7 +127,33 @@ struct NewWorkspaceScreen: View {
                        items: (project?.branches ?? ["main"]).map { BCMenuItem(id: $0, title: $0, checked: $0 == (base ?? project?.startBranch)) }) { base = $0 }
                 .help(PlainWords.t("The branch it starts from"))
             }
+            BCPill(symbol: "desktopcomputer", title: NewTaskLogic.device,
+                   items: [BCMenuItem(id: "mac", title: NewTaskLogic.device, symbol: "desktopcomputer", detail: NewTaskLogic.deviceDetail, checked: true)]) { _ in }
+            .help("Where the agent runs. Today that is this Mac.")
             Spacer(minLength: 0)
+            Text(NewTaskLogic.hint(canSend: canSend, racing: racing, hasProject: project != nil)).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(1)
+        }
+    }
+
+    /// Three starting points for an empty box. Pressing one fills it; nothing is sent until you press Return.
+    @ViewBuilder private var suggestions: some View {
+        if NewTaskLogic.showsSuggestions(prompt: prompt, racing: racing) {
+            HStack(spacing: 8) {
+                ForEach(NewTaskLogic.suggestions) { s in
+                    Button { prompt = s.text; focused = true } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: s.symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(Tok.ink3)
+                            Text(s.text).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).lineLimit(1)
+                        }
+                        .padding(.horizontal, 12).frame(height: 28)
+                        .background(Capsule().fill(BC.hover)).contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Use the suggestion: \(s.text)")
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .transition(.opacity)
         }
     }
 
@@ -262,6 +290,7 @@ struct NewWorkspaceScreen: View {
         if racing { startRace(); return }
         guard canSend, let proj = project, let b = buddy else { return }
         let text = prompt
+        NewTaskLogic.remember(proj.id)
         let title = DiffLogic.title(from: text)
         let known = Set(work.workspaces.map(\.id))
         if let id = work.create(project: proj.id, title: title, buddy: b.id, base: local ? nil : base, local: local) { finish(id, b.id, text) }

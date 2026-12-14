@@ -10,13 +10,14 @@ struct BridgesPage: View {
     @ObservedObject private var core = CoreLink.shared
 
     var body: some View {
-        SPage(title: "Chat bridges", subtitle: "Get the same short notice in your own Telegram or Discord bot, with the card's buttons. Quiet hours, muted buddies and \"never tell me\" words apply first. Off until you add a bot.") {
+        SPage(title: "Chat bridges", subtitle: "Get the same short notice in your own Telegram, Discord or Slack bot, with the card's buttons. Quiet hours, muted buddies and \"never tell me\" words apply first. Off until you add a bot.") {
             if core.state != .ready {
                 Text("Belay's engine isn't running, so bridges can't be saved yet. It starts with the app.")
                     .font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
             }
             BridgeGroup(kind: "telegram", store: store)
             BridgeGroup(kind: "discord", store: store)
+            BridgeGroup(kind: "slack", store: store)
             SGroup(title: "Crew buddies", footer: "Turn a buddy off and its cards never go to chat. They still show in Belay.") {
                 if buddies.buddies.isEmpty {
                     Text("No Crew buddies yet.").font(BC.text(12)).foregroundStyle(Tok.ink3)
@@ -54,12 +55,12 @@ private struct BridgeGroup: View {
     private var row: BridgeRowDTO? { store.row(kind) }
 
     var body: some View {
-        SGroup(title: BridgesLogic.title(kind), footer: BridgesLogic.idHint(kind) + (kind == "discord" ? " (UNVERIFIED against live Discord.)" : "")) {
+        SGroup(title: BridgesLogic.title(kind), footer: BridgesLogic.idHint(kind) + (kind == "discord" ? " (UNVERIFIED against live Discord.)" : kind == "slack" ? " (UNVERIFIED against live Slack: only a fake server was run.)" : "")) {
             SToggle(title: "Send cards to \(BridgesLogic.title(kind))", detail: row.map(BridgesLogic.status), isOn: Binding(get: { row?.enabled ?? false }, set: { save(enabled: $0) }))
             if row?.hasToken == true {
                 SButton(title: "Bot token", detail: "Saved on this Mac, hidden. Belay never shows it again.", label: "Remove token", destructive: true) { store.clearToken(kind) }
             } else {
-                SRow(title: "Bot token", detail: kind == "telegram" ? "From @BotFather." : "From the Discord developer portal.") {
+                SRow(title: "Bot token", detail: kind == "telegram" ? "From @BotFather." : kind == "slack" ? "Your own Slack app's bot token, starting xoxb-." : "From the Discord developer portal.") {
                     HStack(spacing: 8) {
                         SecureField("Paste token", text: $token).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
                             .padding(.horizontal, 10).frame(width: 200, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
@@ -71,7 +72,7 @@ private struct BridgeGroup: View {
                     }
                 }
             }
-            SRow(title: kind == "telegram" ? "Allowed chat ids" : "Allowed user ids", detail: bad ? "Digits only, separated by commas, at most 10." : "Only these may answer.") {
+            SRow(title: kind == "telegram" ? "Allowed chat ids" : kind == "slack" ? "Allowed member ids" : "Allowed user ids", detail: bad ? (kind == "slack" ? "Member ids like U012ABC, separated by commas, at most 10." : "Digits only, separated by commas, at most 10.") : "Only these may answer.") {
                 TextField("12345678", text: $allowText).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(bad ? Tok.danger : Tok.ink)
                     .padding(.horizontal, 10).frame(width: 200, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                     .onSubmit { save(enabled: row?.enabled ?? false) }

@@ -83,8 +83,11 @@ final class GlobalHotKey {
         unregister()
         Self.action = action
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { GlobalHotKey.action?() } }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            // The handler hears every hotkey the app owns: only answer our own (id 1), not the summon key (id 2).
+            var id = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+            if id.id == 1 { DispatchQueue.main.async { MainActor.assumeIsolated { GlobalHotKey.action?() } } }
             return noErr
         }, 1, &spec, nil, &handler)
         let id = EventHotKeyID(signature: OSType(0x424C4159), id: 1)   // 'BLAY'

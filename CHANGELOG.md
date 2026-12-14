@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- Computer use on screen (T-21F/T-22F UI): while an agent holds a Mac lease a small bar shows which window is lent, the time left and the last action, with Take control / Give back and Stop; a pointer ring marks where it last acted (moves once per action, fades, still with Reduce Motion); Esc now works even with no Base camp window open; ⌃⌥Space opens a small chat that starts a task in one sentence and says plainly what is missing (switch, Screen Recording, Accessibility) with a Grant button that opens the right System Settings pane. New Settings page "Your Mac": switch, summon shortcut, permissions, leases, and the blocked-app list (edits `computer-blocked.json`). Fixed: the notes hotkey also fired on the summon key.
+- New workspace: remembers your last project, shows a "This Mac" device chip, a one-line hint of what Return does, and three suggestion chips ("Add tests where missing") that fill the box.
+- Screens for engine features: Settings > Workflows (run a workflow file, steps, stop, team file import with preview and export), Settings > Skills > Import skills, daily spend cap and run budget on each routine, a "why this buddy" chip under room messages, and a Slack row in Chat bridges (UNVERIFIED against live Slack).
+
 - Chat: when a backup agent answers (T-13), the transcript gets one quiet line, "continued on <agent>", with the reason on hover, and the first reply carries a small chip with the agent's name. belayd's `resumed` event gains `continuedOn`.
 - Buddy list: right-click a buddy for Pin, Mark as unread, Duplicate and Hide. Hidden buddies collect under a quiet "n hidden" row with an Unhide button. Marks are saved by belayd (`crew.buddy.mark`, `crew.buddy.duplicate`).
 
