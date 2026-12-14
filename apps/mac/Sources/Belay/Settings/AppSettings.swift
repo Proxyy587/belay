@@ -75,6 +75,8 @@ final class AppSettings: ObservableObject {
     @Published var callPause: Double { didSet { save(callPause, "callPause") } }
     /// Open Base camp when Belay starts (not when it starts at login).
     @Published var openCampAtLaunch: Bool { didSet { save(openCampAtLaunch, "openCampAtLaunch") } }
+    /// Keep the Mac from idle sleep while a buddy works or a routine is about to run (T-19F). Lets go under 20% battery.
+    @Published var keepAwakeWhileWorking: Bool { didSet { save(keepAwakeWhileWorking, "keepAwakeWhileWorking") } }
 
     /// What the closed notch does while music plays (Dynamic Island style).
     @Published var musicActivity: MusicActivity { didSet { save(musicActivity.rawValue, "musicActivity") } }
@@ -264,6 +266,7 @@ final class AppSettings: ObservableObject {
         notifyAsk = d.object(forKey: "notifyAsk") as? Bool ?? true
         alertSound = d.string(forKey: "alertSound") ?? "Glass"
         openCampAtLaunch = d.object(forKey: "openCampAtLaunch") as? Bool ?? true
+        keepAwakeWhileWorking = d.object(forKey: "keepAwakeWhileWorking") as? Bool ?? true
         speechVoice = d.string(forKey: "speechVoice")
         messageColor = d.string(forKey: "messageColor") ?? "buddy"
         buddyOrder = d.string(forKey: "buddyOrder") ?? "state"

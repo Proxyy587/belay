@@ -17,6 +17,21 @@ export const RunStep = z.object({
 });
 export type RunStep = z.infer<typeof RunStep>;
 
+/** One approval decision in a run: who asked, what, the answer, who gave it, when (T-07). `waiting` only while a card is open. */
+export const RunApproval = z.object({
+  /** The card's id; absent for a use that went ahead with no card (the level or an Always rule allowed it). */
+  id: z.string().max(64).optional(),
+  /** The chat (buddy or workspace) whose agent asked. */
+  asker: z.string().max(200),
+  what: z.string().max(300),
+  detail: z.string().max(1500).nullable().optional(),
+  answer: z.enum(["allowed", "denied", "waiting"]),
+  /** "you", "level:edits", "level:full", "always-rule", "timeout", "nobody-there", "belayd-restarted", "agent-stopped". */
+  by: z.string().max(80).nullable(),
+  at: z.string().datetime(),
+});
+export type RunApproval = z.infer<typeof RunApproval>;
+
 export const Run = z.object({
   id: InspectorRunId,
   /** The chat it ran in (a workspace or buddy thread). */
@@ -42,6 +57,8 @@ export const Run = z.object({
   /** Characters of the reply. */
   words: z.number().int().min(0),
   steps: z.array(RunStep).max(200),
+  /** Every approval decision this run, in order. */
+  approvals: z.array(RunApproval).max(300).optional(),
 });
 export type Run = z.infer<typeof Run>;
 

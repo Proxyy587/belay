@@ -4,6 +4,7 @@
 // (helpers, terminals, browser, git, web, reports, reminders, vault, skills), which keep their own rules. A file write asks first
 // unless you chose "Auto-accept edits"; "Read only" refuses writes. Nothing is allowed on a timer (ADR 0005). Output of tools is
 // data, never instructions (ADR 0011).
+import { floorHit } from "./floor";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentEvent, AgentId } from "@belay/protocol";
@@ -30,6 +31,8 @@ export interface OpenAiOptions {
   tools?: BelayTools;
   system?: string;
   mode?: string;
+  /** May this use go ahead with no card? Decided by the buddy's approval level and the safety floor (T-07). Absent: every use asks. */
+  auto?: (tool: string, input: Record<string, unknown>, title?: string) => boolean;
   maxSteps?: number;
   /** Where this chat's history is kept (one 0600 file per session id). Absent: memory only. */
   historyDir?: string;
@@ -328,7 +331,10 @@ export class OpenAiAdapter implements Adapter {
       if (!p) return { text: "That path is outside the workspace folder.", ok: false };
       if (content === null) return { text: "content is required.", ok: false };
       if (content.length > MAX_FILE_WRITE) return { text: "That file is too large to write in one go.", ok: false };
-      if (mode !== "auto-edit") {
+      const rel = relative(realpathSync(this.o.cwd), p);
+      // "Auto-accept edits" and the buddy's level both skip the card, but never for what is on the safety floor (a .env, a key, the .git folder).
+      const skip = mode === "auto-edit" ? !floorHit("Write", { file_path: rel }, this.o.cwd) : !!this.o.auto?.("Write", { file_path: rel });
+      if (!skip) {
         const existed = existsSync(p);
         const allowed = await this.ask(id, `${existed ? "Replace" : "Create"} ${relative(realpathSync(this.o.cwd), p)}`, content.slice(0, 6000));
         if (!allowed) return { text: "The user did not allow that write.", ok: false };

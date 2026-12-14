@@ -18,8 +18,8 @@ Status: `todo` | `current` | `done` | `parked`. "Built" in STATE.md means code e
 | T-05F | Buddy list, New buddy sheet (all roles, provider picker, Ready only), profile, Computer tab renamed Browser | - | `BaseCamp/{NewBuddySheet,BuddyProfile}.swift` | done, 9841ed2 (merged 03db570); sheet and profile seen on screen |
 | T-06 | Streaming chat, collapsible tool steps, Stop, chats survive restart | 10-12 | `sessions/`, `agents/transcript.ts`, Swift ConversationView | done, fc879fa (merged ba7cac1); live `e2e/live-chat.ts` passes on claude and opencode |
 | T-06F | Chat error banners per errorKind, Show details, Stop visible, idle CPU 0% | - | `BaseCamp/{ErrorKindLogic,ErrorNoticeRow}.swift` | done, f8472f8 (merged 2a09503); four banners seen on screen with a fake claude |
-| T-07 | Approval cards (once / always / deny), level per buddy, safety floor, fail closed on timeout or closed app | 13-16 | `agents/rules.ts`, `sessions/`, `rules/` | built, owner check pending |
-| T-08 | Schedules, run log, desktop notifications, catch-up once after sleep | 17-19 | `automations/`, `runs/`, `notify/` | built, owner check pending |
+| T-07 | Approval cards (once / always / deny), level per buddy, safety floor, fail closed on timeout or closed app | 13-16 | `agents/rules.ts`, `sessions/`, `rules/` | rebuilt 2026-12-14 to the new spec (levels ask/edits/full on all 4 drivers, floor in `agents/floor.ts`, decisions in the run log, ADR 0047); branches `t-07-approval-levels`, `t-07f-t-08-t-08f`; owner check pending |
+| T-08 | Schedules, run log, desktop notifications, catch-up once after sleep | 17-19 | `automations/`, `runs/`, `notify/` | routines really run now (`crew/routine-runner.ts`, run records, overlap, catch-up once, busy state, plain-word schedules); owner check pending |
 
 ## Cross-platform (parallel track, starts after T-04)
 
@@ -67,3 +67,15 @@ Cluster branches B-084 to B-113 (git hosts, side chats, browser pane, bridges, c
 - Show queued-message chips and the first-run welcome list on screen: self-tests cover the text, nothing was captured live.
 - The profile has no approval-level control yet (T-05F says "approval level"); it lives under Advanced today.
 - A model picker (not a text field) in the New buddy sheet once providers.setup also lists each provider's models.
+
+- T-07F built (Mac): approval picker in the profile (Ask first / Auto edits / Full access, warning, floor list from the core), Allow / Deny in the notch needs-you bar, notification click opens the buddy's chat where the card waits. Seen on screen: picker, chat card at Full access for `sudo`. NOT seen: the notch bar (it only opens on hover) and a real notification click. Owner check pending.
+- T-08F built (Mac): Routines page (`BaseCamp/RoutinesScreen.swift`) with plain-word schedule field and next 3 times, Continue/Fresh, Skip/Queue, Pause, Run now, Delete, history with icons that opens the chat at the run. Seen on screen with a real run; the New routine form was not clicked.
+## Ideas for later (from T-07, T-07F, T-08, T-08F; not built)
+- Codex file-change cards name no file, so they always ask; read the changed paths from the item once Codex sends them, then Auto edits can cover Codex edits.
+- Let the floor be extended by the owner in a file (`floor.local.json`) without touching code.
+- ACP kinds other than execute/edit/delete (fetch, read) always ask; map them once seen live.
+- Show the run log's approval decisions (who answered, when) in the run inspector UI; today they are in `runs.json` only.
+- Routine history: group by day, filter by result, and a "run was late" badge for catch-ups.
+- Notch: a one-line routine "needs you" for a waiting run, and a Mac keep-awake hook that reads `activity` (T-19F).
+- Screenshot flags `--routines-new` and a notch auto-open flag so the New routine form and the notch bar can be captured without hovering.
+- Per-routine cost cap and a daily run budget, since a 1-minute routine can spend real money.

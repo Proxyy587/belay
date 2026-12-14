@@ -63,7 +63,7 @@ describe("a buddy making a buddy", () => {
     const r = new Registry();
     r.create("you", spec("sprout", "sprout", { tiers: ["observe", "errands"], autonomy: "ask" }));
     expect(r.create("sprout", spec("hands-kid", "toby", { tiers: ["hands"] })).ok).toBe(false);
-    expect(r.create("sprout", spec("free-kid", "fig", { autonomy: "routine" })).ok).toBe(false);
+    expect(r.create("sprout", spec("free-kid", "fig", { autonomy: "full" })).ok).toBe(false);
     expect(r.create("sprout", spec("ok-kid", "poko", { tiers: ["errands"] })).ok).toBe(true);
   });
   test("an unknown maker is refused", () => {
@@ -137,13 +137,13 @@ describe("talking and sharing", () => {
 describe("autonomy changes", () => {
   test("you can change it; a buddy made by another can't exceed its maker; lowering a maker lowers its children", () => {
     const r = new Registry();
-    r.create("you", spec("Boss", "pip", { autonomy: "routine" }));
-    r.create("boss", spec("Kid", "fig", { autonomy: "routine" }));
-    expect(r.setAutonomy("kid", "routine").ok).toBe(true);
+    r.create("you", spec("Boss", "pip", { autonomy: "full" }));
+    r.create("boss", spec("Kid", "fig", { autonomy: "full" }));
+    expect(r.setAutonomy("kid", "full").ok).toBe(true);
     expect(r.setAutonomy("nobody", "ask").ok).toBe(false);
     expect(r.setAutonomy("boss", "edits").ok).toBe(true);
     expect(r.get("kid")!.autonomy).toBe("edits");
-    expect(r.setAutonomy("kid", "routine").ok).toBe(false);
+    expect(r.setAutonomy("kid", "full").ok).toBe(false);
   });
 });
 

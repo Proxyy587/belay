@@ -21,6 +21,7 @@ import { buildSwitchBriefing } from "./fork";
 import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
 import { AlwaysRules, levelAllows, type Level } from "./rules";
+import { floorHit } from "./floor";
 import { Steering, type SteerRequest, type SteerResult } from "./steer";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
@@ -402,6 +403,10 @@ export class AgentManager {
     if (connectors.length && req.mode && NO_ASK_MODES.has(req.mode)) {
       return { ok: false, why: "connectors are switched on for this Crew buddy, and Full access would never ask before using them: pick another mode or switch them off" };
     }
+    // A buddy with an approval level never runs in a mode that skips the asking: the level (and the safety floor under it) decides (T-07).
+    if (this.d.levelOf?.(ws) && req.mode && NO_ASK_MODES.has(req.mode)) req = { ...req, mode: undefined };
+    // Codex asks Belay about every command that is not plainly safe, so the level and the floor decide (never its own "on-request" sandbox rules).
+    if (req.engine === "codex" && this.d.levelOf?.(ws) && req.mode !== "read-only") req = { ...req, mode: "untrusted" };
     const persona = this.d.persona?.(ws) ?? null;
     const mcpKey = JSON.stringify(connectors.map((x) => [x.name, x.transport, x.command, x.url, Object.keys(x.env).sort()]));
     // A new login is a new session: its history is not the other account's (Claude Code keeps conversations per config folder).
@@ -433,15 +438,22 @@ export class AgentManager {
         mcp = { name: "belay", command: t.command[0]!, args: [...t.command.slice(1), "--mcp"], env: { BELAY_TOOL_TOKEN: token, BELAY_TOOLS_SOCKET: t.socketPath } };
       }
       const resume = this.saved[ws]?.engine === req.engine && (this.saved[ws]!.account ?? null) === account ? this.saved[ws]!.sessionId : null;
+      // One decision for every driver: may this use go ahead with no card? Level and floor (floor.ts); a Claude "Always" rule is Claude-only.
+      const auto = (tool: string, input: Record<string, unknown>, title?: string): boolean => {
+        const level = this.d.levelOf?.(ws);
+        const ok = levelAllows(level, tool, input, cwd);
+        if (ok) this.d.runs?.decision(ws, { by: `level:${level}`, what: title ?? this.describe(tool, input), answer: "allowed" });
+        return ok;
+      };
       let adapter: Adapter;
       if (provider) {
         const model = (req.model || provider.models[0])!;
         const t = this.d.tools;
-        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, system: persona ? `${PROVIDER_PROMPT}\n\n${persona}` : PROVIDER_PROMPT,
+        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, auto, system: persona ? `${PROVIDER_PROMPT}\n\n${persona}` : PROVIDER_PROMPT,
           resume, historyDir: this.d.stateFile ? join(dirname(this.d.stateFile), "api-history") : undefined,
           tools: t && tokenOf ? { list: () => t.server.list(tokenOf!), invoke: (n, a) => t.server.invoke(tokenOf!, n, a) } : undefined });
       } else if (custom) {
-        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined });
+        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined, auto });
       } else {
         const path = status!.path!;
         // BELAY_MANAGED_SESSION: the hook shim ignores this session (it already reports through the engine, so no second row).
@@ -449,11 +461,11 @@ export class AgentManager {
         adapter = req.engine === "claude"
           ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona),
             // "covered" is the user's earlier choice: an Always rule, or the buddy's level. Both stop at the safety floor (rules.ts `ruleFor`).
-            always: { covered: (t, i) => !!this.rules?.covered(ws, cwd, t, i) || levelAllows(this.d.levelOf?.(ws), t, i, cwd), offer: (t, i) => this.rules?.offer(cwd, t, i) ?? null, add: (t, i) => { if (!this.rules) return; this.rules.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules.list(ws).map(({ id, label }) => ({ id, label })) }); } } })
+            always: { covered: (t, i) => { if (this.rules?.covered(ws, cwd, t, i)) { this.d.runs?.decision(ws, { by: "always-rule", what: this.describe(t, i), answer: "allowed" }); return true; } return auto(t, i); }, offer: (t, i) => this.rules?.offer(cwd, t, i) ?? null, add: (t, i) => { if (!this.rules) return; this.rules.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules.list(ws).map(({ id, label }) => ({ id, label })) }); } } })
           : req.engine === "codex"
             // Codex over its app-server RPC. Belay's tools and the buddy's connectors are lent through the thread's `config` (UNVERIFIED live).
-            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona) })
-            : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined });
+            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona), auto })
+            : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined, auto });
       }
       s = { fresh: resume === null, briefed: false, engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, persona, ctx: null };
       this.sessions.set(ws, s);
@@ -742,7 +754,7 @@ export class AgentManager {
   /** Cancel the running turn: every card Belay raised and every card the agent asked is refused, never allowed. */
   private cancelTurn(ws: string): boolean {
     // Every card Belay itself raised for this chat is refused first: stopping never leaves a tool hanging, and never allows one.
-    for (const [id, b] of [...this.brokered]) if (b.thread === ws) { this.brokered.delete(id); b.resolve(false, "deny"); }
+    for (const [id, b] of [...this.brokered]) if (b.thread === ws) { this.brokered.delete(id); this.mark(id, "agent-stopped"); b.resolve(false, "deny"); }
     this.onStop(ws);
     // A message still waiting for a place is simply taken back.
     const at = this.queue.findIndex((q) => q.workspaceId === ws);
@@ -785,6 +797,12 @@ export class AgentManager {
     this.sessions.delete(ws);
   }
 
+  /** A tool use in words, for the run log. */
+  private describe(tool: string, input: Record<string, unknown>): string {
+    const detail = typeof input.command === "string" ? input.command : typeof (input.file_path ?? input.path) === "string" ? String(input.file_path ?? input.path) : "";
+    return `${tool}${detail ? `: ${detail}` : ""}`.slice(0, 300);
+  }
+
   /** Cards the agent raised, waiting on you. Each one is refused (never allowed) when it times out or nobody is left to answer. */
   private waiting = new Map<string, { ws: string; deny: string; timer: ReturnType<typeof setTimeout> }>();
   private orphan?: ReturnType<typeof setTimeout>;
@@ -803,10 +821,11 @@ export class AgentManager {
     if (!this.waiting.size && this.orphan) { clearTimeout(this.orphan); this.orphan = undefined; }
   }
   /** Say no to a waiting card. Goes through the adapter, so the agent is told and the card resolves as refused. */
-  private refuse(id: string) {
+  private refuse(id: string, by = "timeout") {
     const w = this.waiting.get(id);
     if (!w) return;
     this.disarm(id);
+    this.mark(id, by);
     this.sessions.get(w.ws)?.adapter.resolveApproval(id, w.deny);
   }
   /** The app, or whoever could answer, went away (or never was there): after a short grace every waiting card is refused. */
@@ -817,8 +836,8 @@ export class AgentManager {
     this.orphan = setTimeout(() => {
       this.orphan = undefined;
       if (this.d.canAnswer?.() !== false) return;
-      for (const id of [...this.waiting.keys()]) this.refuse(id);
-      for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
+      for (const id of [...this.waiting.keys()]) this.refuse(id, "nobody-there");
+      for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); this.mark(id, "nobody-there"); b.resolve(false, "deny"); }
     }, this.d.orphanMs ?? 30_000);
     this.orphan.unref?.();
   }
@@ -827,11 +846,17 @@ export class AgentManager {
     const b = this.brokered.get(approvalId);
     if (b && b.thread === ws) {
       this.brokered.delete(approvalId);
+      this.mark(approvalId, "you");
       b.resolve(optionId !== "deny", optionId);
       return true;
     }
+    this.mark(approvalId, "you");
     return this.sessions.get(ws)?.adapter.resolveApproval(approvalId, optionId) ?? false;
   }
+
+  /** Who is answering this card, for the run log. Set just before the answer is sent. */
+  private why = new Map<string, string>();
+  private mark(id: string, by: string) { this.why.set(id, by); this.d.runs?.hint(id, by); }
 
   /** A card raised by a Belay tool. Resolves true only when you chose to allow it; stop, a timeout or "Don't allow" resolve false. */
   ask(ws: string, q: { title: string; detail?: string; grant?: string; always?: boolean }): Promise<boolean> {
@@ -850,15 +875,20 @@ export class AgentManager {
         clearTimeout(timer);
         this.asking.get(ws)?.delete(id);
         if (allowed && optionId === "chat" && q.grant) { let g = this.grants.get(ws); if (!g) this.grants.set(ws, (g = new Set())); g.add(q.grant); }
-        this.d.push(ws, { kind: "approval.resolved", id, allowed });
+        const resolved: AgentEvent = { kind: "approval.resolved", id, allowed };
+        this.d.runs?.observe(ws, resolved);
+        this.why.delete(id);
+        this.d.push(ws, resolved);
         resolve(allowed);
       };
-      const timer = setTimeout(() => { this.brokered.delete(id); finish(false, "deny"); }, this.d.askTimeoutMs ?? 600_000);
+      const timer = setTimeout(() => { this.brokered.delete(id); this.mark(id, "timeout"); finish(false, "deny"); }, this.d.askTimeoutMs ?? 600_000);
       timer.unref?.();
       this.brokered.set(id, { thread: ws, title: q.title, resolve: finish });
       this.track(ws).set(id, q.title);
       this.checkOrphans();
-      this.d.push(ws, { kind: "approval", id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options });
+      const card: AgentEvent = { kind: "approval", id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options };
+      this.d.runs?.observe(ws, card);
+      this.d.push(ws, card);
     });
   }
 
@@ -874,6 +904,8 @@ export class AgentManager {
   }
 
   /** The agent this thread last used (live session, else the saved one), or null if it never ran. */
+  /** The agent session this thread is on now, or null. */
+  sessionIdOf(ws: string): string | null { return this.sessions.get(ws)?.adapter.sessionId() ?? this.saved[ws]?.sessionId ?? null; }
   /** A turn is running in this thread. */
   isRunning(ws: string): boolean { return this.sessions.get(ws)?.running === true; }
 
@@ -999,7 +1031,7 @@ export class AgentManager {
     if (this.orphan) clearTimeout(this.orphan);
     for (const t of this.heldTimers.values()) clearTimeout(t);
     this.heldTimers.clear();
-    for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
+    for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); this.mark(id, "belayd-closing"); b.resolve(false, "deny"); }
     for (const [ws, s] of [...this.sessions]) { try { s.adapter.cancel(); } catch { /* closing */ } this.drop(ws, s); }
   }
 }

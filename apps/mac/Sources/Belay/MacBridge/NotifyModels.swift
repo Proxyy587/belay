@@ -55,6 +55,8 @@ struct NotifyLinkDTO: Decodable, Equatable {
     let taskId: String?
     let automationId: String?
     let runId: String?
+    /// A routine run (T-08): the click opens the buddy's chat at that run.
+    let routineRunId: String?
 }
 
 struct NotifyShowDTO: Decodable, Equatable {
@@ -74,8 +76,9 @@ enum NotifyTarget: Equatable {
     case automation(String)
     case none
 
-    static func resolve(_ link: NotifyLinkDTO, taskBuddy: (String) -> String?) -> NotifyTarget {
-        if let w = link.workspaceId { return .workspace(w) }
+    /// `isBuddy`: a card an agent raised in a buddy's own chat (or a routine run's chat) names the buddy, so the click opens that chat, where the card waits.
+    static func resolve(_ link: NotifyLinkDTO, taskBuddy: (String) -> String?, isBuddy: (String) -> Bool = { _ in false }) -> NotifyTarget {
+        if let w = link.workspaceId { return isBuddy(w) ? .buddy(w) : .workspace(w) }
         if let t = link.taskId, let b = taskBuddy(t) { return .buddy(b) }
         if let a = link.automationId { return .automation(a) }
         return .none

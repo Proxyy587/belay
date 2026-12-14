@@ -8,7 +8,9 @@ export const BuddyId = z.string().regex(/^[a-z][a-z0-9-]{1,23}$/);
 export const Tier = z.enum(["observe", "errands", "hands", "sandbox"]);
 
 /** How much a buddy may do without asking. Outward and write-outside actions always ask, at every level (ADR 0005, 0011). */
-export const Autonomy = z.enum(["ask", "edits", "routine"]);
+/** Ask first / Auto-approve edits in its folder / Full access. Full access still asks for everything on the safety floor (belayd agents/floor.ts).
+ *  "routine" was the old name of a narrower middle step; it is read back as "edits" (never wider) so a saved buddy never gains freedom. */
+export const Autonomy = z.preprocess((v) => (v === "routine" ? "edits" : v), z.enum(["ask", "edits", "full"]));
 
 export const JOB_DESCRIPTION_MAX = 4000;
 
@@ -66,8 +68,49 @@ export const Routine = z.object({
   schedule: Schedule,
   paused: z.boolean(),
   lastRunAt: z.string().datetime().nullable(),
+  /** Each run carries on the buddy's own chat (it remembers earlier runs), or starts a fresh chat every time. */
+  mode: z.enum(["continue", "fresh"]).default("continue"),
+  /** A run that is due while the last one still goes: dropped ("skip", and the history says so) or kept for when it ends ("queue", one at most). */
+  overlap: z.enum(["skip", "queue"]).default("skip"),
 });
 export type Routine = z.infer<typeof Routine>;
+
+/** One run of a routine (T-08): what happened while you were away. */
+export const RoutineRun = z.object({
+  id: z.string().max(64),
+  routineId: z.string().max(64),
+  buddy: BuddyId,
+  goal: z.string().max(500),
+  /** `schedule`: on time. `catch-up`: the Mac was asleep or off, so this one run stands for every missed one. `manual`: Run now. */
+  trigger: z.enum(["schedule", "catch-up", "manual"]),
+  scheduledFor: z.string().datetime().nullable(),
+  startedAt: z.string().datetime(),
+  endedAt: z.string().datetime().nullable(),
+  /** `waiting`: the buddy asked a question or a card is open and nobody has answered. */
+  result: z.enum(["running", "done", "failed", "waiting", "skipped"]),
+  /** Why it was skipped or failed, in words. */
+  why: z.string().max(400).nullable(),
+  /** The buddy's last message of the run. */
+  message: z.string().max(400).nullable(),
+  /** The cost line the agent's own CLI reported, if it did; never estimated. */
+  cost: z.string().max(400).nullable(),
+  /** The chat the run happened in, and where in it the run starts and ends (line numbers), so the shell can open the chat at that point. */
+  thread: z.string().max(200),
+  sessionId: z.string().max(200).nullable(),
+  lineStart: z.number().int().min(0),
+  lineEnd: z.number().int().min(0).nullable(),
+});
+export type RoutineRun = z.infer<typeof RoutineRun>;
+
+/** For the app: is belayd busy or about to be, so the Mac should stay awake (T-19F). */
+export const RoutineActivity = z.object({
+  busy: z.boolean(),
+  running: z.number().int().min(0),
+  nextRunAt: z.string().datetime().nullable(),
+  /** The next run is within 5 minutes. */
+  soon: z.boolean(),
+});
+export type RoutineActivity = z.infer<typeof RoutineActivity>;
 
 export const Message = z.object({
   id: z.string(),
@@ -88,7 +131,13 @@ export const CrewRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.routine.pause"), id: z.string(), paused: z.boolean() }),
   z.object({ type: z.literal("crew.routine.runNow"), id: z.string() }),
   /** A routine makes a task when its time comes; the task still waits for your OK to its plan (ADR 0026). */
-  z.object({ type: z.literal("crew.routine.create"), buddy: BuddyId, goal: z.string().min(1).max(500), schedule: Schedule }),
+  z.object({ type: z.literal("crew.routine.create"), buddy: BuddyId, goal: z.string().min(1).max(500), schedule: Schedule, mode: z.enum(["continue", "fresh"]).optional(), overlap: z.enum(["skip", "queue"]).optional() }),
+  /** Change a routine's goal, schedule, chat mode or overlap choice. Only the fields given change. */
+  z.object({ type: z.literal("crew.routine.update"), id: z.string(), goal: z.string().min(1).max(500).optional(), schedule: Schedule.optional(), mode: z.enum(["continue", "fresh"]).optional(), overlap: z.enum(["skip", "queue"]).optional() }),
+  /** Read a schedule typed in plain words; the answer carries the next 3 run times or why it did not make sense. */
+  z.object({ type: z.literal("crew.routine.parse"), text: z.string().max(200) }),
+  /** The runs of one routine (or all), newest first. */
+  z.object({ type: z.literal("crew.routine.history"), id: z.string().optional(), limit: z.number().int().min(1).max(500).default(50) }),
   z.object({ type: z.literal("crew.routine.remove"), id: z.string() }),
   z.object({ type: z.literal("crew.list") }),
   /** `by` is "you" from the shell. A buddy's own request arrives through the Belay MCP server and is shown to you. */
@@ -101,6 +150,8 @@ export const CrewRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.buddy.remove"), by: z.union([z.literal("you"), BuddyId]).default("you"), id: BuddyId }),
   /** Change how much a buddy may do without asking. Only you can: a buddy never raises its own freedom. The safety floor (outside the folder, secrets, outward actions) asks at every level. */
   z.object({ type: z.literal("crew.buddy.autonomy"), id: BuddyId, autonomy: Autonomy }),
+  /** The safety floor in plain sentences: what always asks, at every level. The profile shows it under the level picker. */
+  z.object({ type: z.literal("crew.floor") }),
   /** A message between buddies (or you to a buddy). Recorded in the pair's thread; buddies see each other's. */
   z.object({ type: z.literal("crew.tell"), from: z.union([z.literal("you"), BuddyId]), to: BuddyId, text: z.string().min(1).max(4000) }),
   /** Put a note in the shared notebook every buddy can read. */
@@ -120,5 +171,12 @@ export const CrewEvent = z.discriminatedUnion("type", [
     nextRun: z.record(z.string(), z.string().datetime().nullable()),
     /** The schedule in words ("weekdays 08:30"), so the shell never has to word it. */
     when: z.record(z.string(), z.string()),
+    /** Busy / next run soon, so the app can keep the Mac awake. */
+    activity: RoutineActivity.optional(),
   }),
+  z.object({ type: z.literal("crew.floor.result"), lines: z.array(z.object({ id: z.string(), plain: z.string() })) }),
+  z.object({ type: z.literal("crew.routine.parsed"), text: z.string(), ok: z.boolean(), schedule: Schedule.optional(), next: z.array(z.string().datetime()).max(3), say: z.string().optional(), why: z.string().optional() }),
+  z.object({ type: z.literal("crew.routine.runs"), id: z.string().nullable(), runs: z.array(RoutineRun) }),
+  /** One run started, changed or ended. */
+  z.object({ type: z.literal("crew.routine.run"), run: RoutineRun }),
 ]);

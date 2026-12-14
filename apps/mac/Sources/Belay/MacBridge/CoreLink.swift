@@ -219,6 +219,9 @@ struct BuddyDTO: Decodable, Equatable, Identifiable {
     let model: String?
     let folder: String?
 }
+/// One line of the safety floor in plain words: what always asks, at every level (T-07F). The core owns the list.
+struct FloorLineDTO: Decodable, Equatable, Identifiable { let id: String; let plain: String }
+private struct FloorData: Decodable { let lines: [FloorLineDTO] }
 struct StepDTO: Decodable, Equatable, Identifiable {
     let id: String
     let label: String
@@ -250,12 +253,40 @@ struct RoutineDTO: Equatable, Identifiable {
     let paused: Bool
     let when: String
     let next: Date?
+    /// "continue" (the buddy's own chat) or "fresh" (a new chat every run); "skip" or "queue" when a run is still going (T-08).
+    var mode: String = "continue"
+    var overlap: String = "skip"
 }
-private struct RoutineWire: Decodable { let id: String; let buddy: String; let goal: String; let paused: Bool }
+private struct RoutineWire: Decodable { let id: String; let buddy: String; let goal: String; let paused: Bool; let mode: String?; let overlap: String? }
+/// One run of a routine as the core recorded it (T-08).
+struct RoutineRunDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let routineId: String
+    let buddy: String
+    let goal: String
+    let trigger: String
+    let scheduledFor: String?
+    let startedAt: String
+    let endedAt: String?
+    let result: String
+    let why: String?
+    let message: String?
+    let cost: String?
+    let thread: String
+    let sessionId: String?
+    let lineStart: Int
+    let lineEnd: Int?
+}
+private struct RoutineRunsData: Decodable { let id: String?; let runs: [RoutineRunDTO] }
+private struct RoutineRunData: Decodable { let run: RoutineRunDTO }
+private struct RoutineParsedData: Decodable { let text: String; let ok: Bool; let next: [String]; let say: String?; let why: String? }
+/// Whether belayd is busy or about to be, so the app can keep the Mac awake (T-19F).
+struct RoutineActivityDTO: Decodable, Equatable { let busy: Bool; let running: Int; let nextRunAt: String?; let soon: Bool }
 private struct RoutinesData: Decodable {
     let routines: [RoutineWire]
     let nextRun: [String: String?]
     let when: [String: String]
+    let activity: RoutineActivityDTO?
 }
 private struct AutomationStateData: Decodable { let automations: [AutomationDTO]; let socket: String }
 private struct AutomationRunData: Decodable { let run: AutoRunDTO }
@@ -530,6 +561,13 @@ final class CoreLink: ObservableObject {
     @Published private(set) var tasks: [TaskDTO] = []
     /// Why the core last said no (a full crew, a limit, a rule), shown once and cleared by the view that showed it.
     @Published private(set) var routines: [RoutineDTO] = []
+    @Published private(set) var floorLines: [FloorLineDTO] = []
+    /// Runs of each routine, newest first; the answer to the schedule field; belayd's busy / next-run-soon state.
+    @Published private(set) var routineRuns: [String: [RoutineRunDTO]] = [:]
+    @Published private(set) var scheduleReply: ScheduleReply?
+    /// The schedule the core understood for `scheduleReply`, kept as it came so Create can send it back unchanged.
+    private(set) var scheduleReplySchedule: [String: Any]?
+    @Published private(set) var routineActivity: RoutineActivityDTO?
     @Published var refusal: String?
     /// Automations (B-043): the list as the core last said it, each one's run history once asked for, the webhook socket, and the last refusal.
     @Published private(set) var automations: [AutomationDTO] = []
@@ -829,10 +867,20 @@ final class CoreLink: ObservableObject {
         request("crew.buddy.create", ["by": "you", "spec": spec])
     }
     /// `schedule` is the protocol's Schedule: {"kind": "daily", "time": "08:30", "days": [1,2,3,4,5]} or {"kind": "every", "minutes": 60}.
+    /// Ask the core to read a schedule typed in plain words; the answer (the next 3 run times, or why not) lands in `scheduleReply`.
+    func parseSchedule(_ text: String) { request("crew.routine.parse", ["text": text]) }
+    func loadRoutineRuns(_ id: String? = nil) { request("crew.routine.history", id.map { ["id": $0, "limit": 50] } ?? ["limit": 200]) }
+    func updateRoutine(_ id: String, _ patch: [String: Any]) { var d = patch; d["id"] = id; request("crew.routine.update", d) }
+    func createRoutine(buddy: String, goal: String, schedule: [String: Any], mode: String, overlap: String) {
+        request("crew.routine.create", ["buddy": buddy, "goal": goal, "schedule": schedule, "mode": mode, "overlap": overlap])
+    }
     func createRoutine(buddy: String, goal: String, schedule: [String: Any]) {
         request("crew.routine.create", ["buddy": buddy, "goal": goal, "schedule": schedule])
     }
     func pauseRoutine(_ id: String, paused: Bool) { request("crew.routine.pause", ["id": id, "paused": paused]) }
+    /// How much a buddy may do without asking: "ask", "edits" or "full". Only you can change it.
+    func setAutonomy(_ id: String, _ level: ApprovalLevel) { request("crew.buddy.autonomy", ["id": id, "autonomy": level.rawValue]) }
+    func loadFloor() { request("crew.floor") }
     func removeRoutine(_ id: String) { request("crew.routine.remove", ["id": id]) }
     func runRoutineNow(_ id: String) { request("crew.routine.runNow", ["id": id]) }
     // MARK: sessions and hooks (belayd reads the agents' hooks; these only ask)
@@ -1076,6 +1124,8 @@ final class CoreLink: ObservableObject {
     }
     func agentSteerDrop(workspace: String, id: String) { request("agent.steer.drop", ["workspaceId": workspace, "id": id]) }
     func agentStopAll() { request("agent.stopAll") }
+    /// Buddies with a turn running right now (belayd narrates each working thread), for the quit question (T-19F).
+    var workingNames: [String] { narration.keys.sorted().compactMap { id in buddies.first(where: { $0.id == id })?.name } }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
 
@@ -1449,14 +1499,33 @@ final class CoreLink: ObservableObject {
                     Self.openInTerminal(cmd, engine: r.data.row.id)
                 }
             }
+        case "crew.routine.parsed":
+            if let r = try? dec.decode(Reply<RoutineParsedData>.self, from: data) {
+                scheduleReply = ScheduleReply(text: r.data.text, ok: r.data.ok, next: r.data.next, say: r.data.say, why: r.data.why)
+                scheduleReplySchedule = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]).flatMap { ($0["data"] as? [String: Any])?["schedule"] as? [String: Any] }
+            }
+        case "crew.routine.runs":
+            if let r = try? dec.decode(Reply<RoutineRunsData>.self, from: data) {
+                if let id = r.data.id { routineRuns[id] = r.data.runs }
+                else { routineRuns = Dictionary(grouping: r.data.runs, by: \.routineId) }
+            }
+        case "crew.routine.run":
+            if let r = try? dec.decode(Reply<RoutineRunData>.self, from: data) {
+                var list = routineRuns[r.data.run.routineId] ?? []
+                if let i = list.firstIndex(where: { $0.id == r.data.run.id }) { list[i] = r.data.run } else { list.insert(r.data.run, at: 0) }
+                routineRuns[r.data.run.routineId] = list
+            }
+        case "crew.floor.result":
+            if let r = try? dec.decode(Reply<FloorData>.self, from: data) { floorLines = r.data.lines }
         case "crew.roster":
             if let r = try? dec.decode(Reply<RosterData>.self, from: data) { buddies = r.data.buddies }
         case "crew.routines":
             if let r = try? dec.decode(Reply<RoutinesData>.self, from: data) {
+                routineActivity = r.data.activity
                 let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
                 routines = r.data.routines.map { w in
                     let next = (r.data.nextRun[w.id] ?? nil).flatMap { iso.date(from: $0) }
-                    return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next)
+                    return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next, mode: w.mode ?? "continue", overlap: w.overlap ?? "skip")
                 }
             }
         case "providers.result":

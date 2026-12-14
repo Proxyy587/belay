@@ -52,7 +52,7 @@ describe("routines", () => {
     set("2026-11-27T07:00:00Z");
     const rs = mk();
     expect(rs.create("beepo", "x", { kind: "once", at: "2026-11-27T06:00:00Z" }).ok).toBe(false);
-    expect(rs.create("beepo", "x", { kind: "every", minutes: 1 }).ok).toBe(false);
+    expect(rs.create("beepo", "x", { kind: "every", minutes: 1 }).ok).toBe(true);
     for (let i = 0; i < 20; i++) rs.create("beepo", `g${i}`, { kind: "every", minutes: 60 });
     expect(rs.create("beepo", "one more", { kind: "every", minutes: 60 }).ok).toBe(false);
   });

@@ -70,6 +70,7 @@ struct BCProfile: View {
     @ViewBuilder private var details: some View {
         jobCard
         contactCard
+        approvalCard
         if !tasks.isEmpty { tasksTab }
         routinesTab
         modelCard
@@ -130,6 +131,53 @@ struct BCProfile: View {
                     .onSubmit { if let f = draftFolder { core.updateBuddy(buddy.id, patch: ["folder": f]); draftFolder = nil } }
             }
             Text("Press return to save a model or folder. A folder must be a full path that exists.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+        }
+    }
+
+    // MARK: approvals (T-07F)
+
+    /// How much this buddy may do without asking: three steps with a sentence each. Full access shows a warning. The safety floor is listed
+    /// under it, because it asks at every level; the core owns that list.
+    @ViewBuilder private var approvalCard: some View {
+        let level = ApprovalLevel.from(buddy.autonomy)
+        Text("Approvals").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card {
+            ForEach(ApprovalLevel.allCases, id: \.self) { l in
+                Button { if l != level { core.setAutonomy(buddy.id, l) } } label: {
+                    HStack(alignment: .top, spacing: Tok.s3) {
+                        Image(systemName: l == level ? "largecircle.fill.circle" : "circle").font(.system(size: 16)).foregroundStyle(l == level ? Tok.ink : Tok.ink3).padding(.top, 1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(l.title).font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
+                            Text(l.sentence).font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(l.title). \(l.sentence)")
+                .accessibilityAddTraits(l == level ? .isSelected : [])
+            }
+            if let w = level.warning {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Tok.warning).padding(.top, 2)
+                    Text(w).font(BC.text(12)).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(Tok.s3).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Tok.warning.opacity(0.14)))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Always asks, at every level").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                ForEach(core.floorLines) { l in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("•").foregroundStyle(Tok.ink3)
+                        Text(l.plain).font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .onAppear { if core.floorLines.isEmpty { core.loadFloor() } }
         }
     }
 

@@ -428,6 +428,9 @@ private struct GeneralPage: View {
             SGroup(title: "Words", footer: "Off, Belay says task and its own copy. On, it says workspace, worktree and branch. Real branch names and paths always show as they are.") {
                 SToggle(title: "Show git words", detail: "For people who think in worktrees and branches.", symbol: "arrow.triangle.branch", isOn: $s.gitWords)
             }
+            SGroup(title: "Power") {
+                SToggle(title: "Keep this Mac awake while buddies work", detail: "Also in the few minutes before a routine runs. Lets the Mac sleep under 20% battery.", symbol: "bolt.badge.clock", isOn: $s.keepAwakeWhileWorking)
+            }
             SGroup(title: "Startup") {
                 SToggle(title: "Open the main window when Belay starts", detail: "Turn off to start quietly, with just the notch.", symbol: "macwindow", isOn: $s.openCampAtLaunch)
                 SToggle(title: "Open Belay at login", detail: "It starts quietly; The main window opens from the Dock or the menu bar.", symbol: "clock",
