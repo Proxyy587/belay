@@ -26,6 +26,9 @@ Belay must be running. If it is not, every command says "Belay is not running. O
 | `belay ports <workspace>` | Dev servers the workspace has running (port, program, pid, label) | no |
 | `belay scripts run <workspace> setup\|run\|teardown` | Starts the project's script in the workspace's own terminal (the user's own text, or the repository's once approved) | yes, a card showing the script |
 | `belay service install [--yes] [--listen host:port]` / `uninstall` / `status` | A launchd user agent that keeps `belayd --headless` running (ADR 0043) | install shows the plist and writes nothing until `--yes` |
+| `belay workflow run <file>` / `list` / `status <run>` / `cancel <run>` | Runs a workflow file of buddy, approval, condition and parallel steps (ADR 0049) | run: yes, a card showing the steps; approval steps ask again |
+| `belay orchestrate spawn <buddy> <prompt> [--level ask\|edits\|full]` / `wait <run...>` / `result <run>` | Starts a worker at its buddy's level (a flag can only lower it), waits for runs, prints a result | spawn: yes, a card |
+| `belay doctor` | Checks agents (installed, signed in), providers you added (answering), ports and the socket, and the saved data (readable, writable, where secrets live). Each problem comes with the command that fixes it. Works when Belay is not running; exit 1 when something failed | no |
 | `belay completion zsh\|bash\|fish` | Prints a completion script | no |
 | `belay schema` | Every command, flag and whether it asks, as JSON | no |
 

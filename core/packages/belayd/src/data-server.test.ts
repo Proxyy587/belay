@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { CoreReply } from "@belay/protocol";
 import type { Deps } from "./engines/detect";
 import { startServer } from "./server";
+import { dialBun } from "./transport";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belayd-data-")));
 const sock = join(tmp, "run", "b.sock");
@@ -17,7 +18,7 @@ afterAll(() => server.stop());
 
 async function connect() {
   const got: any[] = []; let buf = "";
-  const s = await Bun.connect({ unix: sock, socket: { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } } });
+  const s = await dialBun(sock, { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } });
   let n = 0;
   const ask = (type: string, data: object = {}) => s.write(JSON.stringify({ v: 1, id: String(++n), type, data }) + "\n");
   const until = async (f: (m: any) => boolean, ms = 4000) => { const t = Date.now(); while (!got.some(f)) { if (Date.now() - t > ms) throw new Error("timeout: " + JSON.stringify(got.map((g) => g.type))); await new Promise((r) => setTimeout(r, 5)); } return got.find(f); };
@@ -164,5 +165,64 @@ test("skills: import a SKILL.md folder over the socket (off for every buddy), ex
   const bad = await c.call("skills.import", { source: join(tmp, "nope") }, "skills.refused");
   expect(bad.why).toContain("does not exist");
   expect(existsSync(join(state, "skills", "pdf-tools", "SKILL.md"))).toBe(true);
+  c.close();
+});
+
+const TEAM = `---
+format: belay-team
+v: 1
+name: Launch crew
+---
+## Zed
+- sprite: sprout
+- job: finds papers
+- provider: claude-cli
+- autonomy: routine
+- apiKey: sk-ant-abcdefghijklmnopqrstuvwxyz123456
+
+Keeps notes short.
+
+### Routines
+- daily 08:30 mon-fri: summarize new papers
+`;
+
+test("team pack: preview changes nothing, install needs the previewed hash, imported buddy starts careful, export strips paths", async () => {
+  const c = await connect();
+  const file = join(tmp, "team.md");
+  writeFileSync(file, TEAM);
+  const pv = await c.call("team.pack.preview", { path: file }, "team.pack.preview.result");
+  expect(pv.diff[0]).toStartWith("+ buddy Zed");
+  expect(pv.warnings.join("\n")).toMatch(/apiKey/);
+  expect(JSON.stringify(pv)).not.toContain("sk-ant");
+  const before = (await c.call("crew.list", {}, "crew.roster")).buddies.length;
+  expect(before).toBe((await c.call("crew.list", {}, "crew.roster")).buddies.length);
+  expect(c.got.some((m) => m.type === "crew.roster" && m.data.buddies.some((b: any) => b.id === "zed"))).toBe(false);
+
+  expect((await c.call("team.pack.install", { path: file, hash: "0".repeat(64) }, "team.pack.refused")).why).toContain("changed");
+  const done = await c.call("team.pack.install", { path: file, hash: pv.hash }, "team.pack.done");
+  expect(done).toEqual(expect.objectContaining({ kind: "install", buddies: 1, routines: 1, notes: 1 }));
+  const roster = await c.call("crew.list", {}, "crew.roster");
+  const zed = roster.buddies.find((b: any) => b.id === "zed");
+  expect(zed.tiers).toEqual(["observe"]);
+  expect(zed.autonomy).toBe("ask");
+  const rt = await c.call("crew.list", {}, "crew.routines");
+  expect(rt.routines.some((r: any) => r.buddy === "zed" && r.goal === "summarize new papers" && !r.paused)).toBe(true);
+  expect(c.got.some((m) => m.type === "notes.proposal" && m.data.proposal.buddy === "zed")).toBe(true);
+  // a second install of the same file renames, never overwrites
+  const pv2 = await c.call("team.pack.preview", { path: file }, "team.pack.preview.result");
+  expect(pv2.buddies[0].willBeNamed).toBe("Zed 2");
+
+  const out = join(tmp, "out.md");
+  await c.call("crew.buddy.create", { by: "you", spec: { name: "Pathy", sprite: "pip", job: "opens /Users/me/proj" } }, "crew.roster");
+  const ex = await c.call("team.pack.export", { path: out, buddies: ["pathy", "zed"] }, "team.pack.done");
+  expect(ex).toEqual(expect.objectContaining({ kind: "export", buddies: 2, routines: 1 }));
+  const md = readFileSync(out, "utf8");
+  expect(md).toContain("## Pathy");
+  expect(md).not.toContain("/Users/me");
+  expect(statSync(out).mode & 0o077).toBe(0);
+  expect((await c.call("team.pack.export", { path: out, buddies: ["nobody"] }, "team.pack.refused")).why).toContain("nobody");
+  writeFileSync(join(tmp, "bad.md"), "just words");
+  expect((await c.call("team.pack.preview", { path: join(tmp, "bad.md") }, "team.pack.refused")).why).toContain("not a Crew team file");
+  for (const m of c.got) if (m.type !== "error" && m.data?.type) expect(CoreReply.safeParse(m.data).success).toBe(true);
   c.close();
 });

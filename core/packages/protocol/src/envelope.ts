@@ -1,11 +1,13 @@
 // Protocol v1 envelope (docs/architecture.md §4): one JSON object per line over a 0600 Unix socket.
 import { z } from "zod";
 import { BuddyState, Buddy, BuddyId, CrewRequest, CrewEvent } from "./crew";
-import { ConnectStep, EngineId, EngineInsight, EngineStatus } from "./engines";
+import { ConnectStep, EngineId, EngineInsight, EngineStatus, ProviderSetup, ProviderTest } from "./engines";
 import { AccountReply, AccountRequest } from "./accounts";
 import { AgentReply, AgentRequest } from "./agents";
+import { RegistryReply, RegistryRequest } from "./registry";
 import { AutomationReply, AutomationRequest } from "./automations";
 import { RoomReply, RoomRequest } from "./rooms";
+import { WorkflowReply, WorkflowRequest } from "./workflows";
 import { NotesReply, NotesRequest } from "./notes";
 import { SuggestionReply, SuggestionRequest } from "./suggestions";
 import { ConnectorReply, ConnectorRequest } from "./connectors";
@@ -30,6 +32,7 @@ import { RemoteReply, RemoteRequest } from "./remote";
 import { BridgesReply, BridgesRequest } from "./bridges";
 import { PluginReply, PluginRequest } from "./plugins";
 import { UsageReply, UsageRequest } from "./usage";
+import { FailoverReply, FailoverRequest } from "./failover";
 import { SessionEvent, SessionRequest } from "./sessions";
 
 export const Envelope = z.object({ v: z.literal(1), id: z.string().max(64), type: z.string().max(64), data: z.unknown().optional() });
@@ -41,13 +44,19 @@ export const ShellRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("engines.list") }),
   z.object({ type: z.literal("engines.signin"), id: EngineId }),
   z.object({ type: z.literal("engines.cancel"), id: EngineId }),
+  /** Every provider (CLIs, your own ACP agents, API-key and local ones) with its state and the command to fix it. Runs no install or sign-in. */
+  z.object({ type: z.literal("providers.setup") }),
+  /** One tiny prompt to the cheapest model of that provider. `id` is a ProviderSetup id. */
+  z.object({ type: z.literal("providers.test"), id: z.string().max(64) }),
   /** Ask the agent's own CLI for its models, modes and plan usage. `refresh` skips the short cache. */
   z.object({ type: z.literal("engines.insight"), id: EngineId, refresh: z.boolean().optional() }),
   ...CrewRequest.options,
   ...AgentRequest.options,
+  ...RegistryRequest.options,
   ...AccountRequest.options,
   ...AutomationRequest.options,
   ...RoomRequest.options,
+  ...WorkflowRequest.options,
   ...NotesRequest.options,
   ...SuggestionRequest.options,
   ...ConnectorRequest.options,
@@ -75,6 +84,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...BridgesRequest.options,
   ...PluginRequest.options,
   ...UsageRequest.options,
+  ...FailoverRequest.options,
 ]);
 
 export const EngineRow = z.object({ status: EngineStatus, step: ConnectStep });
@@ -86,14 +96,18 @@ export const CoreReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("engines.list.result"), engines: z.array(EngineRow) }),
   z.object({ type: z.literal("engines.signin.result"), row: EngineRow, watching: z.boolean() }),
   z.object({ type: z.literal("engines.updated"), engines: z.array(EngineRow) }),
+  z.object({ type: z.literal("providers.setup.result"), providers: z.array(ProviderSetup) }),
+  z.object({ type: z.literal("providers.test.result"), test: ProviderTest }),
   z.object({ type: z.literal("engines.insight.result"), insight: EngineInsight }),
   z.object({ type: z.literal("crew.roster"), buddies: z.array(Buddy), states: z.record(BuddyId, BuddyState), notes: z.array(z.object({ key: z.string(), by: z.string(), text: z.string() })) }),
   ...CrewEvent.options.filter((o) => o.shape.type.value !== "crew.roster"),
   ...TaskEvent.options,
   ...AgentReply.options,
+  ...RegistryReply.options,
   ...AccountReply.options,
   ...AutomationReply.options,
   ...RoomReply.options,
+  ...WorkflowReply.options,
   ...NotesReply.options,
   ...SuggestionReply.options,
   ...ConnectorReply.options,
@@ -120,5 +134,6 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...BridgesReply.options,
   ...PluginReply.options,
   ...UsageReply.options,
+  ...FailoverReply.options,
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);

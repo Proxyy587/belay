@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Deps } from "../engines/detect";
 import { startServer } from "../server";
 import type { Proc, Spawn } from "../agents/process";
+import { dialBun } from "../transport";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belayd-features-")));
 const sock = join(tmp, "run", "b.sock");
@@ -45,7 +46,7 @@ afterAll(() => server.stop());
 
 async function connect() {
   const got: any[] = []; let buf = "";
-  const s = await Bun.connect({ unix: sock, socket: { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } } });
+  const s = await dialBun(sock, { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } });
   let n = 0;
   return { got, ask: (type: string, data: object = {}) => s.write(JSON.stringify({ v: 1, id: String(++n), type, data }) + "\n"), close: () => s.end(),
     until: async (f: (m: any) => boolean, ms = 3000) => { const t = Date.now(); while (!got.some(f)) { if (Date.now() - t > ms) throw new Error("timeout: " + JSON.stringify(got.map((g) => g.type))); await new Promise((r) => setTimeout(r, 5)); } return got.find(f); } };
@@ -55,10 +56,10 @@ async function callTool(cmd: string[], name: string, args: object): Promise<{ is
   const env = JSON.parse(cmd[cmd.indexOf("--mcp-config") + 1]!).mcpServers.belay.env;
   return new Promise((resolve) => {
     let buf = "";
-    void Bun.connect({ unix: env.BELAY_TOOLS_SOCKET, socket: {
+    void dialBun(env.BELAY_TOOLS_SOCKET, {
       open(s) { s.write(JSON.stringify({ id: 1, token: env.BELAY_TOOL_TOKEN, op: "call", name, args }) + "\n"); },
       data(s, c) { buf += c.toString(); if (buf.includes("\n")) { const m = JSON.parse(buf.split("\n")[0]!); s.end(); resolve({ isError: m.isError === true, text: String(m.text ?? "") }); } },
-    } });
+    });
   });
 }
 const run = { engine: "claude", mode: "manual" };
@@ -187,5 +188,20 @@ test("a workspace's terminal layout is kept by belayd and comes back on request"
   c.ask("terminal.layout.set", { workspaceId: "ws-layout", layout: '{"tabs":[]}' });
   c.ask("terminal.layout.get", { workspaceId: "ws-layout" });
   await c.until((m) => m.type === "terminal.layout.result" && m.data.layout === '{"tabs":[]}');
+  c.close();
+});
+
+test("T-24: an unaddressed room message with a level is routed (keywords when the model gives no usable answer), and says who and why", async () => {
+  const c = await connect();
+  c.ask("crew.buddy.create", { by: "you", spec: { name: "Fixer", sprite: "fig", job: "fixes bugs in code", autonomy: "ask" } });
+  await c.until((m) => m.type === "crew.created");
+  c.ask("room.create", { name: "Route", members: ["beepo", "fixer"] });
+  const room = (await c.until((m) => m.type === "room.updated" && m.data.room.name === "Route")).data.room;
+  c.ask("room.send", { roomId: room.id, text: "please fix the bug in the code", run, level: "ask" });
+  const you = await c.until((m) => m.type === "room.message" && m.data.message.kind === "you" && m.data.message.text.includes("fix the bug"));
+  expect(you.data.message.route).toMatchObject({ buddy: "fixer", by: "keywords" });
+  expect(you.data.message.route.reason.length).toBeGreaterThan(0);
+  const reply = await c.until((m) => m.type === "room.message" && m.data.message.kind === "buddy" && m.data.message.from === "fixer");
+  expect(reply.data.message.text).toContain("done:");
   c.close();
 });

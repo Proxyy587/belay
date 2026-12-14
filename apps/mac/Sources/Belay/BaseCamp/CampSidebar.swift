@@ -260,7 +260,7 @@ struct CampSidebar: View {
         TimelineView(.everyMinute) { ctx in
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(store.routines) { r in
-                    Button { nav.open(.buddy(r.buddy)) } label: {
+                    Button { nav.routineId = r.id; nav.open(.routines) } label: {
                         HStack(alignment: .top, spacing: 10) {
                             BuddyView(id: store.sprite(of: r.buddy), mood: r.paused ? .sleep : .idle, size: 24)
                             VStack(alignment: .leading, spacing: 1) {

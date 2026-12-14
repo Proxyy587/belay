@@ -65,6 +65,7 @@ final class BelayNotifier: NSObject, UNUserNotificationCenterDelegate {
         if let v = n.link.taskId { link["taskId"] = v }
         if let v = n.link.automationId { link["automationId"] = v }
         if let v = n.link.runId { link["runId"] = v }
+        if let v = n.link.routineRunId { link["routineRunId"] = v }
         content.userInfo = ["link": link, "routineId": n.routineId ?? ""]
         if n.routineId != nil { content.categoryIdentifier = Self.routineCategory }
         let request = UNNotificationRequest(identifier: n.id, content: content, trigger: nil)
@@ -78,7 +79,7 @@ final class BelayNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// A click lands on the exact workspace, else the task's buddy, else the routine's page.
     func open(_ link: NotifyLinkDTO) {
         let camp = BaseCampController.shared
-        let target = NotifyTarget.resolve(link) { id in CoreLink.shared.tasks.first { $0.id == id }?.buddy }
+        let target = NotifyTarget.resolve(link, taskBuddy: { id in CoreLink.shared.tasks.first { $0.id == id }?.buddy }, isBuddy: { BuddyStore.shared.buddy($0) != nil })
         switch target {
         case .workspace(let id): camp.show(); camp.nav.open(.workspace(id))
         case .buddy(let id): camp.show(); camp.nav.open(.buddy(id))
@@ -96,7 +97,7 @@ final class BelayNotifier: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         let l = info["link"] as? [String: String] ?? [:]
-        let link = NotifyLinkDTO(workspaceId: l["workspaceId"], taskId: l["taskId"], automationId: l["automationId"], runId: l["runId"])
+        let link = NotifyLinkDTO(workspaceId: l["workspaceId"], taskId: l["taskId"], automationId: l["automationId"], runId: l["runId"], routineRunId: l["routineRunId"])
         let routine = (info["routineId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let action = response.actionIdentifier
         await MainActor.run {

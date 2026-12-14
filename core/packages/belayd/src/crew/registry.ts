@@ -1,12 +1,15 @@
 // The crew roster (docs/buddies.md §2a; ADR 0027: no limit on how many, and a character may repeat under a new name). Buddies are never made on their own: you make one, or a buddy you already have
 // makes one, and either way it is shown. Rules here are the whole policy, so the tests can pin them.
+import { readJson, writeJson } from "../persist/jsonfile";
+import { dirname, isAbsolute } from "node:path";
+import { AgentId, Buddy as BuddySchema, JOB_DESCRIPTION_MAX } from "@belay/protocol";
 import type { Autonomy, Buddy, BuddySpec, Tier } from "@belay/protocol";
 
 /** A buddy may make at most this many (beepo, the front door, has no cap: ADR 0027), and a buddy made by a buddy may not make any: no runaway spawning. */
 export const MAX_CHILDREN = 3;
 
 const TIERS: Tier[] = ["observe", "errands", "hands", "sandbox"];
-const AUTONOMY: Autonomy[] = ["ask", "edits", "routine"];
+const AUTONOMY: Autonomy[] = ["ask", "edits", "full"];
 /** The sprites that exist (brand/buddies/buddies.json). */
 export const SPRITES = ["beepo", "sprout", "willo", "pip", "gloop", "barnaby", "fig", "poko", "crush", "fizz", "otto", "bram", "breeze", "ziggy", "toby"] as const;
 
@@ -16,8 +19,11 @@ export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 /** beepo is the one buddy every install has: it takes what you say and hands it to whoever should do it. */
 export const BEEPO: Buddy = {
   id: "beepo", name: "beepo", sprite: "beepo", job: "routes what you ask", engine: "rules",
-  tiers: ["observe"], autonomy: "ask", createdBy: "you",
+  tiers: ["observe"], autonomy: "ask", createdBy: "you", description: "",
 };
+
+/** The fields of a buddy you may change after it is made. `""` clears description, provider, model and folder. Reach and approval level are not here on purpose. */
+export interface BuddyPatch { name?: string; job?: string; description?: string; provider?: string; model?: string; folder?: string }
 
 export function slug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
@@ -25,6 +31,22 @@ export function slug(name: string): string {
 
 export class Registry {
   private list: Buddy[] = [{ ...BEEPO }];
+  /** `file`: where the roster is kept (0600), so buddies survive a restart. Absent: memory only (tests). */
+  constructor(private file?: string) {
+    if (!file) return;
+    const saved = readJson(file);
+    if (!saved || !Array.isArray(saved.value)) return;
+    const seen = new Set<string>();
+    const kept: Buddy[] = [];
+    for (const r of saved.value) {
+      const b = BuddySchema.safeParse(r);
+      if (b.success && !seen.has(b.data.id)) { seen.add(b.data.id); kept.push(b.data); }
+    }
+    const beepo = kept.find((b) => b.id === BEEPO.id);
+    // beepo is always first and always exists; what was saved of it (its description, agent, model, folder) is kept, its reach is not.
+    this.list = [{ ...BEEPO, ...(beepo ? { description: beepo.description, provider: beepo.provider, model: beepo.model, folder: beepo.folder, job: beepo.job } : {}) }, ...kept.filter((b) => b.id !== BEEPO.id)];
+  }
+  private save() { if (this.file) writeJson(this.file, this.list); }
   get buddies(): readonly Buddy[] { return this.list; }
   get(id: string): Buddy | undefined { return this.list.find((b) => b.id === id); }
   children(of: string): Buddy[] { return this.list.filter((b) => b.createdBy === of); }
@@ -45,6 +67,8 @@ export class Registry {
     if (!SPRITES.includes(spec.sprite as (typeof SPRITES)[number])) return { ok: false, why: `no character called ${spec.sprite}` };
 
     // A buddy can only hand on what it has: never more reach, never more freedom than its maker.
+    const extra = checkExtras(spec);
+    if (!extra.ok) return extra;
     const wantTiers = spec.tiers ?? ["observe"];
     const wantAuto = spec.autonomy ?? "ask";
     if (maker) {
@@ -57,9 +81,58 @@ export class Registry {
     const buddy: Buddy = {
       id, name: spec.name.trim(), sprite: spec.sprite, job: spec.job.trim(), engine: "rules",
       tiers, autonomy: wantAuto, createdBy: by,
+      description: (spec.description ?? "").trim(),
+      ...(spec.provider ? { provider: spec.provider } : {}), ...(spec.model?.trim() ? { model: spec.model.trim() } : {}), ...(spec.folder?.trim() ? { folder: spec.folder.trim() } : {}),
     };
     this.list.push(buddy);
+    this.save();
     return { ok: true, value: buddy };
+  }
+
+  /** Only you change a buddy's freedom, and a buddy made by another can never have more than its maker. */
+  setAutonomy(id: string, autonomy: Autonomy): Result<Buddy> {
+    const b = this.get(id);
+    if (!b) return { ok: false, why: `${id} is not on your crew` };
+    const maker = b.createdBy === "you" ? null : this.get(b.createdBy);
+    if (maker && AUTONOMY.indexOf(autonomy) > AUTONOMY.indexOf(maker.autonomy)) return { ok: false, why: `${maker.name} can't give more freedom than it has` };
+    b.autonomy = autonomy;
+    // Whatever this buddy made may not keep more freedom than it now has.
+    for (const c of this.children(id)) if (AUTONOMY.indexOf(c.autonomy) > AUTONOMY.indexOf(autonomy)) c.autonomy = autonomy;
+    this.save();
+    return { ok: true, value: b };
+  }
+
+  /** Change what a buddy is told and where it runs. Only you (the shell) may; a buddy cannot rewrite another's job. */
+  update(id: string, patch: BuddyPatch): Result<Buddy> {
+    const cur = this.get(id);
+    if (!cur) return { ok: false, why: `${id} is not on your crew` };
+    const extra = checkExtras(patch);
+    if (!extra.ok) return extra;
+    if (patch.job !== undefined && patch.job.length > 80) return { ok: false, why: "the one-line job is at most 80 characters" };
+    const next: Buddy = { ...cur };
+    if (patch.name !== undefined) {
+      // The id stays (chats, notes, routines and tasks hang off it); only the name people see changes, under the same rules as making one.
+      const name = patch.name.trim();
+      if (id === BEEPO.id) return { ok: false, why: "beepo keeps its name: it is how you reach the rest" };
+      if (!name) return { ok: false, why: "give the Crew buddy a name" };
+      if (name.length > 24) return { ok: false, why: "a name is at most 24 characters" };
+      const wanted = slug(name);
+      if (wanted.length < 2) return { ok: false, why: "give the Crew buddy a name" };
+      if (wanted.startsWith("ws-")) return { ok: false, why: "a name can't start with ws-" };
+      if (wanted === "about-me") return { ok: false, why: "that name is kept for the notes every Crew buddy shares" };
+      if (this.list.some((b) => b.id !== id && (b.id === wanted || b.name.toLowerCase() === name.toLowerCase()))) return { ok: false, why: `there is already a Crew buddy called ${name}` };
+      next.name = name;
+    }
+    if (patch.job !== undefined) next.job = patch.job.trim();
+    if (patch.description !== undefined) next.description = patch.description.trim();
+    for (const k of ["provider", "model", "folder"] as const) {
+      if (patch[k] === undefined) continue;
+      const v = patch[k]!.trim();
+      if (v) (next as Record<string, unknown>)[k] = v; else delete (next as Record<string, unknown>)[k];
+    }
+    this.list = this.list.map((b) => (b.id === id ? next : b));
+    this.save();
+    return { ok: true, value: next };
   }
 
   /** You can remove any buddy but beepo. A buddy can remove only ones it made. Whatever a buddy made goes with it. */
@@ -70,6 +143,17 @@ export class Registry {
     if (by !== "you" && target.createdBy !== by) return { ok: false, why: `${by} can only remove Crew buddies it made` };
     const gone = [id, ...this.children(id).map((b) => b.id)];
     this.list = this.list.filter((b) => !gone.includes(b.id));
+    this.save();
     return { ok: true, value: gone };
   }
+}
+
+/** The checks shared by making a buddy and changing one: the job description's size, a real agent id, an absolute folder. */
+function checkExtras(x: { description?: string; provider?: string; model?: string; folder?: string }): Result<null> {
+  if (x.description !== undefined && x.description.length > JOB_DESCRIPTION_MAX) return { ok: false, why: `the job description is at most ${JOB_DESCRIPTION_MAX} characters` };
+  if (x.provider && !AgentId.safeParse(x.provider).success) return { ok: false, why: `${x.provider} is not an agent Belay knows` };
+  if (x.model !== undefined && x.model.length > 200) return { ok: false, why: "that model name is too long" };
+  const f = x.folder?.trim();
+  if (f && (!isAbsolute(f) || f.split("/").includes(".."))) return { ok: false, why: "a folder must be a full path such as /Users/you/project" };
+  return { ok: true, value: null };
 }

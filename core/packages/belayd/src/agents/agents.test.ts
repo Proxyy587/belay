@@ -381,7 +381,7 @@ describe("agent manager", () => {
     const { m } = manager();
     expect(await m.send({ workspaceId: "ws-bbbbbb", engine: "claude", text: "x" })).toEqual({ ok: false, why: "that workspace is gone or archived" });
     const n = manager({ engine: (id) => status({ id: id as any, installed: false, path: null }) });
-    expect((await n.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" }))).toEqual({ ok: false, why: "Claude Code is not installed" });
+    expect((await n.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" }))).toEqual({ ok: false, why: "Claude Code is not installed", errorKind: "not-started" });
     const o = manager({ engine: (id) => status({ id: id as any, auth: "signed-out" }) });
     expect(((await o.m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "x" })) as any).why).toContain("not signed in");
     const c = manager({ engine: (id) => status({ id: id as any, name: "Amp" }) });
@@ -666,7 +666,7 @@ describe("your own ACP agents", () => {
     expect(last.cmd).toEqual(["mine", "acp"]);
     expect(last.opts.cwd).toBe(dir);
     expect(last.opts.env.MY_KEY).toBe("k"); // an agent of your own keeps its own keys
-    expect(await m.send({ workspaceId: "ws-aaaaaa", engine: "x-gone", text: "hi" })).toEqual({ ok: false, why: "that agent was removed: pick another" });
+    expect(await m.send({ workspaceId: "ws-aaaaaa", engine: "x-gone", text: "hi" })).toEqual({ ok: false, why: "that agent was removed: pick another", errorKind: "not-started" });
     m.closeAll();
   });
 });
@@ -678,7 +678,7 @@ describe("how many at once", () => {
     m.setMax(4);
     expect(m.limit()).toBe(4);
     m.setMax(99);
-    expect(m.limit()).toBe(16);
+    expect(m.limit()).toBe(99);
     m.setMax(0);
     expect(m.limit()).toBe(1);
   });
@@ -823,5 +823,69 @@ describe("steering a running Claude Code turn", () => {
     expect(steerOf(pushed).at(-1)).toMatchObject({ phase: "returned", returned: [{ text: "hello" }] });
     await new Promise((r) => setTimeout(r, 30));
     expect(users(p)).toEqual(["work"]);
+  });
+});
+
+describe("Stop never leaves a turn working forever (T-06)", () => {
+  const users = (p: ReturnType<typeof claudeAgent>) => p.sent.filter((x) => x.type === "user").map((x: any) => x.message.content[0].text as string);
+  const steerOf = (pushed: [string, AgentEvent][]) => pushed.map(([, e]) => e).filter((e) => e.kind === "steer") as Extract<AgentEvent, { kind: "steer" }>[];
+  const dones = (pushed: [string, AgentEvent][]) => pushed.filter(([, e]) => e.kind === "done").map(([, e]) => (e as any).reason);
+
+  test("an engine that ignores cancel: after the timeout the turn ends as cancelled, the slot is free, the chat works again", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => { if (users(p).length === 1) out(init()); else { out(delta("back")); out(result()); } } }); // first turn never ends, ignores interrupt
+    const { m, pushed, spawns } = manager({ p, steerTimeoutMs: 40 });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "stuck" });
+    await until(() => pushed.some(([, e]) => e.kind === "started"));
+    expect(m.running()).toBe(1);
+    const t = Date.now();
+    expect(m.stop("ws-aaaaaa")).toBe(true);
+    await until(() => dones(pushed).length === 1, 2000);
+    expect(Date.now() - t).toBeLessThan(1000);
+    expect(dones(pushed)).toEqual(["cancelled"]);
+    expect(m.running()).toBe(0);
+    expect(m.isRunning("ws-aaaaaa")).toBe(false);
+    expect(m.state("ws-aaaaaa").state).toBe("idle");
+    await new Promise((r) => setTimeout(r, 120));
+    expect(dones(pushed)).toEqual(["cancelled"]); // not announced twice
+    // the history keeps what you said (the agent had said nothing yet)
+    expect(m.transcripts.lines("ws-aaaaaa").map((l) => [l.role, l.text])).toEqual([["you", "stuck"]]);
+    const r = await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "again" });
+    expect(r).toEqual({ ok: true });
+    await until(() => spawns.length === 2 && dones(pushed).length === 2, 2000);
+    expect(dones(pushed)[0]).toBe("cancelled"); // (the fake process object is reused, so how the second turn ends is not the point: it ran and ended)
+    m.closeAll();
+  });
+
+  test("an engine that confirms the cancel in time is not killed", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => out(init()) });
+    const { m, pushed, spawns } = manager({ p, steerTimeoutMs: 60 });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "work" });
+    await until(() => pushed.some(([, e]) => e.kind === "started"));
+    m.stop("ws-aaaaaa");
+    p.out(result({ subtype: "error_during_execution", is_error: true, result: "interrupted" }));
+    await until(() => !m.running());
+    await new Promise((r) => setTimeout(r, 120));
+    expect(spawns).toHaveLength(1);
+    expect(dones(pushed)).toHaveLength(1);
+    m.closeAll();
+  });
+
+  test("follow-ups waiting when Stop is pressed are handed back once, none sent, none lost, also if the engine ignores the cancel", async () => {
+    const p = claudeAgent({ onUser: (_m, out) => out(init()) });
+    const { m, pushed } = manager({ p, steerTimeoutMs: 40 });
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "work" });
+    await until(() => pushed.some(([, e]) => e.kind === "started"));
+    const q = (text: string) => ({ workspaceId: "ws-aaaaaa", engine: "claude" as const, text, mode: "queue" as const });
+    await m.steer(q("one"));
+    await m.steer(q("two"));
+    m.stop("ws-aaaaaa");
+    const back = steerOf(pushed).filter((e) => e.phase === "returned");
+    expect(back).toHaveLength(1);
+    expect(back[0]!.returned.map((x) => x.text)).toEqual(["one", "two"]);
+    await until(() => !m.running(), 2000);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(users(p)).toEqual(["work"]);
+    expect(steerOf(pushed).filter((e) => e.phase === "returned")).toHaveLength(1);
+    m.closeAll();
   });
 });

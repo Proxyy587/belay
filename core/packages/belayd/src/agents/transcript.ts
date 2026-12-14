@@ -2,6 +2,7 @@
 // and the agent exchanged, built from the same events the shell sees; the agent's own session files are never read (ADR 0004).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { friendlyError } from "./errors";
 import type { AgentEvent, TranscriptLine } from "@belay/protocol";
 
 /** The most lines kept per conversation, and the most conversations. The oldest go first. */
@@ -68,7 +69,7 @@ export class Transcripts {
       }
       case "done":
         this.open.delete(key);
-        if (e.reason === "error") this.push(key, { role: "agent", text: "I couldn't finish. " + (e.message ?? "The agent stopped."), steps: [] });
+        if (e.reason === "error") this.push(key, { role: "agent", text: e.friendly ?? friendlyError(e.errorKind, e.message), steps: [] });
         this.save();
         break;
       default: break;

@@ -91,6 +91,8 @@ export const AgentEvent = z.discriminatedUnion("kind", [
     kind: z.literal("done"), reason: z.enum(["end", "cancelled", "error"]), message: z.string().max(2000).nullable(),
     /** Why a failed turn failed, so the app can offer the right next step. Present only when `reason` is "error". */
     errorKind: z.enum(["login", "usage-limit", "not-started", "other"]).optional(),
+    /** The plain sentence the chat shows for a failed turn, written by belayd so every shell says the same thing. */
+    friendly: z.string().max(2500).optional(),
   }),
 ]);
 export type AgentEvent = z.infer<typeof AgentEvent>;
@@ -166,7 +168,7 @@ export const AgentRequest = z.discriminatedUnion("type", [
   /** The saved conversation of a thread, so it is there after a restart. */
   z.object({ type: z.literal("agent.history"), workspaceId: ThreadKey }),
   /** How many agents may work at once (protects plan rate limits). Messages over the limit wait their turn. */
-  z.object({ type: z.literal("agent.limit"), max: z.number().int().min(1).max(16) }),
+  z.object({ type: z.literal("agent.limit"), max: z.number().int().min(1) }),
   /** Ask for the load now (it is also pushed whenever it changes). */
   z.object({ type: z.literal("agent.load") }),
   /** Whether a turn a restart cut short is picked up again by itself (default on). */
@@ -209,6 +211,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("browser.nav"), workspaceId: ThreadKey, action: z.enum(["back", "forward", "reload", "go"]), url: z.string().max(2000).optional() }),
   /** Take back the Mac: ends a computer lease at once. */
   z.object({ type: z.literal("computer.revoke"), workspaceId: ThreadKey.optional() }),
+  /** Take the wheel from the agent (every action it tries is refused) or hand it back. No thread means every thread with a lease. */
+  z.object({ type: z.literal("computer.control"), workspaceId: ThreadKey.optional(), take: z.boolean() }),
   z.object({ type: z.literal("agents.custom.list") }),
   /** Add an agent by command. Belay runs it once to check it speaks ACP, and asks it for its models and modes. It installs nothing. */
   z.object({ type: z.literal("agents.custom.add"), name: z.string().min(1).max(60), command: z.string().min(1).max(1000) }),
@@ -220,7 +224,8 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.event"), workspaceId: z.string(), event: AgentEvent }),
   /** The request was not accepted, and why in words. */
   z.object({ type: z.literal("agent.stopAll.result"), stopped: z.number().int().min(0) }),
-  z.object({ type: z.literal("agent.refused"), workspaceId: z.string(), why: z.string().max(400) }),
+  /** `errorKind` is set when the agent itself cannot answer (not installed, signed out), so the screen can offer the right next step (T-05). */
+  z.object({ type: z.literal("agent.refused"), workspaceId: z.string(), why: z.string().max(400), errorKind: z.enum(["login", "usage-limit", "not-started", "other"]).optional() }),
   z.object({ type: z.literal("agent.commands.result"), workspaceId: z.string(), items: z.array(SlashCommand) }),
   z.object({ type: z.literal("agent.files.result"), workspaceId: z.string(), query: z.string(), items: z.array(z.object({ path: z.string().max(500), dir: z.boolean() })).max(60) }),
   z.object({ type: z.literal("agent.sessions.result"), workspaceId: z.string(), sessions: z.array(SessionRow) }),

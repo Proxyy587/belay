@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Deps } from "./engines/detect";
 import { startServer } from "./server";
+import { dialBun } from "./transport";
 
 const dir = mkdtempSync(join(tmpdir(), "belayd-"));
 const sock = join(dir, "run", "b.sock");
@@ -26,9 +27,7 @@ async function ask(type: string, data: object = {}, until: (m: any) => boolean =
     const got: any[] = [];
     let buf = "";
     const timer = setTimeout(() => reject(new Error("timeout " + type)), 4000);
-    Bun.connect({
-      unix: sock,
-      socket: {
+    dialBun(sock, {
         open(s) { s.write(JSON.stringify({ v: 1, id: "1", type, data }) + "\n"); },
         data(s, c) {
           buf += c.toString();
@@ -38,12 +37,11 @@ async function ask(type: string, data: object = {}, until: (m: any) => boolean =
             if (until(m)) { clearTimeout(timer); s.end(); resolve(got); }
           }
         },
-      },
     });
   });
 }
 
-test("the socket is private: mode 0600, in a 0700 folder", () => {
+test.skipIf(process.platform === "win32")("the socket is private: mode 0600, in a 0700 folder", () => {
   expect(statSync(sock).mode & 0o777).toBe(0o600);
   expect(statSync(join(dir, "run")).mode & 0o777).toBe(0o700);
 });
@@ -114,15 +112,40 @@ test("a trading task is blocked, never planned", async () => {
   expect(r.at(-1).data.task.status).toBe("blocked");
 });
 
-test("a routine is made on request, and 'run now' makes a task that still waits for a plan", async () => {
+test("a routine is made on request, and 'run now' really runs it and records the run (T-08)", async () => {
   const made = await ask("crew.routine.create", { buddy: "beepo", goal: "summarise my inbox", schedule: { kind: "daily", time: "08:30", days: [] } }, (m) => m.type === "crew.routines");
   const r = made.at(-1).data;
   expect(r.routines.length).toBe(1);
   expect(r.when[r.routines[0].id]).toContain("08:30");
-  const ran = await ask("crew.routine.runNow", { id: r.routines[0].id }, (m) => m.type === "task.updated");
-  expect(ran.at(-1).data.task.status).toBe("planning");
+  const ran = await ask("crew.routine.runNow", { id: r.routines[0].id }, (m) => m.type === "crew.routine.run");
+  expect(ran.find((m: any) => m.type === "crew.routine.run").data.run).toMatchObject({ routineId: r.routines[0].id, buddy: "beepo", goal: "summarise my inbox", trigger: "manual" });
+  const hist = await ask("crew.routine.history", { id: r.routines[0].id }, (m) => m.type === "crew.routine.runs");
+  expect(hist.at(-1).data.runs).toHaveLength(1);
+  const parsed = await ask("crew.routine.parse", { text: "every 2 minutes" }, (m) => m.type === "crew.routine.parsed");
+  expect(parsed.at(-1).data).toMatchObject({ ok: true, schedule: { kind: "every", minutes: 2 } });
+  expect(parsed.at(-1).data.next).toHaveLength(3);
+  const nope = await ask("crew.routine.parse", { text: "sometimes" }, (m) => m.type === "crew.routine.parsed");
+  expect(nope.at(-1).data).toMatchObject({ ok: false, why: expect.stringContaining("don't understand") });
   const bad = await ask("crew.routine.create", { buddy: "ghost", goal: "x", schedule: { kind: "every", minutes: 60 } }, (m) => m.type === "crew.refused");
   expect(bad.at(-1).data.why).toContain("ghost");
+});
+
+test("a routine takes a cost cap and a daily run budget, and they can be changed and cleared (T-24)", async () => {
+  const made = await ask("crew.routine.create", { buddy: "beepo", goal: "watch the logs", schedule: { kind: "every", minutes: 30 }, costCapUsd: 2.5, maxRunsPerDay: 20 }, (m) => m.type === "crew.routines");
+  const mine = made.at(-1).data.routines.find((x: any) => x.goal === "watch the logs");
+  expect(mine).toMatchObject({ costCapUsd: 2.5, maxRunsPerDay: 20 });
+  const upd = await ask("crew.routine.update", { id: mine.id, costCapUsd: null, maxRunsPerDay: 5 }, (m) => m.type === "crew.routines");
+  expect(upd.at(-1).data.routines.find((x: any) => x.id === mine.id)).toMatchObject({ costCapUsd: null, maxRunsPerDay: 5 });
+  const bad = await ask("crew.routine.create", { buddy: "beepo", goal: "x", schedule: { kind: "every", minutes: 30 }, maxRunsPerDay: 0 }, (m) => m.type === "error" || m.type === "crew.refused");
+  expect(bad.at(-1).type).not.toBe("crew.routines");
+  await ask("crew.routine.remove", { id: mine.id }, (m) => m.type === "crew.routines");
+});
+
+test("the safety floor is listed in plain sentences for the profile screen (T-07F)", async () => {
+  const r = await ask("crew.floor", {}, (m) => m.type === "crew.floor.result");
+  const lines = r.find((m: any) => m.type === "crew.floor.result").data.lines;
+  expect(lines.map((l: any) => l.id)).toContain("send-message");
+  expect(lines.every((l: any) => l.plain.length > 10)).toBe(true);
 });
 
 test("workspace.list answers, and a non-repo is refused with a reason", async () => {

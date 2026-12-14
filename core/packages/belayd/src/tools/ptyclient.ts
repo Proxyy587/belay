@@ -1,6 +1,7 @@
 // belayd's side of the PTY owner: finds the daemon (or starts it detached, so it outlives the app), and exposes the shells as `Pty`
 // objects for `Terminals`. Messages sent before the connection is ready are queued in order, so callers never wait.
-import { connect, type Socket as NetSocket } from "node:net";
+import type { Socket as NetSocket } from "node:net";
+import { dialNode } from "../transport";
 import { existsSync } from "node:fs";
 import type { Pty, PtySpawn } from "./terminal";
 
@@ -24,7 +25,7 @@ export class PtyClient {
   private tryConnect(): Promise<NetSocket | null> {
     return new Promise((resolve) => {
       if (!existsSync(this.o.socketPath)) return resolve(null);
-      const s = connect(this.o.socketPath);
+      const s = dialNode(this.o.socketPath);
       s.once("connect", () => resolve(s));
       s.once("error", () => resolve(null));
     });

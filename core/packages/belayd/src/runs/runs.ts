@@ -4,7 +4,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomBytes } from "node:crypto";
-import type { AgentEvent, Run, RunStep } from "@belay/protocol";
+import type { AgentEvent, Run, RunStep, RunApproval } from "@belay/protocol";
 
 /** Runs kept in full, steps and all (what the inspector shows). */
 export const MAX_RUNS = 300;
@@ -29,9 +29,36 @@ export class RunLog {
       try {
         const raw = JSON.parse(readFileSync(file, "utf8")) as Run[];
         // A run that was still going when belayd stopped did not finish: say so rather than leave it "running".
-        this.runs = (Array.isArray(raw) ? raw : []).slice(-MAX_KEPT).map((r) => r.outcome === "running" ? { ...r, outcome: "error" as const, message: "Belay restarted before it finished", endedAt: r.endedAt ?? new Date(this.now()).toISOString() } : r);
+        this.runs = (Array.isArray(raw) ? raw : []).slice(-MAX_KEPT).map((r) => r.outcome === "running" ? { ...r, approvals: r.approvals?.map((a) => a.answer === "waiting" ? { ...a, answer: "denied" as const, by: "belayd-restarted" } : a), outcome: "error" as const, message: "Belay restarted before it finished", endedAt: r.endedAt ?? new Date(this.now()).toISOString() } : r);
       } catch { this.runs = []; }
     }
+  }
+
+  /** Who is about to answer a card: set just before the answer goes to the agent, read when the "resolved" event arrives. */
+  private answeredBy = new Map<string, string>();
+  hint(id: string, by: string) { this.answeredBy.set(id, by); }
+
+  private target(thread: string): Run | null { return this.live.get(thread)?.run ?? this.lastDone.get(thread)?.run ?? null; }
+  /** A use that went ahead with no card (the buddy's level or an Always rule allowed it). It is logged all the same. */
+  decision(thread: string, d: { what: string; answer: "allowed" | "denied"; by: string }) {
+    const r = this.target(thread);
+    if (!r) return;
+    (r.approvals ??= []).length < 300 && r.approvals.push({ asker: thread.slice(0, 200), what: d.what.slice(0, 300), answer: d.answer, by: d.by, at: new Date(this.now()).toISOString() });
+    this.changed();
+  }
+  private approvalEvent(thread: string, e: AgentEvent) {
+    const r = this.target(thread);
+    if (!r) return;
+    if (e.kind === "approval") {
+      const list = (r.approvals ??= []);
+      if (list.length < 300) list.push({ id: e.id, asker: thread.slice(0, 200), what: e.title.slice(0, 300), detail: e.detail?.slice(0, 1500) ?? null, answer: "waiting", by: null, at: new Date(this.now()).toISOString() });
+    } else if (e.kind === "approval.resolved") {
+      const a = r.approvals?.find((x) => x.id === e.id);
+      const by = this.answeredBy.get(e.id) ?? "agent-stopped";
+      this.answeredBy.delete(e.id);
+      if (a) { a.answer = e.allowed ? "allowed" : "denied"; a.by = by; a.at = new Date(this.now()).toISOString(); }
+    } else return;
+    this.changed();
   }
 
   /** A turn begins. A run still open on the thread is closed first as cancelled. */
@@ -53,6 +80,7 @@ export class RunLog {
 
   /** An event of a turn. Only the ones that say what happened are used. */
   observe(thread: string, e: AgentEvent) {
+    if (e.kind === "approval" || e.kind === "approval.resolved") return this.approvalEvent(thread, e);
     const l = this.live.get(thread);
     if (!l) {
       // The agent's cost line often follows its end-of-turn by a moment: it belongs to the run that just ended.
@@ -82,6 +110,15 @@ export class RunLog {
       case "done": this.finish(thread, e.reason === "end" ? "done" : e.reason, e.message); return;
       default: return;
     }
+    this.changed(true);
+  }
+
+  /** A step Belay itself performed (a computer action), added to the run in progress on the thread. No run in progress, no step. */
+  step(thread: string, label: string, status: "done" | "failed", detail?: string) {
+    const l = this.live.get(thread);
+    if (!l || l.run.steps.length >= MAX_STEPS) return;
+    const at = Math.max(0, this.now() - l.t0);
+    l.run.steps.push({ id: "belay-" + randomBytes(4).toString("hex"), label: label.slice(0, 300), status, at, ms: 0, ...(detail ? { detail: detail.slice(0, 1500) } : {}) });
     this.changed(true);
   }
 

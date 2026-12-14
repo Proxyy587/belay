@@ -33,7 +33,7 @@ const auth = () => ({ authorization: `Bearer ${secret}` });
 const pr = (over: object = {}) => JSON.stringify({ action: "opened", pull_request: { number: 7, title: "Add cache", base: { ref: "main" } }, ...over });
 const ghHeaders = () => ({ authorization: `Bearer ${secret}`, "x-github-event": "pull_request" });
 
-test("the socket is 0600", () => expect(statSync(sock).mode & 0o777).toBe(0o600));
+test.skipIf(process.platform === "win32")("the socket is 0600", () => expect(statSync(sock).mode & 0o777).toBe(0o600));
 
 test("no secret, a wrong secret and an unknown automation are all 401, and start nothing", async () => {
   const before = sent.length;

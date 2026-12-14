@@ -17,12 +17,14 @@ enum CampTarget: Hashable {
     case settings
     /// The Automations page: a place, not a thing to keep open.
     case automations
+    /// The Routines page: goal, schedule in plain words, run history. A place too.
+    case routines
     /// A project's page (icon, base branch, scripts): a place, like Settings.
     case project(String)
 
     var isProject: Bool { if case .project = self { true } else { false } }
     /// Places never get a tab.
-    var isPlace: Bool { self == .board || self == .new || self == .settings || self == .automations || self == .issues || self == .pulls || self == .library || self == .usage || isProject }
+    var isPlace: Bool { self == .board || self == .new || self == .settings || self == .automations || self == .routines || self == .issues || self == .pulls || self == .library || self == .usage || isProject }
     /// The Issues page: a place, not a thing to keep open.
     case issues
     /// The Pull requests page: also a place.
@@ -45,6 +47,8 @@ final class CampNav: ObservableObject {
     @Published var agentId: String?
     /// Which automation the Automations page shows.
     @Published var automationId: String?
+    /// Which routine the Routines page shows.
+    @Published var routineId: String?
     /// Which Pull requests list is showing.
     @Published var pullsFilter = PullsFilter.mine
     /// The Connect apps sheet is showing.
@@ -171,9 +175,11 @@ struct CampView: View {
             if CommandLine.arguments.contains("--automations") { section = .automations; nav.open(.automations) }
             // `--settings-models`: open Settings on the Models page (screenshots).
             if CommandLine.arguments.contains("--settings-models") { nav.settingsSection = .models; nav.open(.settings) }
+            // `--settings-agents`: open Settings on the Agents page (screenshots).
+            if CommandLine.arguments.contains("--settings-agents") { nav.settingsSection = .agents; nav.open(.settings) }
             if CommandLine.arguments.contains("--runs") { LibraryNav.shared.tab = .runs; section = .library; nav.open(.library) }
         }
-        .onChange(of: nav.current) { _, t in settingsVisible(t == .settings); if t == .pulls { section = .pulls } else if t == .issues { section = .issues } else if t == .automations { section = .automations } else if t == .usage { section = .usage } else if t == .library { section = .library } }
+        .onChange(of: nav.current) { _, t in settingsVisible(t == .settings); if t == .pulls { section = .pulls } else if t == .issues { section = .issues } else if t == .automations { section = .automations } else if t == .routines { section = .routines } else if t == .usage { section = .usage } else if t == .library { section = .library } }
         .onChange(of: store.buddies.map(\.id)) { _, ids in
             if let snap = nav.buddySnapshot, let new = ids.first(where: { !snap.contains($0) }) { nav.buddySnapshot = nil; section = .buddies; withAnimation(Tok.open) { nav.open(.buddy(new)) } }
             prune()
@@ -182,7 +188,7 @@ struct CampView: View {
         // VoiceOver hears an agent start, need you, fail or finish (one announcement every three seconds at most).
         .onReceive(store.$buddies) { list in for b in list { Announcer.shared.observe(id: b.id, name: b.name, state: b.state.rawValue) } }
 
-        .onAppear { if nav.current == .pulls { section = .pulls } else if nav.current == .usage { section = .usage } }
+        .onAppear { if nav.current == .pulls { section = .pulls } else if nav.current == .usage { section = .usage } else if nav.current == .routines { section = .routines } }
         .onAppear {
             #if DEBUG
             // `--demo-palette [text]`: open the palette (typing `text`) so it can be looked at without keys.
@@ -238,7 +244,7 @@ extension CampView {
             case .buddy(let id): store.buddy(id) != nil
             case .room(let id): CampExtras.shared.rooms.contains { $0.id == id }
             case .race(let id): CoreLink.shared.race(id) != nil
-            case .new, .settings, .automations, .issues, .pulls, .library, .usage, .board: true
+            case .new, .settings, .automations, .routines, .issues, .pulls, .library, .usage, .board: true
             case .project(let id): work.project(id) != nil
             }
         }
@@ -297,6 +303,7 @@ struct TargetScreen: View {
         case .race(let id): RaceScreen(id: id, openChat: openChat)
         case .new: NewWorkspaceScreen(store: store, work: work, nav: nav)
         case .automations: AutomationsScreen(nav: nav, work: work)
+        case .routines: RoutinesScreen(nav: nav, store: store)
         case .project(let id): ProjectScreen(work: work, nav: nav, id: id)
         case .issues: IssuesScreen(store: store, work: work, nav: nav)
         case .pulls: PullsScreen(nav: nav)
@@ -396,7 +403,7 @@ struct CampTitleBar: View {
         case .race(let id):
             let r = CoreLink.shared.race(id)
             return (r?.title ?? "Race", .beepo, r?.status == "running" ? Tok.live : nil)
-        case .new, .settings, .automations, .issues, .pulls, .library, .usage, .project, .board: return ("New workspace", .beepo, nil)
+        case .new, .settings, .automations, .routines, .issues, .pulls, .library, .usage, .project, .board: return ("New workspace", .beepo, nil)
         }
     }
 }
@@ -428,8 +435,8 @@ struct CampRail: View {
     }
 
     private func item(_ s: CampSection, _ symbol: String, _ label: String, badge: Bool) -> some View {
-        let place: CampTarget? = s == .automations ? .automations : s == .issues ? .issues : s == .pulls ? .pulls : s == .library ? .library : s == .usage ? .usage : nil
-        let isPlace = nav.current == .automations || nav.current == .issues || nav.current == .pulls || nav.current == .library || nav.current == .usage
+        let place: CampTarget? = s == .routines ? .routines : s == .automations ? .automations : s == .issues ? .issues : s == .pulls ? .pulls : s == .library ? .library : s == .usage ? .usage : nil
+        let isPlace = nav.current == .routines || nav.current == .automations || nav.current == .issues || nav.current == .pulls || nav.current == .library || nav.current == .usage
         let on = section == s && nav.current != .settings && (place != nil ? nav.current == place! : !isPlace)
         return Button { withAnimation(Tok.hover) { section = s; if let place { nav.open(place) } else if isPlace || nav.current == .settings || nav.current.isProject { nav.current = nav.tabs.last ?? .new } } } label: {
             Group {

@@ -72,7 +72,7 @@ struct AgentsPage: View {
                 list
             }
         }
-        .onAppear { askInstalled() }
+        .onAppear { accounts.refresh(); askInstalled() }
         .onChange(of: accounts.engines.map { $0.status.installed }) { _, _ in askInstalled() }
     }
 
@@ -82,8 +82,9 @@ struct AgentsPage: View {
     }
 
     private var list: some View {
-        let installed = accounts.engines.filter { $0.status.installed }
-        let missing = accounts.engines.filter { !$0.status.installed }
+        // Every provider belayd knows, found ones first (T-04F). The editors for your own agents and API-key providers stay below.
+        let found = SetupLogic.found(accounts.providers)
+        let missing = accounts.providers.filter { $0.state == "not-installed" }
         return SPage(title: "Agents", subtitle: "The coding agents on this Mac. Belay asks each one itself, so what you see here is what it says.") {
             if accounts.state != .ready {
                 SGroup {
@@ -91,71 +92,34 @@ struct AgentsPage: View {
                         chip("Retry") { accounts.retryCore() }
                     }
                 }
-            } else if accounts.engines.isEmpty {
+            } else if accounts.providers.isEmpty {
                 SGroup { SRow(title: "Checking…") { ProgressView().controlSize(.small) } }
             } else {
+                if !found.isEmpty {
+                    SGroup(title: "Set up", footer: "Copy command puts the exact command on your clipboard. Run it in your own Terminal; Belay never runs it. Test sends one tiny message to the cheapest model.") {
+                        ForEach(found) { p in setupRow(p) }
+                    }
+                }
+                if !missing.isEmpty {
+                    SGroup(title: "Not installed", footer: "Belay looks on your PATH, ~/.local/bin, ~/.bun/bin, ~/.npm-global/bin, /opt/homebrew/bin and /usr/local/bin.") {
+                        ForEach(missing) { p in setupRow(p) }
+                    }
+                }
                 ChatAgentGroup()
                 HooksGroup()
                 ToolReachGroup()
-                if !installed.isEmpty {
-                    SGroup(title: "Installed") {
-                        ForEach(installed) { r in AgentRowButton(row: r, insight: accounts.insights[r.id]) { withAnimation(Tok.hover) { nav.agentId = r.id } } }
-                    }
-                }
                 CustomAgentsGroup()
+                RegistryGroup()
                 ProvidersGroup()
-                if !missing.isEmpty {
-                    SGroup(title: "Not installed") { ForEach(missing) { r in MissingAgentRow(row: r) } }
-                }
             }
         }
     }
-}
 
-/// An installed agent in the list: name, plan and version, how full its first usage window is, and a chevron.
-private struct AgentRowButton: View {
-    let row: EngineRowDTO
-    let insight: EngineInsightDTO?
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        let s = row.status
-        let window = insight?.usage.state == "ok" ? insight?.usage.windows.first : nil
-        Button(action: action) {
-            SRow(title: s.name, detail: AgentsLogic.state(s)) {
-                HStack(spacing: 12) {
-                    if s.auth == "signed-out" { Text("Sign in").font(BC.text(12)).foregroundStyle(Tok.warning) }
-                    if let window {
-                        Text(window.label).font(BC.text(12)).foregroundStyle(Tok.ink3)
-                        BCMeter(percent: window.percent, width: 64)
-                        Text(AgentsLogic.percent(window.percent)).font(BC.mono(12)).foregroundStyle(Tok.ink2).frame(width: 38, alignment: .trailing)
-                    }
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tok.ink3)
-                }
-            }
-            .background(hover ? BC.hover : .clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(Tok.hover) { hover = h } }
-        .accessibilityLabel("\(s.name), \(AgentsLogic.state(s))")
-    }
-}
-
-/// An agent that is not installed: dimmed, with only what it takes to install it.
-private struct MissingAgentRow: View {
-    let row: EngineRowDTO
-    var body: some View {
-        SRow(title: row.status.name, detail: "Not installed") {
-            HStack(spacing: 8) {
-                if row.step.kind == "install", let c = row.step.command, c.contains(" "), !c.hasPrefix("See ") {
-                    chip("Copy install command") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c, forType: .string) }
-                }
-                if let u = row.step.url, let url = URL(string: u) { chip("Open page") { NSWorkspace.shared.open(url) } }
-            }
-        }
-        .opacity(0.55)
+    private func setupRow(_ p: ProviderSetupDTO) -> some View {
+        let opens = p.kind == "cli" && p.state != "not-installed" && accounts.engines.contains { $0.id == p.id && $0.status.installed }
+        return ProviderSetupRow(provider: p, insight: accounts.insights[p.id], test: accounts.providerTests[p.id], testing: accounts.providerTesting.contains(p.id),
+                                onTest: { accounts.test(p.id) },
+                                onOpen: opens ? { withAnimation(Tok.hover) { nav.agentId = p.id } } : nil)
     }
 }
 
@@ -278,7 +242,7 @@ private struct ChatAgentGroup: View {
             SRow(title: "Agent for new chats", detail: agents.isEmpty ? "No agent can chat yet: install and sign in to one below." : nil) {
                 if !agents.isEmpty { BCDropdown(options: agents.map { ($0.id, $0.name) }, selection: current, width: 200) }
             }
-            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. A message over the limit waits for a free place and starts by itself; Stop takes it back. Now: \(UsageLogic.load(core.agentLoad)).") {
+            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. A message over the limit waits for a free place and starts by itself; Stop takes it back. You can turn the limit off." + (settings.agentUnlimited || settings.agentLimit > 8 ? " Above 8 at once, your Mac may slow down and your plan will run out faster." : "") + " Now: \(UsageLogic.load(core.agentLoad)).") {
                 LimitStepper()
             }
             SToggle(title: "Pick up interrupted work after a restart", detail: "If Belay quits in the middle of a turn, the next start carries on from where it stopped, on the same session. It never does this for Full access, which would not ask first.", isOn: $settings.autoResume)
@@ -289,11 +253,63 @@ private struct ChatAgentGroup: View {
 private struct LimitStepper: View {
     @ObservedObject private var settings = AppSettings.shared
     var body: some View {
-        HStack(spacing: 4) {
-            BCIconButton(symbol: "minus", label: "Fewer", size: 26) { settings.agentLimit = max(1, settings.agentLimit - 1) }
-            Text("\(settings.agentLimit)").font(BC.mono(13)).foregroundStyle(Tok.ink).frame(width: 28)
-            BCIconButton(symbol: "plus", label: "More", size: 26) { settings.agentLimit = min(16, settings.agentLimit + 1) }
+        HStack(spacing: 10) {
+            HStack(spacing: 4) {
+                BCIconButton(symbol: "minus", label: "Fewer", size: 26) { settings.agentLimit = max(1, settings.agentLimit - 1) }
+                Text(settings.agentUnlimited ? "∞" : "\(settings.agentLimit)").font(BC.mono(13)).foregroundStyle(Tok.ink).frame(width: 28)
+                BCIconButton(symbol: "plus", label: "More", size: 26) { settings.agentLimit += 1 }
+            }
+            .opacity(settings.agentUnlimited ? 0.4 : 1).allowsHitTesting(!settings.agentUnlimited)
+            chip(settings.agentUnlimited ? "Set a limit" : "No limit") { settings.agentUnlimited.toggle() }
         }
+    }
+}
+
+/// The official ACP registry. Listing only reads data. Each row shows the exact command; tapping Add is what lets Belay start it, once,
+/// to check it speaks ACP. Nothing from the registry runs any other way.
+private struct RegistryGroup: View {
+    @ObservedObject private var core = CoreLink.shared
+    @State private var query = ""
+    @State private var addingId: String?
+
+    private var shown: [RegistryAgentDTO] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let have = Set(core.customAgents.map(\.name))
+        return (core.registry?.agents ?? []).filter { !have.contains($0.name) && (q.isEmpty || $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q)) }
+    }
+
+    private var status: String {
+        guard let r = core.registry else { return core.registryBusy ? "Loading the registry…" : "" }
+        switch r.state {
+        case "stale": return "Offline: showing the list saved on \(r.fetchedAt.map { String($0.prefix(10)) } ?? "an earlier day"). \(r.why ?? "")"
+        case "unavailable": return "Registry unavailable. \(r.why ?? "") You can still add an agent by its command above."
+        default: return ""
+        }
+    }
+
+    var body: some View {
+        SGroup(title: "Agent registry", footer: "The official list of Agent Client Protocol agents. Adding one starts the command shown, once, to check it speaks ACP. Nothing runs until you tap Add. Agents that are only a download are listed but cannot be added yet.") {
+            SRow(title: "Find an agent", detail: status.isEmpty ? nil : status) {
+                HStack(spacing: 8) {
+                    TextField("Search", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                        .padding(.horizontal, 10).frame(width: 160, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                    chip(core.registryBusy ? "Loading…" : "Reload") { core.loadRegistry(refresh: true) }
+                }
+            }
+            ForEach(shown) { a in
+                SRow(title: "\(a.name) \(a.version)", detail: a.display.map { "Runs: \($0)" } ?? "Download only, cannot be added yet") {
+                    if a.display == nil {
+                        Text("Download only").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                    } else {
+                        chip(core.customBusy && addingId == a.id ? "Checking…" : "Add") { addingId = a.id; core.addRegistryAgent(a) }
+                            .opacity(core.customBusy ? 0.4 : 1).allowsHitTesting(!core.customBusy)
+                    }
+                }
+            }
+            if let n = core.customNotice { SRow(title: n) { EmptyView() }.foregroundStyle(Tok.warning) }
+        }
+        .onAppear { if core.registry == nil { core.loadRegistry() } }
     }
 }
 

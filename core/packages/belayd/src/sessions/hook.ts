@@ -7,14 +7,15 @@
 // Belay talks over a Unix socket and gates on no environment variable, because these agents start in your own terminal.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { osId, pathsFor } from "../platform";
+import { dialBun } from "../transport";
 
 export const HOOK_AGENTS = ["claude", "codex"] as const;
 export type HookAgentName = (typeof HOOK_AGENTS)[number];
 
 /** Where Belay's hook socket lives by default. */
 export function defaultHookSocket(home = homedir()): string {
-  return join(home, "Library/Application Support/Belay/agent-hooks.sock");
+  return pathsFor(osId(), home, process.env).agentHooksSocket;
 }
 
 /** Sockets to try, in order, worked out now: an env override first (it can be stale after a restart), then the default. */
@@ -81,16 +82,13 @@ function exchange(path: string, line: string, waitMs: number): Promise<string | 
     let out = "", done = false, connected = false;
     const finish = (v: string | null) => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
     const timer = setTimeout(() => finish(connected ? "" : null), waitMs);
-    Bun.connect({
-      unix: path,
-      socket: {
+    dialBun(path, {
         // Newline framing: Bun closes the whole socket on a half-close, so we never half-close (A0 spike).
         open(s) { connected = true; s.write(line); },
         data(_s, chunk) { out += chunk.toString(); },
         close() { finish(connected ? out : null); },
         error() { finish(connected ? out : null); },
         connectError() { finish(null); },
-      },
     }).catch(() => finish(null));
   });
 }

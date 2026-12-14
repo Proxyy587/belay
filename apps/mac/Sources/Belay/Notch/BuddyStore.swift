@@ -17,6 +17,13 @@ struct BuddyEntry: Identifiable, Equatable {
     var detail: String?
     /// How far it may reach: look, errands, hands (the core's `tiers`).
     var tiers: [String] = ["observe"]
+    /// What the buddy is told about its job, and which agent, model and folder it uses (T-05). Empty: not set.
+    var description: String = ""
+    var provider: String = ""
+    var model: String = ""
+    var folder: String = ""
+    /// How much it may do without asking, in the core's word: ask, edits or full (T-07).
+    var autonomy: String = "ask"
 }
 
 struct ChatStep: Equatable, Identifiable {
@@ -48,6 +55,8 @@ struct ChatLine: Identifiable, Equatable {
     var at: Date? = Date()
     /// A line that says the agent could not finish: it offers a retry.
     var failed = false
+    /// On a failed line: what to do about it (sign in, wait, install). nil for an ordinary line.
+    var notice: ChatErrorNotice?
     /// On your lines: the turn id that names the checkpoint saved before it (Rewind). Nil until belayd says.
     var turnId: String?
 }
@@ -163,7 +172,8 @@ final class BuddyStore: ObservableObject {
     /// A name for a new buddy with this face: its own, or the next one in its pool.
     func suggestedName(for c: BuddyID) -> String { BuddyLogic.suggestName(character: c.rawValue, taken: buddies.map(\.name)) }
     var activeTasks: [TaskEntry] { tasks.filter { $0.state.isActive } }
-    var needsYouCount: Int { tasks.filter { $0.state.needsYou }.count }
+    /// Tasks waiting on your OK, plus cards an agent is holding in a chat.
+    var needsYouCount: Int { tasks.filter { $0.state.needsYou }.count + approvals.count }
     var taskSummary: String {
         let n = needsYouCount
         if n > 0 { return "\(n) need\(n == 1 ? "s" : "") you" }
@@ -211,7 +221,7 @@ final class BuddyStore: ObservableObject {
         let old = Dictionary(uniqueKeysWithValues: buddies.map { ($0.id, $0) })
         buddies = roster.compactMap { b in
             guard let face = BuddyID(rawValue: b.sprite) else { return nil }
-            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers)
+            return BuddyEntry(id: b.id, sprite: face, madeBy: b.createdBy, name: b.name, job: b.job, state: old[b.id]?.state ?? .idle, detail: old[b.id]?.detail, tiers: b.tiers, description: b.description ?? "", provider: b.provider ?? "", model: b.model ?? "", folder: b.folder ?? "", autonomy: b.autonomy)
         }
         if let s = selected, !buddies.contains(where: { $0.id == s }) { selected = buddies.first?.id }
         BuddyVoices.shared.ensure(buddies.map(\.id))
@@ -225,7 +235,7 @@ final class BuddyStore: ObservableObject {
     }
 
     /// Makes a buddy. The core checks the rules (names, the crew's size, one of each character) and answers with the roster.
-    func create(name: String, job: String, character: BuddyID, reach: [String]) {
+    func create(name: String, job: String, character: BuddyID, reach: [String], provider: String = "") {
         notice = nil
         let clean = name.trimmingCharacters(in: .whitespaces)
         if isDemo {
@@ -236,7 +246,7 @@ final class BuddyStore: ObservableObject {
             selected = key
             return
         }
-        CoreLink.shared.createBuddy(name: clean, sprite: character.rawValue, job: job, tiers: reach)
+        CoreLink.shared.createBuddy(name: clean, sprite: character.rawValue, job: job, tiers: reach, provider: provider)
         selected = Self.slug(clean)
     }
 
@@ -458,7 +468,12 @@ final class BuddyStore: ObservableObject {
             syncApprovals(key)
             openLine[key] = nil
             if e.reason == "error" {
-                threads[key, default: []].append(ChatLine(from: owner(of: key), text: "I couldn't finish. " + (e.message ?? "The agent stopped."), failed: true))
+                let eng = e.engine ?? AgentPrefs.shared.resolved(thread: key)?.engine
+                // The commands belayd found on this Mac (providers.setup) are the exact ones to copy; the built-in table is the fallback.
+                let found = CoreLink.shared.providerSetup.first { $0.id == eng }
+                let n = ErrorKindLogic.notice(kind: e.errorKind, engine: eng, message: e.message, signin: found?.signin?.command,
+                                              install: found?.install.map(\.command).flatMap { $0.hasPrefix("See ") ? nil : $0 })
+                threads[key, default: []].append(ChatLine(from: owner(of: key), text: n.headline, failed: true, notice: n))
             }
         case "plan":
             // The agent's plan is one row that updates in place; opening it lists every step.

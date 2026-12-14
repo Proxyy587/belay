@@ -1,4 +1,4 @@
-# 0047: Money and message gate
+# 0050: Money and message gate
 
 - **Status:** accepted (2026-12-14)
 - **Context:** An always-on buddy with a browser, a computer or connectors could buy something or send a message in the user's name. ADR 0005 (fail open, never auto-allow) and ADR 0011 (untrusted content cannot grant permission) set the principle; this ADR makes paying, buying, subscribing, sending money, sending a message and posting a hard floor that no approval level lowers. dusk bot's purchase gate was read for the idea only; no code was reused.

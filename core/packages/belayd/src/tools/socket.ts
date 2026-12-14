@@ -1,16 +1,15 @@
 // The line between an agent's MCP shim and belayd: a 0600 Unix socket (ADR 0006, no TCP). Each agent session gets its own token, handed to
 // the shim by environment variable, so a call is always known to come from one thread and nobody else can use the socket.
-import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
 import { randomBytes } from "node:crypto";
 import type { ToolCtx, ToolHost } from "./host";
 import { drain, writeAll } from "./sockwrite";
+import { listenAt, type Listener } from "../transport";
 
 export type Req = { id: number; token: string; op: "list" } | { id: number; token: string; op: "call"; name: string; args: unknown };
 
 export class ToolServer {
   private tokens = new Map<string, () => ToolCtx>();
-  private server: ReturnType<typeof Bun.listen> | null = null;
+  private server: Listener | null = null;
 
   constructor(private path: string, private host: ToolHost) {}
 
@@ -24,23 +23,16 @@ export class ToolServer {
 
   /** For an engine that runs inside belayd (a model reached by address): the same tools, the same token rules, no socket. */
   list(token: string) { const c = this.tokens.get(token); return c ? this.host.list(c().thread) : []; }
-  async invoke(token: string, name: string, args: unknown): Promise<{ text: string; isError: boolean }> {
+  async invoke(token: string, name: string, args: unknown): Promise<{ text: string; isError: boolean; image?: { mime: string; data: string } }> {
     const ctx = this.tokens.get(token);
     if (!ctx) return { text: "This session is over.", isError: true };
     const { result, error } = await this.host.call(name, args, ctx());
-    return { text: result.text, isError: error };
+    return { text: result.text, isError: error, image: result.image };
   }
 
   start() {
-    mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
-    if (existsSync(this.path)) {
-      if (!lstatSync(this.path).isSocket()) throw new Error(`${this.path} exists and is not a socket`);
-      unlinkSync(this.path);
-    }
     const reply = (s: import("bun").Socket<{ buf: string }>, o: object) => writeAll(s, JSON.stringify(o) + "\n");
-    this.server = Bun.listen<{ buf: string }>({
-      unix: this.path,
-      socket: {
+    this.server = listenAt<{ buf: string }>(this.path, {
         open(s) { s.data = { buf: "" }; },
         drain(s) { drain(s); },
         data: (s, chunk) => {
@@ -53,9 +45,7 @@ export class ToolServer {
             if (line.trim()) void this.handle(line).then((o) => reply(s, o));
           }
         },
-      },
-    });
-    chmodSync(this.path, 0o600);
+      });
   }
 
   private async handle(line: string): Promise<object> {
@@ -71,5 +61,5 @@ export class ToolServer {
     return { id: r.id, error: "unknown request" };
   }
 
-  stop() { this.server?.stop(true); if (existsSync(this.path)) try { unlinkSync(this.path); } catch { /* gone */ } }
+  stop() { this.server?.stop(true); }
 }

@@ -28,6 +28,10 @@ export function looksLikeMoney(goal: string): boolean { return MONEY_WORDS.test(
 export function looksLikeTrading(goal: string): boolean { return TRADE_WORDS.test(goal); }
 
 let counter = 0;
+/** After tasks are loaded from disk, new ids continue past the highest one so they never repeat. */
+export function resumeCounter(loaded: Iterable<Task>): void {
+  for (const t of loaded) { const n = Number(/^t(\d+)$/.exec(t.id)?.[1] ?? 0); if (n > counter) counter = n; }
+}
 export function create(buddy: string, goal: string, limits: Limits | undefined, w: World): Task {
   const l = { ...DEFAULT_LIMITS, ...limits };
   const base: Task = { id: `t${++counter}`, buddy, goal: goal.trim(), status: "planning", steps: [], limits: l, moved: 0, startedAt: null, note: "Waiting for the engine to plan it." };

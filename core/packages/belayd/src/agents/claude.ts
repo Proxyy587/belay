@@ -140,7 +140,7 @@ export function belayToolTitle(name: string, input: Json): string | null {
     case "computer_key": return `Pressed ${one(input.key, 30)}`;
     case "computer_scroll": return "Scrolled";
     case "computer_open_app": return `Opened ${one(input.name, 60)}`;
-    case "computer_apps": return "Listed apps";
+    case "computer_windows": return "Listed windows";
     case "git_status": return "Checked git status";
     case "git_diff": return "Read the diff";
     case "git_commit": return `Committed: ${one(input.message, 80)}`;
@@ -363,7 +363,7 @@ export class ClaudeAdapter implements Adapter {
     if (r.tool_name === "AskUserQuestion" && this.question(String(m.request_id), input)) return;
     const mcp = mcpParts(cap(r.tool_name, 80));
     const connector = mcp && mcp.server !== "belay" ? mcp.server : undefined;
-    // The money and message floor (T-34, ADR 0047): paying, buying, sending and posting always get their own card. No earlier "allow for this
+    // The money and message floor (T-34, ADR 0050): paying, buying, sending and posting always get their own card. No earlier "allow for this
     // chat", no "Always" rule and no remembered grant can answer it, and the card offers none.
     const floor = floorCheck({ tool: cap(r.tool_name, 120), command: typeof input.command === "string" ? input.command : undefined });
     // A connector the user already allowed for this chat is answered by that earlier user choice, nothing else (ADR 0005). Always-rules never cover a connector.

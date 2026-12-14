@@ -218,7 +218,7 @@ export function browserTools(d: { browser: Browser; open?: (thread: string) => v
           const p = (await d.browser.eval(t, CLICK_POINT(sel, txt))) as { x: number; y: number; tag: string; label?: string; submit?: boolean } | null;
           if (!p) throw new ToolError("Nothing on the page matches that.");
           ({ x, y, tag } = p);
-          // The money and message floor: what is under the pointer decides, not what the agent called it (T-34, ADR 0047).
+          // The money and message floor: what is under the pointer decides, not what the agent called it (T-34, ADR 0050).
           const v = floorCheck({ tool: "browser_click", text: `${txt ?? ""} ${p.label ?? ""}`, url, submit: !!p.submit });
           if (v) await floorAsk(ctx, v);
         } else {

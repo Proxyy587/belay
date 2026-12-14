@@ -6,6 +6,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { VaultEntry } from "@belay/protocol";
+import { SecretSlot, type SecretStore } from "../platform/secrets";
 
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 export const MAX_LOGINS = 100;
@@ -32,17 +33,20 @@ export class Vault {
   private rows: Row[] = [];
   private key: Buffer | null = null;
 
-  constructor(private file: string, private keyFile: string, private now: () => Date = () => new Date()) {
+  private slot: SecretSlot;
+
+  constructor(private file: string, private keyFile: string, private now: () => Date = () => new Date(), secrets: SecretStore | null = null) {
+    this.slot = new SecretSlot(secrets, "vault-key", keyFile);
     if (existsSync(file)) { try { const raw = JSON.parse(readFileSync(file, "utf8")); if (Array.isArray(raw)) this.rows = raw as Row[]; } catch { /* unreadable: treated as empty, file untouched until next save */ } }
   }
 
   private k(): Buffer {
     if (this.key) return this.key;
-    if (existsSync(this.keyFile)) { this.key = Buffer.from(readFileSync(this.keyFile, "utf8").trim(), "base64"); if (this.key.length === 32) return this.key; }
-    mkdirSync(dirname(this.keyFile), { recursive: true, mode: 0o700 });
-    this.key = randomBytes(32);
-    writeFileSync(this.keyFile, this.key.toString("base64"), { mode: 0o600 });
-    chmodSync(this.keyFile, 0o600);
+    const have = this.slot.read();
+    if (have) { this.key = Buffer.from(have.trim(), "base64"); if (this.key.length === 32) return this.key; }
+    const fresh = randomBytes(32);
+    this.slot.write(fresh.toString("base64")); // throws when the keychain could not be read: never replace a key we could not see
+    this.key = fresh;
     return this.key;
   }
 

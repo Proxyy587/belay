@@ -16,6 +16,9 @@ struct BCProfile: View {
     @State private var scheduling = false
     @State private var confirmRemove = false
     @State private var page: AdvancedPage?
+    @State private var draftJob: String?
+    @State private var draftModel: String?
+    @State private var draftFolder: String?
     @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var prefs = AgentPrefs.shared
     @ObservedObject private var voices = BuddyVoices.shared
@@ -32,7 +35,7 @@ struct BCProfile: View {
                     Text(buddy.name).font(BC.text(17, .semibold)).foregroundStyle(Tok.ink)
                     Text(buddy.job).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
-                BCSegmented(items: [(.details, "Details"), (.computer, "Computer"), (.advanced, "Advanced")], selection: $tab)
+                BCSegmented(items: [(.details, "Details"), (.computer, "Browser"), (.advanced, "Advanced")], selection: $tab)
                 VStack(alignment: .leading, spacing: Tok.s3) {
                     switch tab {
                     case .details: details
@@ -65,9 +68,117 @@ struct BCProfile: View {
     }
 
     @ViewBuilder private var details: some View {
+        jobCard
+        contactCard
+        approvalCard
         if !tasks.isEmpty { tasksTab }
         routinesTab
         modelCard
+    }
+
+    // MARK: job description and contact card (T-05)
+
+    /// The buddy's job description in full. The core hands it to whichever agent answers, on every turn; Save sends it.
+    @ViewBuilder private var jobCard: some View {
+        let text = draftJob ?? buddy.description
+        Text("Job description").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card {
+            TextEditor(text: Binding(get: { text }, set: { draftJob = $0 }))
+                .font(BC.text(14)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden)
+                .frame(minHeight: 110, maxHeight: 220)
+                .accessibilityLabel("Job description of \(buddy.name)")
+            if draftJob != nil && draftJob != buddy.description {
+                HStack {
+                    Text("\(text.count) of 4000").font(BC.text(12)).foregroundStyle(text.count > 4000 ? Tok.danger : Tok.ink3)
+                    Spacer(minLength: Tok.s3)
+                    Button { draftJob = nil } label: { Text("Revert").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain)
+                    Button { core.updateBuddy(buddy.id, patch: ["description": text]); draftJob = nil } label: {
+                        Text("Save").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28).background(Capsule().fill(Tok.ink))
+                    }.buttonStyle(.plain).disabled(text.count > 4000)
+                }
+            } else {
+                Text("\(buddy.name) is told this at the start of every chat, whichever agent answers.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Which agent, model and folder this buddy uses. Empty means the app's choice and the buddy's own folder.
+    @ViewBuilder private var contactCard: some View {
+        let ready = (core.providerSetup.isEmpty ? core.engines.filter { $0.status.installed }.map { (value: $0.status.id, title: $0.status.name) }
+                     : SetupLogic.pickable(core.providerSetup).map { (value: $0.id, title: $0.name) })
+        Text("Works with").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card {
+            HStack {
+                Text("Agent").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                BCDropdown(options: [(value: "", title: "App's choice")] + ready, selection: Binding(get: { buddy.provider }, set: { core.updateBuddy(buddy.id, patch: ["provider": $0]) }), width: 200, placeholder: "App's choice")
+            }
+            ForEach(SetupLogic.unavailableLines(core.providerSetup), id: \.self) { l in
+                Text(l).font(BC.text(12)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            HStack {
+                Text("Model").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                TextField("Agent's default", text: Binding(get: { draftModel ?? buddy.model }, set: { draftModel = $0 }))
+                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
+                    .onSubmit { if let m = draftModel { core.updateBuddy(buddy.id, patch: ["model": m]); draftModel = nil } }
+            }
+            HStack {
+                Text("Folder").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                TextField("Its own folder", text: Binding(get: { draftFolder ?? buddy.folder }, set: { draftFolder = $0 }))
+                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
+                    .onSubmit { if let f = draftFolder { core.updateBuddy(buddy.id, patch: ["folder": f]); draftFolder = nil } }
+            }
+            Text("Press return to save a model or folder. A folder must be a full path that exists.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+        }
+    }
+
+    // MARK: approvals (T-07F)
+
+    /// How much this buddy may do without asking: three steps with a sentence each. Full access shows a warning. The safety floor is listed
+    /// under it, because it asks at every level; the core owns that list.
+    @ViewBuilder private var approvalCard: some View {
+        let level = ApprovalLevel.from(buddy.autonomy)
+        Text("Approvals").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card {
+            ForEach(ApprovalLevel.allCases, id: \.self) { l in
+                Button { if l != level { core.setAutonomy(buddy.id, l) } } label: {
+                    HStack(alignment: .top, spacing: Tok.s3) {
+                        Image(systemName: l == level ? "largecircle.fill.circle" : "circle").font(.system(size: 16)).foregroundStyle(l == level ? Tok.ink : Tok.ink3).padding(.top, 1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(l.title).font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
+                            Text(l.sentence).font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(l.title). \(l.sentence)")
+                .accessibilityAddTraits(l == level ? .isSelected : [])
+            }
+            if let w = level.warning {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Tok.warning).padding(.top, 2)
+                    Text(w).font(BC.text(12)).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(Tok.s3).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Tok.warning.opacity(0.14)))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Always asks, at every level").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                ForEach(core.floorLines) { l in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("•").foregroundStyle(Tok.ink3)
+                        Text(l.plain).font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .onAppear { if core.floorLines.isEmpty { core.loadFloor() } }
+        }
     }
 
     // MARK: model and usage
@@ -111,7 +222,7 @@ struct BCProfile: View {
     @ViewBuilder private var computer: some View {
         HStack(spacing: 8) {
             BuddyView(id: buddy.sprite, mood: .idle, size: 20)
-            Text("\(buddy.name)'s screen").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+            Text("\(buddy.name)'s browser").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
             Spacer(minLength: 0)
         }
         BrowserPane(workspace: buddy.id)

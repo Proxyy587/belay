@@ -21,17 +21,9 @@ struct EnvironmentPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScrollViewReader { proxy in ScrollView(.horizontal, showsIndicators: false) {
-                BCSegmented(items: [(.overview, "Overview"), (.changes, changeCount > 0 ? "Changes \(changeCount)" : "Changes"), (.files, "Files"), (.activity, "Activity"), (.runs, "Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
-                    .padding(.trailing, 16)   // room for the fade below, so the last tab is never cut mid-glyph at rest
-            }
-            // A strip that is wider than the panel fades out at its edge, which says "there is more" without a scroll bar.
-            .mask(HStack(spacing: 0) {
-                Rectangle()
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16)
-            })
-            .onChange(of: tab) { _, t in withAnimation(Tok.hover) { proxy.scrollTo(t) } }
-            .onAppear { proxy.scrollTo(tab) } }
+            // Icon-only tabs (the name is each one's tooltip), so the strip is calm and never wider than the panel.
+            BCSegmented(items: [(.overview, "sf:square.grid.2x2|Overview"), (.changes, "sf:plus.forwardslash.minus|" + (changeCount > 0 ? "Changes \(changeCount)" : "Changes")), (.files, "sf:folder|Files"), (.activity, "sf:bolt|Activity"), (.runs, "sf:clock.arrow.circlepath|Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).frame(height: 44)
             switch tab {
             case .overview: overview

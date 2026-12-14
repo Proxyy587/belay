@@ -8,7 +8,7 @@ import { addressees, HANDOFF_WINDOW_MS, MAX_HANDOFFS, MAX_HOPS, Rooms, threadOf 
 const run: RoomRun = { engine: "claude", mode: "manual" };
 const names: Record<string, string> = { beepo: "beepo", sprout: "sprout", pip: "pip", willo: "willo" };
 
-function setup(opts: { busy?: (thread: string) => boolean; file?: string } = {}) {
+function setup(opts: { busy?: (thread: string) => boolean; file?: string; route?: NonNullable<ConstructorParameters<typeof Rooms>[0]["route"]> } = {}) {
   const sent: { thread: string; text: string }[] = [];
   const pushed: { type: string; data: any }[] = [];
   const stopped: string[] = [];
@@ -25,6 +25,7 @@ function setup(opts: { busy?: (thread: string) => boolean; file?: string } = {})
     stop: (t) => void stopped.push(t),
     approve: () => true,
     push: (type, data) => void pushed.push({ type, data }),
+    route: opts.route,
   });
   const done = (thread: string, text: string) => {
     rooms.onEvent(thread, { kind: "text", text });
@@ -201,5 +202,61 @@ describe("handoffs", () => {
     expect(rooms.approve(room.id, "beepo", "ap-1", "allow")).toBe(true);
     expect(approved).toEqual([[threadOf(room.id, "beepo"), "ap-1", "allow"]]);
     expect(rooms.approve(room.id, "pip", "ap-1", "allow")).toBe(false); // not a member
+  });
+});
+
+describe("auto-router (T-24)", () => {
+  const pick = (buddy: string, by: "model" | "keywords" | "lead" = "keywords") => async () => ({ buddy, reason: `${buddy} fits`, by });
+  test("no mention and a level: the chosen buddy gets it and the message carries who and why", async () => {
+    const { rooms, sent } = setup({ route: pick("sprout") });
+    const room = (rooms.create("Build", ["beepo", "sprout"]) as any).value;
+    const r = await rooms.userSays(room.id, "fix the bug", run, { level: "edits" });
+    expect(sent.map((s) => s.thread)).toEqual([threadOf(room.id, "sprout")]);
+    expect((r as any).value.route).toEqual({ buddy: "sprout", reason: "sprout fits", by: "keywords" });
+    expect((r as any).value.to).toEqual(["sprout"]);
+  });
+  test("the router gets only unmuted members and the level", async () => {
+    let seen: any;
+    const { rooms } = setup({ route: async (t, m, l) => { seen = { t, m, l }; return { buddy: m[0]!, reason: "x", by: "lead" }; } });
+    const room = (rooms.create("Build", ["beepo", "sprout", "pip"]) as any).value;
+    rooms.mute(room.id, "sprout", true);
+    await rooms.userSays(room.id, "hello", run, { level: "ask" });
+    expect(seen).toEqual({ t: "hello", m: ["beepo", "pip"], l: "ask" });
+  });
+  test("an @mention is never re-routed", async () => {
+    let called = false;
+    const { rooms, sent } = setup({ route: async () => { called = true; return null; } });
+    const room = (rooms.create("Build", ["beepo", "sprout"]) as any).value;
+    await rooms.userSays(room.id, "@sprout go", run, { level: "full" });
+    expect(called).toBe(false);
+    expect(sent.map((s) => s.thread)).toEqual([threadOf(room.id, "sprout")]);
+  });
+  test("you can override with `to`", async () => {
+    let called = false;
+    const { rooms, sent } = setup({ route: async () => { called = true; return null; } });
+    const room = (rooms.create("Build", ["beepo", "sprout"]) as any).value;
+    const r = await rooms.userSays(room.id, "fix it", run, { level: "full", to: "beepo" });
+    expect(called).toBe(false);
+    expect(sent.map((s) => s.thread)).toEqual([threadOf(room.id, "beepo")]);
+    expect((r as any).value.route.by).toBe("you");
+  });
+  test("nobody eligible: nothing is woken and the room says why", async () => {
+    const { rooms, sent } = setup({ route: async () => null });
+    const room = (rooms.create("Build", ["beepo", "sprout"]) as any).value;
+    await rooms.userSays(room.id, "do it", run, { level: "ask" });
+    expect(sent).toEqual([]);
+    expect(rooms.history(room.id).at(-1)!.text).toContain("approval level");
+  });
+  test("a router that returns a buddy outside the room is not trusted", async () => {
+    const { rooms, sent } = setup({ route: pick("willo") });
+    const room = (rooms.create("Build", ["beepo", "sprout"]) as any).value;
+    await rooms.userSays(room.id, "do it", run, { level: "full" });
+    expect(sent).toEqual([]);
+  });
+  test("no level sent: the lead answers as before", async () => {
+    const { rooms, sent } = setup({ route: pick("sprout") });
+    const room = (rooms.create("Build", ["beepo", "sprout"]) as any).value;
+    await rooms.userSays(room.id, "hi", run);
+    expect(sent.map((s) => s.thread)).toEqual([threadOf(room.id, "beepo")]);
   });
 });

@@ -27,8 +27,9 @@ export function startWebhook(svc: Automations, socketPath: string, maxBody = MAX
       const id = m[1]!;
       const auth = req.headers.get("authorization");
       const bearer = auth?.match(/^Bearer\s+(\S+)$/i)?.[1] ?? null;
-      // Checked before the body is read: a caller without the secret learns nothing and costs nothing.
-      if (!svc.authorize(id, bearer)) return json(401, { error: "bad or missing bearer secret" });
+      // A bearer is checked before the body is read: a caller without the secret learns nothing and costs nothing. A caller with no
+      // bearer may instead sign the body (what GitHub, Linear and Sentry send); that needs the body, so it is read under the same cap.
+      if (bearer && !svc.authorize(id, bearer)) return json(401, { error: "bad or missing bearer secret" });
       const declared = Number(req.headers.get("content-length") ?? "0");
       if (declared > maxBody) return json(413, { error: `body is over ${maxBody} bytes` });
       let buf: ArrayBuffer;
@@ -40,8 +41,14 @@ export function startWebhook(svc: Automations, socketPath: string, maxBody = MAX
       const headers: Headers = {};
       req.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
       const declaredEvent = req.headers.get("x-belay-event") ?? url.searchParams.get("event");
-      const r = await svc.deliver(id, { headers, declared: declaredEvent, body, raw });
-      return json(r.status, r.body);
+      const incoming = { headers, declared: declaredEvent, body, raw };
+      // A signature that was sent must be right, even next to a good bearer; without a bearer it is the only proof.
+      const sig = svc.verify(id, incoming);
+      if (sig === "invalid" || (!bearer && sig !== "valid")) return json(401, { error: "bad or missing bearer secret or signature" });
+      const r = await svc.deliver(id, incoming);
+      const res = json(r.status, r.body);
+      if (r.status === 429) res.headers.set("retry-after", String(r.body.retryAfter ?? 60));
+      return res;
     },
   });
   chmodSync(socketPath, 0o600);

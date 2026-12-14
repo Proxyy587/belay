@@ -63,7 +63,7 @@ describe("a buddy making a buddy", () => {
     const r = new Registry();
     r.create("you", spec("sprout", "sprout", { tiers: ["observe", "errands"], autonomy: "ask" }));
     expect(r.create("sprout", spec("hands-kid", "toby", { tiers: ["hands"] })).ok).toBe(false);
-    expect(r.create("sprout", spec("free-kid", "fig", { autonomy: "routine" })).ok).toBe(false);
+    expect(r.create("sprout", spec("free-kid", "fig", { autonomy: "full" })).ok).toBe(false);
     expect(r.create("sprout", spec("ok-kid", "poko", { tiers: ["errands"] })).ok).toBe(true);
   });
   test("an unknown maker is refused", () => {
@@ -131,5 +131,77 @@ describe("talking and sharing", () => {
     const r = new Registry();
     const out = r.create("you", { name: "ws-one", sprite: "pip", job: "x" } as any);
     expect(out.ok).toBe(false);
+  });
+});
+
+describe("autonomy changes", () => {
+  test("you can change it; a buddy made by another can't exceed its maker; lowering a maker lowers its children", () => {
+    const r = new Registry();
+    r.create("you", spec("Boss", "pip", { autonomy: "full" }));
+    r.create("boss", spec("Kid", "fig", { autonomy: "full" }));
+    expect(r.setAutonomy("kid", "full").ok).toBe(true);
+    expect(r.setAutonomy("nobody", "ask").ok).toBe(false);
+    expect(r.setAutonomy("boss", "edits").ok).toBe(true);
+    expect(r.get("kid")!.autonomy).toBe("edits");
+    expect(r.setAutonomy("kid", "full").ok).toBe(false);
+  });
+});
+
+describe("renaming a buddy (T-05)", () => {
+  test("the name changes, the id and everything else stay", () => {
+    const r = new Registry();
+    r.create("you", spec("Pip", "pip", { description: "Reviews things.", provider: "claude", model: "haiku", autonomy: "edits" }));
+    const before = { ...r.get("pip")! };
+    const out = r.update("pip", { name: "  Captain  " });
+    expect(out.ok && out.value).toMatchObject({ id: "pip", name: "Captain", description: "Reviews things.", provider: "claude", model: "haiku", autonomy: "edits" });
+    expect(r.get("pip")).toEqual({ ...before, name: "Captain" });
+  });
+  test("refused: empty, too long, taken, reserved, and beepo", () => {
+    const r = new Registry();
+    r.create("you", spec("Pip", "pip")); r.create("you", spec("Zed", "willo"));
+    expect(r.update("pip", { name: "   " }).ok).toBe(false);
+    expect(r.update("pip", { name: "x".repeat(25) }).ok).toBe(false);
+    expect(r.update("pip", { name: "zed" }).ok).toBe(false);          // another buddy's name, any case
+    expect(r.update("pip", { name: "About me" }).ok).toBe(false);     // kept for the shared notes
+    expect(r.update("pip", { name: "ws-1" }).ok).toBe(false);         // would meet a workspace id
+    expect(r.update("beepo", { name: "Other" }).ok).toBe(false);      // the front door keeps its name
+    expect(r.get("pip")!.name).toBe("Pip");
+  });
+  test("changing only the capital letters of its own name is fine", () => {
+    const r = new Registry();
+    r.create("you", spec("pip", "pip"));
+    expect(r.update("pip", { name: "Pip" }).ok).toBe(true);
+  });
+});
+
+describe("roster on disk", () => {
+  const fs = require("node:fs") as typeof import("node:fs");
+  const os = require("node:os") as typeof import("node:os");
+  const path = require("node:path") as typeof import("node:path");
+  test("a restart brings back the same buddies, edits and removals", () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "belay-reg-")); const f = path.join(d, "crew.json");
+    const a = new Registry(f);
+    const pip = a.create("you", spec("pip", SPRITES[1]!));
+    const rex = a.create("you", spec("rex", SPRITES[2]!));
+    if (!pip.ok || !rex.ok) throw new Error("create failed");
+    a.update(pip.value.id, { description: "daily planner", provider: "claude", model: "haiku" } as never);
+    a.remove("you", rex.value.id);
+    const b = new Registry(f);
+    expect(b.buddies.map((x) => x.id)).toEqual(a.buddies.map((x) => x.id));
+    expect(b.get("pip")?.provider).toBe("claude");
+    expect(b.get("pip")?.model).toBe("haiku");
+    expect(b.get("rex")).toBeUndefined();
+    fs.rmSync(d, { recursive: true, force: true });
+  });
+  test("a broken roster is moved aside with a warning and the next save does not destroy it", () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "belay-reg-")); const f = path.join(d, "crew.json");
+    fs.writeFileSync(f, "[{ broken");
+    const a = new Registry(f);
+    expect(a.buddies.map((x) => x.id)).toEqual(["beepo"]);
+    a.create("you", spec("pip", SPRITES[1]!));
+    const names = fs.readdirSync(d);
+    expect(names.some((n) => n.startsWith("crew.json.broken-"))).toBe(true);
+    expect(fs.readFileSync(path.join(d, names.find((n) => n.startsWith("crew.json.broken-"))!), "utf8")).toBe("[{ broken");
+    fs.rmSync(d, { recursive: true, force: true });
   });
 });

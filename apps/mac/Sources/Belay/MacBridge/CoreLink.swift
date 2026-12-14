@@ -93,6 +93,7 @@ struct AgentEventDTO: Decodable, Equatable {
     let reason: String?         // end | cancelled | error
     let message: String?
     let errorKind: String?      // done with reason error: login | usage-limit | not-started | other
+    let friendly: String?       // the sentence belayd wrote for that failure; shown as is
     /// queued: your place in line (0: it has started)
     let position: Int?
     // usage (what the agent reported for the turn; a nil cost is "not reported")
@@ -179,6 +180,24 @@ struct CustomAgentDTO: Decodable, Equatable, Identifiable {
     let checkedAt: String
 }
 private struct CustomData: Decodable { let agents: [CustomAgentDTO] }
+/// One agent in the official ACP registry. `display` is the exact command Belay would run (nil when it is a download only).
+struct RegistryAgentDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let name: String
+    let version: String
+    let description: String
+    let website: String?
+    let runner: String
+    let command: [String]?
+    let display: String?
+}
+/// ok: fresh list. stale: offline, an older saved list. unavailable: nothing to show.
+struct RegistryStateDTO: Decodable, Equatable {
+    let state: String
+    let fetchedAt: String?
+    let why: String?
+    let agents: [RegistryAgentDTO]
+}
 /// A model reached by address (Ollama, LM Studio, an OpenAI-compatible endpoint). The key is never sent here: only whether one is saved.
 struct ProviderDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let baseUrl: String; let models: [String]; let hasKey: Bool; let checkedAt: String }
 private struct ProvidersData: Decodable { let providers: [ProviderDTO] }
@@ -194,7 +213,15 @@ struct BuddyDTO: Decodable, Equatable, Identifiable {
     let tiers: [String]
     let autonomy: String
     let createdBy: String
+    /// The job description in full, the agent and model that answer for this buddy and the folder it works in (T-05). All optional: older cores omit them.
+    let description: String?
+    let provider: String?
+    let model: String?
+    let folder: String?
 }
+/// One line of the safety floor in plain words: what always asks, at every level (T-07F). The core owns the list.
+struct FloorLineDTO: Decodable, Equatable, Identifiable { let id: String; let plain: String }
+private struct FloorData: Decodable { let lines: [FloorLineDTO] }
 struct StepDTO: Decodable, Equatable, Identifiable {
     let id: String
     let label: String
@@ -226,12 +253,46 @@ struct RoutineDTO: Equatable, Identifiable {
     let paused: Bool
     let when: String
     let next: Date?
+    /// "continue" (the buddy's own chat) or "fresh" (a new chat every run); "skip" or "queue" when a run is still going (T-08).
+    var mode: String = "continue"
+    var overlap: String = "skip"
+    /// Budgets (T-24): spend cap in US dollars per day, runs per day, and why the core paused it when one was spent.
+    var costCapUsd: Double? = nil
+    var maxRunsPerDay: Int? = nil
+    var pausedWhy: String? = nil
 }
-private struct RoutineWire: Decodable { let id: String; let buddy: String; let goal: String; let paused: Bool }
+private struct RoutineWire: Decodable { let id: String; let buddy: String; let goal: String; let paused: Bool; let mode: String?; let overlap: String?; let costCapUsd: Double?; let maxRunsPerDay: Int?; let pausedWhy: String? }
+/// One run of a routine as the core recorded it (T-08).
+struct RoutineRunDTO: Decodable, Equatable, Identifiable {
+    let id: String
+    let routineId: String
+    let buddy: String
+    let goal: String
+    let trigger: String
+    let scheduledFor: String?
+    let startedAt: String
+    let endedAt: String?
+    let result: String
+    let why: String?
+    let message: String?
+    let cost: String?
+    /// The cost in US dollars the agent reported (T-24); counts toward the routine's cap.
+    var costUsd: Double? = nil
+    let thread: String
+    let sessionId: String?
+    let lineStart: Int
+    let lineEnd: Int?
+}
+private struct RoutineRunsData: Decodable { let id: String?; let runs: [RoutineRunDTO] }
+private struct RoutineRunData: Decodable { let run: RoutineRunDTO }
+private struct RoutineParsedData: Decodable { let text: String; let ok: Bool; let next: [String]; let say: String?; let why: String? }
+/// Whether belayd is busy or about to be, so the app can keep the Mac awake (T-19F).
+struct RoutineActivityDTO: Decodable, Equatable { let busy: Bool; let running: Int; let nextRunAt: String?; let soon: Bool }
 private struct RoutinesData: Decodable {
     let routines: [RoutineWire]
     let nextRun: [String: String?]
     let when: [String: String]
+    let activity: RoutineActivityDTO?
 }
 private struct AutomationStateData: Decodable { let automations: [AutomationDTO]; let socket: String }
 private struct AutomationRunData: Decodable { let run: AutoRunDTO }
@@ -248,7 +309,7 @@ private struct SkillTemplatesData: Decodable { let templates: [SkillTemplateDTO]
 private struct VaultData: Decodable { let entries: [VaultEntryDTO] }
 private struct BackupDoneData: Decodable { let kind: String; let files: Int; let bytes: Int; let restartNeeded: Bool; let undoDir: String? }
 private struct ImportDoneData: Decodable { let proposed: Int; let skipped: Int }
-struct RoleTemplateDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let job: String; let blurb: String; let sprite: String; let skills: Int }
+struct RoleTemplateDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let job: String; let blurb: String; let sprite: String; let skills: Int; let description: String? }
 private struct TemplatesReply: Decodable { let templates: [RoleTemplateDTO] }
 private struct PackDoneData: Decodable { let kind: String; let buddy: String; let name: String; let notes: Int; let skills: Int }
 private struct RemindersData: Decodable { let reminders: [ReminderDTO] }
@@ -309,6 +370,8 @@ private struct TurnUpdatedData: Decodable { let id: String; let turn: TurnDiffEn
 private struct EnginesData: Decodable { let engines: [EngineRowDTO] }
 private struct SignInData: Decodable { let row: EngineRowDTO; let watching: Bool }
 private struct InsightData: Decodable { let insight: EngineInsightDTO }
+private struct ProviderSetupData: Decodable { let providers: [ProviderSetupDTO] }
+private struct ProviderTestData: Decodable { let test: ProviderTestDTO }
 private struct Reply<T: Decodable>: Decodable { let id: String; let type: String; let data: T }
 private struct Head: Decodable { let id: String; let type: String }
 
@@ -457,6 +520,10 @@ final class CoreLink: ObservableObject {
     /// Why the core is not running, when Belay knows (shown on the pages that need it, with Retry).
     @Published private(set) var startFailure: String?
     @Published private(set) var engines: [EngineRowDTO] = []
+    /// Every provider with its state and the command to fix it (T-04), the last Test answer for each, and which Tests are running now.
+    @Published private(set) var providerSetup: [ProviderSetupDTO] = []
+    @Published private(set) var providerTests: [String: ProviderTestDTO] = [:]
+    @Published private(set) var providerTesting: Set<String> = []
     /// The engine whose sign-in is open in Terminal, until the CLI reports it signed in (or the user cancels).
     @Published private(set) var signingIn: String?
     /// What each agent said when asked for its models, modes and plan usage, and which are being asked now.
@@ -483,6 +550,9 @@ final class CoreLink: ObservableObject {
     @Published var providerNotice: String?
     @Published private(set) var providerBusy = false
     @Published var customNotice: String?
+    /// The official ACP registry as the core last reported it (nil until asked), and whether a request is out.
+    @Published private(set) var registry: RegistryStateDTO?
+    @Published private(set) var registryBusy = false
     /// Every login of Claude Code and Codex, folders that look like profiles made earlier, each account's own usage, and why the last change failed.
     @Published private(set) var accounts: [AccountDTO] = []
     @Published private(set) var foundProfiles: [FoundProfileDTO] = []
@@ -497,6 +567,13 @@ final class CoreLink: ObservableObject {
     @Published private(set) var tasks: [TaskDTO] = []
     /// Why the core last said no (a full crew, a limit, a rule), shown once and cleared by the view that showed it.
     @Published private(set) var routines: [RoutineDTO] = []
+    @Published private(set) var floorLines: [FloorLineDTO] = []
+    /// Runs of each routine, newest first; the answer to the schedule field; belayd's busy / next-run-soon state.
+    @Published private(set) var routineRuns: [String: [RoutineRunDTO]] = [:]
+    @Published private(set) var scheduleReply: ScheduleReply?
+    /// The schedule the core understood for `scheduleReply`, kept as it came so Create can send it back unchanged.
+    private(set) var scheduleReplySchedule: [String: Any]?
+    @Published private(set) var routineActivity: RoutineActivityDTO?
     @Published var refusal: String?
     /// Automations (B-043): the list as the core last said it, each one's run history once asked for, the webhook socket, and the last refusal.
     @Published private(set) var automations: [AutomationDTO] = []
@@ -720,7 +797,7 @@ final class CoreLink: ObservableObject {
             onReady?()
             request("automation.list")
             BelayNotifier.shared.coreReady()
-            setAgentLimit(AppSettings.shared.agentLimit)
+            setAgentLimit(AppSettings.shared.effectiveAgentLimit)
             setAutoResume(AppSettings.shared.autoResume)
             request("agent.load")
             LiveSessions.shared.connected()
@@ -757,6 +834,17 @@ final class CoreLink: ObservableObject {
 
     func refresh() {
         request("engines.list")
+        request("providers.setup")
+    }
+
+    /// One tiny prompt to the provider's cheapest model, only when the person presses Test (belayd's `providers.test`, T-04).
+    func testProvider(_ id: String) {
+        guard state == .ready, !providerTesting.contains(id) else { return }
+        providerTesting.insert(id)
+        providerTests[id] = nil
+        request("providers.test", ["id": id])
+        // belayd stops a test at 30 s; if no answer ever arrives, the button must not stay stuck.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in self?.providerTesting.remove(id) }
     }
 
     /// Ask belayd to ask the agent's own CLI for its models, modes and usage. The core keeps an answer for 30 s; `refresh` asks again.
@@ -777,14 +865,28 @@ final class CoreLink: ObservableObject {
 
     // MARK: crew and tasks (the core decides; these only ask)
 
-    func createBuddy(name: String, sprite: String, job: String, tiers: [String]) {
-        request("crew.buddy.create", ["by": "you", "spec": ["name": name, "sprite": sprite, "job": job, "tiers": tiers]])
+    /// Changes a buddy's job description, agent, model or folder. Only the given keys change; an empty string clears one. The core checks and answers with the roster.
+    func updateBuddy(_ id: String, patch: [String: String]) { request("crew.buddy.update", ["id": id, "patch": patch]) }
+    func createBuddy(name: String, sprite: String, job: String, tiers: [String], provider: String = "") {
+        var spec: [String: Any] = ["name": name, "sprite": sprite, "job": job, "tiers": tiers]
+        if !provider.isEmpty { spec["provider"] = provider }
+        request("crew.buddy.create", ["by": "you", "spec": spec])
     }
     /// `schedule` is the protocol's Schedule: {"kind": "daily", "time": "08:30", "days": [1,2,3,4,5]} or {"kind": "every", "minutes": 60}.
+    /// Ask the core to read a schedule typed in plain words; the answer (the next 3 run times, or why not) lands in `scheduleReply`.
+    func parseSchedule(_ text: String) { request("crew.routine.parse", ["text": text]) }
+    func loadRoutineRuns(_ id: String? = nil) { request("crew.routine.history", id.map { ["id": $0, "limit": 50] } ?? ["limit": 200]) }
+    func updateRoutine(_ id: String, _ patch: [String: Any]) { var d = patch; d["id"] = id; request("crew.routine.update", d) }
+    func createRoutine(buddy: String, goal: String, schedule: [String: Any], mode: String, overlap: String) {
+        request("crew.routine.create", ["buddy": buddy, "goal": goal, "schedule": schedule, "mode": mode, "overlap": overlap])
+    }
     func createRoutine(buddy: String, goal: String, schedule: [String: Any]) {
         request("crew.routine.create", ["buddy": buddy, "goal": goal, "schedule": schedule])
     }
     func pauseRoutine(_ id: String, paused: Bool) { request("crew.routine.pause", ["id": id, "paused": paused]) }
+    /// How much a buddy may do without asking: "ask", "edits" or "full". Only you can change it.
+    func setAutonomy(_ id: String, _ level: ApprovalLevel) { request("crew.buddy.autonomy", ["id": id, "autonomy": level.rawValue]) }
+    func loadFloor() { request("crew.floor") }
     func removeRoutine(_ id: String) { request("crew.routine.remove", ["id": id]) }
     func runRoutineNow(_ id: String) { request("crew.routine.runNow", ["id": id]) }
     // MARK: sessions and hooks (belayd reads the agents' hooks; these only ask)
@@ -920,7 +1022,7 @@ final class CoreLink: ObservableObject {
     }
     /// The saved conversation of a thread (a workspace's id or a buddy's), so it is there after a restart.
     func agentHistory(_ thread: String) { request("agent.history", ["workspaceId": thread]) }
-    func setAgentLimit(_ n: Int) { request("agent.limit", ["max": min(16, max(1, n))]) }
+    func setAgentLimit(_ n: Int) { request("agent.limit", ["max": max(1, n)]) }
     func setAutoResume(_ on: Bool) { request("agent.resume.set", ["on": on]) }
     func loadUsage(days: Int) { request("usage.report", ["days": min(90, max(1, days))]) }
     /// Start a workspace from an earlier turn of this one. `expect` is the start of that message, so the right turn is found even if the lists drifted.
@@ -936,6 +1038,21 @@ final class CoreLink: ObservableObject {
         customBusy = true
         request("agents.custom.add", ["name": name, "command": command])
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.customBusy = false }
+    }
+    /// Ask for the registry list. Nothing is started by this.
+    func loadRegistry(refresh: Bool = false) {
+        guard !registryBusy else { return }
+        registryBusy = true
+        request("agents.registry.get", ["refresh": refresh])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.registryBusy = false }
+    }
+    /// Add one registry agent. `command` is the line that was on screen; the core refuses it if it no longer matches.
+    func addRegistryAgent(_ a: RegistryAgentDTO) {
+        guard let command = a.display else { return }
+        customNotice = nil
+        customBusy = true
+        request("agents.registry.add", ["id": a.id, "command": command])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.customBusy = false }
     }
     func refreshCustomAgent(_ id: String) {
         customNotice = nil
@@ -1013,6 +1130,8 @@ final class CoreLink: ObservableObject {
     }
     func agentSteerDrop(workspace: String, id: String) { request("agent.steer.drop", ["workspaceId": workspace, "id": id]) }
     func agentStopAll() { request("agent.stopAll") }
+    /// Buddies with a turn running right now (belayd narrates each working thread), for the quit question (T-19F).
+    var workingNames: [String] { narration.keys.sorted().compactMap { id in buddies.first(where: { $0.id == id })?.name } }
     func agentStop(workspace: String) { request("agent.stop", ["workspaceId": workspace]) }
     func agentApprove(workspace: String, approval: String, option: String) { request("agent.approve", ["workspaceId": workspace, "approvalId": approval, "optionId": option]) }
 
@@ -1264,6 +1383,7 @@ final class CoreLink: ObservableObject {
                     fflush(stdout)
                     NSApp.terminate(nil)
                 }
+                if head.type == "engines.updated" { request("providers.setup") }   // a sign-in finished: the rows' states may have changed
                 if head.type == "engines.updated", let s = signingIn, engines.first(where: { $0.id == s })?.status.auth == "signed-in" { signingIn = nil }
             }
         case "agent.event":
@@ -1356,8 +1476,17 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { accountNotice = r.data.why }
         case "agents.custom.result":
             if let r = try? dec.decode(Reply<CustomData>.self, from: data) { customAgents = r.data.agents; customBusy = false }
+        case "agents.registry.result":
+            if let r = try? dec.decode(Reply<RegistryStateDTO>.self, from: data) { registry = r.data; registryBusy = false }
         case "agents.custom.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { customNotice = r.data.why; customBusy = false }
+        case "providers.setup.result":
+            if let r = try? dec.decode(Reply<ProviderSetupData>.self, from: data) { providerSetup = r.data.providers }
+        case "providers.test.result":
+            if let r = try? dec.decode(Reply<ProviderTestData>.self, from: data) {
+                providerTests[r.data.test.id] = r.data.test
+                providerTesting.remove(r.data.test.id)
+            }
         case "engines.insight.result":
             if let r = try? dec.decode(Reply<InsightData>.self, from: data) {
                 insights[r.data.insight.id] = r.data.insight
@@ -1376,14 +1505,33 @@ final class CoreLink: ObservableObject {
                     Self.openInTerminal(cmd, engine: r.data.row.id)
                 }
             }
+        case "crew.routine.parsed":
+            if let r = try? dec.decode(Reply<RoutineParsedData>.self, from: data) {
+                scheduleReply = ScheduleReply(text: r.data.text, ok: r.data.ok, next: r.data.next, say: r.data.say, why: r.data.why)
+                scheduleReplySchedule = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]).flatMap { ($0["data"] as? [String: Any])?["schedule"] as? [String: Any] }
+            }
+        case "crew.routine.runs":
+            if let r = try? dec.decode(Reply<RoutineRunsData>.self, from: data) {
+                if let id = r.data.id { routineRuns[id] = r.data.runs }
+                else { routineRuns = Dictionary(grouping: r.data.runs, by: \.routineId) }
+            }
+        case "crew.routine.run":
+            if let r = try? dec.decode(Reply<RoutineRunData>.self, from: data) {
+                var list = routineRuns[r.data.run.routineId] ?? []
+                if let i = list.firstIndex(where: { $0.id == r.data.run.id }) { list[i] = r.data.run } else { list.insert(r.data.run, at: 0) }
+                routineRuns[r.data.run.routineId] = list
+            }
+        case "crew.floor.result":
+            if let r = try? dec.decode(Reply<FloorData>.self, from: data) { floorLines = r.data.lines }
         case "crew.roster":
             if let r = try? dec.decode(Reply<RosterData>.self, from: data) { buddies = r.data.buddies }
         case "crew.routines":
             if let r = try? dec.decode(Reply<RoutinesData>.self, from: data) {
+                routineActivity = r.data.activity
                 let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
                 routines = r.data.routines.map { w in
                     let next = (r.data.nextRun[w.id] ?? nil).flatMap { iso.date(from: $0) }
-                    return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next)
+                    return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next, mode: w.mode ?? "continue", overlap: w.overlap ?? "skip", costCapUsd: w.costCapUsd, maxRunsPerDay: w.maxRunsPerDay, pausedWhy: w.pausedWhy)
                 }
             }
         case "providers.result":

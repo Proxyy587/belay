@@ -1,15 +1,27 @@
 // belayd's socket: newline-delimited protocol v1 over a 0600 Unix socket (ADR 0006). No TCP port.
-import { chmodSync, existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
+import { chmodSync, existsSync, lstatSync, mkdirSync, statSync, unlinkSync } from "node:fs";
+const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+import { dirname, isAbsolute } from "node:path";
 import { handleFiles } from "./files/handler";
 import { readRepoConfig } from "./workspaces/repoconfig";
-import { Envelope, ShellRequest, type EngineId, type EngineRow } from "@belay/protocol";
+import { Envelope, ShellRequest, type AgentId, type EngineId, type EngineRow } from "@belay/protocol";
 import type { AgentEvent, Task } from "@belay/protocol";
 import { Registry } from "./crew/registry";
-import { Routines } from "./crew/routines";
+import { MAX_ROUTINES, Routines } from "./crew/routines";
+import { FLOOR } from "./agents/floor";
+import { RoutineRuns } from "./crew/routine-runs";
+import { RoutineRunner } from "./crew/routine-runner";
+import { autoRoute } from "./crew/autoroute";
+import { modelRouter } from "./crew/model-route";
+import { parseWords } from "./crew/words";
 import { Talk } from "./crew/talk";
 import * as M from "./tasks/machine";
+import { loadTasks, saveTasks } from "./tasks/store";
 import { ENGINES } from "./engines/catalog";
+import { buildSetup } from "./engines/setup";
+import { runTest, type TestDeps } from "./engines/testcall";
+import { testAdapterFor } from "./engines/testcall-adapters";
+import { findBinary } from "./engines/detect";
 import { connectPlan, shQuote, watchSignIn, type WatchOptions } from "./engines/connect";
 import { Workspaces } from "./workspaces/service";
 import { Board } from "./workspaces/board";
@@ -31,6 +43,7 @@ import { detectEngine, type Deps } from "./engines/detect";
 import { insightFor, realControl, type ControlRunner } from "./engines/insight";
 import { AgentManager } from "./agents/manager";
 import { CustomAgents } from "./agents/custom";
+import { AcpRegistry, type RegistryDeps } from "./agents/registry";
 import { Accounts, defaultId } from "./accounts/accounts";
 import { Automations } from "./automations/service";
 import { startWebhook } from "./automations/webhook";
@@ -42,6 +55,8 @@ import { join } from "node:path";
 import { NotifyPolicy, type Candidate } from "./notify/policy";
 import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
 import { Rooms } from "./rooms/rooms";
+import { Workflows } from "./workflows/engine";
+import { parseWorkflow } from "./workflows/parse";
 import { ROLE_TEMPLATES, templateList } from "./packs/templates";
 import { ABOUT_ME, DEFAULT_BUDGET_TOKENS, Notes } from "./notes/notes";
 import { CATALOG, Connectors } from "./connectors/connectors";
@@ -50,6 +65,7 @@ import { Suggestions } from "./notes/suggestions";
 import { ToolSelections, offered } from "./tools/selection";
 import { ToolHost, REACHES, type Reach } from "./tools/host";
 import { ToolServer } from "./tools/socket";
+import { clearStale, listenAt } from "./transport";
 import { CliService } from "./cli/service";
 import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
@@ -58,7 +74,7 @@ import { openScript } from "./cli/scriptrun";
 import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
 import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
-import { Computer, computerTools } from "./tools/computer";
+import { Computer, blockedFromFile, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { toolkitTools } from "./tools/toolkit";
 import { vaultTools } from "./tools/vault";
@@ -66,13 +82,16 @@ import { Vault } from "./vault/vault";
 import { exportBackup, openBackup, restoreBackup } from "./backup/backup";
 import { importNotes } from "./notes/import";
 import { buildPack, freeName, parsePack } from "./packs/pack";
+import { buildTeam, installTeam, parseTeam, previewTeam } from "./packs/team";
 import { SPRITES, slug } from "./crew/registry";
+import { personaFor } from "./crew/persona";
 import { Skills, TEMPLATES } from "./skills/skills";
 import { Providers } from "./providers/providers";
 import { skillTools } from "./tools/skills";
 import { Reports } from "./reports/reports";
 import { RunLog, RUNS_SHOWN } from "./runs/runs";
 import { aggregate } from "./agents/usage";
+import { FailoverPolicy, Limits, providerMeter } from "./agents/failover";
 import { buildBriefing, findTurn, linesUpToTurn } from "./agents/fork";
 import { Router } from "./router/router";
 import { Reminders } from "./reminders/reminders";
@@ -82,6 +101,7 @@ import { drain, writeAll } from "./tools/sockwrite";
 import { Issues } from "./issues/service";
 import { LinearIssues, LinearKey, type Fetch as LinearFetch } from "./issues/linear";
 import { HookGateway } from "./sessions/gateway";
+import type { SecretStore } from "./platform/secrets";
 import { RemoteService } from "./remote/service";
 import { Plugins } from "./plugins/service";
 import { SessionStore } from "./sessions/store";
@@ -93,6 +113,8 @@ export interface ServerOptions {
   watch?: WatchOptions;
   /** Where workspaces.json lives (default: the socket's folder). */
   stateDir?: string;
+  /** The OS keychain for secrets (T-15). Default none: secrets stay in 0600 files (tests never touch a real keychain). main.ts passes one. */
+  secrets?: SecretStore | null;
   /** Managed worktree root (default ~/.belay/worktrees). */
   worktreeRoot?: string;
   /** Talks to a CLI's control protocol for engine insight (default: really spawns it). Injected by tests. */
@@ -101,6 +123,8 @@ export interface ServerOptions {
   insightTtlMs?: number;
   /** Starts an agent process (default: really spawns it). Injected by tests. */
   spawn?: Spawn;
+  /** Builds the adapter a provider test call talks to (default: the real chat adapters). Injected by tests. */
+  testAdapter?: TestDeps["adapter"];
   /** How many agent turns may run at once (default 6). */
   maxAgents?: number;
   /** The automations webhook socket (default: hooks.sock beside the state). */
@@ -123,6 +147,8 @@ export interface ServerOptions {
   ghDirs?: string[];
   /** Linear's GraphQL endpoint and fetch (tests point them at a fake server). */
   linear?: { url?: string; fetch?: LinearFetch };
+  /** The ACP registry: fetch, url and TTL (tests inject a fake fetch; never the network). */
+  acpRegistry?: Pick<RegistryDeps, "fetch" | "url" | "ttlMs" | "now">;
   /** Git hosts other than GitHub: tests point the clients at a fake local server. */
   gitHosts?: HostOptions;
   /** How long a card waits for an answer (default 10 min). */
@@ -136,6 +162,8 @@ export interface ServerOptions {
   /** Start the paired-device listener now, whatever remote.json says (`belayd --headless --listen`). */
   remoteOverride?: import("./remote/service").RemoteConfig;
   /** Test seams for the chat bridges (B-101): where the bot APIs are and how fast to poll. */
+  /** How long a card waits with nobody able to answer, and how long it waits at all, before it is refused. Tests shorten them. */
+  orphanMs?: number; askTimeoutMs?: number;
   bridgesOptions?: Pick<import("./bridges/service").BridgesDeps, "apiBase" | "pollSeconds" | "pollMs" | "fetch">;
 }
 
@@ -157,20 +185,19 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, control, insightTtlMs = 30_000, spawn, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions }: ServerOptions) {
-  mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
-  if (existsSync(socketPath)) {
-    // Only ever remove a stale socket, never some other file at that path.
-    if (!lstatSync(socketPath).isSocket()) throw new Error(`${socketPath} exists and is not a socket`);
-    unlinkSync(socketPath);
-  }
+export function startServer({ socketPath, deps, watch, stateDir, secrets, worktreeRoot, control, insightTtlMs = 30_000, spawn, testAdapter, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions, acpRegistry, orphanMs, askTimeoutMs }: ServerOptions) {
+  // Only ever removes a stale socket or endpoint file, never some other file at that path.
+  clearStale(socketPath);
 
   // The crew starts as beepo alone; buddies and tasks exist only because you (or a buddy you made) asked (docs/buddies.md).
-  const registry = new Registry();
+  const registry = new Registry(join(stateDir ?? dirname(socketPath), "crew.json"));
   const talk = new Talk(registry);
-  const routines = new Routines();
+  const dataDir = stateDir ?? dirname(socketPath);
+  const routines = new Routines(undefined, join(dataDir, "routines.json"));
   const workspaces = new Workspaces({ stateDir: stateDir ?? dirname(socketPath), root: worktreeRoot, home: deps.home });
-  const tasks = new Map<string, Task>();
+  const tasksFile = join(dataDir, "tasks.json");
+  const tasks = loadTasks(tasksFile);
+  M.resumeCounter(tasks.values());
   const clients = new Set<import("bun").Socket<Conn>>();
   const watching = new Map<EngineId, AbortController>();
 
@@ -327,9 +354,13 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     if (prWatch.size === 0 && prTimer) { clearInterval(prTimer); prTimer = null; }
   };
   const custom = new CustomAgents({ file: join(state, "custom-agents.json"), probeDir: join(state, "probe", "custom"), env: deps.env, home: deps.home, spawn });
+  const acpList = new AcpRegistry({ file: join(state, "acp-registry.json"), ...acpRegistry });
   /** A chat with a buddy itself runs in the buddy's own folder (never inside one of your projects), so what it makes there stays there. */
   const buddyHome = (id: string): string | null => {
-    if (!registry.get(id)) return null;
+    const b = registry.get(id);
+    if (!b) return null;
+    // The folder you gave the buddy, when it is still there; otherwise its own folder inside Belay's state.
+    if (b.folder && isDir(b.folder)) return b.folder;
     const dir = join(state, "buddies", id);
     mkdirp(dir, { recursive: true, mode: 0o700 });
     return dir;
@@ -337,12 +368,14 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   const accounts = new Accounts({ file: join(state, "accounts.json"), home: deps.home });
   const notes = new Notes(join(state, "notes.json"));
   const suggestions = new Suggestions(join(state, "suggestions.json"));
-  const connectors = new Connectors({ file: join(state, "connectors.json"), envFile: join(state, "connectors-env.json"), env: deps.env, home: deps.home, probeDir: join(state, "probe", "connectors") });
+  const connectors = new Connectors({ file: join(state, "connectors.json"), envFile: join(state, "connectors-env.json"), secrets, env: deps.env, home: deps.home, probeDir: join(state, "probe", "connectors") });
   /** The buddy a conversation belongs to: the buddy's own chat, a room member's thread, or a workspace's buddy. */
   const buddyOfThread = (thread: string): string | null => {
     if (registry.get(thread)) return thread;
     const r = rooms.threadInfo(thread);
     if (r) return r.buddy;
+    const wf = workflows.threadInfo(thread);
+    if (wf) return wf.buddy;
     const b = workspaces.workspace(thread)?.buddy;
     return b && registry.get(b) ? b : null;
   };
@@ -377,28 +410,58 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   toolHost.visible = (thread, name) => { const b = buddyOfThread(thread); return !b || offered(toolSelections.get(b), name); };
   const skills = new Skills(join(state, "skills"), undefined, join(state, "skills.json"));
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
-  const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
-  const providers = new Providers({ file: join(state, "providers.json"), keyFile: join(state, "providers-keys.json") });
+  const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread) ?? workflows.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
+  const providers = new Providers({ file: join(state, "providers.json"), keyFile: join(state, "providers-keys.json"), secrets });
+  // Provider setup: every AI in one list, and a tiny test call (T-04). Neither runs an install or a sign-in.
+  const setupList = () => buildSetup({
+    engines: rows, custom: () => custom.list(), providers: () => providers.list(),
+    resolveCommand: (program) => (isAbsolute(program) ? (deps.isExecutable(program) ? program : null) : findBinary([program], deps)),
+    probe: (p) => providers.probe(p.baseUrl, providers.keyOf(p.id)),
+  });
+  const testDeps: TestDeps = {
+    setup: setupList,
+    models: async (p) => (p.kind === "api-key" ? providers.get(p.id)?.models ?? [] : p.kind === "acp-custom" ? custom.get(p.id)?.models.map((m) => m.id) ?? [] : (await insight(p.id as EngineId, false)).models.items.map((m) => m.id)),
+    adapter: testAdapter ?? testAdapterFor({ env: deps.env, home: deps.home, spawn, dir: join(state, "probe", "test"), providers, custom }),
+  };
   const ptyClient = ptyd ? new PtyClient({ socketPath: join(state, "ptyd.sock"), command: mcpCommand ?? defaultMcpCommand() }) : null;
   const termLayouts = new LayoutStore(join(state, "terminal-layouts.json"));
   const terminals = new Terminals({ env: deps.env, pty: ptyClient?.spawner() });
   // Shells a previous run left in the daemon come back with their output and keep running.
   if (ptyClient) void ptyClient.list().then((rows) => terminals.adopt(rows, (tid, on) => ptyClient.pty(tid, on))).catch(() => undefined);
   const browser = new Browser({ profileDir: join(state, "browser"), headless: headlessBrowser });
-  const computer = new Computer({ onChange: (thread, active) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended") });
+  const computer = new Computer({
+    logDir: state, blocked: blockedFromFile(join(state, "computer-blocked.json")),
+    onChange: (thread, active, why) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended", active ? undefined : why),
+    onHold: (thread, held) => note(thread, "computer", held ? "You have control of the Mac" : "The agent has the Mac again"),
+    // Every action is shown to you (activity feed) and kept in the run, with the small before and after pictures.
+    onLog: (e) => {
+      const pics = e.before || e.after ? ` before: ${e.before ?? "none"}; after: ${e.after ?? "none"}` : "";
+      note(e.thread, "computer", e.ok ? e.what : `${e.what} (failed)`, pics.trim() || undefined);
+      runs.step(e.thread, e.ok ? e.what : `${e.what} (failed)`, e.ok ? "done" : "failed", `${e.app}${e.window ? ` - ${e.window}` : ""}.${pics}${e.error ? ` ${e.error}` : ""}`);
+    },
+  });
   const toolSocket = join(state, "tools.sock");
   const toolServer = new ToolServer(toolSocket, toolHost);
   toolServer.start();
   const runs = new RunLog(join(state, "runs.json"), undefined, () => push("runs.result", { runs: runs.list().slice(0, RUNS_SHOWN) }));
   const router = new Router(join(state, "router.json"));
+  const failoverPolicy = new FailoverPolicy(join(state, "failover.json"));
+  const failoverLimits = new Limits();
   const agents: AgentManager = new AgentManager({
-    runs, router, prefsFile: join(state, "agent-prefs.json"),
+    runs, router, prefsFile: join(state, "agent-prefs.json"), failover: { policy: failoverPolicy, limits: failoverLimits, heldFile: join(state, "agent-held.json") },
     onLoad: () => push("agent.load.result", agents.load()),
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
+    // Level per buddy; the floor lives in agents/rules.ts. A card nobody can answer is refused after a grace (never allowed).
+    levelOf: (thread) => { const b = buddyOfThread(thread); return b ? workflows.levelFor(thread, registry.get(b)?.autonomy) : undefined; },
+    canAnswer: () => clients.size > 0 || !!bridges?.state().bridges.some((b) => b.running) || (() => { const r = remote?.state(); return !!r && !!r.listening && r.devices.length > 0; })(),
+    ...(orphanMs !== undefined ? { orphanMs: orphanMs } : {}),
+    ...(askTimeoutMs !== undefined ? { askTimeoutMs: askTimeoutMs } : {}),
+    persona: (thread) => { const b = buddyOfThread(thread); return b ? personaFor(registry.get(b)) : null; },
+    defaults: (thread) => { const b = registry.get(thread); return b?.provider ? { engine: b.provider, model: b.model } : null; },
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); notifyAgent(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); { const mine = routineRunner.owns(workspaceId); routineRunner.observe(workspaceId, event); if (!mine) notifyAgent(workspaceId, event); } workflows.observe(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnStart: (ws, turnId, prompt) => turnDiffs.begin(ws, turnId, prompt),
@@ -413,6 +476,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     env: deps.env, home: deps.home, spawn, maxRunning: maxAgents,
     stateFile: join(stateDir ?? dirname(socketPath), "agent-sessions.json"),
   });
+  const failoverState = () => ({
+    type: "failover.state" as const, config: failoverPolicy.get(), limits: failoverLimits.rows(),
+    paused: agents.heldList().map((h) => ({ workspaceId: h.workspaceId, engine: h.engine, preview: h.text.replace(/\s+/g, " ").slice(0, 120), resumesAt: new Date(h.resumeAt).toISOString() })),
+  });
   races = new Races({ workspaces, agents, file: join(state, "races.json"), env: deps.env, push: (race) => push("race.updated", { race }) });
   agents.onStop = (thread) => { computer.revoke(thread); queuedReviews.delete(thread); };
   const rooms: Rooms = new Rooms({
@@ -422,6 +489,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     stop: (thread) => { agents.stop(thread); },
     approve: (thread, approvalId, optionId) => agents.approve(thread, approvalId, optionId),
     push: (type, data) => push(type, data),
+    route: (text, members, level) => {
+      const cands = members.map((id) => registry.get(id)).filter((b): b is NonNullable<typeof b> => !!b).map((b) => ({ buddy: b.id, name: b.name, job: b.job, description: b.description, autonomy: b.autonomy }));
+      return autoRoute(text, cands, level, modelRouter(testDeps));
+    },
   });
   const reports = new Reports(join(state, "reports"));
   const reportsNow = () => ({ reports: reports.list(), dir: reports.dir });
@@ -431,7 +502,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     changed: () => push("reminders.result", { reminders: reminders.list() }),
   });
   reminders.tick();
-  const vault = new Vault(join(state, "vault.json"), join(state, "vault.key"));
+  const vault = new Vault(join(state, "vault.json"), join(state, "vault.key"), undefined, secrets);
   toolHost.redact = (t) => vault.redact(t);
   toolHost.add(
     ...vaultTools({ vault, browser }),
@@ -472,6 +543,18 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   };
   const board = new Board({ stateDir: stateDir ?? dirname(socketPath), ws: workspaces, run: gitRun, archive: archiveWs });
   const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
+  // Workflows and `belay orchestrate` workers (ADR 0048). A worker is a thread of its own at its buddy's level; approval steps are the normal cards.
+  const workflows: Workflows = new Workflows({
+    file: join(state, "workflows.json"),
+    buddy: (id) => { const b = registry.get(id); return b ? { name: b.name, level: b.autonomy } : null; },
+    send: async (thread, buddy, text) => {
+      const r = await agents.send({ workspaceId: thread, engine: (registry.get(buddy)?.provider ?? "claude") as AgentId, text, failover: true });
+      return r.ok ? { ok: true } : { ok: false, why: r.why };
+    },
+    stop: (thread) => { agents.stop(thread); },
+    ask: (title, detail) => cli.confirm(title, detail),
+    push: (type, data) => push(type, data),
+  });
   // Paired devices (ADR 0041): the network listener is off unless the user turned it on (or started `--headless --listen`).
   remote = new RemoteService({
     stateDir: state, override: remoteOverride,
@@ -512,23 +595,41 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     tasks.set(t.id, t);
     // Finished tasks are forgotten oldest first, so a long-running core (or a noisy routine) can't grow without bound.
     for (const [id, old] of tasks) { if (tasks.size <= MAX_TASKS) break; if (["done", "stopped", "failed", "blocked"].includes(old.status)) tasks.delete(id); }
+    saveTasks(tasksFile, tasks);
     push("task.updated", { task: t });
     notifyTask(t);
     return t;
   };
+  const routineRuns = new RoutineRuns(join(dataDir, "routine-runs.json"));
   const routineState = () => ({
     routines: routines.all,
     nextRun: Object.fromEntries(routines.all.map((r) => [r.id, routines.next(r)?.toISOString() ?? null])),
     when: Object.fromEntries(routines.all.map((r) => [r.id, routines.words(r)])),
+    activity: routineRunner.activity(),
   });
-  /** A routine's time came (or you pressed run now): it makes a task, which waits for your OK to its plan like any other. */
-  const fire = async (r: { buddy: string; goal: string }) => put(M.create(r.buddy, r.goal, undefined, await world()));
-  // Every task ends: a clock enforces the time limit and fires due routines while the core runs.
+  /** A routine's time came (or you pressed Run now): its goal goes to the buddy as a chat turn and the run is recorded (T-08). */
+  const routineRunner: RoutineRunner = new RoutineRunner({
+    now: () => new Date(), routines, runs: routineRuns,
+    send: async (thread, text) => {
+      const b = registry.get(thread);
+      const r = await agents.send({ workspaceId: thread, engine: (b?.provider ?? "claude") as AgentId, text, failover: true });
+      return r.ok ? { ok: true } : { ok: false, why: r.why, full: r.full };
+    },
+    busy: (thread) => agents.isRunning(thread) || agents.state(thread).state === "blocked",
+    fresh: (thread) => agents.useSession(thread, null),
+    lines: (thread) => agents.transcripts.lines(thread).length,
+    sessionId: (thread) => agents.sessionIdOf(thread),
+    cost: (thread) => runs.list(thread)[0]?.cost ?? null,
+    name: (buddy) => registry.get(buddy)?.name ?? "A Crew buddy",
+    notify: (c) => { const n = notify(c); if (n) void bridges?.text(n, c.buddy); },
+    changed: () => push("crew.routines", routineState()),
+    emit: (run) => push("crew.routine.run", { run }),
+  });
+  // Every task ends: a clock enforces the time limit and starts due routines while the core runs.
   const clock = setInterval(() => {
     for (const t of tasks.values()) { const n = M.tick(t, new Date()); if (n !== t) put(n); }
     void automations.tick().catch(() => {});
-    const due = routines.due();
-    if (due.length) { due.forEach((r) => fire(r).catch(() => {})); push("crew.routines", routineState()); }
+    routineRunner.tick();
   }, tickMs);
   clock.unref();
 
@@ -627,6 +728,36 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return r.ok ? send(s, env.id, "cli.replies.result", { type: "cli.replies.result", workspaceId: r.value.id, replies: r.value.replies }) : no(r);
       }
       case "cli.answer": cli.answer(req.id, req.allow); return;
+      // ---- workflows and orchestrate workers (ADR 0048). Starting anything raises a card first; no answer is a no. ----
+      case "workflow.list": return send(s, env.id, "workflow.list.result", { type: "workflow.list.result", runs: workflows.list() });
+      case "workflow.get": { const r = workflows.get(req.id); return r ? send(s, env.id, "workflow.get.result", { type: "workflow.get.result", run: r }) : send(s, env.id, "workflow.refused", { type: "workflow.refused", code: "missing", why: "no such workflow run" }); }
+      case "workflow.cancel": { const r = workflows.cancel(req.id); return r.ok ? send(s, env.id, "workflow.get.result", { type: "workflow.get.result", run: r.value }) : send(s, env.id, "workflow.refused", { type: "workflow.refused", code: r.code, why: r.why }); }
+      case "workflow.start": case "orchestrate.spawn": {
+        const refuse = (code: "denied" | "invalid" | "missing", why: string) => send(s, env.id, "workflow.refused", { type: "workflow.refused", code, why });
+        let title: string, detail: string;
+        if (req.type === "workflow.start") {
+          const p = parseWorkflow(req.text, req.format);
+          if (!p.ok) return refuse("invalid", p.why);
+          title = `A command-line tool wants to run the workflow "${p.def.name}"`;
+          detail = `${p.def.steps.length} steps: ${p.def.steps.map((x) => x.type).join(", ")}. Each buddy keeps its own approval level.`;
+        } else {
+          title = `A command-line tool wants to start ${req.workers.length} buddy worker${req.workers.length === 1 ? "" : "s"}`;
+          detail = req.workers.map((w) => `${registry.get(w.buddy)?.name ?? w.buddy}${w.level ? ` (at most ${w.level})` : ""}: ${w.prompt.replace(/\s+/g, " ").slice(0, 80)}`).join("; ");
+        }
+        const a = await cli.confirm(title, detail);
+        if (!a.allow) return refuse("denied", "not allowed: the person said no, or did not answer in time");
+        const r = req.type === "workflow.start" ? workflows.start(req.text, req.format) : workflows.spawn(req.workers);
+        return r.ok ? send(s, env.id, "workflow.started", { type: "workflow.started", runs: Array.isArray(r.value) ? r.value : [r.value] }) : refuse(r.code, r.why);
+      }
+      case "workflow.wait": {
+        const ac = new AbortController();
+        const gone = waiters.get(s) ?? new Set<AbortController>();
+        gone.add(ac); waiters.set(s, gone);
+        const r = await Promise.race([workflows.wait(req.ids, req.timeoutSeconds * 1000), new Promise<null>((res) => ac.signal.addEventListener("abort", () => res(null)))]);
+        gone.delete(ac);
+        if (!r) return;
+        return send(s, env.id, "workflow.wait.result", { type: "workflow.wait.result", runs: r.runs, timedOut: r.timedOut });
+      }
       case "sessions.list": return send(s, env.id, "sessions.result", sessionsResult());
       case "sessions.seen": sessionStore.seen(req.id); return;
       case "sessions.dismiss": sessionStore.dismiss(req.id); return;
@@ -652,8 +783,8 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "engines.insight": return send(s, env.id, "engines.insight.result", { type: "engines.insight.result", insight: await insight(req.id, req.refresh === true) });
       case "agent.send": {
         // From the shell a message over the limit waits for a place instead of being refused.
-        const r = await agents.send(req, { queue: true });
-        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why });
+        const r = await agents.send({ ...req, failover: true }, { queue: true });
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why, ...(r.errorKind ? { errorKind: r.errorKind } : {}) });
         return send(s, env.id, "pong", { type: "pong" });
       }
       case "agent.steer": {
@@ -700,6 +831,14 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         };
         return send(s, env.id, "usage.report.result", { type: "usage.report.result", report: aggregate(runs.all(), req.days ?? 90, new Date(), info) });
       }
+      case "usage.providers": return send(s, env.id, "usage.providers.result", { type: "usage.providers.result", providers: providerMeter(runs.all(), failoverLimits, agents.heldList()) });
+      case "failover.get": return send(s, env.id, "failover.state", failoverState());
+      case "failover.set": {
+        const why = failoverPolicy.set(req.config);
+        if (why) return send(s, env.id, "failover.refused", { type: "failover.refused", why });
+        return send(s, env.id, "failover.state", failoverState());
+      }
+      case "failover.cancel": agents.cancelHeld(req.workspaceId); return send(s, env.id, "failover.state", failoverState());
       case "agent.fork": {
         const src = workspaces.workspace(req.workspaceId);
         if (!src || src.archived) return push("agent.refused", { workspaceId: req.workspaceId, why: "only a workspace can be forked, and not an archived one" });
@@ -760,6 +899,21 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         if (!r.ok) return send(s, env.id, "agents.custom.refused", { type: "agents.custom.refused", why: r.why });
         return push("agents.custom.result", { agents: custom.list() });
       }
+      case "agents.registry.get": {
+        const r = await acpList.get({ refresh: req.refresh });
+        return send(s, env.id, "agents.registry.result", { type: "agents.registry.result", ...r });
+      }
+      case "agents.registry.add": {
+        // The only place a registry command can run, and only after the user tapped Add on the exact line they were shown.
+        const refuse = (why: string) => send(s, env.id, "agents.custom.refused", { type: "agents.custom.refused", why });
+        const a = await acpList.find(req.id);
+        if (!a) return refuse("That agent is not in the registry list. Reload the list and try again.");
+        if (!a.command || !a.display) return refuse(`${a.name} is only offered as a download, which Belay does not install yet.`);
+        if (req.command !== a.display) return refuse("The command changed since you looked at it. Reload the list and check it again.");
+        const r = await custom.add(a.name, a.display);
+        if (!r.ok) return refuse(r.why);
+        return push("agents.custom.result", { agents: custom.list() });
+      }
       case "agents.custom.remove": custom.remove(req.id); return push("agents.custom.result", { agents: custom.list() });
       case "tools.selection.get":
       case "tools.selection.set": {
@@ -813,7 +967,11 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return browserView(req.workspaceId, s, env.id);
       }
       case "browser.view": return browserView(req.workspaceId, s, env.id);
-      case "computer.revoke": computer.revoke(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
+      case "computer.revoke": computer.revoke(req.workspaceId, "You stopped it"); return send(s, env.id, "pong", { type: "pong" });
+      case "computer.control": {
+        for (const t of req.workspaceId ? [req.workspaceId] : computer.threads()) { if (req.take) computer.takeControl(t); else await computer.handBack(t); }
+        return send(s, env.id, "pong", { type: "pong" });
+      }
       case "agent.stopAll": return push("agent.stopAll.result", { stopped: agents.stopEverything() });
       case "agent.stop": agents.stop(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.approve":
@@ -843,23 +1001,47 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         const t = { schedule: p.schedule, cron: p.cron };
         return send(s, env.id, "automation.parse.result", { type: "automation.parse.result", text: req.text, ok: true, ...t, words: describeTimed(t), next: nextTimed(t, new Date(), null)?.toISOString() ?? null });
       }
+      case "providers.setup": return send(s, env.id, "providers.setup.result", { type: "providers.setup.result", providers: await setupList() });
+      case "providers.test": return send(s, env.id, "providers.test.result", { type: "providers.test.result", test: await runTest(req.id, testDeps) });
       case "engines.list": return send(s, env.id, "engines.list.result", { type: "engines.list.result", engines: await rows() });
       case "crew.list":
         send(s, env.id, "crew.roster", { type: "crew.roster", ...roster() });
         return send(s, env.id, "crew.routines", { type: "crew.routines", ...routineState() });
       case "crew.routine.create": {
         if (!registry.get(req.buddy)) return send(s, env.id, "crew.refused", { type: "crew.refused", why: `${req.buddy} is not on your crew` });
-        const r = routines.create(req.buddy, req.goal, req.schedule);
+        const r = routines.create(req.buddy, req.goal, req.schedule, { mode: req.mode, overlap: req.overlap, costCapUsd: req.costCapUsd, maxRunsPerDay: req.maxRunsPerDay });
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
         return push("crew.routines", routineState());
       }
-      case "crew.routine.remove": routines.remove(req.id); return push("crew.routines", routineState());
+      case "crew.floor": return send(s, env.id, "crew.floor.result", { type: "crew.floor.result", lines: FLOOR.map((l) => ({ id: l.id, plain: l.plain })) });
+      case "crew.routine.update": {
+        const r = routines.update(req.id, { goal: req.goal, schedule: req.schedule, mode: req.mode, overlap: req.overlap, costCapUsd: req.costCapUsd, maxRunsPerDay: req.maxRunsPerDay });
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        return push("crew.routines", routineState());
+      }
+      case "crew.routine.parse": {
+        const p = parseWords(req.text, new Date());
+        return send(s, env.id, "crew.routine.parsed", p.ok ? { type: "crew.routine.parsed", text: req.text, ok: true, schedule: p.schedule, next: p.next.map((d) => d.toISOString()), say: p.say } : { type: "crew.routine.parsed", text: req.text, ok: false, next: [], why: p.why });
+      }
+      case "crew.routine.history": return send(s, env.id, "crew.routine.runs", { type: "crew.routine.runs", id: req.id ?? null, runs: routineRuns.list(req.id, req.limit) });
+      case "crew.routine.remove": routines.remove(req.id); routineRunner.forget(req.id); notifyPolicy.forgetRoutine(req.id); return push("crew.routines", routineState());
       case "crew.routine.pause": routines.setPaused(req.id, req.paused); return push("crew.routines", routineState());
-      case "crew.routine.runNow": { const r = routines.runNow(req.id); if (r) await fire(r); return; }
+      case "crew.routine.runNow": { await routineRunner.runNow(req.id); return; }
       case "crew.buddy.create": {
         const r = registry.create(req.by, req.spec);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
         push("crew.created", { buddy: r.value, by: req.by });
+        return push("crew.roster", roster());
+      }
+      case "crew.buddy.autonomy": {
+        const r = registry.setAutonomy(req.id, req.autonomy);
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        return push("crew.roster", roster());
+      }
+      case "crew.buddy.update": {
+        if (req.patch.folder && !isDir(req.patch.folder)) return send(s, env.id, "crew.refused", { type: "crew.refused", why: "that folder does not exist" });
+        const r = registry.update(req.id, req.patch);
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
         return push("crew.roster", roster());
       }
       case "crew.buddy.remove": {
@@ -903,7 +1085,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
       case "room.member.add": { const r = rooms.addMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.member.remove": { const r = rooms.removeMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.member.mute": { const r = rooms.mute(req.roomId, req.buddy, req.muted); return r.ok ? undefined : roomNo(s, env.id, r.why); }
-      case "room.send": { const r = await rooms.userSays(req.roomId, req.text, req.run); return r.ok ? undefined : roomNo(s, env.id, r.why); }
+      case "room.send": { const r = await rooms.userSays(req.roomId, req.text, req.run, { level: req.level, to: req.to }); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.stop": rooms.stopAll(req.roomId); return;
       case "room.approve": if (!rooms.approve(req.roomId, req.buddy, req.approvalId, req.optionId)) roomNo(s, env.id, "that question is no longer waiting"); return;
       // ---- notes ----
@@ -945,6 +1127,46 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         try { writeFileSync(req.path, JSON.stringify(pack, null, 1), { mode: 0o600 }); } catch { return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: "the file could not be written there" }); }
         return send(s, env.id, "buddy.pack.done", { type: "buddy.pack.done", kind: "export", buddy: b.id, name: b.name, notes: pack.notes.length, skills: pack.skills.length });
       }
+      case "team.pack.preview":
+      case "team.pack.install": {
+        const refuse = (why: string) => send(s, env.id, "team.pack.refused", { type: "team.pack.refused", why });
+        let text: string;
+        try { text = readFileSync(req.path, "utf8"); } catch { return refuse("that file could not be read"); }
+        const p = parseTeam(text);
+        if (!p.ok) return refuse(p.why);
+        const taken = (n: string) => { const id = slug(n); return id.length < 2 || id.startsWith("ws-") || id === "about-me" || !!registry.get(id); };
+        if (req.type === "team.pack.preview") {
+          const pv = previewTeam(p.value.pack, taken);
+          const room = routines.all.length + p.value.pack.buddies.reduce((n, b) => n + b.routines.length, 0);
+          const warnings = [...p.value.warnings, ...(room > MAX_ROUTINES ? [`this adds routines past the limit of ${MAX_ROUTINES}: some will be skipped`] : [])];
+          return send(s, env.id, "team.pack.preview.result", { type: "team.pack.preview.result", hash: p.value.hash, name: p.value.pack.name, description: p.value.pack.description, buddies: pv.buddies, warnings: warnings.slice(0, 100), diff: pv.diff.slice(0, 400) });
+        }
+        if (p.value.hash !== req.hash) return refuse("the file changed since you previewed it: preview it again");
+        const done = installTeam(p.value.pack, {
+          taken,
+          createBuddy: (spec) => {
+            const r = registry.create("you", spec);
+            if (r.ok) push("crew.created", { buddy: r.value, by: "you" });
+            return r;
+          },
+          addRoutine: (buddy, goal, schedule) => routines.create(buddy, goal, schedule),
+          proposeNote: (buddy, t) => { const r = notes.propose(buddy, "howto", t); if (r.ok) push("notes.proposal", { proposal: r.value }); return r.ok; },
+        });
+        push("crew.roster", roster());
+        push("crew.routines", routineState());
+        return send(s, env.id, "team.pack.done", { type: "team.pack.done", kind: "install", ...done, skipped: done.skipped.slice(0, 100) });
+      }
+      case "team.pack.export": {
+        const ids = req.buddies.length ? req.buddies : registry.buddies.filter((b) => b.id !== "beepo").map((b) => b.id);
+        const missing = ids.filter((id) => !registry.get(id) || id === "beepo");
+        if (missing.length) return send(s, env.id, "team.pack.refused", { type: "team.pack.refused", why: `${missing[0]} is not a Crew buddy you can share` });
+        if (!ids.length) return send(s, env.id, "team.pack.refused", { type: "team.pack.refused", why: "there is no Crew buddy to share yet" });
+        const picked = ids.map((id) => registry.get(id)!);
+        const md = buildTeam(req.name ?? "My crew", picked.map((b) => ({ name: b.name, sprite: b.sprite, job: b.job, engine: b.engine, routines: routines.all.filter((r) => r.buddy === b.id).map((r) => ({ schedule: r.schedule, goal: r.goal })) })));
+        try { writeFileSync(req.path, md, { mode: 0o600 }); } catch { return send(s, env.id, "team.pack.refused", { type: "team.pack.refused", why: "the file could not be written there" }); }
+        const rc = picked.reduce((n, b) => n + routines.all.filter((r) => r.buddy === b.id && r.schedule.kind !== "once").length, 0);
+        return send(s, env.id, "team.pack.done", { type: "team.pack.done", kind: "export", buddies: picked.length, routines: rc, notes: 0, skipped: [] });
+      }
       case "buddy.template.list": return send(s, env.id, "buddy.template.result", { type: "buddy.template.result", templates: templateList() });
       case "buddy.template.use":
       case "buddy.pack.import": {
@@ -960,7 +1182,7 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         }
         if (!p.ok) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: p.why });
         const name = freeName(p.value.buddy.name, (n) => { const id = slug(n); return id.length < 2 || id.startsWith("ws-") || !!registry.get(id); });
-        const made = registry.create("you", { name, sprite: (SPRITES as readonly string[]).includes(p.value.buddy.sprite) ? p.value.buddy.sprite : SPRITES[0]!, job: p.value.buddy.job });
+        const made = registry.create("you", { name, sprite: (SPRITES as readonly string[]).includes(p.value.buddy.sprite) ? p.value.buddy.sprite : SPRITES[0]!, job: p.value.buddy.job, description: p.value.buddy.description });
         if (!made.ok) return send(s, env.id, "buddy.pack.refused", { type: "buddy.pack.refused", why: made.why });
         push("crew.created", { buddy: made.value, by: "you" });
         push("crew.roster", roster());
@@ -1373,12 +1595,10 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     }
   }
 
-  const server = Bun.listen<Conn>({
-    unix: socketPath,
-    socket: {
-      open(s) { s.data = { buf: "" }; clients.add(s); },
+  const server = listenAt<Conn>(socketPath, {
+      open(s) { s.data = { buf: "" }; clients.add(s); agents.checkOrphans(); },
       drain(s) { drain(s); },
-      close(s) { clients.delete(s); notifyPolicy.dropFocus(s);for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
+      close(s) { clients.delete(s); agents.checkOrphans();notifyPolicy.dropFocus(s);for (const a of waiters.get(s) ?? []) a.abort(); prUnwatch(s); for (const stop of termViews.get(s)?.values() ?? []) stop(); termViews.delete(s); },
       data(s, chunk) {
         s.data.buf += chunk.toString();
         if (s.data.buf.length > 16_000_000) return s.end();
@@ -1389,11 +1609,9 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
           if (line.trim()) handle(s, line).catch(() => send(s, "", "error", { type: "error", message: "request failed" }));
         }
       },
-    },
   });
-  chmodSync(socketPath, 0o600);
   // A turn a restart cut short is picked up again (when switched on). Soon after start, so the shell has had time to connect.
-  const resumeTimer = setTimeout(() => { void agents.resumeInterrupted().catch(() => undefined); }, resumeDelayMs);
+  const resumeTimer = setTimeout(() => { void agents.resumeInterrupted().catch(() => undefined); agents.restoreHeld(); workflows.resume(); }, resumeDelayMs);
   resumeTimer.unref?.();
   return {
     socketPath,
@@ -1401,6 +1619,6 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); if (existsSync(socketPath)) unlinkSync(socketPath); },
+    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); workflows.close(); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
   };
 }

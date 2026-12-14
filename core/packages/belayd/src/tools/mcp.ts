@@ -1,12 +1,12 @@
 // The MCP server each agent talks to: a stdio shim, started by the agent as `belayd --mcp`. It speaks just enough MCP (initialize, tools/list,
 // tools/call) and forwards the two real operations to belayd over its Unix socket. No SDK, no network, no state of its own.
-import { connect } from "node:net";
+import { dialNode } from "../transport";
 
 type Json = Record<string, any>;
 const VERSION = "2024-11-05";
 
 export async function runMcp(socketPath: string, token: string, input: AsyncIterable<string | Uint8Array> = Bun.stdin.stream(), write: (s: string) => void = (s) => process.stdout.write(s)) {
-  const sock = connect(socketPath);
+  const sock = dialNode(socketPath);
   let seq = 0;
   const waiting = new Map<number, (m: Json) => void>();
   let buf = "";

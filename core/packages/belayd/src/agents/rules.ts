@@ -6,12 +6,13 @@
 //   - nothing else (web, other MCP tools, plans, questions, anything outside the folder) is ever offered.
 // Rules live in Belay's own file (0600), never in an agent's settings, and each can be revoked.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, chmodSync } from "node:fs";
-import { dirname, resolve, sep } from "node:path";
+import { dirname } from "node:path";
+import { EDIT_TOOLS, ASKS_YOU, floorHit, insideRoot, sensitivePath } from "./floor";
+export { sensitivePath };
 
 type Json = Record<string, unknown>;
 export interface Rule { id: string; tool: string; /** Shell words a command must start with. */ prefix?: string[]; /** A command the user typed in by hand (Custom level): only this exact line is covered. */ exact?: string; label: string }
 
-const EDIT_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 /** Commands that only read or report. The words after the first are free. */
 const READ_ONLY = new Set(["ls", "pwd", "cat", "head", "tail", "wc", "grep", "rg", "echo", "date", "which", "tree", "stat", "file", "diff"]);
 /** Programs whose listed subcommands stay inside the folder and do not publish anything. The first word plus the subcommand is the rule. */
@@ -32,16 +33,14 @@ const SHELL_MAGIC = /[;&|<>`$(){}\\\n\r*?~!#]/;
 function words(cmd: string): string[] | null {
   if (SHELL_MAGIC.test(cmd) || /["']/.test(cmd)) return null;
   const w = cmd.trim().split(/\s+/).filter(Boolean);
+  if (w.slice(1).some(sensitivePath)) return null;
   // A path that is absolute or climbs out of the folder is a read outside it: that is always asked.
   if (w.slice(1).some((a) => a.startsWith("/") || a.split("/").includes("..") || /^-[^-]*[=/]/.test(a) || a.includes("="))) return null;
   return w.length ? w : null;
 }
 
 function insideFolder(cwd: string, p: unknown): boolean {
-  if (typeof p !== "string" || !p || p.includes("\0")) return false;
-  const root = resolve(cwd);
-  const abs = resolve(root, p);
-  return abs === root || abs.startsWith(root + sep);
+  return typeof p === "string" && insideRoot(cwd, p) && !floorHit("Write", { file_path: p }, cwd);
 }
 
 /** The rule this tool use would create, or null when it must always be asked. */
@@ -71,6 +70,15 @@ export function covers(rule: Rule, tool: string, input: Json, cwd: string): bool
   if (!rule.prefix) return !fresh.prefix;
   const w = words(String(input.command ?? ""));
   return !!w && rule.prefix.every((p, i) => w[i] === p);
+}
+
+/** How much a buddy may do without a card (crew `autonomy`). Whatever is on the safety floor (floor.ts) is asked at every level. */
+export type Level = "ask" | "edits" | "full";
+export function levelAllows(level: Level | undefined, tool: string, input: Json, cwd: string): boolean {
+  if (!level || level === "ask") return false;
+  if (ASKS_YOU.has(tool) || floorHit(tool, input, cwd)) return false;
+  if (level === "full") return true;
+  return EDIT_TOOLS.has(tool) && ruleFor(tool, input, cwd) !== null;
 }
 
 export class AlwaysRules {

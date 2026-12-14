@@ -25,19 +25,30 @@ struct WorkspaceScreen: View {
             let st = work.status(id)
             GeometryReader { geo in
             // A narrow window keeps the conversation and tucks the side panel away; the button in the header brings it back.
-            let room = geo.size.width >= 860
-            let lo: Double = tab == .terminal ? 400 : (tab == .changes || tab == .files || tab == .browser) ? 380 : 280
-            let hi = max(lo, min(620, Double(geo.size.width) - 420))
+            // The panel is one width on every tab (the Settings slider sets it), so switching tabs never moves the chat.
+            // A really small window gives the panel the whole width; the header button brings the chat back.
+            let room = geo.size.width >= 560
+            let lo: Double = 280
+            let hi = max(lo, min(620, Double(geo.size.width) - 300))
+            let full = geo.size.width < 700
             HStack(spacing: 0) {
-                ConversationPanel(store: store, buddy: b, threadKey: w.id,
+                if !(panel && room && full) { ConversationPanel(store: store, buddy: b, threadKey: w.id,
                                   crumb: (work.project(w.projectId)?.name, w.title), dev: true,
                                   changes: st.map { ($0.additions, $0.deletions) },
                                   showChanges: { withAnimation(Tok.open) { tab = .changes; panel = true } },
-                                  panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) })
+                                  panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) }) }
                 if panel && room {
-                    BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 372)
-                    EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) }, openWorkspace: { openWindow(.workspace($0)) })
-                        .frame(width: CGFloat(min(hi, max(lo, settings.campPanelWidth))))
+                    if !full { BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 372) }
+                    VStack(spacing: 0) {
+                        if full {
+                            Button { withAnimation(Tok.open) { panel = false } } label: {
+                                HStack(spacing: 6) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold)); Text("Back to chat").font(BC.text(12, .medium)); Spacer() }
+                                    .foregroundStyle(Tok.ink2).padding(.horizontal, 14).frame(height: 32).contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityLabel("Back to chat")
+                        }
+                        EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) }, openWorkspace: { openWindow(.workspace($0)) })
+                    }
+                        .frame(width: full ? geo.size.width : CGFloat(min(hi, max(lo, settings.campPanelWidth))))
                         .bcRegion(.sidePanel)
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
@@ -45,15 +56,9 @@ struct WorkspaceScreen: View {
             .frame(width: geo.size.width, height: geo.size.height)
             }
             .animation(Tok.open, value: panel)
-            .animation(Tok.open, value: tab)
             .onAppear { work.refreshStatus(id); work.loadDiff(id); focusReview(); if PaletteHandoff.shared.takeChanges(id) { tab = .changes; panel = true } }
             .onReceive(PaletteHandoff.shared.$changesFor) { want in if want == id, PaletteHandoff.shared.takeChanges(id) { withAnimation(Tok.open) { tab = .changes; panel = true } } }
             .onChange(of: core.reviewFocus) { _, _ in focusReview() }
-            .onChange(of: tab) { _, t in
-                if t == .changes, settings.campPanelWidth < 420 { settings.campPanelWidth = 420 }
-                if t == .terminal, settings.campPanelWidth < 520 { settings.campPanelWidth = 520 }
-                if t == .files || t == .browser, settings.campPanelWidth < 480 { settings.campPanelWidth = 480 }
-            }
             .overlay { if quickOpen { QuickOpenView(workspace: id, close: { quickOpen = false }, pick: { p in quickOpen = false; FilesStore.shared.open(id, p); withAnimation(Tok.open) { tab = .files; panel = true } }).transition(.opacity) } }
             .animation(Tok.hover, value: quickOpen)
             .background { Button("") { quickOpen.toggle() }.keyboardShortcut("p", modifiers: .command).opacity(0).allowsHitTesting(false) }
@@ -85,13 +90,15 @@ struct BuddyScreen: View {
         if let raw = store.buddy(id) {
             let b = store.shown(raw)
             GeometryReader { geo in
+            // The profile stays available at any size: beside the chat when there is room, else it takes the whole window (its close button returns to the chat).
+            let full = geo.size.width < 640
             HStack(spacing: 0) {
-                ConversationPanel(store: store, buddy: b, threadKey: b.id, crumb: (nil, b.name), changes: nil, showChanges: {},
-                                  panel: $panel, standalone: standalone, openWindow: { openWindow(.buddy(b.id)) })
-                if panel && geo.size.width - CGFloat(max(260, settings.campPanelWidth)) >= 560 {
-                    BCResizeHandle(width: $settings.campPanelWidth, range: 260...max(260, min(560, Double(geo.size.width) - 420)), panelOnRight: true, reset: 372)
+                if !(panel && full) { ConversationPanel(store: store, buddy: b, threadKey: b.id, crumb: (nil, b.name), changes: nil, showChanges: {},
+                                  panel: $panel, standalone: standalone, openWindow: { openWindow(.buddy(b.id)) }) }
+                if panel {
+                    if !full { BCResizeHandle(width: $settings.campPanelWidth, range: 260...max(260, min(560, Double(geo.size.width) - 300)), panelOnRight: true, reset: 372) }
                     BCProfile(store: store, buddy: b) { withAnimation(Tok.open) { panel = false } }
-                        .frame(width: CGFloat(min(max(260, min(560, Double(geo.size.width) - 420)), max(260, settings.campPanelWidth))))
+                        .frame(width: full ? geo.size.width : CGFloat(min(max(260, min(560, Double(geo.size.width) - 300)), max(260, settings.campPanelWidth))))
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -308,6 +315,13 @@ struct ConversationPanel: View {
     /// A workspace chat is a developer chat; a buddy chat is personal and hides tool rows.
     private var devChat: Bool { dev }
 
+    @ObservedObject private var runFocus = RunFocus.shared
+    private func openRunPoint(_ lines: [ChatLine], _ proxy: ScrollViewProxy) {
+        guard let want = runFocus.pending, want.thread == threadKey else { return }
+        runFocus.pending = nil
+        if let i = RoutineLogic.focusIndex(lineStart: want.line, lineCount: lines.count) { withAnimation(Tok.open) { proxy.scrollTo(lines[i].id, anchor: .top) } }
+    }
+
     private var thread: some View {
         let lines = store.thread(threadKey)
         let current: UUID? = finding && !matches.isEmpty ? matches[min(hit, matches.count - 1)].id : nil
@@ -356,6 +370,9 @@ struct ConversationPanel: View {
         .onChange(of: store.approvals[threadKey]?.id) { _, _ in withAnimation(Tok.open) { proxy.scrollTo("bottom", anchor: .bottom) } }
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo("bottom", anchor: .bottom) } }
         .onChange(of: scrollTarget) { _, id in if let id { withAnimation(Tok.open) { proxy.scrollTo(id, anchor: .center) } } }
+        // A routine run opened from the Routines page: the chat opens at the line where that run started (T-08F).
+        .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { openRunPoint(lines, proxy) } }
+        .onChange(of: runFocus.pending) { _, _ in openRunPoint(lines, proxy) }
         } // ScrollViewReader
     }
 
@@ -420,6 +437,7 @@ struct ConversationPanel: View {
                         if devChat { ForEach(line.steps.filter { !$0.label.hasPrefix("Saved report ") }) { StepRow(label: $0.label, status: $0.status, detail: $0.detail).padding(.leading, 6) } }
                         ReactionChips(thread: threadKey, text: line.text, marks: marks)
                         if let t = turnRows[line.id] { TurnChangesRow(core: core, workspaceId: threadKey, turn: t, working: buddy.state == .working) }
+                        if let n = line.notice { ErrorNoticeRow(notice: n) }
                         if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain) }
                     }
                 }

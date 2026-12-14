@@ -4,39 +4,11 @@
 import { realpathSync } from "node:fs";
 import { sep } from "node:path";
 import type { DevPort } from "@belay/protocol";
+import { parseCwds, parseListeners } from "../platform/darwin/ports";
+import { portScannerFor, osId, type OsId } from "../platform";
 
-export interface Listener { pid: number; command: string; port: number }
-
-/** `lsof -F pcn` output for listening sockets. IPv4 and IPv6 rows for one port collapse to one. */
-export function parseListeners(out: string): Listener[] {
-  const seen = new Set<string>();
-  const res: Listener[] = [];
-  let pid = 0, command = "";
-  for (const line of out.split("\n")) {
-    const tag = line[0], val = line.slice(1);
-    if (tag === "p") pid = Number(val);
-    else if (tag === "c") command = val;
-    else if (tag === "n") {
-      const m = /:(\d+)$/.exec(val);
-      if (!m) continue;
-      const port = Number(m[1]);
-      const k = `${pid}:${port}`;
-      if (port > 0 && port < 65536 && pid > 0 && !seen.has(k)) { seen.add(k); res.push({ pid, command, port }); }
-    }
-  }
-  return res;
-}
-
-/** `lsof -d cwd -F pn` output: pid to its current directory. */
-export function parseCwds(out: string): Map<number, string> {
-  const m = new Map<number, string>();
-  let pid = 0;
-  for (const line of out.split("\n")) {
-    if (line[0] === "p") pid = Number(line.slice(1));
-    else if (line[0] === "n" && pid) m.set(pid, line.slice(1));
-  }
-  return m;
-}
+export type Listener = { pid: number; command: string; port: number };
+export { parseCwds, parseListeners };
 
 export function belongs(listeners: Listener[], cwds: Map<number, string>, root: string, declared: number[]): DevPort[] {
   const dec = new Set(declared);
@@ -50,22 +22,12 @@ export function belongs(listeners: Listener[], cwds: Map<number, string>, root: 
   return [...out.values()].sort((a, b) => a.port - b.port).slice(0, 32);
 }
 
-async function lsof(args: string[]): Promise<string> {
-  try {
-    const p = Bun.spawn(["lsof", ...args], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
-    const t = setTimeout(() => p.kill(), 4000);
-    const out = await new Response(p.stdout).text();
-    await p.exited; clearTimeout(t);
-    return out;
-  } catch { return ""; }
-}
-
-export async function devPorts(root: string, declared: number[]): Promise<DevPort[]> {
+export async function devPorts(root: string, declared: number[], os: OsId = osId()): Promise<DevPort[]> {
   let real = root;
   try { real = realpathSync(root); } catch { return []; }
-  const listeners = parseListeners(await lsof(["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn"]));
+  const listeners = await portScannerFor(os).scan();
   if (!listeners.length) return [];
-  const pids = [...new Set(listeners.map((l) => l.pid))].join(",");
-  const cwds = parseCwds(await lsof(["-a", "-p", pids, "-d", "cwd", "-F", "pn"]));
+  const cwds = new Map<number, string>();
+  for (const l of listeners) if (l.cwd) cwds.set(l.pid, l.cwd);
   return belongs(listeners, cwds, real, declared);
 }

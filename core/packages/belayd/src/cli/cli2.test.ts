@@ -9,7 +9,8 @@ import type { Deps } from "../engines/detect";
 import type { Proc, Spawn } from "../agents/process";
 import { startServer } from "../server";
 import { COMMANDS, completion, schema } from "./commands";
-import { LABEL, install, plistFor, plistPath, status, uninstall, type ServiceEnv } from "./launchd";
+import { LABEL, install, plistFor, plistPath, status, uninstall, type ServiceEnv } from "../platform/darwin/launchd";
+import { dialBun } from "../transport";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belay-cli2-")));
 const sock = join(tmp, "run", "b.sock");
@@ -62,9 +63,7 @@ beforeAll(async () => {
   const spawn: Spawn = () => fakeClaude();
   server = startServer({ socketPath: sock, deps, spawn, stateDir: join(tmp, "state"), worktreeRoot: join(tmp, "wt"), watch: { intervalMs: 20, timeoutMs: 3000 } });
   let buf = "";
-  person = await Bun.connect({
-    unix: sock,
-    socket: {
+  person = await dialBun(sock, {
       data(s, c) {
         buf += c.toString();
         let nl;
@@ -83,7 +82,6 @@ beforeAll(async () => {
           }
         }
       },
-    },
   });
   const proj = await rpc("workspace.project.add", { path: repo });
   const made = await rpc("workspace.create", { projectId: proj.project.id, title: "Cli two" });
@@ -260,4 +258,24 @@ test("the plist escapes odd paths and has no secrets", () => {
   const p = plistFor({ ...env, belayd: "/Users/a&b/<x>/belayd" });
   expect(p).toContain("/Users/a&amp;b/&lt;x&gt;/belayd");
   expect(p).not.toMatch(/TOKEN|KEY|SECRET/);
+});
+
+test("pack import shows a preview and installs nothing without --yes; --yes installs; export strips secrets", async () => {
+  const file = join(tmp, "team.md");
+  writeFileSync(file, "---\nformat: belay-team\nv: 1\nname: T\n---\n## Cli Tester\n- sprite: pip\n- job: tests the cli\n- token: abc\n\n### Routines\n- every 2h: look around\n");
+  const dry = await belay(["pack", "import", file]);
+  expect(dry.code).toBe(0);
+  expect(dry.out).toContain("+ buddy Cli Tester");
+  expect(dry.out).toContain("Nothing was installed");
+  expect(dry.out).toContain("token");
+  const yes = await belay(["pack", "import", file, "--yes", "--json"]);
+  expect(json(yes)).toEqual(expect.objectContaining({ installed: true, buddies: 1, routines: 1 }));
+  const out = join(tmp, "exported.md");
+  const ex = await belay(["pack", "export", out, "cli-tester", "--name", "Mine"]);
+  expect(ex.code).toBe(0);
+  const md = readFileSync(out, "utf8");
+  expect(md).toContain("name: Mine");
+  expect(md).toContain("- every 2h: look around");
+  expect(md).not.toContain("token");
+  expect((await belay(["pack", "import", join(tmp, "nope.md")])).code).toBe(1);
 });

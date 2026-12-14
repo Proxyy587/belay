@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { CoreReply } from "@belay/protocol";
 import type { Deps } from "../engines/detect";
 import { startServer } from "../server";
+import { dialBun } from "../transport";
 
 // The session bus through the real server, over its sockets. The installer edits a TEMP home, never the real one.
 const dir = mkdtempSync(join(tmpdir(), "belayd-sessions-"));
@@ -26,9 +27,7 @@ function shell(reqs: { type: string; data?: object }[], until: (m: any) => boole
     const got: any[] = [];
     let buf = "";
     const timer = setTimeout(() => reject(new Error("timeout; got " + JSON.stringify(got.map((g) => g.type)))), 4000);
-    Bun.connect({
-      unix: sock,
-      socket: {
+    dialBun(sock, {
         open(s) { reqs.forEach((r, i) => s.write(JSON.stringify({ v: 1, id: String(i), type: r.type, data: r.data ?? {} }) + "\n")); },
         data(s, c) {
           buf += c.toString();
@@ -38,16 +37,15 @@ function shell(reqs: { type: string; data?: object }[], until: (m: any) => boole
             if (until(m)) { clearTimeout(timer); s.end(); resolve(got); }
           }
         },
-      },
     });
   });
 }
 const hook = (event: string, payload: object) => new Promise<string>((resolve) => {
   let out = "";
-  Bun.connect({ unix: hookSock, socket: { open(s) { s.write(JSON.stringify({ v: 1, agent: "claude", event, env: {}, payload }) + "\n"); }, data(_s, c) { out += c; }, close() { resolve(out); } } });
+  dialBun(hookSock, { open(s) { s.write(JSON.stringify({ v: 1, agent: "claude", event, env: {}, payload }) + "\n"); }, data(_s, c) { out += c; }, close() { resolve(out); } });
 });
 
-test("the hook socket sits beside belayd's, 0600", () => {
+test.skipIf(process.platform === "win32")("the hook socket sits beside belayd's, 0600", () => {
   expect(statSync(hookSock).mode & 0o777).toBe(0o600);
 });
 

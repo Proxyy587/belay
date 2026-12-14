@@ -7,6 +7,7 @@ import { gitRun } from "../workspaces/git";
 import type { Deps } from "../engines/detect";
 import { startServer } from "../server";
 import type { Proc, Spawn } from "./process";
+import { dialBun } from "../transport";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "belayd-agents-")));
 const sock = join(tmp, "run", "b.sock");
@@ -55,7 +56,7 @@ afterAll(() => server.stop());
 /** A connection that stays open: send requests, read every line. */
 async function connect() {
   const got: any[] = []; let buf = "";
-  const sock_ = await Bun.connect({ unix: sock, socket: { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } } });
+  const sock_ = await dialBun(sock, { data(_s, c) { buf += c.toString(); let nl; while ((nl = buf.indexOf("\n")) >= 0) { got.push(JSON.parse(buf.slice(0, nl))); buf = buf.slice(nl + 1); } } });
   let n = 0;
   return { got, ask: (type: string, data: object = {}) => sock_.write(JSON.stringify({ v: 1, id: String(++n), type, data }) + "\n"), close: () => sock_.end(),
     until: async (f: (m: any) => boolean, ms = 3000) => { const t = Date.now(); while (!got.some(f)) { if (Date.now() - t > ms) throw new Error("timeout: " + JSON.stringify(got.map((g) => g.type))); await new Promise((r) => setTimeout(r, 5)); } return got.find(f); } };

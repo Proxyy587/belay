@@ -3,7 +3,7 @@
 // `auth list` and `models` commands. An agent with no verified way to answer says `not-reported`, never a guess.
 import { mkdirSync } from "node:fs";
 import type { EngineInsight, EngineStatus, ModeOption, ModelOption, Reported, UsageWindow } from "@belay/protocol";
-import { subscriptionEnv, searchDirs, type Deps } from "./detect";
+import { childPath, subscriptionEnv, type Deps } from "./detect";
 import { ENGINES, acpArgs } from "./catalog";
 import { AcpAdapter } from "../agents/acp";
 import { realSpawn } from "../agents/process";
@@ -154,8 +154,7 @@ async function claudeInsight(s: EngineStatus, deps: InsightDeps): Promise<Pick<E
     return { usage: { state: "not-reported", windows: [], note: why }, models: { state: "not-reported", items: [], note: why }, agents: [] };
   }
   mkdirSync(deps.probeDir, { recursive: true });
-  const dir = s.path!.slice(0, s.path!.lastIndexOf("/"));
-  const env = { ...subscriptionEnv(deps.env), PATH: [dir, ...searchDirs(deps.env, deps.home)].join(":") };
+  const env = { ...subscriptionEnv(deps.env), PATH: childPath(s.path, deps.env, deps.home) };
   const answers = await deps.control(
     [s.path!, ...CLAUDE_PROBE_ARGS],
     [
@@ -201,8 +200,7 @@ export function parseOpenCodeModels(out: string): ModelOption[] {
 }
 
 async function openCodeInsight(s: EngineStatus, deps: InsightDeps): Promise<Pick<EngineInsight, "models" | "providers">> {
-  const dir = s.path!.slice(0, s.path!.lastIndexOf("/"));
-  const env = { ...subscriptionEnv(deps.env), PATH: [dir, ...searchDirs(deps.env, deps.home)].join(":") };
+  const env = { ...subscriptionEnv(deps.env), PATH: childPath(s.path, deps.env, deps.home) };
   const [auth, models] = await Promise.all([
     deps.exec([s.path!, "auth", "list"], { timeoutMs: 8000, env }),
     deps.exec([s.path!, "models"], { timeoutMs: 15_000, env }),
@@ -315,8 +313,7 @@ export const realCodexUsage: CodexUsage = async (cmd, { cwd, env, timeoutMs }) =
 
 async function codexInsight(s: EngineStatus, deps: InsightDeps): Promise<Pick<EngineInsight, "models" | "usage">> {
   mkdirSync(deps.probeDir, { recursive: true });
-  const dir = s.path!.slice(0, s.path!.lastIndexOf("/"));
-  const env = { ...subscriptionEnv(deps.env), PATH: [dir, ...searchDirs(deps.env, deps.home)].join(":") };
+  const env = { ...subscriptionEnv(deps.env), PATH: childPath(s.path, deps.env, deps.home) };
   const opts = { cwd: deps.probeDir, env, timeoutMs: 15_000 };
   const [pages, rate] = await Promise.all([
     (deps.codexModels ?? realCodexModels)([s.path!, "app-server"], opts),
@@ -343,8 +340,7 @@ export const realAcpProbe: AcpProbe = async (command, { cwd, env }) => {
 
 async function acpInsight(s: EngineStatus, deps: InsightDeps, fallback: ModeOption[]): Promise<Pick<EngineInsight, "models" | "modes" | "usage">> {
   mkdirSync(deps.probeDir, { recursive: true });
-  const dir = s.path!.slice(0, s.path!.lastIndexOf("/"));
-  const env = { ...subscriptionEnv(deps.env), PATH: [dir, ...searchDirs(deps.env, deps.home)].join(":") };
+  const env = { ...subscriptionEnv(deps.env), PATH: childPath(s.path, deps.env, deps.home) };
   const got = await (deps.acpProbe ?? realAcpProbe)([s.path!, ...acpArgs(s.id)!], { cwd: deps.probeDir, env });
   // ACP has no usage request, so no plan limit is shown for these agents (nothing is read from their files).
   const usage = { state: "not-reported" as Reported, windows: [], note: `${s.name} doesn't say how much of its plan is used over ACP.` };

@@ -20,16 +20,20 @@ import { Narrator } from "./narrate";
 import { buildSwitchBriefing } from "./fork";
 import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
-import { AlwaysRules } from "./rules";
+import { AlwaysRules, levelAllows, type Level } from "./rules";
+import { floorHit } from "./floor";
 import { Steering, type SteerRequest, type SteerResult } from "./steer";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
-import { searchDirs, subscriptionEnv } from "../engines/detect";
+import { childPath, subscriptionEnv } from "../engines/detect";
 import { ENGINES } from "../engines/catalog";
 import type { McpServerSpec } from "../connectors/connectors";
+import { classifyError, type ErrorKind } from "./errors";
+import type { Limits, FailoverPolicy, Held } from "./failover";
 import type { Reach, ToolCtx } from "../tools/host";
 import type { ToolServer } from "../tools/socket";
 import { newTurnId } from "../workspaces/checkpoints";
+import { friendlyError } from "./errors";
 import { PROVIDER_PROMPT, TOOLS_PROMPT } from "../tools/prompt";
 
 export interface ManagerDeps {
@@ -71,6 +75,11 @@ export interface ManagerDeps {
   tools?: { server: ToolServer; command: string[]; socketPath: string; note(thread: string, kind: Reach, title: string, detail?: string): void };
   /** The connectors switched on for the buddy a thread belongs to (Settings, Connectors). They go to the agent beside Belay's own tools. */
   connectors?(thread: string): McpServerSpec[];
+  /** The job description the buddy a thread belongs to was given (crew/persona.ts), or null. It goes to whichever agent answers, in that agent's own
+   *  instructions channel, on every start of the session (T-05). */
+  persona?(thread: string): string | null;
+  /** A buddy's own choice of agent and model for its chat; wins over what the message asked for. Null: the message decides. */
+  defaults?(thread: string): { engine: AgentId; model?: string } | null;
   /** Standing context for a thread (the buddy's notes). Put before the message when it is new or has changed. */
   context?(thread: string): string | null;
   /** Where pasted or dropped pictures are kept (default: none, so such attachments are refused). */
@@ -81,18 +90,26 @@ export interface ManagerDeps {
   control?: ControlRunner;
   /** How long a Belay card waits for you before it counts as "no" (default 10 minutes). Never "yes". */
   askTimeoutMs?: number;
+  /** How much the buddy behind a thread may do without a card (crew autonomy). Absent: ask for everything. */
+  levelOf?(thread: string): Level | undefined;
+  /** Whether anyone can answer a card right now (an app window, a paired phone, a chat bridge). Absent: assumed yes. */
+  canAnswer?(): boolean;
+  /** How long cards wait with nobody able to answer before they count as "no" (default 30 s). */
+  orphanMs?: number;
   /** How long an interrupt waits for the agent to confirm the cancel before the session is ended (default 8 s). */
   steerTimeoutMs?: number;
   /** Where small settings are kept (auto-resume). */
   prefsFile?: string;
   /** The load changed: a turn started or ended, or a message started or stopped waiting. */
   onLoad?(): void;
+  /** Backup agents and limit tracking (T-13, T-14). Absent: a failed turn just fails. */
+  failover?: { policy: FailoverPolicy; limits: Limits; heldFile?: string };
 }
 
 /** Modes that skip every question. A connector is outward by default, so it is never offered in them. */
 const NO_ASK_MODES = new Set(["bypassPermissions", "dontAsk", "full", "yolo"]);
 
-interface Session { /** The turn's wrap-up (diff recorded, slot freed). A send that arrives meanwhile waits for it instead of being refused. */ settling?: Promise<void>; /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; ctx: string | null }
+interface Session { /** The turn's wrap-up (diff recorded, slot freed). A send that arrives meanwhile waits for it instead of being refused. */ settling?: Promise<void>; /** True when it did not resume an earlier conversation, so it knows nothing of what came before. */ fresh: boolean; briefed: boolean; engine: AgentId; account: string | null; adapter: Adapter; running: boolean; /** The run record of the turn in flight (for a hard stop). */ turnId?: string | null; /** Set when Stop ended the turn by force: the adapter's own late wrap-up must not run again. */ hardStopped?: boolean; cwd: string; mode?: string; token?: string; mcpKey: string; /** The job description this session was started with. */ persona: string | null; ctx: string | null }
 export type Settled = "idle" | "blocked" | "timeout";
 export interface ThreadState { state: "idle" | "working" | "blocked"; /** What it is waiting for you to answer, in words. */ waiting: string | null; engine: AgentId | null }
 export interface McpSpec { name: string; command: string; args: string[]; env: Record<string, string> }
@@ -114,8 +131,14 @@ export function fuzzyScore(path: string, query: string): number | null {
   return 3 + gap / 10 + p.length / 100;
 }
 
-export type SendResult = { ok: true } | { ok: false; why: string; full?: boolean };
-type SendReq = { workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean; /** Put before the message for the agent only (the words you see are yours). */ preface?: string };
+/** Belay's own tool note and the buddy's job description, as one block for an agent's system prompt. */
+export function joinPrompt(...parts: (string | null | undefined)[]): string | undefined {
+  const out = parts.filter((p): p is string => !!p).join("\n\n");
+  return out || undefined;
+}
+
+export type SendResult = { ok: true } | { ok: false; why: string; full?: boolean; /** Why the agent cannot answer, when that is the reason: the screen offers sign-in or install from it (T-05). */ errorKind?: ErrorKind };
+type SendReq = { /** Interactive sends only: on sign-out or a limit, a backup agent may take the message (T-13). */ failover?: boolean; /** Agents already tried for this message. */ tried?: string[]; workspaceId: string; engine: AgentId; text: string; model?: string; mode?: string; effort?: Effort; account?: string; attachments?: Attachment[]; auto?: boolean; /** Put before the message for the agent only (the words you see are yours). */ preface?: string };
 /** A turn a restart cut short, kept until it ends so the next start can pick it up. */
 interface Inflight { engine: AgentId; account: string | null; text: string; model?: string; mode?: string; effort?: Effort; at: string }
 const RESUME_MAX_AGE_MS = 24 * 3_600_000;
@@ -126,6 +149,8 @@ const ACP_ARGS: Partial<Record<EngineId, string[]>> = Object.fromEntries(ENGINES
 
 export class AgentManager {
   private sessions = new Map<string, Session>();
+  /** The job description each chat last ran with, so an edit can be announced to the agent once. */
+  private personaUsed = new Map<string, string | null>();
   private saved: Record<string, { engine: AgentId; sessionId: string; account?: string | null }> = {};
   readonly transcripts: Transcripts;
   readonly subagents: Subagents;
@@ -157,7 +182,14 @@ export class AgentManager {
   /** What happens to a message sent while a turn runs (queue, or interrupt and send first). */
   readonly steering: Steering;
   /** How each thread's last turn ended, so the steering state machine can tell a normal end from Stop or a failure. */
+  /** Adapters ended by force: anything they still say is ignored. */
+  private muted = new WeakSet<Adapter>();
   private lastDone = new Map<string, "end" | "cancelled" | "error">();
+  /** How a thread's last turn failed (for failover). */
+  private lastErr = new Map<string, { kind: string; message: string }>();
+  /** Messages held until their agent's limit resets, one per thread, and the timers that send them. */
+  private held = new Map<string, Held>();
+  private heldTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private d: ManagerDeps) {
     this.spawn = d.spawn ?? realSpawn;
@@ -186,7 +218,7 @@ export class AgentManager {
   }
 
   /** Change how many turns may run at once. Turns already running are never cut short. */
-  setMax(n: number) { this.max = Math.max(1, Math.min(16, Math.floor(n))); void this.drain(); this.d.onLoad?.(); }
+  setMax(n: number) { this.max = Math.max(1, Math.floor(n)); void this.drain(); this.d.onLoad?.(); }
   limit(): number { return this.max; }
 
   /** Turns running, the limit, who waits (first in line first), and whether an interrupted turn is picked up again. */
@@ -311,6 +343,9 @@ export class AgentManager {
    *  `hidden`: it is Belay's own words (a resume), so it is not shown or kept as something you said. */
   async send(req: SendReq, opts: { queue?: boolean; noQueue?: boolean; hidden?: boolean } = {}): Promise<SendResult> {
     const ws = req.workspaceId;
+    // A buddy's own agent and model (its contact card) decide for its own chat.
+    const own = this.d.defaults?.(ws);
+    if (own) req = { ...req, engine: own.engine, model: own.model ?? (req.engine === own.engine ? req.model : undefined) };
     // Routing by kind of task (Settings, Model routing): only when asked for, and only if the chosen agent can really answer.
     let route: string | null = null;
     if (req.auto && this.d.router) {
@@ -330,15 +365,27 @@ export class AgentManager {
     if (this.running() >= this.max) return opts.queue && !opts.noQueue ? this.enqueue(req, opts.hidden) : full();
 
     const custom = req.engine.startsWith("x-") ? this.d.custom?.get(req.engine) : undefined;
-    if (req.engine.startsWith("x-") && !custom) return { ok: false, why: "that agent was removed: pick another" };
+    if (req.engine.startsWith("x-") && !custom) return { ok: false, why: "that agent was removed: pick another", errorKind: "not-started" };
     const provider = req.engine.startsWith("p-") ? this.d.providers?.get(req.engine) : undefined;
-    if (req.engine.startsWith("p-") && !provider) return { ok: false, why: "that provider was removed: pick another" };
-    if (provider && !(req.model || provider.models[0])) return { ok: false, why: `${provider.name} listed no models: check it in Settings, Agents, then pick one` };
+    if (req.engine.startsWith("p-") && !provider) return { ok: false, why: "that provider was removed: pick another", errorKind: "not-started" };
+    if (provider && !(req.model || provider.models[0])) return { ok: false, why: `${provider.name} listed no models: check it in Settings, Agents, then pick one`, errorKind: "not-started" };
     const status = custom || provider ? undefined : await this.d.engine(req.engine as EngineId);
+    // Signed out, not installed, or known to be at its limit: a backup takes the message (T-13). It starts in its own default mode, which asks.
+    if (req.failover && this.d.failover) {
+      const out = status ? !status.installed || !status.path || status.auth === "signed-out" : false;
+      if (out || this.d.failover.limits.isLimited(req.engine)) {
+        const tried = [...(req.tried ?? []), req.engine];
+        const b = await this.pickBackup(req.engine, tried);
+        if (b) {
+          this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${out ? "is not available" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.` });
+          return this.send({ ...req, engine: b as AgentId, model: undefined, mode: undefined, effort: undefined, account: undefined, tried }, opts);
+        }
+      }
+    }
     if (status) {
-      if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed` };
-      if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents` };
-      if (req.engine !== "claude" && req.engine !== "codex" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet${ENGINES.find((e) => e.id === req.engine)?.noChat ? `: ${ENGINES.find((e) => e.id === req.engine)!.noChat}` : ""}` };
+      if (!status.installed || !status.path) return { ok: false, why: `${status.name} is not installed`, errorKind: "not-started" };
+      if (status.auth === "signed-out") return { ok: false, why: `${status.name} is not signed in: sign in from Settings, Agents`, errorKind: "login" };
+      if (req.engine !== "claude" && req.engine !== "codex" && !ACP_ARGS[req.engine as EngineId]) return { ok: false, why: `${status.name} can't be used for chat yet${ENGINES.find((e) => e.id === req.engine)?.noChat ? `: ${ENGINES.find((e) => e.id === req.engine)!.noChat}` : ""}`, errorKind: "not-started" };
     }
 
     // Which login answers: the one asked for, else the agent's default. Only Claude Code and Codex have accounts.
@@ -356,17 +403,24 @@ export class AgentManager {
     if (connectors.length && req.mode && NO_ASK_MODES.has(req.mode)) {
       return { ok: false, why: "connectors are switched on for this Crew buddy, and Full access would never ask before using them: pick another mode or switch them off" };
     }
+    // A buddy with an approval level never runs in a mode that skips the asking: the level (and the safety floor under it) decides (T-07).
+    if (this.d.levelOf?.(ws) && req.mode && NO_ASK_MODES.has(req.mode)) req = { ...req, mode: undefined };
+    // Codex asks Belay about every command that is not plainly safe, so the level and the floor decide (never its own "on-request" sandbox rules).
+    if (req.engine === "codex" && this.d.levelOf?.(ws) && req.mode !== "read-only") req = { ...req, mode: "untrusted" };
+    const persona = this.d.persona?.(ws) ?? null;
     const mcpKey = JSON.stringify(connectors.map((x) => [x.name, x.transport, x.command, x.url, Object.keys(x.env).sort()]));
     // A new login is a new session: its history is not the other account's (Claude Code keeps conversations per config folder).
     // Changed connectors need a fresh start too: MCP servers are fixed when the agent starts (the session id still resumes the chat).
     let tokenOf: string | undefined;
-    if (s && (s.engine !== req.engine || s.account !== account || s.mcpKey !== mcpKey)) { this.drop(ws, s); s = undefined; }
+    if (s && (s.engine !== req.engine || s.account !== account || s.mcpKey !== mcpKey || s.persona !== persona || s.cwd !== cwd)) { this.drop(ws, s); s = undefined; }
     if (!s) {
-      const sink: Sink = (e) => {
-        if (e.kind === "approval") this.track(ws).set(e.id, e.title);
-        if (e.kind === "approval.resolved") this.asking.get(ws)?.delete(e.id);
+      const sink: Sink = (raw) => {
+        if (adapter && this.muted.has(adapter)) return;
+        const e = raw.kind === "done" && raw.reason === "error" && !raw.friendly ? { ...raw, friendly: friendlyError(raw.errorKind, raw.message) } : raw;
+        if (e.kind === "approval") { this.track(ws).set(e.id, e.title); this.arm(ws, e); }
+        if (e.kind === "approval.resolved") { this.asking.get(ws)?.delete(e.id); this.disarm(e.id); }
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
-        if (e.kind === "done") this.lastDone.set(ws, e.reason);
+        if (e.kind === "done") { this.lastDone.set(ws, e.reason); if (e.reason === "error") this.lastErr.set(ws, { kind: e.errorKind ?? classifyError(e.message), message: e.message ?? "" }); else this.lastErr.delete(ws); }
         this.transcripts.event(ws, e);
         this.subagents.event(ws, e);
         this.narrator.event(ws, e);
@@ -378,36 +432,45 @@ export class AgentManager {
         const t = this.d.tools;
         const token = t.server.issue((): ToolCtx => ({
           thread: ws, engine: req.engine, mode: this.sessions.get(ws)?.mode,
-          ask: (q) => this.ask(ws, q), note: (k, title, detail) => t.note(ws, k, title, detail),
+          ask: (q) => this.ask(ws, q), askChoice: (q) => this.askChoice(ws, q), note: (k, title, detail) => t.note(ws, k, title, detail),
         }));
         tokenOf = token;
         mcp = { name: "belay", command: t.command[0]!, args: [...t.command.slice(1), "--mcp"], env: { BELAY_TOOL_TOKEN: token, BELAY_TOOLS_SOCKET: t.socketPath } };
       }
       const resume = this.saved[ws]?.engine === req.engine && (this.saved[ws]!.account ?? null) === account ? this.saved[ws]!.sessionId : null;
+      // One decision for every driver: may this use go ahead with no card? Level and floor (floor.ts); a Claude "Always" rule is Claude-only.
+      const auto = (tool: string, input: Record<string, unknown>, title?: string): boolean => {
+        const level = this.d.levelOf?.(ws);
+        const ok = levelAllows(level, tool, input, cwd);
+        if (ok) this.d.runs?.decision(ws, { by: `level:${level}`, what: title ?? this.describe(tool, input), answer: "allowed" });
+        return ok;
+      };
       let adapter: Adapter;
       if (provider) {
         const model = (req.model || provider.models[0])!;
         const t = this.d.tools;
-        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, system: PROVIDER_PROMPT,
+        adapter = new OpenAiAdapter({ engine: req.engine, baseUrl: provider.baseUrl, apiKey: this.d.providers!.keyOf(provider.id), model, cwd, sink, mode: req.mode, auto, system: persona ? `${PROVIDER_PROMPT}\n\n${persona}` : PROVIDER_PROMPT,
+          resume, historyDir: this.d.stateFile ? join(dirname(this.d.stateFile), "api-history") : undefined,
           tools: t && tokenOf ? { list: () => t.server.list(tokenOf!), invoke: (n, a) => t.server.invoke(tokenOf!, n, a) } : undefined });
       } else if (custom) {
-        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors });
+        adapter = new AcpAdapter({ engine: req.engine, command: custom.command, cwd, env: this.d.custom!.env(custom.command), spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined, auto });
       } else {
         const path = status!.path!;
-        const dir = path.slice(0, path.lastIndexOf("/"));
         // BELAY_MANAGED_SESSION: the hook shim ignores this session (it already reports through the engine, so no second row).
-        const env = { ...subscriptionEnv(this.d.env), ...accountEnv, BELAY_MANAGED_SESSION: "1", PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
+        const env = { ...subscriptionEnv(this.d.env), ...accountEnv, BELAY_MANAGED_SESSION: "1", PATH: childPath(path, this.d.env, this.d.home) };
         adapter = req.engine === "claude"
-          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: mcp ? TOOLS_PROMPT : undefined,
-            always: this.rules ? { covered: (t, i) => this.rules!.covered(ws, cwd, t, i), offer: (t, i) => this.rules!.offer(cwd, t, i), add: (t, i) => { this.rules!.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules!.list(ws).map(({ id, label }) => ({ id, label })) }); } } : undefined })
+          ? new ClaudeAdapter({ command: path, cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, effort: req.effort, mcp, connectors, prompt: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona),
+            // "covered" is the user's earlier choice: an Always rule, or the buddy's level. Both stop at the safety floor (rules.ts `ruleFor`).
+            always: { covered: (t, i) => { if (this.rules?.covered(ws, cwd, t, i)) { this.d.runs?.decision(ws, { by: "always-rule", what: this.describe(t, i), answer: "allowed" }); return true; } return auto(t, i); }, offer: (t, i) => this.rules?.offer(cwd, t, i) ?? null, add: (t, i) => { if (!this.rules) return; this.rules.add(ws, cwd, t, i); this.d.push(ws, { kind: "rules", rules: this.rules.list(ws).map(({ id, label }) => ({ id, label })) }); } } })
           : req.engine === "codex"
             // Codex over its app-server RPC. Belay's tools and the buddy's connectors are lent through the thread's `config` (UNVERIFIED live).
-            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: mcp ? TOOLS_PROMPT : undefined })
-            : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors });
+            ? new CodexAdapter({ command: [path, "app-server"], cwd, env, spawn: this.spawn, sink, resume, mode: req.mode, model: req.model, mcp, connectors, instructions: joinPrompt(mcp ? TOOLS_PROMPT : undefined, persona), auto })
+            : new AcpAdapter({ engine: req.engine, command: [path, ...ACP_ARGS[req.engine as EngineId]!], cwd, env, spawn: this.spawn, sink, resume, mcp, connectors, instructions: persona ?? undefined, auto });
       }
-      s = { fresh: resume === null, briefed: false, engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, ctx: null };
+      s = { fresh: resume === null, briefed: false, engine: req.engine, account, adapter, running: false, cwd, token: tokenOf, mcpKey, persona, ctx: null };
       this.sessions.set(ws, s);
     }
+    if (!opts.hidden && this.held.has(ws)) this.cancelHeld(ws);
     const att = this.resolve(ws, req.attachments ?? []);
     if (!att.ok) return { ok: false, why: att.why };
     const shown = att.value.length ? `${req.text}\n\n${att.value.map((a) => `📎 ${a.name}`).join("\n")}` : req.text;
@@ -424,6 +487,10 @@ export class AgentManager {
     const ctx = this.d.context?.(ws) ?? null;
     let text = ctx && ctx !== session.ctx ? `${ctx}\n\n---\n${req.text}` : req.text;
     if (req.preface) text = `${req.preface}\n\n---\n${text}`;
+    // The job description was edited since this chat last ran: the new session is told so, because the old answers in the history would otherwise be copied.
+    const before = this.personaUsed.get(ws);
+    if (before !== undefined && before !== persona && persona) text = `[Your job description was just changed. From now on follow this one instead of the earlier one; ignore the earlier habits.]\n${persona}\n\n---\n${text}`;
+    this.personaUsed.set(ws, persona);
     // A forked thread's first message carries the briefing of where it came from, once.
     const brief = this.briefings[ws];
     if (brief) { text = `${brief}\n\n---\n${text}`; delete this.briefings[ws]; this.saveSide("forks", this.briefings); }
@@ -433,6 +500,7 @@ export class AgentManager {
     session.briefed = true;
     const runTurnId = this.d.runs?.begin(ws, req.text, req.engine, req.model ?? null, route) ?? null;
     session.running = true;
+    session.turnId = runTurnId;
     // Kept until the turn ends, so a restart in the middle can pick it up again (resumeInterrupted).
     this.inflight[ws] = { engine: req.engine, account, text: req.text, model: req.model, mode: req.mode ?? session.mode, effort: req.effort, at: new Date().toISOString() };
     this.saveSide("inflight", this.inflight);
@@ -440,6 +508,7 @@ export class AgentManager {
     if (runTurnId && this.d.onTurnStart) { try { await this.d.onTurnStart(ws, runTurnId, req.text); } catch { /* no snapshot: this turn just has no diff */ } }
     // The turn runs on its own: the request is answered now, the events follow.
     void session.adapter.prompt(text, { model: req.model, mode: req.mode, effort: req.effort, attachments: att.value }).finally(async () => {
+      if (session.hardStopped) return; // Stop already wrapped this turn up
       this.d.runs?.settle(ws);
       this.persist(ws, session.engine, session.adapter.sessionId(), session.account);
       // The slot stays taken until the turn's diff is recorded, so a queued message never starts on a half-written record.
@@ -458,6 +527,12 @@ export class AgentManager {
       const reason = this.lastDone.get(ws) ?? "cancelled";
       this.lastDone.delete(ws);
       if (this.sessions.get(ws) === session) void this.steering.turnEnded(ws, reason);
+      const err = this.lastErr.get(ws);
+      this.lastErr.delete(ws);
+      if (this.d.failover && !this.closing) {
+        if (reason === "end") this.d.failover.limits.clear(req.engine);
+        else if (err && req.failover && this.sessions.get(ws) === session) void this.recover(ws, req, err);
+      }
     });
     return { ok: true };
   }
@@ -535,8 +610,7 @@ export class AgentManager {
     if (hit && Date.now() - hit.at < 60_000) return hit.items;
     const status = await this.d.engine("claude").catch(() => null);
     if (!status?.installed || !status.path || status.auth === "signed-out") return [];
-    const dir = status.path.slice(0, status.path.lastIndexOf("/"));
-    const env = { ...subscriptionEnv(this.d.env), PATH: [dir, ...searchDirs(this.d.env, this.d.home)].join(":") };
+    const env = { ...subscriptionEnv(this.d.env), PATH: childPath(status.path, this.d.env, this.d.home) };
     const got = await (this.d.control ?? realControl)(
       [status.path, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}', "--no-session-persistence"],
       [{ id: "i", body: { subtype: "initialize" } }], { cwd, env, timeoutMs: 15_000 });
@@ -637,13 +711,50 @@ export class AgentManager {
   stop(ws: string): boolean {
     // Whatever was waiting to be sent is handed back, never sent behind your back.
     this.steering.stopped(ws);
-    return this.cancelTurn(ws);
+    const s = this.sessions.get(ws);
+    const was = s?.running === true;
+    const ok = this.cancelTurn(ws);
+    if (ok && was && s) this.armHardStop(ws, s);
+    return ok;
+  }
+
+  /**
+   * An agent may ignore the cancel. If the turn has not ended `steerTimeoutMs` (8 s) after Stop, the session is ended by force, the turn is
+   * closed as cancelled in the history, and the place is freed, so a chat is never left "working" forever. The resume id is kept.
+   */
+  private armHardStop(ws: string, s: Session) {
+    const timer = setTimeout(() => {
+      if (this.sessions.get(ws) !== s || !s.running || s.hardStopped) return;
+      void this.hardStop(ws, s);
+    }, this.d.steerTimeoutMs ?? 8000);
+    (timer as { unref?: () => void }).unref?.();
+  }
+
+  private async hardStop(ws: string, s: Session) {
+    s.hardStopped = true;
+    this.muted.add(s.adapter);
+    this.lastDone.delete(ws);
+    this.lastErr.delete(ws);
+    try { this.drop(ws, s); } catch { /* it is going away anyway */ }
+    // The dead session may still say "done" a moment later: its events are muted, so the turn ends exactly once, here.
+    const done: AgentEvent = { kind: "done", reason: "cancelled", message: null };
+    this.transcripts.event(ws, done);
+    this.d.runs?.observe(ws, done);
+    this.d.push(ws, done);
+    this.d.runs?.settle(ws);
+    try { await this.d.onTurnEnd?.(ws, s.turnId ?? null); } catch { /* a listener must not break the manager */ }
+    s.running = false;
+    try { this.d.afterTurn?.(ws); } catch { /* same */ }
+    if (!this.closing) { delete this.inflight[ws]; this.saveSide("inflight", this.inflight); }
+    this.d.onLoad?.();
+    void this.drain();
+    void this.steering.turnEnded(ws, "cancelled");
   }
 
   /** Cancel the running turn: every card Belay raised and every card the agent asked is refused, never allowed. */
   private cancelTurn(ws: string): boolean {
     // Every card Belay itself raised for this chat is refused first: stopping never leaves a tool hanging, and never allows one.
-    for (const [id, b] of [...this.brokered]) if (b.thread === ws) { this.brokered.delete(id); b.resolve(false, "deny"); }
+    for (const [id, b] of [...this.brokered]) if (b.thread === ws) { this.brokered.delete(id); this.mark(id, "agent-stopped"); b.resolve(false, "deny"); }
     this.onStop(ws);
     // A message still waiting for a place is simply taken back.
     const at = this.queue.findIndex((q) => q.workspaceId === ws);
@@ -686,41 +797,106 @@ export class AgentManager {
     this.sessions.delete(ws);
   }
 
+  /** A tool use in words, for the run log. */
+  private describe(tool: string, input: Record<string, unknown>): string {
+    const detail = typeof input.command === "string" ? input.command : typeof (input.file_path ?? input.path) === "string" ? String(input.file_path ?? input.path) : "";
+    return `${tool}${detail ? `: ${detail}` : ""}`.slice(0, 300);
+  }
+
+  /** Cards the agent raised, waiting on you. Each one is refused (never allowed) when it times out or nobody is left to answer. */
+  private waiting = new Map<string, { ws: string; deny: string; timer: ReturnType<typeof setTimeout> }>();
+  private orphan?: ReturnType<typeof setTimeout>;
+
+  private arm(ws: string, e: Extract<AgentEvent, { kind: "approval" }>) {
+    const deny = e.options.find((o) => !o.allow)?.id;
+    if (!deny || this.waiting.has(e.id)) return;
+    const timer = setTimeout(() => this.refuse(e.id), this.d.askTimeoutMs ?? 600_000);
+    timer.unref?.();
+    this.waiting.set(e.id, { ws, deny, timer });
+    this.checkOrphans();
+  }
+  private disarm(id: string) {
+    const w = this.waiting.get(id);
+    if (w) { clearTimeout(w.timer); this.waiting.delete(id); }
+    if (!this.waiting.size && this.orphan) { clearTimeout(this.orphan); this.orphan = undefined; }
+  }
+  /** Say no to a waiting card. Goes through the adapter, so the agent is told and the card resolves as refused. */
+  private refuse(id: string, by = "timeout") {
+    const w = this.waiting.get(id);
+    if (!w) return;
+    this.disarm(id);
+    this.mark(id, by);
+    this.sessions.get(w.ws)?.adapter.resolveApproval(id, w.deny);
+  }
+  /** The app, or whoever could answer, went away (or never was there): after a short grace every waiting card is refused. */
+  checkOrphans() {
+    const nobody = this.d.canAnswer ? !this.d.canAnswer() : false;
+    if (!nobody) { if (this.orphan) { clearTimeout(this.orphan); this.orphan = undefined; } return; }
+    if (this.orphan || (!this.waiting.size && !this.brokered.size)) return;
+    this.orphan = setTimeout(() => {
+      this.orphan = undefined;
+      if (this.d.canAnswer?.() !== false) return;
+      for (const id of [...this.waiting.keys()]) this.refuse(id, "nobody-there");
+      for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); this.mark(id, "nobody-there"); b.resolve(false, "deny"); }
+    }, this.d.orphanMs ?? 30_000);
+    this.orphan.unref?.();
+  }
+
   approve(ws: string, approvalId: string, optionId: string): boolean {
     const b = this.brokered.get(approvalId);
     if (b && b.thread === ws) {
       this.brokered.delete(approvalId);
+      this.mark(approvalId, "you");
       b.resolve(optionId !== "deny", optionId);
       return true;
     }
+    this.mark(approvalId, "you");
     return this.sessions.get(ws)?.adapter.resolveApproval(approvalId, optionId) ?? false;
   }
 
+  /** Who is answering this card, for the run log. Set just before the answer is sent. */
+  private why = new Map<string, string>();
+  private mark(id: string, by: string) { this.why.set(id, by); this.d.runs?.hint(id, by); }
+
   /** A card raised by a Belay tool. Resolves true only when you chose to allow it; stop, a timeout or "Don't allow" resolve false. */
   ask(ws: string, q: { title: string; detail?: string; grant?: string; always?: boolean }): Promise<boolean> {
-    if (q.grant && !q.always && this.grants.get(ws)?.has(q.grant)) return Promise.resolve(true);
+    return this.askChoice(ws, q).then((o) => o !== null);
+  }
+
+  /** `ask` with one optional extra button. Resolves to the id of the allowing option chosen ("once", "chat" or the extra's), or null when refused. */
+  askChoice(ws: string, q: { title: string; detail?: string; grant?: string; always?: boolean; extra?: { id: string; label: string } }): Promise<string | null> {
+    if (q.grant && !q.always && this.grants.get(ws)?.has(q.grant)) return Promise.resolve("once");
     const id = `bt-${++this.askN}`;
     const options = [
       { id: "once", label: "Allow", allow: true },
+      ...(q.extra ? [{ id: q.extra.id, label: q.extra.label, allow: true }] : []),
       ...(q.grant && !q.always ? [{ id: "chat", label: "Allow for this chat", allow: true }] : []),
       { id: "deny", label: "Don't allow", allow: false },
     ];
-    return new Promise<boolean>((resolve) => {
+    return new Promise<string | null>((resolve) => {
       let done = false;
-      const finish = (allowed: boolean, optionId: string) => {
+      const finish = (allowedIn: boolean, optionId: string) => {
         if (done) return;
         done = true;
+        // Fail closed: only an option this card actually offered, and that allows, counts as a yes.
+        const allowed = allowedIn && options.some((o) => o.id === optionId && o.allow);
         clearTimeout(timer);
         this.asking.get(ws)?.delete(id);
         if (allowed && optionId === "chat" && q.grant) { let g = this.grants.get(ws); if (!g) this.grants.set(ws, (g = new Set())); g.add(q.grant); }
-        this.d.push(ws, { kind: "approval.resolved", id, allowed });
-        resolve(allowed);
+        const resolved: AgentEvent = { kind: "approval.resolved", id, allowed };
+        this.d.runs?.observe(ws, resolved);
+        this.why.delete(id);
+        this.d.push(ws, resolved);
+        resolve(allowed ? optionId : null);
       };
-      const timer = setTimeout(() => { this.brokered.delete(id); finish(false, "deny"); }, this.d.askTimeoutMs ?? 600_000);
+      const timer = setTimeout(() => { this.brokered.delete(id); this.mark(id, "timeout"); finish(false, "deny"); }, this.d.askTimeoutMs ?? 600_000);
       timer.unref?.();
       this.brokered.set(id, { thread: ws, title: q.title, resolve: finish });
       this.track(ws).set(id, q.title);
-      this.d.push(ws, { kind: "approval", id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options });
+      this.checkOrphans();
+      const card: AgentEvent = { kind: "approval", id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options };
+      this.d.runs?.observe(ws, card);
+      this.d.push(ws, card);
     });
   }
 
@@ -736,6 +912,8 @@ export class AgentManager {
   }
 
   /** The agent this thread last used (live session, else the saved one), or null if it never ran. */
+  /** The agent session this thread is on now, or null. */
+  sessionIdOf(ws: string): string | null { return this.sessions.get(ws)?.adapter.sessionId() ?? this.saved[ws]?.sessionId ?? null; }
   /** A turn is running in this thread. */
   isRunning(ws: string): boolean { return this.sessions.get(ws)?.running === true; }
 
@@ -773,13 +951,95 @@ export class AgentManager {
     }
   }
 
+  private nameOf(engine: string): string {
+    return this.d.custom?.get(engine)?.name ?? this.d.providers?.get(engine)?.name ?? ENGINES.find((e) => e.id === engine)?.name ?? engine;
+  }
+
+  /** The first backup of `engine` (in the user's order) that was not tried, is signed in and is not at its limit. */
+  private async pickBackup(engine: string, tried: string[]): Promise<string | null> {
+    const f = this.d.failover!;
+    const ok = new Set<string>();
+    for (const b of f.policy.get().backups[engine] ?? []) if (!f.limits.isLimited(b) && (await this.canAnswer(b))) ok.add(b);
+    return f.policy.pick(engine, tried, (e) => ok.has(e));
+  }
+
+  /** A failed turn: if the agent was signed out or at its limit, hand the message to a backup, or hold it until the limit resets. Anything else stays a plain error. */
+  private async recover(ws: string, req: SendReq, err: { kind: string; message: string }) {
+    const f = this.d.failover!;
+    if (err.kind !== "login" && err.kind !== "usage-limit") return;
+    const resumeAt = err.kind === "usage-limit" ? f.limits.mark(req.engine, err.message) : null;
+    const tried = [...(req.tried ?? []), req.engine];
+    const b = await this.pickBackup(req.engine, tried);
+    if (b) {
+      this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${err.kind === "login" ? "is signed out" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.` });
+      const r = await this.send({ ...req, engine: b as AgentId, model: undefined, mode: undefined, effort: undefined, account: undefined, tried }, { hidden: true, queue: true });
+      if (!r.ok) this.d.push(ws, { kind: "done", reason: "error", message: `${this.nameOf(b)} could not take it: ${r.why}`, errorKind: "other" });
+      return;
+    }
+    // No backup. At a limit with a known reset, hold the message and send it again then. Never in a mode that skips every question: nobody is there to answer.
+    if (err.kind === "usage-limit" && resumeAt && f.policy.get().pauseAtLimit && !(req.mode && NO_ASK_MODES.has(req.mode))) {
+      this.hold({ workspaceId: ws, engine: req.engine, text: req.text, model: req.model, mode: req.mode, effort: req.effort, account: req.account, resumeAt: resumeAt.getTime() });
+      this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} is at its limit. Belay will send your message again at ${resumeAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` });
+    }
+  }
+
+  private hold(h: Held) {
+    this.held.set(h.workspaceId, h);
+    this.saveHeld();
+    this.armHeld(h);
+    this.d.onLoad?.();
+  }
+
+  private armHeld(h: Held) {
+    clearTimeout(this.heldTimers.get(h.workspaceId));
+    const t = setTimeout(() => void this.releaseHeld(h.workspaceId), Math.max(0, Math.min(h.resumeAt - Date.now(), 2_000_000_000)));
+    t.unref?.();
+    this.heldTimers.set(h.workspaceId, t);
+  }
+
+  private async releaseHeld(ws: string) {
+    const h = this.held.get(ws);
+    if (!h) return;
+    if (h.resumeAt - Date.now() > 1000) { this.armHeld(h); return; }
+    this.held.delete(ws); this.heldTimers.delete(ws); this.saveHeld();
+    this.d.onLoad?.();
+    const r = await this.send({ workspaceId: ws, engine: h.engine as AgentId, text: h.text, model: h.model, mode: h.mode, effort: h.effort as Effort | undefined, account: h.account, failover: true }, { hidden: true, queue: true });
+    if (r.ok) this.d.push(ws, { kind: "resumed", message: `${this.nameOf(h.engine)} limit has reset. Belay sent your message again.` });
+    else this.d.push(ws, { kind: "done", reason: "error", message: `Could not send the held message: ${r.why}`, errorKind: "other" });
+  }
+
+  /** Drop a held message (you said stop waiting, or sent something else). */
+  cancelHeld(ws: string): boolean {
+    clearTimeout(this.heldTimers.get(ws)); this.heldTimers.delete(ws);
+    const had = this.held.delete(ws);
+    if (had) { this.saveHeld(); this.d.onLoad?.(); }
+    return had;
+  }
+  heldList(): Held[] { return [...this.held.values()]; }
+  private saveHeld() {
+    const f = this.d.failover?.heldFile;
+    if (!f) return;
+    try { mkdirSync(dirname(f), { recursive: true, mode: 0o700 }); writeFileSync(`${f}.tmp`, JSON.stringify([...this.held.values()]), { mode: 0o600 }); renameSync(`${f}.tmp`, f); } catch { /* held messages then do not survive a restart */ }
+  }
+  /** After a restart: load held messages and set their timers (a past time sends at once). */
+  restoreHeld() {
+    const f = this.d.failover?.heldFile;
+    if (!f || !existsSync(f)) return;
+    try { for (const h of JSON.parse(readFileSync(f, "utf8")) as Held[]) if (h && typeof h.workspaceId === "string" && typeof h.text === "string" && typeof h.resumeAt === "number" && !this.held.has(h.workspaceId)) { this.held.set(h.workspaceId, h); this.armHeld(h); } } catch { /* ignore a damaged file */ }
+  }
+
   /** Close every session (belayd is quitting). A waiting approval is refused by the adapter. */
   closeAll() {
     this.narrator.close();
     this.steering.close();
     this.closing = true;
     this.queue = [];
-    for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); b.resolve(false, "deny"); }
+    for (const w of this.waiting.values()) clearTimeout(w.timer);
+    this.waiting.clear();
+    if (this.orphan) clearTimeout(this.orphan);
+    for (const t of this.heldTimers.values()) clearTimeout(t);
+    this.heldTimers.clear();
+    for (const [id, b] of [...this.brokered]) { this.brokered.delete(id); this.mark(id, "belayd-closing"); b.resolve(false, "deny"); }
     for (const [ws, s] of [...this.sessions]) { try { s.adapter.cancel(); } catch { /* closing */ } this.drop(ws, s); }
   }
 }

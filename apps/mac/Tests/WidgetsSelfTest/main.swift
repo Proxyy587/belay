@@ -692,9 +692,9 @@ MainActor.assumeIsolated {
     let back = (d?.json["quiet"] as? [String: Any])?["days"] as? [String: Any]
     check(back?["5"] is NSNull && (back?["6"] as? [String: Any])?["end"] as? String == "09:00", "notify: settings go back to the core as they came (null stays null)")
     let tasks = ["t-1": "porter"]
-    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: "ws-a", taskId: "t-1", automationId: nil, runId: nil), taskBuddy: { tasks[$0] }) == .workspace("ws-a"), "notify: a click lands on the exact workspace")
-    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "t-1", automationId: nil, runId: nil), taskBuddy: { tasks[$0] }) == .buddy("porter"), "notify: a task's notice opens its buddy")
-    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "gone", automationId: "au-1", runId: "run-1"), taskBuddy: { tasks[$0] }) == .automation("au-1"), "notify: a gone task falls back to the routine")
+    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: "ws-a", taskId: "t-1", automationId: nil, runId: nil, routineRunId: nil), taskBuddy: { tasks[$0] }) == .workspace("ws-a"), "notify: a click lands on the exact workspace")
+    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "t-1", automationId: nil, runId: nil, routineRunId: nil), taskBuddy: { tasks[$0] }) == .buddy("porter"), "notify: a task's notice opens its buddy")
+    check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "gone", automationId: "au-1", runId: "run-1", routineRunId: nil), taskBuddy: { tasks[$0] }) == .automation("au-1"), "notify: a gone task falls back to the routine")
     check(NotifyWords.times.count == 48 && NotifyWords.times[1] == "00:30" && NotifyWords.times.last == "23:30", "notify: half-hour steps for quiet hours")
 }
 

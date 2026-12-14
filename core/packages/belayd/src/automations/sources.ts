@@ -3,6 +3,7 @@
 // whatever the user runs (a forwarder, a script, `belay-trigger`) posts to the 0600 socket. Everything in an event is
 // untrusted data (ADR 0011): it is matched against filters and handed to the agent inside a marked block, and it can never grant permission.
 // Provider payload shapes below were written from memory of each provider's public docs and are UNVERIFIED against live events.
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { EventFilter, TriggerSourceId } from "@belay/protocol";
 
 export type Headers = Record<string, string>;
@@ -109,4 +110,47 @@ export function untrustedBlock(o: { source: string; event: string; summary: stri
     safe,
     "</untrusted-data>",
   ].join("\n");
+}
+
+// ---------------------------------------------------------------- signatures and delivery ids
+
+/** Where each provider puts the HMAC-SHA256 of the raw body. GitHub and the generic webhook prefix it with `sha256=`. */
+const SIGNATURE: Record<TriggerSourceId, { header: string; prefix: string } | null> = {
+  github: { header: "x-hub-signature-256", prefix: "sha256=" },
+  linear: { header: "linear-signature", prefix: "" },
+  sentry: { header: "sentry-hook-signature", prefix: "" },
+  webhook: { header: "x-belay-signature", prefix: "sha256=" },
+  slack: null, email: null,
+};
+const DELIVERY: Record<TriggerSourceId, string[]> = {
+  github: ["x-github-delivery"], linear: ["linear-delivery"], sentry: ["request-id"], webhook: ["x-belay-delivery", "idempotency-key"], slack: [], email: [],
+};
+const LINEAR_REPLAY_MS = 5 * 60_000;
+
+/** "valid" and "invalid" are about a signature that was sent; "none" means the sender sent no signature at all. The key is the
+ *  automation's own secret, which the user pastes into the provider's webhook settings. An empty key never verifies. */
+export function verifySignature(source: TriggerSourceId, headers: Headers, raw: string, secret: string, now = Date.now()): "valid" | "invalid" | "none" {
+  const spec = SIGNATURE[source];
+  const got = spec ? headers[spec.header] : undefined;
+  if (!spec || got === undefined) return "none";
+  if (!secret || !got.startsWith(spec.prefix)) return "invalid";
+  const sent = got.slice(spec.prefix.length);
+  if (!/^[0-9a-f]{64}$/i.test(sent)) return "invalid";
+  const want = createHmac("sha256", secret).update(raw).digest();
+  const have = Buffer.from(sent, "hex");
+  if (have.length !== want.length || !timingSafeEqual(have, want)) return "invalid";
+  if (source === "linear") {
+    // Linear signs a timestamp into the body so a captured delivery cannot be replayed later.
+    try {
+      const ts = Number(JSON.parse(raw)?.webhookTimestamp);
+      if (Number.isFinite(ts) && Math.abs(now - ts) > LINEAR_REPLAY_MS) return "invalid";
+    } catch { /* not JSON: nothing to check */ }
+  }
+  return "valid";
+}
+
+/** The sender's id for this delivery, if it gave one. Used only to drop repeats. */
+export function deliveryId(source: TriggerSourceId, headers: Headers): string | null {
+  for (const h of DELIVERY[source]) { const v = headers[h]?.trim(); if (v) return v.slice(0, 128); }
+  return null;
 }

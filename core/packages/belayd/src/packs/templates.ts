@@ -4,8 +4,8 @@
 import type { BuddyPack } from "@belay/protocol";
 
 export interface Template { id: string; blurb: string; pack: BuddyPack }
-const pack = (name: string, sprite: string, job: string, notes: string[], skills: BuddyPack["skills"] = []): BuddyPack =>
-  ({ format: "belay-buddy", v: 1, buddy: { name, sprite, job }, notes: notes.map((text) => ({ kind: "howto" as const, text })), skills });
+const pack = (name: string, sprite: string, job: string, notes: string[], skills: BuddyPack["skills"] = [], description = ""): BuddyPack =>
+  ({ format: "belay-buddy", v: 1, buddy: { name, sprite, job, description: description || `${job}.\n${notes.join("\n")}` }, notes: notes.map((text) => ({ kind: "howto" as const, text })), skills });
 
 export const ROLE_TEMPLATES: Template[] = [
   { id: "reviewer", blurb: "Reads a change and says what could break, kindly and specifically.", pack: pack("Reviewer", "willo", "Reviews code changes before they merge", [
@@ -33,6 +33,16 @@ export const ROLE_TEMPLATES: Template[] = [
     "One kind of change per commit: rename, move, or extract.",
     "Stop and ask if a change needs a decision about behaviour.",
   ]) },
+  { id: "inbox", blurb: "Goes through what came in and says what needs you first.", pack: pack("Inbox helper", "poko", "Sorts incoming messages and drafts replies", [
+    "Sort what came in: who needs a reply first, what can wait, what is only noise. Keep it short.",
+    "Draft replies in the user's own voice and show them. Never send anything without the user's clear yes.",
+    "Say plainly when a message could not be read or you are unsure what the sender wants.",
+  ]) },
+  { id: "planner", blurb: "Turns today's calendar, tasks and notes into a short plan.", pack: pack("Daily planner", "ziggy", "Plans the day from calendar, tasks and notes", [
+    "Make one short ordered plan: what must happen today, then what would be nice. One screen at most.",
+    "Flag clashes and tasks that have no time left to do them. Suggest what to move, never move it yourself.",
+    "Ask one question when something is unclear instead of guessing.",
+  ]) },
   { id: "release", blurb: "Prepares a release: changelog, version, checks.", pack: pack("Shipper", "otto", "Prepares releases and checks they are ready", [
     "Build the changelog from the commits since the last tag; group by fix, feature and breaking.",
     "Run the full checks before anything is tagged. Never push or tag without the user's yes.",
@@ -40,4 +50,4 @@ export const ROLE_TEMPLATES: Template[] = [
   ]) },
 ];
 
-export const templateList = () => ROLE_TEMPLATES.map((t) => ({ id: t.id, name: t.pack.buddy.name, job: t.pack.buddy.job, blurb: t.blurb, sprite: t.pack.buddy.sprite, skills: t.pack.skills.length }));
+export const templateList = () => ROLE_TEMPLATES.map((t) => ({ id: t.id, name: t.pack.buddy.name, job: t.pack.buddy.job, blurb: t.blurb, sprite: t.pack.buddy.sprite, skills: t.pack.skills.length, description: t.pack.buddy.description }));
