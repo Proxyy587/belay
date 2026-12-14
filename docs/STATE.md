@@ -5,7 +5,12 @@ Updated 2026-12-14. Branch: `main`. Plan: `docs/tickets.md`. Goal: ship v0.1 on 
 1. Plan mode: files + tests, owner approves. 2. Tests first, build until green. 3. Owner checks by hand (exact steps given). 4. Commit, update this file, explain-back quiz, one question at a time.
 Before any commit: `.claude/skills/belay/scripts/verify-repo.sh`; `cd core/packages/belayd && bun test`; `cd apps/mac && swift build` (0 warnings).
 
-## 2026-12-14 (later): T-07, T-07F, T-08, T-08F built, self-verified, NOT merged, NOT pushed
+## 2026-12-14 (latest): T-19F done, T-07/T-07F/T-08/T-08F merged into `main` (cd071a8), NOT pushed
+T-19F (73be84c): `WorkAwake` holds one `PreventUserIdleSystemSleep` assertion while a turn runs or waits or a routine is due within 5 min (setting on by default, off under 20% battery); Cmd+Q with work asks "Quit anyway?" and Quit cancels turns first; menu bar menu Open Belay / Stop all / Quit. Owner hand-checked it works. Seen live with `e2e/live-awake.ts` + `pmset -g assertions`. Not seen live: battery under 20%, setting off, routine due soon (self-test only).
+belayd 1362 pass, `swift build` 0 warnings, Swift self-tests pass, verify-repo PASS.
+**Next: T-09 (platform folder), then T-20 (safe computer use), then audit T-01 and T-02/T-12 (need Codex/ACP agents installed).**
+
+## 2026-12-14 (later): T-07, T-07F, T-08, T-08F built (now merged, see above)
 Branches: `t-07-approval-levels` (T-07, plus a "wip(T-02)" commit holding the owner's Codex work as found), then `t-07f-t-08-t-08f` on top (T-08, T-07F, T-08F). Wait for the owner's OK, then merge both `--no-ff` into main.
 belayd 1362 pass, `swift build` 0 warnings, Swift self-tests pass (approval, routine, widgets, errorkind, gap), verify-repo PASS.
 Seen: `bun e2e/floor-demo.ts` (every floor action asks at every level); 9 floor actions in Full access made 9 cards (`approval-log.test.ts`); real Claude: a routine ran every 2 min, runs recorded with cost, one catch-up after the Mac slept (`e2e/live-routines.ts`); screenshots of the profile picker, the chat card for `sudo` at Full access, the Routines page with a real run.
