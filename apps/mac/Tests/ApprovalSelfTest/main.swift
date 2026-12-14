@@ -37,5 +37,15 @@ check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: "ws-9", taskId: nil, autom
 check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "t-1", automationId: nil, runId: nil, routineRunId: nil), taskBuddy: { _ in "pip" }) == .buddy("pip"), "click: a task still opens its buddy")
 check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: nil, automationId: nil, runId: nil, routineRunId: nil), taskBuddy: { _ in nil }) == .none, "click: nothing to open still opens Belay")
 
+// Banner buttons: what the core offered decides the buttons; a standing rule is never one of them
+func shown(approval: NotifyApprovalDTO? = nil, routine: String? = nil, reply: Bool? = nil) -> NotifyShowDTO {
+    NotifyShowDTO(id: "n", kind: "approval", title: "t", body: "b", link: NotifyLinkDTO(workspaceId: "ws-1", taskId: nil, automationId: nil, runId: nil, routineRunId: nil), routineId: routine, approval: approval, reply: reply)
+}
+check(NotifyActions.category(shown(approval: NotifyApprovalDTO(workspaceId: "ws-1", approvalId: "a1", allowOptionId: "allow", denyOptionId: "deny"))) == .allowDeny, "banner: an approval gets Allow once and Don't allow")
+check(NotifyActions.category(shown(approval: NotifyApprovalDTO(workspaceId: "ws-1", approvalId: "a1", allowOptionId: nil, denyOptionId: "deny"))) == .denyOnly, "banner: only a standing rule would allow, so Don't allow alone")
+check(NotifyActions.category(shown(reply: true)) == .reply, "banner: a finished chat gets a Reply box")
+check(NotifyActions.category(shown(routine: "au-abc123")) == .routine, "banner: a routine keeps Stop sending me these")
+check(NotifyActions.category(shown()) == .plain, "banner: nothing else gets buttons")
+
 if failures > 0 { print("\n\(failures) FAILED"); exit(1) }
 print("\nALL PASSED")

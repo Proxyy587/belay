@@ -54,7 +54,7 @@ import type { AccountAgent, AccountRow } from "@belay/protocol";
 import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
-import { NotifyPolicy, type Candidate } from "./notify/policy";
+import { NotifyPolicy, bannerAnswers, type Candidate } from "./notify/policy";
 import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
 import { Rooms } from "./rooms/rooms";
 import { Workflows } from "./workflows/engine";
@@ -254,7 +254,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     const buddy = buddyOfThread(workspaceId);
     const who = (buddy && registry.get(buddy)?.name) || w?.title || "An agent";
     if (e.kind === "text") { turnText.set(workspaceId, ((turnText.get(workspaceId) ?? "") + e.text).slice(-4000)); return; }
-    if (e.kind === "approval") { const n = notify({ kind: "approval", title: `${who} needs you`, body: e.title, buddy, link: { workspaceId } }); if (n) void bridges?.card(workspaceId, e, n, buddy); return; }
+    if (e.kind === "approval") { const ans = bannerAnswers(e.options); const n = notify({ kind: "approval", title: `${who} needs you`, body: e.title, buddy, link: { workspaceId }, ...(ans ? { approval: { workspaceId, approvalId: e.id, ...ans } } : {}) }); if (n) void bridges?.card(workspaceId, e, n, buddy); return; }
     if (e.kind !== "done") return;
     const text = (turnText.get(workspaceId) ?? "").trim();
     turnText.delete(workspaceId);
@@ -712,6 +712,13 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "ping": return send(s, env.id, "pong", { type: "pong" });
       case "notify.get": return send(s, env.id, "notify.settings", { type: "notify.settings", settings: notifyPolicy.settings });
       case "notify.set": notifyPolicy.set(req.settings); return push("notify.settings", { settings: notifyPolicy.settings });
+      case "notify.reply": {
+        // Same path as typing in the chat: the agent that thread already uses, a message over the limit waits for a place.
+        const engine = (agents.engineFor(req.workspaceId) ?? registry.get(req.workspaceId)?.provider ?? "claude") as AgentId;
+        const r = await agents.send({ workspaceId: req.workspaceId, engine, text: req.text, failover: true }, { queue: true });
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why, ...(r.errorKind ? { errorKind: r.errorKind } : {}) });
+        return send(s, env.id, "pong", { type: "pong" });
+      }
       case "notify.focus": notifyPolicy.setFocus({ appFocused: req.appFocused, workspaceId: req.workspaceId }, s); return;
       case "notify.never": notifyPolicy.never(req.text); return push("notify.settings", { settings: notifyPolicy.settings });
       case "notify.tell": notifyPolicy.tell(req.text); return push("notify.settings", { settings: notifyPolicy.settings });

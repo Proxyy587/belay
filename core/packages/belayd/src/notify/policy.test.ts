@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NotifySettings } from "@belay/protocol";
-import { NotifyPolicy, inQuietHours, type Candidate } from "./policy";
+import { NotifyPolicy, bannerAnswers, inQuietHours, type Candidate } from "./policy";
 
 // 2026-11-27 is a Friday (day 5). Local time is used, so build dates from parts.
 const at = (h: number, m = 0, day = 27) => new Date(2026, 10, day, h, m);
@@ -161,5 +161,27 @@ describe("bug sweep (B-083)", () => {
     const p = mk();
     p.set({ ...p.settings, never: [" "], tell: ["  "] });
     expect(why(p.decide(cand()))).toBe("shown");
+  });
+});
+
+describe("answering from the banner", () => {
+  const opts = (...o: [string, string, boolean][]) => o.map(([id, label, allow]) => ({ id, label, allow }));
+  test("allow once and deny are offered; a standing rule never is", () => {
+    expect(bannerAnswers(opts(["allow", "Allow", true], ["always", "Always allow: bun test", true], ["deny", "Don't allow", false])))
+      .toEqual({ allowOptionId: "allow", denyOptionId: "deny" });
+  });
+  test("only standing or chat-wide allows means no Allow button (Deny only); no deny means no banner buttons", () => {
+    expect(bannerAnswers(opts(["always", "Always allow: x", true], ["deny", "No", false]))).toEqual({ allowOptionId: null, denyOptionId: "deny" });
+    expect(bannerAnswers(opts(["allow", "Allow", true]))).toBeNull();
+    expect(bannerAnswers(opts(["allow-chat", "Allow for this chat", true], ["deny", "No", false]))).toEqual({ allowOptionId: null, denyOptionId: "deny" });
+  });
+  test("an approval carries its ids to the notice, and a finished one is replyable", () => {
+    const p = mk();
+    const d = p.decide(cand({ approval: { workspaceId: "ws-a", approvalId: "a1", allowOptionId: "allow", denyOptionId: "deny" } }));
+    expect(d.show && d.notice.approval).toEqual({ workspaceId: "ws-a", approvalId: "a1", allowOptionId: "allow", denyOptionId: "deny" });
+    const f = p.decide(cand({ kind: "finished", result: "done", title: "x finished" }));
+    expect(f.show && f.notice.reply).toBe(true);
+    const r = p.decide(cand({ kind: "finished", result: "done", routineId: "au-abc123" }));
+    expect(r.show && r.notice.reply).toBeUndefined();
   });
 });

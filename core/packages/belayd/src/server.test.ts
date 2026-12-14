@@ -52,6 +52,12 @@ test("ping answers pong; garbage and unknown requests get an error, not a crash"
   expect((await ask("engines.signin", { id: "bogus" }))[0].type).toBe("error");
 });
 
+test("notify.reply is a valid request: with no agent installed it is refused in words, never lost", async () => {
+  const got = await ask("notify.reply", { workspaceId: "ws-abc123", text: "go on" }, (m) => m.type === "agent.refused" || m.type === "error" || m.type === "pong");
+  expect(got.at(-1).type).not.toBe("error");
+  expect((await ask("notify.reply", { workspaceId: "", text: "x" }))[0].type).toBe("error");
+});
+
 test("notify.get answers the policy and notify.set keeps it", async () => {
   const [g] = await ask("notify.get");
   expect(g.type).toBe("notify.settings");
