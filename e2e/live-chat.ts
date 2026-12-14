@@ -1,5 +1,6 @@
-// T-06 live check: streaming, tool steps, Stop, and chats surviving a restart, against a real headless belayd and the user's own `claude` (about 2 cents).
-//   bun e2e/live-chat.ts        (starts its own daemon on a temp state dir, twice; never touches the real Belay state)
+// T-06 live check: streaming, tool steps, Stop (under 8 s), a follow-up queued before Stop that is handed back, and chats surviving a restart,
+// against a real headless belayd and the user's own agent (about 2 cents on `claude`).
+//   bun e2e/live-chat.ts [engine]     engine: claude (default) or another installed one, e.g. opencode (ACP)   (starts its own daemon on a temp state dir, twice; never touches the real Belay state)
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +25,9 @@ const events = (c: Client, from: number) => c.msgs.slice(from).filter((m) => m.t
 let { p, c } = await startDaemon();
 const proj = await c.ask("workspace.project.add", { path: app }, "workspace.project.add.result");
 const ws = (await c.ask("workspace.create", { projectId: proj.data.project.id, title: "Chat check", buddy: "" }, "workspace.create.result", 20000)).data.workspace.id;
-const base = { workspaceId: ws, engine: "claude", model: "haiku", mode: "manual", effort: "low" };
+const engine = process.argv[2] ?? "claude";
+const base = engine === "claude" ? { workspaceId: ws, engine, model: "haiku", mode: "manual", effort: "low" } : { workspaceId: ws, engine, mode: "manual" };
+const label = engine;
 
 // 1. Streaming + tool step: text arrives in several pieces before done, and a Read shows as a tool row.
 {
@@ -39,7 +42,7 @@ const base = { workspaceId: ws, engine: "claude", model: "haiku", mode: "manual"
   }
   const ev = events(c, from); const texts = ev.filter((x) => x.e.kind === "text");
   const done = ev.find((x) => x.e.kind === "done")!;
-  console.log(`streaming: ${texts.length} text pieces, reason ${done.e.reason}`);
+  console.log(`[${label}] streaming: ${texts.length} text pieces, reason ${done.e.reason}`);
   must(done.e.reason === "end", "turn did not end cleanly: " + JSON.stringify(done.e));
   must(texts.length >= 2, "text did not stream (one blob at the end)");
   must(ev.some((x) => x.e.kind === "tool" && /notes|read/i.test(x.e.title ?? "")), "no tool row seen");
@@ -52,12 +55,20 @@ const base = { workspaceId: ws, engine: "claude", model: "haiku", mode: "manual"
   const from = c.msgs.length;
   c.send("agent.send", { ...base, text: "Write a 600 word story about a lighthouse. No tools." });
   await c.wait((m) => m.type === "agent.event" && m.data.event.kind === "text", 60000, from);
+  // a follow-up waits behind the running turn, then Stop: it must come back, never go out
+  c.send("agent.steer", { ...base, text: "Reply only QUEUED-AFTER-STOP.", mode: "queue" });
+  await c.wait((m) => m.type === "agent.event" && m.data.event.kind === "steer" && m.data.event.phase === "queued", 10000, from);
   const t = Date.now(); c.send("agent.stop", { workspaceId: ws });
   const d = await c.wait((m) => m.type === "agent.event" && m.data.event.kind === "done", 15000, from);
   const took = Date.now() - t; await Bun.sleep(1500);
   const ev = events(c, from).map((x) => x.e); const di = ev.findIndex((e) => e.kind === "done");
   console.log(`stop: done(${d.data.event.reason}) after ${took} ms`);
   must(d.data.event.reason === "cancelled", "reason was " + d.data.event.reason);
+  must(took < 8500, `Stop took ${took} ms (limit 8 s)`);
+  const back = events(c, from).map((x) => x.e).find((e) => e.kind === "steer" && e.phase === "returned");
+  must(back && back.returned.some((r: any) => /QUEUED-AFTER-STOP/.test(r.text)), "the queued follow-up was not handed back after Stop");
+  must(!events(c, from).some((x) => x.e.kind === "text" && /QUEUED-AFTER-STOP/.test(x.e.text)), "the queued follow-up was sent behind Stop");
+  console.log("PASS queued follow-up handed back after Stop");
   must(!ev.slice(di + 1).some((e) => e.kind === "text"), "text kept coming after Stop");
   console.log("PASS stop");
 }
