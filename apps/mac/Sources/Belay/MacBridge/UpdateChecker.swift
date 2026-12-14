@@ -61,25 +61,3 @@ final class UpdateChecker: ObservableObject {
     func later() { if let f = found { skipped = f.version }; found = nil }
     func download() { if let f = found { NSWorkspace.shared.open(f.page) } }
 }
-
-/// The card above Connect apps: what is out, Download, Later.
-struct UpdateCard: View {
-    @ObservedObject private var updates = UpdateChecker.shared
-    var body: some View {
-        if let f = updates.found {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Belay \(f.version.hasPrefix("v") ? String(f.version.dropFirst()) : f.version) is out").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
-                Text("You have \(updates.current). Download opens the release page.").font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button { updates.download() } label: { Text("Download").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28).background(Capsule().fill(Tok.ink)) }
-                        .buttonStyle(.plain).accessibilityLabel("Download the new version")
-                    Button { withAnimation(Tok.hover) { updates.later() } } label: { Text("Later").font(BC.text(12)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28) }
-                        .buttonStyle(.plain)
-                }
-            }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BC.card))
-            .transition(.opacity)
-        }
-    }
-}

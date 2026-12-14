@@ -224,7 +224,24 @@ export class AgentManager {
   limit(): number { return this.max; }
 
   /** Turns running, the limit, who waits (first in line first), and whether an interrupted turn is picked up again. */
-  load() { return { running: this.running(), limit: this.max, queued: this.queue.map((q) => q.workspaceId), autoResume: this.autoResume }; }
+  load() { return { running: this.running(), limit: this.max, queued: this.queue.map((q) => q.workspaceId), autoResume: this.autoResume, turns: this.turns() }; }
+
+  /**
+   * Each thread's newest turn from the run record (so it is right after any restart of the app), with `running` taken from the live
+   * sessions: a shell that missed a "done" while it was away reads the truth here instead of keeping a Stop button for ever.
+   */
+  private turns(): { workspaceId: string; running: boolean; startedAt: string; endedAt: string | null }[] {
+    const latest = new Map((this.d.runs?.latest() ?? []).map((r) => [r.thread, r]));
+    const out: { workspaceId: string; running: boolean; startedAt: string; endedAt: string | null }[] = [];
+    for (const [ws, s] of this.sessions) {
+      if (!s.running) continue;
+      const l = latest.get(ws);
+      out.push({ workspaceId: ws, running: true, startedAt: l && l.outcome === "running" ? l.startedAt : (this.inflight[ws]?.at ?? new Date().toISOString()), endedAt: null });
+      latest.delete(ws);
+    }
+    for (const [ws, l] of latest) out.push({ workspaceId: ws, running: false, startedAt: l.startedAt, endedAt: l.endedAt ?? l.startedAt });
+    return out.slice(0, 300);
+  }
 
   setAutoResume(on: boolean) {
     this.autoResume = on;

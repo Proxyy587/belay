@@ -240,7 +240,9 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tools.selection.refused"), why: z.string().max(300) }),
   z.object({ type: z.literal("tools.selection.result"), buddy: z.string().max(60), only: z.boolean(), allow: z.array(z.string()), exclude: z.array(z.string()), tools: z.array(z.string()) }),
   /** How busy the agents are: turns running, the limit, and the threads whose message waits for a place (first in line first). */
-  z.object({ type: z.literal("agent.load.result"), running: z.number().int().nonnegative(), limit: z.number().int().min(1).max(16), queued: z.array(z.string().max(40)).max(100), autoResume: z.boolean() }),
+  z.object({ type: z.literal("agent.load.result"), running: z.number().int().nonnegative(), limit: z.number().int().min(1).max(16), queued: z.array(z.string().max(40)).max(100), autoResume: z.boolean(),
+    /** Each thread's newest turn: `running` is the truth now (a shell that missed a "done" corrects itself from it); `startedAt` is when the turn began, `endedAt` when it ended (null while running). */
+    turns: z.array(z.object({ workspaceId: z.string().max(200), running: z.boolean(), startedAt: z.string().max(40), endedAt: z.string().max(40).nullable() })).max(300).default([]) }),
   z.object({ type: z.literal("agent.fork.result"), from: z.string().max(40), workspace: z.lazy(() => Workspace), engine: AgentId, turn: z.number().int().nonnegative() }),
   z.object({ type: z.literal("agent.subagents.result"), workspaceId: z.string(), items: z.array(SubagentRow).max(60) }),
   z.object({ type: z.literal("agent.switch.result"), workspaceId: z.string(), engine: AgentId, from: AgentId.nullable(), summarised: z.number().int().nonnegative() }),

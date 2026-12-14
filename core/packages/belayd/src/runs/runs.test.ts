@@ -177,3 +177,20 @@ test("a run whose agent vanished is closed as failed when the turn settles, and 
   log.begin("b", "y", null, null); log.observe("b", { kind: "done", reason: "end", message: null }); log.settle("b");
   expect(log.list("b")[0]!.outcome).toBe("done");
 });
+
+describe("RunLog.latest", () => {
+  test("gives each thread's newest turn: when it started and, once over, when it ended", () => {
+    const c = clock(); const log = new RunLog(undefined, c.now);
+    log.begin("ws1", "a", "claude", "m"); c.tick(5000);
+    log.observe("ws1", { kind: "done", reason: "end", message: null }); c.tick(1000);
+    log.begin("ws2", "b", "claude", "m"); c.tick(2000);
+    log.begin("ws1", "c", "claude", "m");
+    const l = Object.fromEntries(log.latest().map((x) => [x.thread, x]));
+    expect(Object.keys(l).sort()).toEqual(["ws1", "ws2"]);
+    expect(l.ws1!.startedAt).toBe(new Date(1_008_000).toISOString());
+    expect(l.ws1!.endedAt).toBeNull();
+    expect(l.ws2!.endedAt).toBeNull();
+    log.observe("ws2", { kind: "done", reason: "end", message: null });
+    expect(log.latest().find((x) => x.thread === "ws2")!.endedAt).toBe(new Date(1_008_000).toISOString());
+  });
+});

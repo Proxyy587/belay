@@ -193,3 +193,19 @@ test("a worktree workspace is not local", async () => {
   expect(r.ok).toBe(true);
   if (r.ok) { expect(r.value.local).toBe(false); expect(r.value.path).not.toBe(realpathSync(repo)); }
 });
+
+test("rename gives a workspace a new one-line title, keeps it across a restart and stops the automatic retitle", async () => {
+  const proj = ws.list().projects[0]!;
+  const r = await ws.createWorkspace(proj.id, "Old name", "", undefined, false, undefined, true);
+  expect(r.ok).toBe(true);
+  if (!r.ok) return;
+  expect(r.value.autoTitle).toBe(true);
+  const a = await ws.rename(r.value.id, "  Fix the\nlogin  ");
+  expect(a.ok && a.value.title).toBe("Fix the");
+  expect(ws.workspace(r.value.id)?.autoTitle).toBeUndefined();
+  const again = new Workspaces({ stateDir: state, root, run });
+  expect(again.workspace(r.value.id)?.title).toBe("Fix the");
+  expect((await ws.rename(r.value.id, "   ")).ok).toBe(false);
+  expect((await ws.rename("ws-nope00", "x")).ok).toBe(false);
+  expect((await ws.rename(r.value.id, "x".repeat(300))).ok && ws.workspace(r.value.id)!.title.length).toBe(80);
+});

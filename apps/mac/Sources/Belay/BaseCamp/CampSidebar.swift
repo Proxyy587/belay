@@ -77,15 +77,10 @@ struct CampSidebar: View {
     }
 
     private var footer: some View {
-        let n = store.buddies.count
-        let working = store.buddies.filter { $0.state == .working }.count
         let connected = AppEntry.all.filter { $0.linked(in: CampExtras.shared.connectors) != nil }.count
-        _ = (n, working)
         return VStack(alignment: .leading, spacing: 8) {
-            UpdateCard()
             // The plan windows the agent itself reports, as rings; nothing here when none is reported.
             UsageRingsRow(nav: nav)
-            HStack(spacing: 8) {
             Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 12)).foregroundStyle(Tok.ink2)
@@ -95,7 +90,7 @@ struct CampSidebar: View {
                 }
                 .padding(.horizontal, 12).frame(height: 34).background(Capsule().fill(BC.hover)).contentShape(Capsule())
             }.buttonStyle(.plain).accessibilityLabel("Connect apps")
-            }
+            CampFooterBar(nav: nav)
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
     }
@@ -214,8 +209,8 @@ struct CampSidebar: View {
                   open: { withAnimation(Tok.hover) { nav.open(.workspace(t.id)) } },
                   act: { perform($0, on: t) },
                   rename: { text in
-                      if let n = SidebarLogic.renamed(text, old: t.title) { ThreadTitles.set(t.id, n) }
-                      renaming = nil; work.objectWillChange.send()
+                      if let n = SidebarLogic.renamed(text, old: t.title) { work.rename(t.id, n) }
+                      renaming = nil
                   })
     }
 
@@ -422,5 +417,43 @@ private struct BuddyRow: View {
         }
         .accessibilityLabel("\(entry.name), \(entry.unread ? "unread, " : "")\(preview.text)")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+
+/// The bottom of the sidebar, as T3 has it: who you are, then quiet icons. Usage opens the usage screen, Settings the settings page, and an
+/// Update pill shows only while a newer Belay is out (it opens the release page; right-click for "Not now").
+struct CampFooterBar: View {
+    @ObservedObject var nav: CampNav
+    @ObservedObject private var updates = UpdateChecker.shared
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Avatar()
+            Spacer(minLength: 4)
+            if let f = updates.found {
+                Button { updates.download() } label: {
+                    Text("Update").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(Tok.ink))
+                }
+                .buttonStyle(.plain).bcTip("Belay \(f.version.hasPrefix("v") ? String(f.version.dropFirst()) : f.version) is out. Opens the release page.", edge: .top)
+                .contextMenu { Button("Not now") { withAnimation(Tok.hover) { updates.later() } } }
+                .accessibilityLabel("Update to Belay \(f.version)")
+                .transition(.opacity)
+            }
+            BCIconButton(symbol: "chart.bar", label: "Usage", tip: .top, size: 30, active: nav.current == .usage) { withAnimation(Tok.hover) { nav.open(.usage) } }
+            BCIconButton(symbol: "gearshape", label: "Settings  \(ShortcutStore.shared.label(.settings))", tip: .top, size: 30, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
+        }
+        .animation(Tok.hover, value: updates.found)
+    }
+
+    /// The first letter of the Mac user's name on a tonal circle. Local only; nothing here is sent anywhere.
+    private struct Avatar: View {
+        private var name: String { NSFullUserName().isEmpty ? NSUserName() : NSFullUserName() }
+        var body: some View {
+            Text(String(name.first.map { String($0) } ?? "B").uppercased())
+                .font(BC.text(12, .semibold)).foregroundStyle(Tok.ink2)
+                .frame(width: 28, height: 28).background(Circle().fill(BC.field))
+                .bcTip(name, edge: .top).accessibilityLabel(name)
+        }
     }
 }
