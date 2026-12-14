@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
 import { BoardEvent, BoardRequest, BulkItem, BulkSkip } from "@belay/protocol";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo, ProviderSetup, ProviderTest } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -195,4 +195,10 @@ test("board DTOs (B-109) match their zod schemas", () => {
     const line = core.match(new RegExp(`func ${fn}\\(.*`))![0];
     for (const k of Object.keys(BoardRequest.options.find((o) => o.shape.type.value === type)!.shape)) if (k !== "type") expect(line).toContain(`"${k}"`);
   }
+});
+
+test("provider setup DTOs match their zod schemas (T-04F)", () => {
+  const setupModels = src("SetupModels.swift");
+  same(swiftFields(setupModels, "ProviderSetupDTO"), keys(ProviderSetup));
+  same(swiftFields(setupModels, "ProviderTestDTO"), keys(ProviderTest));
 });

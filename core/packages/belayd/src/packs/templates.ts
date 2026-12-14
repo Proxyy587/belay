@@ -33,6 +33,16 @@ export const ROLE_TEMPLATES: Template[] = [
     "One kind of change per commit: rename, move, or extract.",
     "Stop and ask if a change needs a decision about behaviour.",
   ]) },
+  { id: "inbox", blurb: "Goes through what came in and says what needs you first.", pack: pack("Inbox helper", "poko", "Sorts incoming messages and drafts replies", [
+    "Sort what came in: who needs a reply first, what can wait, what is only noise. Keep it short.",
+    "Draft replies in the user's own voice and show them. Never send anything without the user's clear yes.",
+    "Say plainly when a message could not be read or you are unsure what the sender wants.",
+  ]) },
+  { id: "planner", blurb: "Turns today's calendar, tasks and notes into a short plan.", pack: pack("Daily planner", "ziggy", "Plans the day from calendar, tasks and notes", [
+    "Make one short ordered plan: what must happen today, then what would be nice. One screen at most.",
+    "Flag clashes and tasks that have no time left to do them. Suggest what to move, never move it yourself.",
+    "Ask one question when something is unclear instead of guessing.",
+  ]) },
   { id: "release", blurb: "Prepares a release: changelog, version, checks.", pack: pack("Shipper", "otto", "Prepares releases and checks they are ready", [
     "Build the changelog from the commits since the last tag; group by fix, feature and breaking.",
     "Run the full checks before anything is tagged. Never push or tag without the user's yes.",

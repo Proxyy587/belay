@@ -1,0 +1,90 @@
+import Foundation
+
+// Provider setup (T-04F): the rows `providers.setup` sends and the answer to `providers.test`, plus the small rules the Settings page and the
+// first-run welcome share. Hand-mirrored from `core/packages/protocol/src/engines.ts` like the other DTOs (ADR 0001); `swiftdrift.test.ts`
+// fails when a field name drifts. belayd decides what each state means; this file only words it and picks a dot. Foundation only, so the
+// self-test (`scripts/setup-selftest.sh`) can compile it alone.
+
+struct ProviderSetupDTO: Decodable, Equatable, Identifiable {
+    struct Install: Decodable, Equatable { let command: String; let url: String }
+    struct Signin: Decodable, Equatable { let command: String }
+    let id: String
+    let kind: String            // "cli" | "acp-custom" | "api-key"
+    let name: String
+    let state: String           // "ready" | "needs-signin" | "not-installed" | "error"
+    let version: String?
+    let path: String?
+    let install: Install?
+    let signin: Signin?
+    let detail: String?
+}
+
+struct ProviderTestDTO: Decodable, Equatable {
+    let id: String
+    let ok: Bool
+    let errorKind: String?
+    let message: String
+    let model: String?
+    let ms: Int
+}
+
+enum SetupLogic {
+    enum Dot: Equatable { case ready, attention, off, error }
+
+    /// Green, amber, grey, red. A state this app does not know is red, never green.
+    static func dot(_ p: ProviderSetupDTO) -> Dot {
+        switch p.state {
+        case "ready": return .ready
+        case "needs-signin": return .attention
+        case "not-installed": return .off
+        default: return .error
+        }
+    }
+
+    static func stateWord(_ p: ProviderSetupDTO) -> String {
+        switch p.state {
+        case "ready": return "Ready"
+        case "needs-signin": return "Needs sign-in"
+        case "not-installed": return "Not installed"
+        case "error": return "Error"
+        default: return "Unknown"
+        }
+    }
+
+    /// The exact command to copy: the install command when it is missing, the sign-in command when it is signed out. Belay never runs either.
+    static func command(_ p: ProviderSetupDTO) -> String? {
+        let c: String?
+        switch p.state {
+        case "not-installed": c = p.install?.command
+        case "needs-signin", "error": c = p.signin?.command
+        default: c = nil
+        }
+        guard let c = c?.trimmingCharacters(in: .whitespaces), !c.isEmpty, !c.hasPrefix("See ") else { return nil }
+        return c
+    }
+
+    /// Where to read about installing it, for a missing provider that has no command to copy.
+    static func page(_ p: ProviderSetupDTO) -> URL? {
+        guard p.state == "not-installed", let u = p.install?.url, u.hasPrefix("https://") else { return nil }
+        return URL(string: u)
+    }
+
+    /// "2.1.326 (Claude Code)" reads as "2.1.326".
+    static func version(_ p: ProviderSetupDTO) -> String? {
+        guard let v = p.version, let r = v.range(of: #"\d+\.\d+(\.\d+)?"#, options: .regularExpression) else { return nil }
+        return String(v[r])
+    }
+
+    /// The line under the row after Test: "Working", or belayd's own plain sentence.
+    static func testLine(_ t: ProviderTestDTO) -> String {
+        if t.ok { return "Working" }
+        let m = t.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return m.isEmpty ? "The test failed." : m
+    }
+
+    /// Everything that is on this Mac or set up, whether or not it works yet.
+    static func found(_ all: [ProviderSetupDTO]) -> [ProviderSetupDTO] { all.filter { $0.state != "not-installed" } }
+    static func readyCount(_ all: [ProviderSetupDTO]) -> Int { all.filter { $0.state == "ready" }.count }
+    /// The welcome lets the person continue once one provider is Ready.
+    static func canContinue(_ all: [ProviderSetupDTO]) -> Bool { readyCount(all) > 0 }
+}
