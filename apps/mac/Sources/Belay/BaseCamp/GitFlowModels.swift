@@ -217,3 +217,41 @@ enum GitFlowLogic {
         return u
     }
 }
+
+// MARK: - The right panel's git (T-44): what belayd said about branches, the log and the folder's scripts
+
+struct BranchEntry: Decodable, Identifiable, Equatable {
+    var id: String { name }
+    let name: String
+    let current: Bool
+    let upstream: String?
+}
+
+struct BranchesEntry: Equatable {
+    var current: String
+    var branches: [BranchEntry]
+}
+
+struct LogCommitEntry: Decodable, Identifiable, Equatable {
+    var id: String { sha }
+    let sha: String
+    let subject: String
+    let author: String
+    let at: String
+    /// nil: this branch has no remote copy, so pushed is not known.
+    let pushed: Bool?
+}
+
+struct LogEntry: Equatable {
+    var upstream: String?
+    var commits: [LogCommitEntry]
+}
+
+/// A package.json script or a Makefile target, as belayd listed it. The command is only shown: belayd finds it again from `id` to run it.
+struct ScriptChoiceEntry: Decodable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    /// "package.json" or "Makefile"
+    let source: String
+    let command: String
+}

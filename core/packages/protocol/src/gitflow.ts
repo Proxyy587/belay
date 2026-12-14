@@ -89,6 +89,20 @@ const SendPick = { engine: z.string().max(48), model: z.string().max(200).option
 export const GitFlowRequest = z.discriminatedUnion("type", [
   /** Stage or unstage files (the index only; the working tree is never touched). */
   z.object({ type: z.literal("workspace.stage"), id: Id, paths: z.array(z.string().max(4096)).min(1).max(500), staged: z.boolean() }),
+  /** The right panel's git: local branches, and what you can do to them. Nothing outward; refused in plain words. */
+  z.object({ type: z.literal("workspace.branches"), id: Id }),
+  z.object({ type: z.literal("workspace.branch.create"), id: Id, name: z.string().max(200) }),
+  /** Refused while tracked files have uncommitted changes. */
+  z.object({ type: z.literal("workspace.branch.switch"), id: Id, name: z.string().max(200) }),
+  z.object({ type: z.literal("workspace.branch.rename"), id: Id, name: z.string().max(200) }),
+  /** Fast-forward from the branch's own remote copy. Never merges or rebases. */
+  z.object({ type: z.literal("workspace.pull"), id: Id }),
+  /** The last commits on this branch (not only since the base), each marked pushed or not. */
+  z.object({ type: z.literal("workspace.log"), id: Id }),
+  /** A one-line summary of what is staged (or of everything, when `onlyStaged` is false). No model is called. */
+  z.object({ type: z.literal("workspace.commit.suggest"), id: Id, onlyStaged: z.boolean().default(false) }),
+  /** package.json scripts and Makefile targets this workspace's folder has. */
+  z.object({ type: z.literal("workspace.scripts"), id: Id }),
   /** Ask to do something outward. Nothing runs: core answers with a pending card (`workspace.action.pending`). */
   z.object({
     type: z.literal("workspace.action.propose"), id: Id, action: z.enum(["push", "pr.create", "pr.merge", "pr.close"]),
@@ -140,6 +154,11 @@ export const GitFlowRequest = z.discriminatedUnion("type", [
 ]);
 
 export const GitFlowEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("workspace.branches.result"), id: z.string(), current: z.string().max(200), branches: z.array(z.object({ name: z.string().max(200), current: z.boolean(), upstream: z.string().max(200).nullable() })).max(200) }),
+  z.object({ type: z.literal("workspace.pull.result"), id: z.string(), message: z.string().max(400), status: WorkspaceStatus }),
+  z.object({ type: z.literal("workspace.log.result"), id: z.string(), upstream: z.string().max(200).nullable(), commits: z.array(z.object({ sha: z.string().max(64), subject: z.string().max(500), author: z.string().max(200), at: z.string(), pushed: z.boolean().nullable() })).max(50) }),
+  z.object({ type: z.literal("workspace.commit.suggest.result"), id: z.string(), message: z.string().max(300) }),
+  z.object({ type: z.literal("workspace.scripts.result"), id: z.string(), scripts: z.array(z.object({ id: z.string().max(100), name: z.string().max(100), source: z.enum(["package.json", "Makefile"]), command: z.string().max(200) })).max(80) }),
   z.object({ type: z.literal("workspace.stage.result"), id: z.string(), status: WorkspaceStatus }),
   z.object({ type: z.literal("workspace.action.pending"), action: PendingAction }),
   z.object({ type: z.literal("workspace.action.done"), actionId: z.string(), workspaceId: z.string(), kind: PendingKind, ok: z.boolean(), message: z.string().max(1200), url: z.string().max(2000).optional() }),

@@ -71,7 +71,8 @@ import { helperTools } from "./tools/helpers";
 import { Terminals, terminalTools } from "./tools/terminal";
 import { Bridges } from "./bridges/service";
 import { openScript } from "./cli/scriptrun";
-import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
+import { runListed, runRun, runSetup, runTeardown } from "./workspaces/scripts";
+import * as panelGit from "./workspaces/panelgit";
 import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
 import { PaneBridge } from "./tools/pane";
@@ -300,6 +301,8 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   const ghRun = makeGhRun(deps.env, deps.home, ghDirs);
   const hostTokens = new HostTokens(join(state, "git-host-tokens.json"));
   const hostFlow = new HostFlow({ ws: workspaces, git: gitRun, tokens: hostTokens, host: gitHosts });
+  /** "Commit and open PR" waits here, per workspace, for the push to be answered. In memory only: a restart forgets it, which is safe. */
+  const afterPush = new Map<string, { title: string; body: string; at: number }>();
   const flow = new GitFlow({ ws: workspaces, git: gitRun, gh: ghRun, onPending: (a) => push("workspace.action.pending", { action: a }), ttlMs: cardTtlMs, hosts: hostFlow });
   hostFlow.attach(flow);
   const checkpoints = new Checkpoints({ ws: workspaces, git: gitRun });
@@ -1344,7 +1347,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "workspace.script.run": {
         const ws = workspaces.live(req.id);
         if (!ws.ok) return refuse(ws.why);
-        const t = runRun(ws.value, workspaces, terminals, deps.env);
+        const t = req.script ? runListed(ws.value, terminals, deps.env, req.script) : runRun(ws.value, workspaces, terminals, deps.env);
         return typeof t === "string" ? refuse(t) : send(s, env.id, "workspace.script.run.result", { type: "workspace.script.run.result", id: req.id, terminalId: t.id });
       }
       // ---- issues (B-055) ----
@@ -1383,7 +1386,67 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         const r = await workspaces.commit(req.id, req.message, req.onlyStaged);
         if (!r.ok) return refuse(r.why);
         send(s, env.id, "workspace.commit.result", { type: "workspace.commit.result", ...r.value });
+        push("workspace.updated", { workspace: workspaces.workspace(req.id)! });
+        if (req.then) {
+          // Commit and push / Commit and open PR: the commit is done; the push is still a card only you can answer. A pull request needs
+          // the branch pushed first, so it is proposed right after the push is allowed and done (see workspace.action.answer).
+          const [title, ...rest] = req.message.trim().split("\n");
+          if (req.then === "pr") afterPush.set(req.id, { title: title!.slice(0, 256), body: rest.join("\n").trim().slice(0, 20_000), at: Date.now() }); else afterPush.delete(req.id);
+          const p = await flow.propose(req.id, { action: "push" }, "you");
+          if (!p.ok) { afterPush.delete(req.id); return refuse(`Committed. ${p.why.charAt(0).toUpperCase()}${p.why.slice(1)}.`); }
+        }
+        return;
+      }
+      case "workspace.branches": {
+        const w = workspaces.live(req.id);
+        if (!w.ok) return refuse(w.why);
+        const r = await panelGit.listBranches(gitRun, w.value.path);
+        return r.ok ? send(s, env.id, "workspace.branches.result", { type: "workspace.branches.result", id: req.id, ...r.value }) : refuse(r.why);
+      }
+      case "workspace.branch.create": case "workspace.branch.switch": case "workspace.branch.rename": {
+        const r = await workspaces.exclusive(async () => {
+          const w = workspaces.live(req.id);
+          if (!w.ok) return w;
+          const cwd = w.value.path;
+          const done = req.type === "workspace.branch.create" ? await panelGit.createBranch(gitRun, cwd, req.name)
+            : req.type === "workspace.branch.switch" ? await panelGit.switchBranch(gitRun, cwd, req.name)
+            : await panelGit.renameBranch(gitRun, cwd, req.name);
+          if (!done.ok) return done;
+          const now = await panelGit.listBranches(gitRun, cwd);
+          if (now.ok && now.value.current) workspaces.setBranch(req.id, now.value.current);
+          return now;
+        });
+        if (!r.ok) return refuse(r.why);
+        send(s, env.id, "workspace.branches.result", { type: "workspace.branches.result", id: req.id, ...r.value });
+        const st = await workspaces.status(req.id);
+        if (st.ok) send(s, env.id, "workspace.status.result", { type: "workspace.status.result", status: st.value });
         return push("workspace.updated", { workspace: workspaces.workspace(req.id)! });
+      }
+      case "workspace.pull": {
+        const r = await workspaces.exclusive(async () => {
+          const w = workspaces.live(req.id);
+          return w.ok ? panelGit.pull(gitRun, w.value.path) : w;
+        });
+        if (!r.ok) return refuse(r.why);
+        const st = await workspaces.status(req.id);
+        return st.ok ? send(s, env.id, "workspace.pull.result", { type: "workspace.pull.result", id: req.id, message: r.value, status: st.value }) : refuse(st.why);
+      }
+      case "workspace.log": {
+        const w = workspaces.live(req.id);
+        if (!w.ok) return refuse(w.why);
+        const r = await panelGit.recentLog(gitRun, w.value.path);
+        return r.ok ? send(s, env.id, "workspace.log.result", { type: "workspace.log.result", id: req.id, ...r.value }) : refuse(r.why);
+      }
+      case "workspace.commit.suggest": {
+        const w = workspaces.live(req.id);
+        if (!w.ok) return refuse(w.why);
+        const r = await panelGit.suggestMessage(gitRun, w.value.path, req.onlyStaged);
+        return r.ok ? send(s, env.id, "workspace.commit.suggest.result", { type: "workspace.commit.suggest.result", id: req.id, message: r.value }) : refuse(r.why);
+      }
+      case "workspace.scripts": {
+        const w = workspaces.live(req.id);
+        if (!w.ok) return refuse(w.why);
+        return send(s, env.id, "workspace.scripts.result", { type: "workspace.scripts.result", id: req.id, scripts: panelGit.listScripts(w.value.path) });
       }
       case "workspace.stage": {
         const r = await workspaces.stage(req.id, req.paths, req.staged);
@@ -1398,6 +1461,15 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         const r = await flow.answer(req.actionId, req.allow);
         if (!r.ok) return refuse(r.why);
         push("workspace.action.done", { ...r.value });
+        if (r.value.kind === "push") {
+          // "Commit and open PR": the push you just answered was step one. Only if it went through is the pull request card made.
+          const next = afterPush.get(r.value.workspaceId);
+          afterPush.delete(r.value.workspaceId);
+          if (next && r.value.ok && Date.now() - next.at < 10 * 60_000) {
+            const p = await flow.propose(r.value.workspaceId, { action: "pr.create", title: next.title, body: next.body }, "you");
+            if (!p.ok) push("workspace.action.done", { actionId: `next-${r.value.workspaceId}`, workspaceId: r.value.workspaceId, kind: "pr.create", ok: false, message: `${p.why.charAt(0).toUpperCase()}${p.why.slice(1)}.` });
+          }
+        }
         if (r.value.kind === "checkpoint.restore") {
           // The files moved and, for an edited message, the chat was cut back: the shell takes both from here (history comes after done).
           const l = await checkpoints.list(r.value.workspaceId);

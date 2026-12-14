@@ -182,7 +182,7 @@ final class WorkspaceStore: ObservableObject {
         CoreLink.shared.trustProject(project, hash: hash)
     }
 
-    func commit(_ id: String, message: String, onlyStaged: Bool = false) {
+    func commit(_ id: String, message: String, onlyStaged: Bool = false, then: String? = nil) {
         notice = nil
         if isDemo {
             guard var s = statuses[id], !s.files.isEmpty else { return }
@@ -190,7 +190,7 @@ final class WorkspaceStore: ObservableObject {
             statuses[id] = s; diffs[id] = []
             return
         }
-        CoreLink.shared.commitWorkspace(id, message: message, onlyStaged: onlyStaged)
+        CoreLink.shared.commitWorkspace(id, message: message, onlyStaged: onlyStaged, then: then)
     }
 
     func archive(_ id: String) {

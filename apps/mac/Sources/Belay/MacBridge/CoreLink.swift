@@ -362,6 +362,11 @@ private struct ImportPreviewData: Decodable { let projectId: String; let preview
 private struct PortsData: Decodable { let id: String; let ports: [PortEntry] }
 private struct OpenedData: Decodable { struct W: Decodable { let id: String }; let workspace: W; let created: Bool }
 private struct ScriptRunData: Decodable { let id: String; let terminalId: String }
+private struct BranchesData: Decodable { let id: String; let current: String; let branches: [BranchEntry] }
+private struct PullData: Decodable { let id: String; let message: String; let status: WorkspaceStatusDTO }
+private struct LogData: Decodable { let id: String; let upstream: String?; let commits: [LogCommitEntry] }
+private struct SuggestData: Decodable { let id: String; let message: String }
+private struct ScriptsData: Decodable { let id: String; let scripts: [ScriptChoiceEntry] }
 private struct CiResultData: Decodable { let id: String; let prNumber: Int; let check: String; let text: String; let truncated: Bool }
 private struct PrNotifyData: Decodable { let ids: [String] }
 private struct FixSentData: Decodable { let id: String; let checks: [String]; let skipped: [String] }
@@ -685,6 +690,14 @@ final class CoreLink: ObservableObject {
     /// What belayd read from a project's Paradev files (nothing stored yet), and each workspace's listening ports.
     @Published private(set) var importPreviews: [String: ImportPreviewEntry] = [:]
     @Published private(set) var workspacePorts: [String: [PortEntry]] = [:]
+    /// The right panel's git (T-44): local branches, the recent log, the folder's own scripts, and the plain-words result of the last
+    /// branch change or pull (a refusal or a success), until the next try.
+    @Published private(set) var workspaceBranches: [String: BranchesEntry] = [:]
+    @Published private(set) var workspaceLog: [String: LogEntry] = [:]
+    @Published private(set) var workspaceScripts: [String: [ScriptChoiceEntry]] = [:]
+    @Published private(set) var branchProblem: [String: String] = [:]
+    @Published private(set) var pullNote: [String: (text: String, ok: Bool)] = [:]
+    @Published private(set) var pulling: Set<String> = []
     /// Why reading a project's Paradev files failed (a file that does not parse, say), until the next look.
     @Published private(set) var importProblem: [String: String] = [:]
     /// Why a workspace's port look failed, until the next look works.
@@ -1161,7 +1174,12 @@ final class CoreLink: ObservableObject {
 
     func workspaceStatus(_ id: String) { request("workspace.status", ["id": id]) }
     func workspaceDiff(_ id: String) { request("workspace.diff", ["id": id]) }
-    func commitWorkspace(_ id: String, message: String, onlyStaged: Bool = false) { request("workspace.commit", ["id": id, "message": message, "onlyStaged": onlyStaged]) }
+    /// `then`: "push" or "pr" asks belayd for the push card right after the commit (still only your answer pushes).
+    func commitWorkspace(_ id: String, message: String, onlyStaged: Bool = false, then: String? = nil) {
+        var d: [String: Any] = ["id": id, "message": message, "onlyStaged": onlyStaged]
+        if let then { d["then"] = then }
+        request("workspace.commit", d)
+    }
 
     // MARK: git flow (the core describes each outward step as a card; only `answerAction` runs one)
 
@@ -1301,11 +1319,53 @@ final class CoreLink: ObservableObject {
     }
     func applyImport(_ projectId: String, hash: String) { request("workspace.import.apply", ["projectId": projectId, "hash": hash]) }
     func dropImportPreview(_ projectId: String) { importPreviews[projectId] = nil }
+    // MARK: right panel git (T-44)
+
+    func loadBranches(_ id: String, then done: (() -> Void)? = nil) {
+        request("workspace.branches", ["id": id]) { [weak self] _ in
+            if self?.workspaceBranches[id] != nil { done?() }
+        }
+    }
+    /// create / switch / rename: belayd decides (a dirty tree refuses a switch) and answers in plain words, shown under the branch row.
+    func changeBranch(_ id: String, _ kind: String, name: String, done: @escaping (Bool) -> Void = { _ in }) {
+        branchProblem[id] = nil
+        request("workspace.branch.\(kind)", ["id": id, "name": name]) { [weak self] line in
+            guard let self else { return }
+            if line.contains("\"workspace.refused\""), let r = try? JSONDecoder().decode(Reply<RefusedData>.self, from: Data(line.utf8)) {
+                self.branchProblem[id] = r.data.why; done(false)
+            } else { done(true) }
+        }
+        request("workspace.status", ["id": id])
+    }
+    func clearBranchProblem(_ id: String) { branchProblem[id] = nil }
+    func pullWorkspace(_ id: String) {
+        pulling.insert(id); pullNote[id] = nil
+        request("workspace.pull", ["id": id]) { [weak self] line in
+            guard let self else { return }
+            self.pulling.remove(id)
+            if line.contains("\"workspace.refused\""), let r = try? JSONDecoder().decode(Reply<RefusedData>.self, from: Data(line.utf8)) { self.pullNote[id] = (r.data.why, false) }
+            else if let r = try? JSONDecoder().decode(Reply<PullData>.self, from: Data(line.utf8)) { self.pullNote[id] = (r.data.message, true); self.request("workspace.log", ["id": id]) }
+        }
+    }
+    func clearPullNote(_ id: String) { pullNote[id] = nil }
+    func loadLog(_ id: String) { request("workspace.log", ["id": id]) { _ in } }
+    func loadScripts(_ id: String) { request("workspace.scripts", ["id": id]) { _ in } }
+    /// A plain summary of what is staged (or of everything): no model is called. A refusal arrives as `nil` and says why in the shared notice.
+    func suggestCommit(_ id: String, onlyStaged: Bool, done: @escaping (String?) -> Void) {
+        request("workspace.commit.suggest", ["id": id, "onlyStaged": onlyStaged]) { line in
+            if let r = try? JSONDecoder().decode(Reply<SuggestData>.self, from: Data(line.utf8)), r.type == "workspace.commit.suggest.result" { done(r.data.message) } else { done(nil) }
+        }
+    }
+
     func loadPorts(_ id: String) {
         request("workspace.ports", ["id": id]) { [weak self] line in
             guard let self else { return }
             let refused = line.contains("\"workspace.refused\"")
-            if refused { self.portsProblem[id] = "Belay could not look for dev servers just now." }
+            if refused {
+                self.portsProblem[id] = "Belay could not look for dev servers just now."
+                // Never keep showing ports from an earlier scan that this one could not repeat (belayd also sends an empty list).
+                if !(self.workspacePorts[id] ?? []).isEmpty { self.workspacePorts[id] = [] }
+            }
             else if self.portsProblem[id] != nil { self.portsProblem[id] = nil }
         }
     }
@@ -1334,9 +1394,11 @@ final class CoreLink: ObservableObject {
     }
 
     /// Start the project's run script in a terminal of this workspace. belayd refuses a repository script nobody has allowed.
-    func runScript(_ id: String, then show: @escaping (String) -> Void = { _ in }) {
+    func runScript(_ id: String, script: String? = nil, then show: @escaping (String) -> Void = { _ in }) {
         runningScript = id; scriptProblem[id] = nil
-        request("workspace.script.run", ["id": id]) { [weak self] line in
+        var d: [String: Any] = ["id": id]
+        if let script, script != "run" { d["script"] = script }
+        request("workspace.script.run", d) { [weak self] line in
             guard let self else { return }
             self.runningScript = nil
             let data = Data(line.utf8)
@@ -1746,6 +1808,14 @@ final class CoreLink: ObservableObject {
             }
         case "workspace.import.preview.result":
             if let r = try? dec.decode(Reply<ImportPreviewData>.self, from: data) { importPreviews[r.data.projectId] = r.data.preview }
+        case "workspace.branches.result":
+            if let r = try? dec.decode(Reply<BranchesData>.self, from: data) { workspaceBranches[r.data.id] = BranchesEntry(current: r.data.current, branches: r.data.branches) }
+        case "workspace.log.result":
+            if let r = try? dec.decode(Reply<LogData>.self, from: data) { workspaceLog[r.data.id] = LogEntry(upstream: r.data.upstream, commits: r.data.commits) }
+        case "workspace.scripts.result":
+            if let r = try? dec.decode(Reply<ScriptsData>.self, from: data) { workspaceScripts[r.data.id] = r.data.scripts }
+        case "workspace.pull.result":
+            if let r = try? dec.decode(Reply<PullData>.self, from: data) { workspaceStatuses[r.data.id] = Self.entry(r.data.status) }
         case "workspace.ports.result":
             if let r = try? dec.decode(Reply<PortsData>.self, from: data), workspacePorts[r.data.id] != r.data.ports { workspacePorts[r.data.id] = r.data.ports }
         case "pr.list.result":

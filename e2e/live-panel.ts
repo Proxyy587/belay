@@ -113,5 +113,47 @@ if (rr.type === "workspace.script.run.result") {
   const ro = c.msgs.filter((m) => (m.type === "terminal.data" || m.type === "terminal.replay") && m.data.id === rr.data.terminalId).map((m) => m.data.data).join("");
   check("run script output is in that terminal", ro.includes("run-ok-2"), ro.slice(-200));
 }
+
+// T-44: branches, pull, log, suggested message, Commit and push, listed scripts (real repo, real bare origin)
+const br0 = (await ask("workspace.branches", { id: wsId }, "workspace.branches.result")).data;
+check("branches list the current one first", br0.branches[0].current === true && br0.branches.some((b: any) => b.name === "main"), JSON.stringify(br0));
+const cr = await ask("workspace.branch.create", { id: wsId, name: "try/panel" }, "workspace.branches.result");
+check("create a branch and land on it", cr.type === "workspace.branches.result" && sh("git symbolic-ref --short HEAD", wsPath) === "try/panel", JSON.stringify(cr.data));
+const crBad = await ask("workspace.branch.create", { id: wsId, name: "bad name" }, "workspace.branches.result");
+check("a branch name with a space is refused", crBad.type === "workspace.refused", crBad.type);
+writeFileSync(join(wsPath, "src/app.ts"), "dirty again\n");
+const sw1 = await ask("workspace.branch.switch", { id: wsId, name: ws.branch }, "workspace.branches.result");
+check("switching with uncommitted changes is refused in plain words", sw1.type === "workspace.refused" && /uncommitted changes/.test(sw1.data.why) && sh("git symbolic-ref --short HEAD", wsPath) === "try/panel", JSON.stringify(sw1.data));
+const sg = await ask("workspace.commit.suggest", { id: wsId }, "workspace.commit.suggest.result");
+check("suggested message names the changed file", sg.data.message === "Update app.ts", JSON.stringify(sg.data));
+const f1 = c.msgs.length;
+const cp = await ask("workspace.commit", { id: wsId, message: sg.data.message, then: "push" }, "workspace.commit.result");
+const pcard = await c.wait((m) => m.type === "workspace.action.pending" && m.data.action.kind === "push", 15000, f1);
+check("Commit and push commits and raises a push card", cp.type === "workspace.commit.result" && pcard.data.action.kind === "push" && !sh("git branch --list try/panel", remote).includes("try/panel"), JSON.stringify(cp.data).slice(0, 120));
+const f2 = c.msgs.length;
+c.send("workspace.action.answer", { actionId: pcard.data.action.id, allow: true });
+const pdone = await c.wait((m) => m.type === "workspace.action.done" && m.data.kind === "push", 60000, f2);
+check("the push runs only after the answer", pdone.data.ok === true && sh("git branch --list try/panel", remote).includes("try/panel"), pdone.data.message);
+const lg = (await ask("workspace.log", { id: wsId }, "workspace.log.result")).data;
+check("log marks pushed commits", lg.upstream === "origin/try/panel" && lg.commits[0].subject === "Update app.ts" && lg.commits[0].pushed === true, JSON.stringify(lg).slice(0, 200));
+const pl = await ask("workspace.pull", { id: wsId }, "workspace.pull.result");
+check("pull says it is up to date", pl.type === "workspace.pull.result" && pl.data.message === "Already up to date.", JSON.stringify(pl.data));
+const sw2 = await ask("workspace.branch.switch", { id: wsId, name: ws.branch }, "workspace.branches.result");
+check("switching back works on a clean tree", sw2.type === "workspace.branches.result" && sh("git symbolic-ref --short HEAD", wsPath) === ws.branch);
+const rn = await ask("workspace.branch.rename", { id: wsId, name: "renamed/panel" }, "workspace.branches.result");
+check("rename the current branch", rn.type === "workspace.branches.result" && rn.data.current === "renamed/panel" && sh("git branch --list renamed/panel", wsPath).includes("renamed/panel"), JSON.stringify(rn.data));
+writeFileSync(join(wsPath, "Makefile"), "hello:\n\t@echo made-$$((3*5))\n");
+const sc = (await ask("workspace.scripts", { id: wsId }, "workspace.scripts.result")).data.scripts;
+check("scripts lists Makefile targets", sc.some((x: any) => x.id === "make:hello" && x.command === "make hello"), JSON.stringify(sc));
+const ms = await ask("workspace.script.run", { id: wsId, script: "make:hello" }, "workspace.script.run.result");
+check("a listed script runs in a terminal", ms.type === "workspace.script.run.result", JSON.stringify(ms.data));
+if (ms.type === "workspace.script.run.result") {
+  c.send("terminal.attach", { id: ms.data.terminalId });
+  await Bun.sleep(2500);
+  const mo = c.msgs.filter((m) => (m.type === "terminal.data" || m.type === "terminal.replay") && m.data.id === ms.data.terminalId).map((m) => m.data.data).join("");
+  check("its output is in that terminal", mo.includes("made-15"), mo.slice(-200));
+}
+const noScript = await ask("workspace.script.run", { id: wsId, script: "make:nope" }, "workspace.script.run.result");
+check("an unlisted script is refused", noScript.type === "workspace.refused", noScript.type);
 console.log(bad === 0 ? "ALL PASS" : `${bad} FAILED`);
 process.exit(bad ? 1 : 0);

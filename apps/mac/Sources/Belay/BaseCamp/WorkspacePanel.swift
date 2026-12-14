@@ -3,7 +3,7 @@ import SwiftUI
 // The side of a workspace (Paradev's right sidebar, T3's environment card): where it lives, how to open it, its branch,
 // a commit box, its changes with real diffs, and the lineage of buddies this one made. Git runs in belayd; this reads and asks.
 
-enum EnvTab: Hashable { case overview, changes, files, activity, runs, terminal, browser }
+enum EnvTab: Hashable { case overview, changes, git, files, search, activity, runs, terminal, browser }
 
 struct EnvironmentPanel: View {
     @ObservedObject var store: BuddyStore
@@ -22,13 +22,15 @@ struct EnvironmentPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Icon-only tabs (the name is each one's tooltip), so the strip is calm and never wider than the panel.
-            BCSegmented(items: [(.overview, "sf:square.grid.2x2|Overview"), (.changes, "sf:plus.forwardslash.minus|" + (changeCount > 0 ? "Changes \(changeCount)" : "Changes")), (.files, "sf:folder|Files"), (.activity, "sf:bolt|Activity"), (.runs, "sf:clock.arrow.circlepath|Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
+            BCSegmented(items: [(.overview, "sf:square.grid.2x2|Overview"), (.changes, "sf:plus.forwardslash.minus|" + (changeCount > 0 ? "Changes \(changeCount)" : "Changes")), (.git, "sf:arrow.triangle.branch|Git"), (.files, "sf:folder|Files"), (.search, "sf:magnifyingglass|Search"), (.activity, "sf:bolt|Activity"), (.runs, "sf:clock.arrow.circlepath|Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12).frame(height: 44)
+            .padding(.horizontal, 8).frame(height: 44)
             switch tab {
             case .overview: overview
             case .changes: ChangesPanel(work: work, workspace: workspace)
+            case .git: GitPanel(work: work, workspace: workspace, showChanges: { withAnimation(Tok.open) { tab = .changes } })
             case .files: FilesPanel(workspace: workspace)
+            case .search: SearchPanel(workspace: workspace, openFile: { tab = .files })
             case .browser: BrowserPanel(workspace: workspace)
             case .activity: ActivityPanel(store: store, work: work, workspace: workspace, openWorkspace: openWorkspace, showTerminal: { id in
                 tab = .terminal
@@ -71,7 +73,7 @@ struct EnvironmentPanel: View {
                         BCMenuItem(id: "codex", title: "Codex", symbol: "terminal"),
                     ]) { OpenIn.terminal(workspace.path, command: $0) }
                     divider
-                    row("arrow.triangle.branch", PlainWords.git ? workspace.branch : "Its own copy", sub: PlainWords.git ? "from \(workspace.base)" : "started from \(workspace.base)") { EmptyView() }
+                    BranchRow(work: work, workspace: workspace)
                     divider
                     Button { withAnimation(Tok.hover) { committing.toggle() } } label: {
                         rowBody("smallcircle.filled.circle", "Commit", trailing: AnyView(Image(systemName: committing ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3)))
@@ -98,6 +100,8 @@ struct EnvironmentPanel: View {
             }
             .padding(.horizontal, 12).padding(.bottom, 16)
         }
+        // The Run row may be empty (nothing to run), so the questions it needs are asked from here.
+        .onAppear { if !work.isDemo { CoreLink.shared.loadScripts(workspace.id); CoreLink.shared.loadTerminals() } }
     }
 
     /// Finder, Terminal, then the editors you have, the last one you used first.
@@ -165,7 +169,8 @@ struct EnvironmentPanel: View {
 
 // MARK: - Commit
 
-/// A message and a Commit button. Local only: committing never pushes (pushing is outward and needs your answer on a card).
+/// A message and a split Commit button: the main part does what you chose last (Commit, Commit and push, Commit and open PR),
+/// the chevron changes it. Committing is local; the push and the pull request that follow are cards you answer (ADR 0005).
 /// `onlyStaged`: commits just the ticked files; otherwise everything.
 struct CommitBox: View {
     @ObservedObject var work: WorkspaceStore
@@ -173,25 +178,63 @@ struct CommitBox: View {
     let files: Int
     var onlyStaged = false
     @State private var message = ""
+    @State private var suggesting = false
+    @AppStorage("commitMode") private var modeRaw = CommitMode.commit.rawValue
+    @EnvironmentObject private var host: BCMenuHost
+    @State private var chevronFrame: CGRect = .zero
+
+    private var mode: CommitMode { CommitMode.stored(modeRaw) }
 
     var body: some View {
         let empty = message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || files == 0
         VStack(alignment: .leading, spacing: 8) {
-            TextField(files == 0 ? (onlyStaged ? "Tick the files to commit" : "Nothing to commit") : "Commit message", text: $message, axis: .vertical)
-                .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(2...5)
-                .padding(10).frame(minHeight: 56, alignment: .topLeading)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
-                .accessibilityLabel("Commit message")
+            ZStack(alignment: .bottomTrailing) {
+                TextField(files == 0 ? (onlyStaged ? "Tick the files to commit" : "Nothing to commit") : "Commit message", text: $message, axis: .vertical)
+                    .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(2...5)
+                    .padding(.leading, 10).padding(.trailing, 34).padding(.vertical, 10).frame(minHeight: 56, alignment: .topLeading)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+                    .accessibilityLabel("Commit message")
+                if files > 0 && !work.isDemo {
+                    BCIconButton(symbol: "sparkles", label: "Write a message from the changes", size: 24) { suggest() }
+                        .opacity(suggesting ? 0.4 : 1).disabled(suggesting).padding(4)
+                }
+            }
             HStack {
                 if let n = work.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3) }
                 Spacer(minLength: 0)
-                Button { work.commit(workspace.id, message: message, onlyStaged: onlyStaged); message = "" } label: {
-                    Text("Commit\(files > 0 ? " \(files) \(files == 1 ? "file" : "files")" : "")").font(BC.text(12, .medium)).foregroundStyle(BC.frame)
-                        .padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)).contentShape(Capsule())
-                }
-                .buttonStyle(.plain).disabled(empty).opacity(empty ? 0.3 : 1)
+                splitButton(empty: empty)
             }
         }
+    }
+
+    private func suggest() {
+        suggesting = true
+        CoreLink.shared.suggestCommit(workspace.id, onlyStaged: onlyStaged) { text in
+            suggesting = false
+            if let text { message = text }
+        }
+    }
+
+    private func splitButton(empty: Bool) -> some View {
+        HStack(spacing: 0) {
+            Button { work.commit(workspace.id, message: message, onlyStaged: onlyStaged, then: mode.then); message = "" } label: {
+                Text(mode.button(files: files)).font(BC.text(12, .medium)).foregroundStyle(BC.frame)
+                    .lineLimit(1).padding(.leading, 12).padding(.trailing, 8).frame(height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(empty)
+            Rectangle().fill(BC.frame.opacity(0.25)).frame(width: 1, height: 14)
+            Button {
+                host.show(anchor: chevronFrame, items: CommitMode.allCases.map { BCMenuItem(id: $0.rawValue, title: $0.title, symbol: $0.symbol, detail: $0.detail, checked: $0 == mode) }, trailing: true, minWidth: 230) { modeRaw = $0 }
+            } label: {
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(BC.frame)
+                    .frame(width: 26, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).bcAnchor($chevronFrame)
+            .accessibilityLabel("Choose what Commit does").accessibilityHint("Commit, commit and push, or commit and open a pull request")
+        }
+        .background(Capsule().fill(Tok.ink)).clipShape(Capsule())
+        .opacity(empty ? 0.3 : 1)
+        .animation(Tok.hover, value: modeRaw)
     }
 }
 

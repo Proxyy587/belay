@@ -133,12 +133,14 @@ export const WorkspaceRequest = z.discriminatedUnion("type", [
   /** The answer to the approval card: allow exactly these repo scripts (by fingerprint) for this project. hash "" revokes. */
   z.object({ type: z.literal("workspace.project.trust"), id: z.string().max(64), hash: z.string().max(80) }),
   /** Start the project's run script in a terminal of this workspace. Only ever on a user action. */
-  z.object({ type: z.literal("workspace.script.run"), id: z.string().max(16) }),
+  z.object({ type: z.literal("workspace.script.run"), id: z.string().max(16), /** A listed package.json or Makefile script (`workspace.scripts`); left out, the project's own run script. */ script: z.string().max(100).optional() }),
   z.object({ type: z.literal("workspace.create"), projectId: z.string().max(64), title: z.string().max(200), buddy: z.string().max(40).default(""), base: z.string().max(200).optional(), local: z.boolean().default(false), autoTitle: z.boolean().optional() }),
   z.object({ type: z.literal("workspace.status"), id: z.string().max(16) }),
   z.object({ type: z.literal("workspace.diff"), id: z.string().max(16), path: z.string().max(4096).optional() }),
   /** Commits locally. Belay never pushes from here: pushing is outward and needs the rope. */
-  z.object({ type: z.literal("workspace.commit"), id: z.string().max(16), message: z.string().max(10000), /** true: commit only what is staged (refused if nothing is). false: stage everything first. */ onlyStaged: z.boolean().default(false) }),
+  z.object({ type: z.literal("workspace.commit"), id: z.string().max(16), message: z.string().max(10000), /** true: commit only what is staged (refused if nothing is). false: stage everything first. */ onlyStaged: z.boolean().default(false),
+    /** After committing, ask to push ("push") or to push and then open a pull request ("pr"). Each is still a card you answer. */
+    then: z.enum(["push", "pr"]).optional() }),
   z.object({ type: z.literal("workspace.archive"), id: z.string().max(16), removeWorktree: z.boolean().default(false) }),
 ]);
 
