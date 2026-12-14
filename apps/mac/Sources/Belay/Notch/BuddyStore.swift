@@ -465,7 +465,11 @@ final class BuddyStore: ObservableObject {
             syncApprovals(key)
             openLine[key] = nil
             if e.reason == "error" {
-                let n = ErrorKindLogic.notice(kind: e.errorKind, engine: e.engine ?? AgentPrefs.shared.resolved(thread: key)?.engine, message: e.message)
+                let eng = e.engine ?? AgentPrefs.shared.resolved(thread: key)?.engine
+                // The commands belayd found on this Mac (providers.setup) are the exact ones to copy; the built-in table is the fallback.
+                let found = CoreLink.shared.providerSetup.first { $0.id == eng }
+                let n = ErrorKindLogic.notice(kind: e.errorKind, engine: eng, message: e.message, signin: found?.signin?.command,
+                                              install: found?.install.map(\.command).flatMap { $0.hasPrefix("See ") ? nil : $0 })
                 threads[key, default: []].append(ChatLine(from: owner(of: key), text: n.headline, failed: true, notice: n))
             }
         case "plan":
