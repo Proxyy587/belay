@@ -1,9 +1,9 @@
 // The `belay` command (docs/cli.md). It speaks protocol v1 over belayd's 0600 Unix socket and nothing else: no files of the agents,
 // no environment dumps, no message text echoed back. When Belay is not running it says so and exits; it never hangs or starts the app.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { defaultStateRoot, dialBun } from "../transport";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import { CoreReply, CliScriptName } from "@belay/protocol";
 import { completion, schema } from "./commands";
 import { launchdService, type ServiceEnv } from "../platform/darwin/launchd";
@@ -31,6 +31,11 @@ const HELP = `belay: drive Belay from a terminal or another agent
   belay terminals send <workspace> <terminal> <text> [--no-enter]
   belay ports <workspace>                   dev servers the workspace has running
   belay scripts run <workspace> setup|run|teardown
+  belay workflow run <file> [--format json|markdown]   run a multi-step workflow file (steps survive a restart)
+  belay workflow list | status <run> | cancel <run>
+  belay orchestrate spawn <buddy> <prompt | -> [--level ask|edits|full]   start a buddy worker; prints its run id
+  belay orchestrate wait <run...> [--timeout <seconds>]    hold until every run ends (never answers a card)
+  belay orchestrate result <run>            a worker's output (the other command that prints agent words)
   belay service install [--yes] [--listen host:port] | uninstall | status    keep belayd --headless running (launchd)
   belay doctor                              check agents, providers, ports and saved data; says how to fix each problem
   belay pack import <file> [--yes]          install a team from one Markdown file (without --yes: only shows what it would add)
@@ -41,7 +46,7 @@ const HELP = `belay: drive Belay from a terminal or another agent
 
 Options: --json (machine output), --socket <path> (default: BELAY_SOCKET, else Belay's own socket), --agent <id> (send), --help, --version
 A <workspace> is an id (ws-abc123) or an exact title. A <project> is an id, a name or a path.
-Anything that changes something (create, archive, send, terminals send, scripts run) asks the person in the Belay app first. No answer is a no.
+Anything that changes something (create, archive, send, terminals send, scripts run, workflow run, orchestrate spawn) asks the person in the Belay app first. No answer is a no.
 Exit codes: 0 ok or settled, 1 error, 2 bad use, 3 blocked (waiting for a person), 4 timeout, 5 Belay not running, 6 not allowed.
 `;
 
@@ -115,7 +120,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   try {
     if (argv.includes("--help") || argv.includes("-h") || argv.length === 0) { io.out(HELP.trimEnd()); return EXIT.ok; }
     if (argv.includes("--version")) { io.out(json ? JSON.stringify({ version: VERSION, protocol: 1 }) : `belay ${VERSION} (protocol 1)`); return EXIT.ok; }
-    const { flags, rest } = parse(argv, ["socket", "base", "until", "timeout", "agent", "lines", "last", "listen", "name"], ["json", "archived", "remove-worktree", "no-enter", "yes"]);
+    const { flags, rest } = parse(argv, ["socket", "base", "until", "timeout", "agent", "lines", "last", "listen", "name", "level", "format"], ["json", "archived", "remove-worktree", "no-enter", "yes"]);
     const socket = typeof flags.socket === "string" ? flags.socket : defaultSocket(io.env);
     const [cmd, sub, ...more] = rest;
     const usage = () => fail(EXIT.usage, "unknown or incomplete command. belay --help lists them.", "usage");
@@ -274,6 +279,59 @@ export async function run(argv: string[], io: Io): Promise<number> {
       if (m.type === "cli.refused") return refusal(m);
       show([`Started ${m.name} in terminal ${m.terminalId}. belay terminals read ${m.workspaceId} ${m.terminalId} to watch it.`], { workspaceId: m.workspaceId, name: m.name, terminalId: m.terminalId });
       return EXIT.ok;
+    }
+    // ---- workflows and orchestrate workers (ADR 0048) ----
+    const runRow = (r: any) => `${r.id}  ${r.status.padEnd(9)} ${r.name}${r.why ? `  (${r.why})` : ""}`;
+    const stepLines = (r: any) => (r.def.steps as any[]).flatMap((st) => [st, ...(st.type === "parallel" ? st.steps : [])]).map((st) => `  ${st.id.padEnd(12)} ${(r.steps[st.id]?.status ?? "pending").padEnd(8)} ${st.type}`);
+    if (cmd === "workflow" && sub === "run" && more.length === 1) {
+      const file = resolve(more[0]!);
+      if (!existsSync(file)) return fail(EXIT.usage, `no such file: ${more[0]}`, "usage");
+      const format = flags.format === undefined ? (extname(file).toLowerCase() === ".json" ? "json" : "markdown") : flags.format;
+      if (format !== "json" && format !== "markdown") return fail(EXIT.usage, "--format is json or markdown", "usage");
+      const m: any = await call(socket, "workflow.start", { text: readFileSync(file, "utf8"), format }, 11 * 60_000);
+      if (m.type === "workflow.refused") return refusal(m);
+      show([`Started ${m.runs[0].id}: ${m.runs[0].name}. belay workflow status ${m.runs[0].id} to follow it.`], { runs: m.runs.map((r: any) => ({ id: r.id, name: r.name, status: r.status })) });
+      return EXIT.ok;
+    }
+    if (cmd === "workflow" && sub === "list" && !more.length) {
+      const m: any = await call(socket, "workflow.list", {}, 10_000);
+      show(m.runs.length ? m.runs.map(runRow) : ["No workflow runs yet."], { runs: m.runs.map((r: any) => ({ id: r.id, name: r.name, source: r.source, status: r.status, cursor: r.cursor, why: r.why })) });
+      return EXIT.ok;
+    }
+    if (cmd === "workflow" && (sub === "status" || sub === "cancel") && more.length === 1) {
+      const m: any = await call(socket, sub === "status" ? "workflow.get" : "workflow.cancel", { id: more[0] }, 15_000);
+      if (m.type === "workflow.refused") return refusal(m);
+      const r = m.run;
+      show([runRow(r), ...stepLines(r), "", ...r.log.slice(-12).map((l: any) => `${l.at.slice(11, 19)} ${l.step ?? "-"} ${l.text}`)], { run: r });
+      return EXIT.ok;
+    }
+    if (cmd === "orchestrate" && sub === "spawn" && more.length >= 2) {
+      const [buddy, ...p] = more;
+      const prompt = p.length === 1 && p[0] === "-" ? (await io.readStdin()).trim() : p.join(" ");
+      if (!prompt) return fail(EXIT.usage, "nothing to ask the worker", "usage");
+      if (flags.level !== undefined && !["ask", "edits", "full"].includes(String(flags.level))) return fail(EXIT.usage, "--level is ask, edits or full", "usage");
+      const m: any = await call(socket, "orchestrate.spawn", { workers: [{ buddy, prompt, ...(flags.level ? { level: flags.level } : {}) }] }, 11 * 60_000);
+      if (m.type === "workflow.refused") return refusal(m);
+      show([`Started ${m.runs[0].id}. belay orchestrate wait ${m.runs[0].id}, then belay orchestrate result ${m.runs[0].id}.`], { run: m.runs[0].id, runs: m.runs.map((r: any) => r.id) });
+      return EXIT.ok;
+    }
+    if (cmd === "orchestrate" && sub === "wait" && more.length >= 1) {
+      const secs = flags.timeout === undefined ? 600 : Number(flags.timeout);
+      if (!Number.isFinite(secs) || secs < 1 || secs > 86_400) return fail(EXIT.usage, "--timeout is a number of seconds, 1 to 86400", "usage");
+      const m: any = await call(socket, "workflow.wait", { ids: more, timeoutSeconds: secs }, secs * 1000 + 20_000);
+      if (m.type === "workflow.refused") return refusal(m);
+      const bad = m.runs.some((r: any) => r.status === "failed" || r.status === "cancelled");
+      const waiting = m.runs.filter((r: any) => r.status === "waiting").length;
+      show([...m.runs.map(runRow), ...(m.timedOut ? [`Still going after ${secs}s${waiting ? `; ${waiting} waiting for a person` : ""}.`] : [])], { timedOut: m.timedOut, runs: m.runs.map((r: any) => ({ id: r.id, status: r.status, why: r.why })) });
+      return m.timedOut ? EXIT.timeout : bad ? EXIT.error : EXIT.ok;
+    }
+    if (cmd === "orchestrate" && sub === "result" && more.length === 1) {
+      const m: any = await call(socket, "workflow.get", { id: more[0] }, 15_000);
+      if (m.type === "workflow.refused") return refusal(m);
+      const r = m.run;
+      const out = (r.def.steps as any[]).flatMap((st) => (st.type === "parallel" ? st.steps : [st])).filter((st) => st.type === "buddy").map((st) => r.steps[st.id]?.output).filter(Boolean).join("\n\n---\n\n");
+      show([r.status === "running" || r.status === "waiting" ? `Not finished yet (${r.status}).` : out || (r.why ? `No output: ${r.why}` : "No output.")], { id: r.id, status: r.status, output: out || null, why: r.why });
+      return r.status === "failed" || r.status === "cancelled" ? EXIT.error : EXIT.ok;
     }
     return usage();
   } catch (e) {
