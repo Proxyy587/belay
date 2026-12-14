@@ -49,6 +49,7 @@ New decision: copy the newest file, bump the number, and link it here.
 | [0043](0043-cli-2-replies-terminals-and-a-launchd-service.md) | CLI 2: `replies` and `terminals read` print agent or shell text, typing and scripts ask, the launchd service is opt-in and marked | accepted |
 | [0044](0044-chat-bridges-are-outbound-only-bots.md) | Chat bridges: the user's own Telegram or Discord bot, outbound only, allow-listed ids, a tap only picks an option the card offered, token in a 0600 file | accepted |
 | [0045](0045-stack-and-platforms.md) | Stack and platforms: belayd (Bun/TS) stays the cross-platform brain; thin per-OS shells (Swift on Mac, Tauri later); OS-specific code only under `platform/` | accepted |
+| [0050](0050-money-and-message-gate.md) | Money and message gate: paying, buying, subscribing, sending money, messaging and posting always need a tap at every approval level; no grant or rule covers it; fails closed | accepted |
 | [0046](0046-windows-transport-loopback-tcp-with-token.md) | Windows transport: loopback TCP with a per-run token; Unix sockets stay on Mac and Linux | accepted |
 | [0047](0047-approvals-fail-closed-levels-and-floor.md) | Approvals fail closed; three levels; a safety floor in one file (refines 0005) | accepted |
 | [0048](0048-signed-event-triggers-and-slack-bridge.md) | Event triggers proven by bearer or HMAC signature, dedupe and rate limit; Slack bridge, outbound only | accepted |

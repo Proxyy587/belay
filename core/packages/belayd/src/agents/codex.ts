@@ -7,6 +7,7 @@
 // Safety (ADR 0005, 0004): approval policy is never "never" and the sandbox is never "danger-full-access", so a command or edit that
 // needs leave arrives as a request that only the user's answer settles; stopping refuses it. No credential file is read: the login is the
 // user's own CODEX_HOME, chosen by the manager.
+import { check as floorCheck } from "./floor";
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
 import { typedSink } from "./errors";
@@ -244,8 +245,11 @@ export class CodexAdapter implements Adapter {
     if (!command && method !== "item/fileChange/requestApproval") return this.send({ id: m.id, error: { code: -32601, message: "Belay does not offer that." } });
     const p = (m.params ?? {}) as Json;
     const avail = Array.isArray(p.availableDecisions) ? p.availableDecisions : ["accept", "decline"];
+    // The money and message gate (T-34, ADR 0050): a command that pays or sends is offered only a plain yes or no, never "for this session".
+    const gate = command ? floorCheck({ tool: "shell", command: unwrapShell(String(p.command ?? "")) }) : null;
     const options = avail.slice(0, 8).flatMap((v: unknown) => {
       const id = optionId(v);
+      if (gate && id && /session|always|amendment|forever|policy/i.test(id)) return [];
       return id ? [{ id: cap(id, 200), allow: /^(accept|apply)/.test(id), value: v }] : [];
     });
     // Real Codex 0.177.4 lists only accept / amendment / cancel, and cancel ends the whole turn. It still takes `decline` (checked live: the
@@ -261,8 +265,8 @@ export class CodexAdapter implements Adapter {
     }
     const id = `ap-${++this.n}`;
     this.approvals.set(id, { rpcId: m.id, options });
-    const title = command ? `Run ${cap(verb(unwrapShell(String(p.command ?? "a command"))), 220)}` : cap(p.reason, 200) || "Edit files";
-    const detail = [cap(p.reason, 400), command && p.cwd ? `in ${cap(p.cwd, 200)}` : "", !command && p.grantRoot ? `for everything under ${cap(p.grantRoot, 200)}` : ""].filter(Boolean).join("\n") || null;
+    const title = command ? `${gate ? `${gate.title}: ` : ""}Run ${cap(verb(unwrapShell(String(p.command ?? "a command"))), 220)}` : cap(p.reason, 200) || "Edit files";
+    const detail = [gate?.why ?? "", cap(p.reason, 400), command && p.cwd ? `in ${cap(p.cwd, 200)}` : "", !command && p.grantRoot ? `for everything under ${cap(p.grantRoot, 200)}` : ""].filter(Boolean).join("\n") || null;
     this.o.sink({ kind: "approval", id, title, detail, options: options.map((x) => ({ id: x.id, label: LABELS[x.id] ?? x.id, allow: x.allow })) });
   }
 

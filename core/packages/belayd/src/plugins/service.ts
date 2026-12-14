@@ -25,7 +25,7 @@ type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 const no = (why: string): { ok: false; why: string } => ({ ok: false, why });
 
 /** git is the only program run, and only to fetch: no hooks, no submodules, no other transports. */
-async function gitClone(url: string, dest: string) {
+export async function gitClone(url: string, dest: string) {
   const p = Bun.spawn(["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--no-recurse-submodules", "--", url, dest],
     { stdout: "ignore", stderr: "pipe", stdin: "ignore", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   const timer = setTimeout(() => p.kill(), 120_000);
@@ -35,7 +35,7 @@ async function gitClone(url: string, dest: string) {
   return { ok: code === 0, why: code === 0 ? "" : `git clone failed: ${err.trim().split("\n").pop()?.slice(0, 200) ?? ""}` };
 }
 
-const isGitUrl = (s: string) => /^(https:\/\/|ssh:\/\/|git@[\w.-]+:)/.test(s);
+export const isGitUrl = (s: string) => /^(https:\/\/|ssh:\/\/|git@[\w.-]+:)/.test(s);
 
 /** Every regular file under a folder, relative, refusing symlinks and anything past the limits. `.git` is skipped. */
 function walk(root: string, out: { path: string; bytes: number; executable: boolean }[] = [], dir = root, state = { total: 0 }): Result<typeof out> {

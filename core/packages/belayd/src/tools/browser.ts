@@ -3,6 +3,7 @@
 // One tab per thread. Paradev does the same with a pane; the CDP client below is small enough to own. The rope: a new site is a card;
 // running a script in a page is a card; a page's text comes back marked as data, never instructions (ADR 0011). Belay never signs in
 // for you: log in yourself in the window and the profile remembers.
+import { check as floorCheck, floorAsk } from "../agents/floor";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ToolError, clip, bool, need, num, str, type ToolCtx, type ToolDef } from "./host";
@@ -152,7 +153,9 @@ const CLICK_POINT = (selector: string | null, text: string | null) => `(() => {
   if (!el) return null;
   el.scrollIntoView({ block: 'center', inline: 'center' });
   const r = el.getBoundingClientRect();
-  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: el.tagName.toLowerCase() };
+  const label = [el.innerText, el.value, el.getAttribute('aria-label'), el.title, el.getAttribute('name'), el.getAttribute('data-testid')].filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 200);
+  const submit = (el.tagName === 'BUTTON' && !!el.form && (el.type || 'submit') === 'submit') || (el.tagName === 'INPUT' && el.type === 'submit') || (el.getAttribute('role') === 'button' && !!el.closest('form'));
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: el.tagName.toLowerCase(), label, submit };
 })()`;
 
 const READ_PAGE = `(() => {
@@ -208,12 +211,20 @@ export function browserTools(d: { browser: Browser; open?: (thread: string) => v
         if (!d.browser.hasTab(ctx.thread)) throw new ToolError("No page is open. browser_open first.");
         const t = await tabOf(ctx);
         let x = num(a, "x", 0, 20_000), y = num(a, "y", 0, 20_000), tag = "point";
+        const url = (await d.browser.info(ctx.thread))?.url ?? "";
         if (x === undefined || y === undefined) {
           const sel = str(a, "selector", 500) ?? null, txt = str(a, "text", 200) ?? null;
           if (!sel && !txt) throw new ToolError("Say what to click: selector, text, or x and y.");
-          const p = (await d.browser.eval(t, CLICK_POINT(sel, txt))) as { x: number; y: number; tag: string } | null;
+          const p = (await d.browser.eval(t, CLICK_POINT(sel, txt))) as { x: number; y: number; tag: string; label?: string; submit?: boolean } | null;
           if (!p) throw new ToolError("Nothing on the page matches that.");
           ({ x, y, tag } = p);
+          // The money and message floor: what is under the pointer decides, not what the agent called it (T-34, ADR 0050).
+          const v = floorCheck({ tool: "browser_click", text: `${txt ?? ""} ${p.label ?? ""}`, url, submit: !!p.submit });
+          if (v) await floorAsk(ctx, v);
+        } else {
+          // A click by coordinates cannot be read, so on a checkout page it is treated as a payment.
+          const v = floorCheck({ tool: "browser_click", text: "a click by position", url, submit: true });
+          if (v) await floorAsk(ctx, v);
         }
         for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await d.browser.cmd(t, "Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
         await new Promise((r) => setTimeout(r, 400));
@@ -233,6 +244,10 @@ export function browserTools(d: { browser: Browser; open?: (thread: string) => v
           if (!ok) throw new ToolError("No field matches that selector.");
         }
         await d.browser.cmd(t, "Input.insertText", { text: need(a, "text", 5000) });
+        if (bool(a, "submit")) {
+          const v = floorCheck({ tool: "browser_type", text: "Enter to submit the form", url: (await d.browser.info(ctx.thread))?.url ?? "", submit: true });
+          if (v) await floorAsk(ctx, v);
+        }
         if (bool(a, "submit")) for (const type of ["keyDown", "keyUp"]) await d.browser.cmd(t, "Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
         return { text: "Typed." };
       },

@@ -2,6 +2,7 @@
 // with one small MCP server per agent session, and puts the rope inside every tool: a reach that touches the Mac or the outside world
 // asks you first, with a card that says exactly what it will do (ADR 0005, 0011).
 import type { AgentId } from "@belay/protocol";
+import { check as floorCheck, floorAsk } from "../agents/floor";
 
 /** Who is calling: the conversation the agent belongs to. A tool only ever acts for its own thread. */
 export interface ToolCtx {
@@ -93,6 +94,9 @@ export class ToolHost {
     if (!this.on[d.reach]) return { result: { text: `The ${d.reach} reach is switched off in Belay's settings.` }, error: true };
     const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     try {
+      // The money and message floor: a tool that pays or sends needs a tap at every approval level (T-34, ADR 0050).
+      const v = floorCheck({ tool: name });
+      if (v) await floorAsk(ctx, v);
       const r = await d.run(a, ctx);
       return { result: { ...r, text: this.redact(r.text) }, error: false };
     } catch (e) {

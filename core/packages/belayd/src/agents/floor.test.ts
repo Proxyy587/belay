@@ -11,7 +11,7 @@ describe("the safety floor, line by line", () => {
     const ids = FLOOR.map((l) => l.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const l of FLOOR) expect(l.plain.length).toBeGreaterThan(10);
-    expect(ids.sort()).toEqual(["delete-outside", "force-push", "money", "pipe-to-shell", "rm-recursive", "secrets", "send-message", "sudo", "system-settings", "write-outside"].sort());
+    expect(ids.sort()).toEqual(["delete-outside", "force-push", "money", "money-message-gate", "pipe-to-shell", "rm-recursive", "secrets", "send-message", "sudo", "system-settings", "write-outside"].sort());
   });
 
   test("delete-outside: removing anything outside the buddy folder", () => {

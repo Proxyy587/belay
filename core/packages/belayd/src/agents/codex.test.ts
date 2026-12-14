@@ -132,6 +132,23 @@ describe("codex adapter", () => {
     a.close();
   });
 
+  test("a command that pays or sends is offered only accept and decline (T-34 floor)", async () => {
+    const p = codexAgent({ onTurn: (_m, out) => {
+      out({ id: "s0", method: "item/commandExecution/requestApproval", params: { threadId: THREAD, turnId: "t1", itemId: "c1", command: "echo hi | sendmail bob@x.com", cwd: "/w", availableDecisions: ["accept", "acceptForSession", "decline"] } });
+    } });
+    const { a, events } = adapter(p);
+    const done = a.prompt("go", {});
+    await until(() => events.some((e) => e.kind === "approval"));
+    const card = events.find((e) => e.kind === "approval") as Extract<AgentEvent, { kind: "approval" }>;
+    expect(card.title).toContain("Message");
+    expect(card.options.map((o) => o.id)).toEqual(["accept", "decline"]);
+    expect(a.resolveApproval(card.id, "acceptForSession")).toBe(false);
+    expect(a.resolveApproval(card.id, "decline")).toBe(true);
+    p.out(completed());
+    await done;
+    a.close();
+  });
+
   test("a file change card, and declining sends decline", async () => {
     const p = codexAgent({ onTurn: (_m, out) => out({ id: "s7", method: "item/fileChange/requestApproval", params: { threadId: THREAD, turnId: "t1", itemId: "f1", reason: "Write a.ts", grantRoot: "/w" } }) });
     const { a, events } = adapter(p);

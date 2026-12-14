@@ -7,12 +7,12 @@ import { MAX_REVISIONS, MAX_SKILLS, Skills, TEMPLATES } from "./skills/skills";
 import { ToolHost, type ToolCtx } from "./tools/host";
 import { skillTools } from "./tools/skills";
 
-const mk = () => new Skills(join(mkdtempSync(join(tmpdir(), "belay-sk-")), "skills.json"));
+const mk = () => new Skills(join(mkdtempSync(join(tmpdir(), "belay-sk-")), "skills"));
 const ctx = (): ToolCtx => ({ thread: "t1", engine: "claude" as never, ask: async () => true, note: () => {} });
 
 describe("skills", () => {
   test("make, switch on per buddy, persist", () => {
-    const file = join(mkdtempSync(join(tmpdir(), "belay-sk-")), "s.json");
+    const file = join(mkdtempSync(join(tmpdir(), "belay-sk-")), "skills");
     const s = new Skills(file);
     const r = s.save_({ name: "Weekly report", description: "when asked for a weekly summary", body: "1. do it" });
     if (!r.ok) throw new Error(r.why);
