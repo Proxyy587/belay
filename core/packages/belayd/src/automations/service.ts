@@ -10,7 +10,8 @@ import type { Result } from "../crew/registry";
 import { gitRun, type Run } from "../workspaces/git";
 import { randomAlnum } from "../workspaces/names";
 import { dueRuns, describeTimed, nextTimed, parseCron } from "./when";
-import { SOURCES, matchesEvent, matchesFilters, untrustedBlock, type Incoming } from "./sources";
+import { DEFAULT_GUARD, DeliveryGuard, type GuardOptions } from "./guard";
+import { SOURCES, deliveryId, verifySignature, matchesEvent, matchesFilters, untrustedBlock, type Incoming } from "./sources";
 import type { Candidate } from "../notify/policy";
 import { Debounce, ignored, newGitEvents, pathProblem, realWatch, snapshot, subjectOf, type Refs, type WatchFn } from "./watch";
 
@@ -44,6 +45,8 @@ export interface Options {
   exec: ExecDeps;
   socketPath: string;
   now?: () => Date;
+  /** Event triggers: deliveries a minute per automation, and how long a delivery id is remembered. */
+  hookRate?: Partial<GuardOptions>;
   run?: Run;
   watch?: WatchFn;
   notify?: NotifyFn;
@@ -76,11 +79,13 @@ export class Automations {
   private watchers = new Map<string, { key: string; close(): void }>();
   private lastSave = 0;
   private now: () => Date;
+  private guard: DeliveryGuard;
   private git: Run;
   private watchFn: WatchFn;
 
   constructor(private o: Options) {
     this.now = o.now ?? (() => new Date());
+    this.guard = new DeliveryGuard({ ...DEFAULT_GUARD, ...o.hookRate }, () => this.now().getTime());
     this.git = o.run ?? gitRun;
     this.watchFn = o.watch ?? realWatch;
     this.load();
@@ -265,6 +270,14 @@ export class Automations {
     let diff = want.length ^ got.length;
     for (let i = 0; i < want.length; i++) diff |= want[i]! ^ (got[i] ?? 0);
     return !!a && diff === 0;
+  }
+
+  /** A delivery with no bearer may still be signed with this automation's secret. "none" and "invalid" are both a 401 to the caller. */
+  verify(id: string, i: Incoming): "valid" | "invalid" | "none" {
+    const a = this.get(id);
+    if (!a) return "invalid";
+    if (a.trigger.kind !== "webhook") return "none";
+    return verifySignature(a.trigger.source, i.headers, i.raw, a.secret, this.now().getTime());
   }
 
   private changed() { this.save(); this.syncWatchers(); this.emitState(); }
@@ -502,10 +515,14 @@ export class Automations {
     const a = this.get(id);
     if (!a || a.trigger.kind !== "webhook") return { status: 400, body: { error: "this automation has no webhook trigger" } };
     const src = SOURCES[a.trigger.source];
+    const wait = this.guard.take(id);
+    if (wait > 0) return { status: 429, body: { error: `too many deliveries: wait ${wait} s`, retryAfter: wait } };
     const n = src.normalize(i);
     if (!n.ok) return { status: 400, body: { error: n.why } };
     if (!matchesEvent(a.trigger.event, n.value.event) || !matchesFilters(a.trigger.filters, i.body)) return { status: 202, body: { ok: true, matched: false, event: n.value.event } };
     if (!a.enabled) return { status: 202, body: { ok: true, matched: true, ignored: "switched off" } };
+    const did = deliveryId(src.id, i.headers);
+    if (did && this.guard.seen(id, did)) return { status: 200, body: { ok: true, duplicate: true } };
     const r = await this.trigger(id, "webhook", n.value.summary, { source: src.id, event: n.value.event, summary: n.value.summary, body: i.raw });
     return r.ok ? { status: 202, body: { ok: true, matched: true, runId: r.value.id, status: r.value.status, note: r.value.note } } : { status: 404, body: { error: r.why } };
   }

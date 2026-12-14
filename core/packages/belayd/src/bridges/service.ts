@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import type { AgentEvent, BridgeKind, BridgeLogRow, BridgeRow, BridgesState, NotifyShow } from "@belay/protocol";
 import { Discord } from "./discord";
 import { buddyAllowed, chatCard, noticeText, pick } from "./policy";
+import { Slack } from "./slack";
 import { Telegram } from "./telegram";
 import type { Fetch, LogWhat, Transport } from "./types";
 
@@ -13,7 +14,7 @@ interface Saved { enabled: boolean; token: string; allow: string[] }
 interface Sent { workspaceId: string; id: string; options: Approval["options"]; at: number }
 
 const CARD_TTL_MS = 10 * 60_000;
-const KINDS: BridgeKind[] = ["telegram", "discord"];
+const KINDS: BridgeKind[] = ["telegram", "discord", "slack"];
 const blank = (): Saved => ({ enabled: false, token: "", allow: [] });
 
 export interface BridgesDeps {
@@ -30,7 +31,7 @@ export interface BridgesDeps {
 }
 
 export class Bridges {
-  private saved: Record<BridgeKind, Saved> = { telegram: blank(), discord: blank() };
+  private saved: Record<BridgeKind, Saved> = { telegram: blank(), discord: blank(), slack: blank() };
   private off: string[] = [];
   private live = new Map<BridgeKind, Transport>();
   private info = new Map<BridgeKind, { botName: string | null; error: string | null }>();
@@ -47,7 +48,7 @@ export class Bridges {
         const j = JSON.parse(readFileSync(d.file, "utf8"));
         for (const k of KINDS) {
           const s = j?.[k];
-          if (s && typeof s === "object") this.saved[k] = { enabled: s.enabled === true, token: typeof s.token === "string" ? s.token : "", allow: Array.isArray(s.allow) ? s.allow.filter((x: unknown): x is string => typeof x === "string" && /^-?\d{1,20}$/.test(x)).slice(0, 10) : [] };
+          if (s && typeof s === "object") this.saved[k] = { enabled: s.enabled === true, token: typeof s.token === "string" ? s.token : "", allow: Array.isArray(s.allow) ? s.allow.filter((x: unknown): x is string => typeof x === "string" && /^(-?\d{1,20}|[UW][A-Z0-9]{2,20})$/.test(x)).slice(0, 10) : [] };
         }
         if (Array.isArray(j?.offBuddies)) this.off = j.offBuddies.filter((x: unknown): x is string => typeof x === "string").slice(0, 500);
       } catch { /* unreadable settings are empty settings */ }
@@ -79,9 +80,9 @@ export class Bridges {
       status: () => this.d.status(),
       log: (what: LogWhat, note: string) => this.note(kind, what, note),
     };
-    return kind === "telegram"
-      ? new Telegram({ token: s.token, apiBase: this.d.apiBase?.telegram, pollSeconds: this.d.pollSeconds }, deps)
-      : new Discord({ token: s.token, apiBase: this.d.apiBase?.discord, pollMs: this.d.pollMs }, deps);
+    if (kind === "telegram") return new Telegram({ token: s.token, apiBase: this.d.apiBase?.telegram, pollSeconds: this.d.pollSeconds }, deps);
+    if (kind === "slack") return new Slack({ token: s.token, apiBase: this.d.apiBase?.slack, pollMs: this.d.pollMs }, deps);
+    return new Discord({ token: s.token, apiBase: this.d.apiBase?.discord, pollMs: this.d.pollMs }, deps);
   }
 
   private async connect(kind: BridgeKind) {
