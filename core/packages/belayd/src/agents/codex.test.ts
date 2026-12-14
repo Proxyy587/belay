@@ -1,5 +1,5 @@
 // Codex over `codex app-server`, against a fake process that speaks the frames Paradev recorded from a real Codex 0.143 run.
-// UNVERIFIED live: Codex is not installed on the dev Mac, so these prove Belay's side of the protocol, not Codex's.
+// These prove Belay's side of the protocol on Paradev's 0.143 frames. The frames from a real Codex 0.177.4 (T-02) are in codex.real.test.ts.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

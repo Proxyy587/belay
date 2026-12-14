@@ -1,7 +1,8 @@
 // Codex, driven as the user's own `codex app-server` (JSON-RPC 2.0 over stdio, one message per line). One process per workspace, kept
 // between turns. The method and field names below follow the frames Paradev recorded from a real Codex 0.143 run (MIT, read in refs/paradev,
-// packages/chat-runtime/src/harness/codex); they are re-implemented here, not copied. UNVERIFIED on this Mac: Codex is not installed, so
-// nothing here has talked to a real Codex yet (see docs/STATE.md B-052).
+// packages/chat-runtime/src/harness/codex); they are re-implemented here, not copied. Checked against a real Codex 0.177.4 on 2026-12-13
+// (T-02): chat, streaming, approvals, Stop, resume and the signed-out error; see codex.real.test.ts and e2e/live-codex.ts. Still UNVERIFIED
+// live: a real usage-limit frame, the `effort` field, and the `config` (MCP) field on thread/start.
 //
 // Safety (ADR 0005, 0004): approval policy is never "never" and the sandbox is never "danger-full-access", so a command or edit that
 // needs leave arrives as a request that only the user's answer settles; stopping refuses it. No credential file is read: the login is the
@@ -53,6 +54,22 @@ export interface CodexOptions {
 
 const verb = (s: string) => s.replace(/\s+/g, " ").trim();
 
+/** Codex runs every command through the user's shell (`/bin/zsh -lc 'touch a'`). The card and the row show the command itself. */
+export function unwrapShell(command: string): string {
+  const m = command.trim().match(/^(?:\S*\/)?(?:bash|zsh|sh|dash)\s+-[lc]+\s+(["'])([\s\S]*)\1$/);
+  return m ? m[2]! : command;
+}
+
+/** What Codex's own error code says, when it says anything: a string ("usageLimitExceeded") or one key holding details
+ *  ({ httpConnectionFailed: { httpStatusCode: 401 } }). Seen on real Codex 0.177.4; the usage-limit code is UNVERIFIED live. */
+export function codexErrorKind(info: unknown): "login" | "usage-limit" | undefined {
+  const key = typeof info === "string" ? info : info && typeof info === "object" ? Object.keys(info)[0] : undefined;
+  const status = info && typeof info === "object" && key ? Number(((info as Json)[key] ?? {}).httpStatusCode) : NaN;
+  if (key === "usageLimitExceeded" || status === 429) return "usage-limit";
+  if (key === "unauthorized" || status === 401 || status === 403) return "login";
+  return undefined;
+}
+
 /** One thread item as a tool row, or null for items that are words (messages, reasoning, plans). */
 export function itemRow(item: Json, cwd: string): { id: string; title: string; status: "running" | "done" | "failed"; detail?: string } | null {
   const id = cap(item.id, 200);
@@ -63,7 +80,8 @@ export function itemRow(item: Json, cwd: string): { id: string; title: string; s
   switch (item.type) {
     case "commandExecution": {
       const out = cap(item.aggregatedOutput, 6000);
-      return { id, title: `Ran ${cap(verb(String(item.command ?? "")), 200)}`, status, ...(out ? { detail: `$ ${cap(item.command, 1000)}\n${out}` } : {}) };
+      const cmd = unwrapShell(String(item.command ?? ""));
+      return { id, title: `Ran ${cap(verb(cmd), 200)}`, status, ...(out ? { detail: `$ ${cap(cmd, 1000)}\n${out}` } : {}) };
     }
     case "fileChange": {
       const changes = (Array.isArray(item.changes) ? item.changes : []) as Json[];
@@ -209,7 +227,8 @@ export class CodexAdapter implements Adapter {
         const di = Math.max(0, this.totals.input - this.turnStart.input), dout = Math.max(0, this.totals.output - this.turnStart.output), dc = Math.max(0, this.totals.cached - this.turnStart.cached);
         if (di || dout) this.o.sink({ kind: "usage", model: this.model, inputTokens: Math.max(0, di - dc), outputTokens: dout, cacheReadTokens: dc, cacheWriteTokens: 0, costUsd: null, models: [] });
         this.turnStart = { ...this.totals };
-        this.turn?.finish({ kind: "done", reason, message: reason === "error" ? cap(t.error?.message, 1000) || this.lastError || "Codex could not finish." : null });
+        const kind = reason === "error" ? codexErrorKind(t.error?.codexErrorInfo) : undefined;
+        this.turn?.finish({ kind: "done", reason, message: reason === "error" ? cap(t.error?.message, 1000) || this.lastError || "Codex could not finish." : null, ...(kind ? { errorKind: kind } : {}) });
         break;
       }
       default: break; // status, rate limits, startup and the rest: not shown
@@ -227,10 +246,15 @@ export class CodexAdapter implements Adapter {
       const id = optionId(v);
       return id ? [{ id: cap(id, 200), allow: /^(accept|apply)/.test(id), value: v }] : [];
     });
+    // Real Codex 0.177.4 lists only accept / amendment / cancel, and cancel ends the whole turn. It still takes `decline` (checked live: the
+    // agent is told the command was refused and carries on), so a plain "Don't allow" is added whenever a way to stop is offered.
+    // It never allows anything: its id does not start with accept or apply.
+    const cancelAt = options.findIndex((x) => x.id === "cancel");
+    if (cancelAt >= 0 && !options.some((x) => x.id === "decline")) options.splice(cancelAt, 0, { id: "decline", allow: false, value: "decline" });
     if (!options.length) return this.send({ id: m.id, result: { decision: "cancel" } });
     const id = `ap-${++this.n}`;
     this.approvals.set(id, { rpcId: m.id, options });
-    const title = command ? `Run ${cap(verb(String(p.command ?? "a command")), 220)}` : cap(p.reason, 200) || "Edit files";
+    const title = command ? `Run ${cap(verb(unwrapShell(String(p.command ?? "a command"))), 220)}` : cap(p.reason, 200) || "Edit files";
     const detail = [cap(p.reason, 400), command && p.cwd ? `in ${cap(p.cwd, 200)}` : "", !command && p.grantRoot ? `for everything under ${cap(p.grantRoot, 200)}` : ""].filter(Boolean).join("\n") || null;
     this.o.sink({ kind: "approval", id, title, detail, options: options.map((x) => ({ id: x.id, label: LABELS[x.id] ?? x.id, allow: x.allow })) });
   }
