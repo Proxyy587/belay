@@ -6,7 +6,7 @@ export const GIT_TIMEOUT_MS = 20_000;
 
 /** Like `gitRun`, with extra environment (for example GIT_INDEX_FILE). */
 export const gitRunEnv = async (argv: string[], cwd: string, extra: Record<string, string>, timeoutMs = GIT_TIMEOUT_MS): Promise<RunResult> => {
-  const proc = Bun.spawn(["git", ...argv], {
+  const proc = Bun.spawn(["git", "-c", "core.quotePath=false", ...argv], {
     cwd,
     stdout: "pipe",
     stderr: "pipe",

@@ -88,6 +88,8 @@ struct EnvironmentPanel: View {
                     TerminalSpaces.shared.space(workspace.id).reveal(id)
                 }
 
+                MetersCard(workspace: workspace.id)
+
                 lineage
             }
             .padding(.horizontal, 12).padding(.bottom, 16)

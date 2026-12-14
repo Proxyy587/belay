@@ -121,6 +121,14 @@ describe("git workspace", () => {
     const hits = await F.search(g, "ws-x", "needle");
     expect(hits.map((h) => h.path)).toEqual(["seen.txt"]);
   });
+
+  test("names with accents come back as written, not as git's quoted octal", async () => {
+    const g = join(base, "repo-utf8"); mkdirSync(g);
+    execSync("git init -q", { cwd: g });
+    writeFileSync(join(g, "café.txt"), "a needle\n");
+    expect(await F.find(g, "")).toContain("café.txt");
+    expect((await F.search(g, "ws-x", "needle")).map((h) => h.path)).toEqual(["café.txt"]);
+  });
 });
 
 describe("protocol", () => {

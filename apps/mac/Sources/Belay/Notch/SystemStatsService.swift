@@ -44,7 +44,11 @@ final class SystemStats: ObservableObject {
 
     private init() {}
 
-    func start() {
+    /// Who wants samples. The timer runs while anyone does, so the notch card and the workspace panel can share one without stopping each other.
+    private var owners: Set<String> = []
+
+    func start(owner: String = "notch") {
+        owners.insert(owner)
         guard timer == nil else { return }
         tick = 0
         sample()
@@ -56,7 +60,9 @@ final class SystemStats: ObservableObject {
         timer = t
     }
 
-    func stop() {
+    func stop(owner: String = "notch") {
+        owners.remove(owner)
+        guard owners.isEmpty else { return }
         timer?.invalidate(); timer = nil
         lastTicks = []; lastNet = nil   // a later start must not diff against a stale sample
     }

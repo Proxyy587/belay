@@ -18,6 +18,8 @@ struct BrowserPanel: View {
     @ObservedObject private var state = BrowserState.shared
     @StateObject private var nav = WebNav()
     @State private var field = ""
+    /// Why the page did not load (nil: it did, or is loading): shown over the page in words.
+    @State private var failure: (title: String, detail: String)?
 
     private var ws: String { workspace.id }
     private var ports: [DevPortDTO] { files.ports[ws] ?? [] }
@@ -41,13 +43,20 @@ struct BrowserPanel: View {
             .padding(.horizontal, 10).padding(.bottom, 8)
             if !ports.isEmpty { portRow }
             if let a = state.addresses[ws], !a.isEmpty {
-                WebHost(address: a, nav: nav) { field = $0; state.addresses[ws] = $0 }
-                    .clipShape(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous))
-                    .padding(.horizontal, 8).padding(.bottom, 8)
+                ZStack {
+                    WebHost(address: a, nav: nav, onNavigate: { failure = nil; field = $0; state.addresses[ws] = $0 },
+                            onFail: { code, host in failure = PanelWords.loadFailure(host: host, code: code) })
+                    if let f = failure {
+                        PanelEmpty(title: f.title, detail: f.detail, action: ("Reload", { failure = nil; nav.view?.reload() }))
+                            .background(BC.frame)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous))
+                .padding(.horizontal, 8).padding(.bottom, 8)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(ports.isEmpty ? "No dev server running" : "Pick a port").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                    Text(ports.isEmpty ? "Start one in this workspace's terminal and it shows up here, or type an address above."
+                    Text(ports.isEmpty ? PanelWords.browserEmpty.title : "Pick a port").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+                    Text(ports.isEmpty ? PanelWords.browserEmpty.detail
                                        : "These are listening from this workspace.")
                         .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                     if ports.isEmpty {
@@ -59,7 +68,13 @@ struct BrowserPanel: View {
                 Spacer(minLength: 0)
             }
         }
-        .onAppear { field = state.addresses[ws] ?? ""; files.loadPorts(ws) }
+        .onAppear {
+            field = state.addresses[ws] ?? ""; files.loadPorts(ws)
+            #if DEBUG
+            // `--browser-address localhost:3000`: open that address as the tab shows, so a screenshot needs no typing.
+            if let i = CommandLine.arguments.firstIndex(of: "--browser-address"), i + 1 < CommandLine.arguments.count, state.addresses[ws] == nil { go(CommandLine.arguments[i + 1]) }
+            #endif
+        }
         .accessibilityElement(children: .contain).accessibilityLabel("Browser")
     }
 
@@ -94,7 +109,11 @@ struct BrowserPanel: View {
 
     private func go(_ s: String) {
         let n = normalized(s)
-        guard let u = URL(string: n), let scheme = u.scheme, ["http", "https"].contains(scheme) else { return }
+        guard let u = URL(string: n), let scheme = u.scheme, ["http", "https"].contains(scheme), u.host != nil else {
+            if !n.isEmpty { failure = ("That is not an address", "Type something like localhost:3000 or https://example.com.") }
+            return
+        }
+        failure = nil
         field = n
         if state.addresses[ws] == n { nav.view?.load(URLRequest(url: u)) } else { state.addresses[ws] = n }
     }
@@ -108,14 +127,15 @@ private struct WebHost: NSViewRepresentable {
     let address: String
     let nav: WebNav
     var onNavigate: (String) -> Void
+    var onFail: (Int, String) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onNavigate) }
+    func makeCoordinator() -> Coordinator { Coordinator(onNavigate, onFail) }
 
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         let v = WKWebView(frame: .zero, configuration: cfg)
         v.navigationDelegate = context.coordinator
-        v.setValue(false, forKey: "drawsBackground")
+        // A page that sets no background is drawn on white, as in any browser (a clear web view showed black text on our dark frame).
         v.setAccessibilityLabel("Web page")
         nav.view = v
         context.coordinator.loaded = address
@@ -125,6 +145,7 @@ private struct WebHost: NSViewRepresentable {
 
     func updateNSView(_ v: WKWebView, context: Context) {
         context.coordinator.onNavigate = onNavigate
+        context.coordinator.onFail = onFail
         if context.coordinator.loaded != address, let u = URL(string: address) {
             context.coordinator.loaded = address
             v.load(URLRequest(url: u))
@@ -135,14 +156,27 @@ private struct WebHost: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var onNavigate: (String) -> Void
+        var onFail: (Int, String) -> Void
         var loaded = ""
-        init(_ f: @escaping (String) -> Void) { onNavigate = f }
+        init(_ f: @escaping (String) -> Void, _ fail: @escaping (Int, String) -> Void) { onNavigate = f; onFail = fail }
+        private func failed(_ w: WKWebView, _ e: Error) {
+            let ns = e as NSError
+            if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }   // a redirect or a new load replaced it: not a failure
+            if ns.domain == "WebKitErrorDomain", ns.code == 102 { return }                  // "frame load interrupted" (a download, a cancelled link)
+            let u = (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? w.url
+            var host = "that address"
+            if let u { host = (u.host.map { h in u.port.map { "\(h):\($0)" } ?? h }) ?? u.absoluteString }
+            onFail(ns.code, host)
+        }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { failed(w, e) }
+        func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { failed(w, e) }
         func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @MainActor @Sendable @escaping (WKNavigationActionPolicy) -> Void) {
             let s = a.request.url?.scheme ?? ""
             decisionHandler(["http", "https", "about"].contains(s) ? .allow : .cancel)
         }
         func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
-            if let u = w.url?.absoluteString { loaded = u; onNavigate(u) }
+            // A failed load leaves the view on about:blank: that is not where you are, so it must not replace the address or the error.
+            if let u = w.url, u.scheme != "about" { loaded = u.absoluteString; onNavigate(u.absoluteString) }
         }
     }
 }
