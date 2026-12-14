@@ -18,7 +18,7 @@ export function loopTools(d: { devs: DevServers; terminals: Terminals; browser: 
   };
   const gate = async (ctx: ToolCtx, command: string) => {
     const why = danger(command);
-    if (!(await ctx.ask({ title: why ? `Start a server: this ${why}` : "Start a dev server", detail: command.slice(0, 600), grant: "terminal", always: why !== null }))) throw new ToolError("The user did not allow that command.");
+    if (!(await ctx.ask({ title: why ? `Start a server: this ${why}` : "Start a dev server", detail: command.slice(0, 600), grant: "terminal", always: true }))) throw new ToolError("The user did not allow that command.");
   };
   return [
     {

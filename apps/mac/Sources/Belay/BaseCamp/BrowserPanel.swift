@@ -26,6 +26,7 @@ struct BrowserPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            PaneBanner(workspace: ws).padding(.horizontal, 8)
             HStack(spacing: 4) {
                 BCIconButton(symbol: "chevron.left", label: "Back", size: 24) { nav.view?.goBack() }
                 BCIconButton(symbol: "chevron.right", label: "Forward", size: 24) { nav.view?.goForward() }
@@ -69,6 +70,7 @@ struct BrowserPanel: View {
             }
         }
         .onAppear {
+            nav.workspace = ws; PaneRegistry.shared.register(ws, nav.view)
             field = state.addresses[ws] ?? ""; files.loadPorts(ws)
             #if DEBUG
             // `--browser-address localhost:3000`: open that address as the tab shows, so a screenshot needs no typing.
@@ -120,7 +122,11 @@ struct BrowserPanel: View {
 }
 
 @MainActor
-final class WebNav: ObservableObject { weak var view: WKWebView? }
+final class WebNav: ObservableObject {
+    /// The workspace this browser belongs to: its web view is registered as the pane an agent can drive (B-094).
+    var workspace: String?
+    weak var view: WKWebView? { didSet { if let w = workspace { PaneRegistry.shared.register(w, view) } } }
+}
 
 /// WKWebView over a persistent default store (so a dev login survives). Only http and https load.
 private struct WebHost: NSViewRepresentable {

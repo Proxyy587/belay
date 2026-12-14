@@ -39,6 +39,10 @@ struct EnvironmentPanel: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .onReceive(NotificationCenter.default.publisher(for: .belayRevealBrowser)) { n in
+            // An agent asked for the browser pane (B-094): show the tab so its web view exists and can be driven.
+            if (n.object as? String) == workspace.id { tab = .browser }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Workspace details")
     }
