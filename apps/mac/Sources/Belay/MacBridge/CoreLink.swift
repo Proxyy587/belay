@@ -823,8 +823,10 @@ final class CoreLink: ObservableObject {
 
     /// Changes a buddy's job description, agent, model or folder. Only the given keys change; an empty string clears one. The core checks and answers with the roster.
     func updateBuddy(_ id: String, patch: [String: String]) { request("crew.buddy.update", ["id": id, "patch": patch]) }
-    func createBuddy(name: String, sprite: String, job: String, tiers: [String]) {
-        request("crew.buddy.create", ["by": "you", "spec": ["name": name, "sprite": sprite, "job": job, "tiers": tiers]])
+    func createBuddy(name: String, sprite: String, job: String, tiers: [String], provider: String = "") {
+        var spec: [String: Any] = ["name": name, "sprite": sprite, "job": job, "tiers": tiers]
+        if !provider.isEmpty { spec["provider"] = provider }
+        request("crew.buddy.create", ["by": "you", "spec": spec])
     }
     /// `schedule` is the protocol's Schedule: {"kind": "daily", "time": "08:30", "days": [1,2,3,4,5]} or {"kind": "every", "minutes": 60}.
     func createRoutine(buddy: String, goal: String, schedule: [String: Any]) {

@@ -62,5 +62,15 @@ check(SetupLogic.canContinue([missing, out, ready]), "welcome: one ready is enou
 check(SetupLogic.found([missing, out, ready]).map(\.id) == ["claude", "claude"] && SetupLogic.found([missing]).isEmpty, "welcome: found means installed, not 'not-installed'")
 check(SetupLogic.readyCount([missing, out, ready, ready]) == 2, "ready count")
 
+// Choosing an agent for a buddy (T-05F): only Ready ones can be picked; the rest say why
+let codexOff = row("not-installed", id: "codex", install: "npm install -g @openai/codex")
+check(SetupLogic.pickable([missing, out, ready]).map(\.id) == ["claude"], "pick: only Ready providers are selectable")
+check(SetupLogic.whyNot(codexOff) == "Claude Code is not installed", "pick: not installed says so")
+check(SetupLogic.whyNot(out) == "Claude Code needs sign-in", "pick: signed out says so")
+check(SetupLogic.whyNot(ready) == nil, "pick: a Ready provider has no reason")
+check(SetupLogic.unavailable([missing, out, ready]).count == 2, "pick: the others are listed with reasons")
+check(SetupLogic.unavailableLines([missing, codexOff, out]) == ["Needs sign-in: Claude Code", "Not installed: Claude Code, Claude Code"], "pick: reasons grouped into one line each")
+check(SetupLogic.unavailableLines([ready]).isEmpty, "pick: nothing to explain when all are Ready")
+
 print(failures == 0 ? "setup-selftest: PASS" : "setup-selftest: \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -87,4 +87,29 @@ enum SetupLogic {
     static func readyCount(_ all: [ProviderSetupDTO]) -> Int { all.filter { $0.state == "ready" }.count }
     /// The welcome lets the person continue once one provider is Ready.
     static func canContinue(_ all: [ProviderSetupDTO]) -> Bool { readyCount(all) > 0 }
+
+    /// The agents a buddy can be set to: Ready ones only. The others are listed with `whyNot`.
+    static func pickable(_ all: [ProviderSetupDTO]) -> [ProviderSetupDTO] { all.filter { $0.state == "ready" } }
+    static func unavailable(_ all: [ProviderSetupDTO]) -> [ProviderSetupDTO] { all.filter { $0.state != "ready" } }
+    /// Why a provider cannot be picked, in one short line; nil when it can.
+    static func whyNot(_ p: ProviderSetupDTO) -> String? {
+        switch p.state {
+        case "ready": return nil
+        case "needs-signin": return "\(p.name) needs sign-in"
+        case "not-installed": return "\(p.name) is not installed"
+        default: return "\(p.name) has a problem"
+        }
+    }
+    /// The unavailable providers in one line per reason, so a long list stays short.
+    static func unavailableLines(_ all: [ProviderSetupDTO]) -> [String] {
+        let out = unavailable(all)
+        var lines: [String] = []
+        let signin = out.filter { $0.state == "needs-signin" }.map(\.name)
+        let missing = out.filter { $0.state == "not-installed" }.map(\.name)
+        let broken = out.filter { $0.state != "needs-signin" && $0.state != "not-installed" }.map(\.name)
+        if !signin.isEmpty { lines.append("Needs sign-in: " + signin.joined(separator: ", ")) }
+        if !missing.isEmpty { lines.append("Not installed: " + missing.joined(separator: ", ")) }
+        if !broken.isEmpty { lines.append("Has a problem: " + broken.joined(separator: ", ")) }
+        return lines
+    }
 }
