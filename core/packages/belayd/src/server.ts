@@ -542,7 +542,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     return r;
   };
   const board = new Board({ stateDir: stateDir ?? dirname(socketPath), ws: workspaces, run: gitRun, archive: archiveWs });
-  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
+  const cli = new CliService({ askMs: askTimeoutMs, workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
   // Workflows and `belay orchestrate` workers (ADR 0048). A worker is a thread of its own at its buddy's level; approval steps are the normal cards.
   const workflows: Workflows = new Workflows({
     file: join(state, "workflows.json"),
@@ -807,6 +807,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         push("agent.sessions.result", { workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
         return push("agent.history.result", { workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       }
+      case "agent.cards": return send(s, env.id, "agent.cards.result", { type: "agent.cards.result", cards: agents.cards() });
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       case "agent.subagents": return send(s, env.id, "agent.subagents.result", { type: "agent.subagents.result", workspaceId: req.workspaceId, items: agents.subagents.list(req.workspaceId) });
       case "agent.switch": {

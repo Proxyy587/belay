@@ -107,6 +107,25 @@ test("you can talk to a buddy itself: it runs in the buddy's own folder, and the
   again.close();
 });
 
+test("a client that connects while a card is open can ask for it (the app restarted): the same options, gone once answered", async () => {
+  const c = await connect();
+  c.ask("agent.send", { workspaceId: "beepo", engine: "claude", text: "again beepo", mode: "manual" });
+  const card = (await c.until((m) => m.type === "agent.event" && m.data.workspaceId === "beepo" && m.data.event.kind === "approval")).data.event;
+  c.close();
+  const again = await connect();
+  again.ask("agent.cards");
+  const r = (await again.until((m) => m.type === "agent.cards.result")).data;
+  expect(r.cards).toEqual([{ workspaceId: "beepo", event: card }]);
+  again.ask("agent.approve", { workspaceId: "beepo", approvalId: card.id, optionId: "allow" });
+  await again.until((m) => m.type === "agent.event" && m.data.event.kind === "done");
+  again.ask("agent.cards");
+  const last = [...again.got].reverse().find((m) => m.type === "agent.cards.result");
+  await again.until((m) => m.type === "agent.cards.result" && again.got.filter((x) => x.type === "agent.cards.result").length >= 2);
+  expect([...again.got].reverse().find((m) => m.type === "agent.cards.result").data.cards).toEqual([]);
+  void last;
+  again.close();
+});
+
 test("the run limit and your own agents are set over the socket; a bad command is refused in words", async () => {
   const c = await connect();
   c.ask("agent.limit", { max: 3 });

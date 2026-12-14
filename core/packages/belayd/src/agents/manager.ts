@@ -162,6 +162,8 @@ export class AgentManager {
   private brokered = new Map<string, { thread: string; title: string; resolve(allowed: boolean, optionId: string): void }>();
   /** The agent's own questions waiting on you, per thread, so "blocked" can be told from "working". */
   private asking = new Map<string, Map<string, string>>();
+  /** The approval cards open now, whole, so a client that connects late can be shown them (agent.cards). */
+  private openCards = new Map<string, { ws: string; event: Extract<AgentEvent, { kind: "approval" }> }>();
   /** Reaches you allowed for a whole chat ("Allow for this chat"). Gone when belayd restarts. */
   private grants = new Map<string, Set<string>>();
   private askN = 0;
@@ -420,8 +422,8 @@ export class AgentManager {
       const sink: Sink = (raw) => {
         if (adapter && this.muted.has(adapter)) return;
         const e = raw.kind === "done" && raw.reason === "error" && !raw.friendly ? { ...raw, friendly: friendlyError(raw.errorKind, raw.message) } : raw;
-        if (e.kind === "approval") { this.track(ws).set(e.id, e.title); this.arm(ws, e); }
-        if (e.kind === "approval.resolved") { this.asking.get(ws)?.delete(e.id); this.disarm(e.id); }
+        if (e.kind === "approval") { this.track(ws).set(e.id, e.title); this.openCards.set(e.id, { ws, event: e }); this.arm(ws, e); }
+        if (e.kind === "approval.resolved") { this.asking.get(ws)?.delete(e.id); this.openCards.delete(e.id); this.disarm(e.id); }
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
         if (e.kind === "done") { this.lastDone.set(ws, e.reason); if (e.reason === "error") this.lastErr.set(ws, { kind: e.errorKind ?? classifyError(e.message), message: e.message ?? "" }); else this.lastErr.delete(ws); }
         this.transcripts.event(ws, e);
@@ -885,6 +887,7 @@ export class AgentManager {
         const allowed = allowedIn && options.some((o) => o.id === optionId && o.allow);
         clearTimeout(timer);
         this.asking.get(ws)?.delete(id);
+        this.openCards.delete(id);
         if (allowed && optionId === "chat" && q.grant) { let g = this.grants.get(ws); if (!g) this.grants.set(ws, (g = new Set())); g.add(q.grant); }
         const resolved: AgentEvent = { kind: "approval.resolved", id, allowed };
         this.d.runs?.observe(ws, resolved);
@@ -897,7 +900,8 @@ export class AgentManager {
       this.brokered.set(id, { thread: ws, title: q.title, resolve: finish });
       this.track(ws).set(id, q.title);
       this.checkOrphans();
-      const card: AgentEvent = { kind: "approval", id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options };
+      const card = { kind: "approval" as const, id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options };
+      this.openCards.set(id, { ws, event: card });
       this.d.runs?.observe(ws, card);
       this.d.push(ws, card);
     });
@@ -905,6 +909,9 @@ export class AgentManager {
 
   /** Forget what you allowed for a whole chat. */
   revokeGrants(ws: string) { this.grants.delete(ws); }
+
+  /** Every approval card still waiting for an answer. */
+  cards(): { workspaceId: string; event: Extract<AgentEvent, { kind: "approval" }> }[] { return [...this.openCards.entries()].filter(([id, c]) => { const live = this.asking.get(c.ws)?.has(id) ?? false; if (!live) this.openCards.delete(id); return live; }).map(([, c]) => c).map((c) => ({ workspaceId: c.ws, event: c.event })); }
 
   /** Where a thread stands: working, waiting for your answer, or idle. */
   state(ws: string): ThreadState {

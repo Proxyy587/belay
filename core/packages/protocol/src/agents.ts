@@ -171,6 +171,8 @@ export const AgentRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.approve"), workspaceId: ThreadKey, approvalId: z.string().max(64), optionId: z.string().max(200) }),
   /** The saved conversation of a thread, so it is there after a restart. */
   z.object({ type: z.literal("agent.history"), workspaceId: ThreadKey }),
+  /** The approval cards open right now, in every thread. A client that connects late (the app restarted while belayd kept running) asks once, then follows `agent.event`. */
+  z.object({ type: z.literal("agent.cards") }),
   /** How many agents may work at once (protects plan rate limits). Messages over the limit wait their turn. */
   z.object({ type: z.literal("agent.limit"), max: z.number().int().min(1) }),
   /** Ask for the load now (it is also pushed whenever it changes). */
@@ -233,6 +235,7 @@ export const AgentReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.commands.result"), workspaceId: z.string(), items: z.array(SlashCommand) }),
   z.object({ type: z.literal("agent.files.result"), workspaceId: z.string(), query: z.string(), items: z.array(z.object({ path: z.string().max(500), dir: z.boolean() })).max(60) }),
   z.object({ type: z.literal("agent.sessions.result"), workspaceId: z.string(), sessions: z.array(SessionRow) }),
+  z.object({ type: z.literal("agent.cards.result"), cards: z.array(z.object({ workspaceId: z.string(), event: z.lazy(() => AgentEvent) })).max(200) }),
   z.object({ type: z.literal("agent.history.result"), workspaceId: z.string(), lines: z.array(TranscriptLine) }),
   z.object({ type: z.literal("tools.selection.refused"), why: z.string().max(300) }),
   z.object({ type: z.literal("tools.selection.result"), buddy: z.string().max(60), only: z.boolean(), allow: z.array(z.string()), exclude: z.array(z.string()), tools: z.array(z.string()) }),
