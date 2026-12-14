@@ -866,8 +866,8 @@ private struct PrivacyPage: View {
                 SButton(title: "Calendars", detail: "Upcoming events in the notch.", label: "Open…") { open("Privacy_Calendars") }
                 SButton(title: "Audio recording", detail: "So the notch's music bars follow the beat. Nothing is recorded.", label: "Open…") { open("Privacy_AudioCapture") }
                 SButton(title: "Automation", detail: "To read and control Music or Spotify.", label: "Open…") { open("Privacy_Automation") }
-                SButton(title: "Screen recording", detail: "Not used yet.", label: "Open…") { open("Privacy_ScreenCapture") }
-                SButton(title: "Accessibility", detail: "Not used yet.", label: "Open…") { open("Privacy_Accessibility") }
+                SButton(title: "Screen recording", detail: "Lets Computer use and Check my work take screenshots. Asked only when one runs.", label: "Open…") { open("Privacy_ScreenCapture") }
+                SButton(title: "Accessibility", detail: "Lets Computer use click and type for an agent, and lets the pointer move. Asked only when one runs.", label: "Open…") { open("Privacy_Accessibility") }
             }
         }
     }

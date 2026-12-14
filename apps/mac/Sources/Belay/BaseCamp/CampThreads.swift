@@ -90,6 +90,7 @@ struct ThreadRow: View {
     let selected: Bool
     let cursor: Bool
     let renaming: Bool
+    var stat: (added: Int, removed: Int)? = nil
     let menu: [SidebarMenuAction]
     let open: () -> Void
     let act: (SidebarMenuAction) -> Void
@@ -131,6 +132,9 @@ struct ThreadRow: View {
                     .font(BC.text(11)).lineLimit(1)
                 }
                 Spacer(minLength: 2)
+                if let stat, stat.added + stat.removed > 0 {
+                    HStack(spacing: 3) { Text("+\(stat.added)").foregroundStyle(BC.add); Text("−\(stat.removed)").foregroundStyle(BC.remove) }.font(BC.text(11, .medium))
+                }
                 if item.pinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(Tok.ink3).accessibilityHidden(true) }
                 if let g = glyph { Image(systemName: g).font(.system(size: 10)).foregroundStyle(Tok.ink3).accessibilityHidden(true) }
                 if item.archived {
