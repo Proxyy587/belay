@@ -17,9 +17,14 @@ struct CampSidebar: View {
     let section: CampSection
     @Binding var query: String
     var searching: FocusState<Bool>.Binding
-    @State private var settledOpen = false
+    @State private var settledOpen = true
+    @State private var showAllSettled = false
     @State private var hiddenOpen = false
-    @ObservedObject private var core = CoreLink.shared
+    @State private var projectsOpen = true
+    /// The row the arrow keys are on while searching, and the one being renamed.
+    @State var cursor: String?
+    @State var renaming: String?
+    @ObservedObject var core = CoreLink.shared
 
     private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
@@ -33,13 +38,18 @@ struct CampSidebar: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
                     TextField("Search", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
-                        .focused(searching).onExitCommand { query = ""; searching.wrappedValue = false }
+                        .focused(searching).onExitCommand { query = ""; cursor = nil; searching.wrappedValue = false }
+                        .onKeyPress(.downArrow) { moveCursor(1) }
+                        .onKeyPress(.upArrow) { moveCursor(-1) }
+                        .onSubmit { openCursor() }
+                        .onChange(of: query) { _, _ in cursor = q.isEmpty ? nil : SidebarLogic.settle(keyIDs(), current: cursor) }
                 }
                 .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                 .accessibilityElement(children: .contain)
                 if section == .buddies {
                     BCIconButton(symbol: "plus", label: "New Crew buddy", size: 30) { withAnimation(Tok.open) { nav.newBuddy = true } }
                 } else {
+                    if section == .workspaces { BCIconButton(symbol: "folder.badge.plus", label: "Add a project folder", size: 30) { addFolder() } }
                     BCIconButton(symbol: "square.and.pencil", label: "New workspace  \(ShortcutStore.shared.label(.newWorkspace))", size: 30) { withAnimation(Tok.hover) { nav.open(.new) } }
                 }
             }
@@ -100,26 +110,21 @@ struct CampSidebar: View {
 
     // MARK: workspaces
 
-    private func matches(_ w: WorkspaceEntry) -> Bool {
-        q.isEmpty || w.title.lowercased().contains(q) || w.branch.lowercased().contains(q) || (store.buddy(w.buddy)?.name.lowercased().contains(q) ?? false)
-    }
-
-    private func state(_ w: WorkspaceEntry) -> BuddyRunState { store.buddy(w.buddy).map { store.shown($0).state } ?? .idle }
-
     @ViewBuilder private var workspaces: some View {
         OutsideSessions()
         // Pinned workspaces (belayd keeps the pins) lead their list; the rest keep their order.
-        let live = work.workspaces.filter { !$0.archived && matches($0) }.enumerated()
-            .sorted { a, b in let pa = core.boardPinned.contains(a.element.id), pb = core.boardPinned.contains(b.element.id); return pa != pb ? pa : a.offset < b.offset }.map(\.element)
-        let needs = live.filter { state($0) == .waiting || state($0) == .error }
-        let working = live.filter { state($0) == .working }
-        let rest = live.filter { !needs.contains($0) && !working.contains($0) }
-        let settled = work.workspaces.filter { $0.archived && matches($0) }
-        if live.isEmpty && settled.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                let calm = work.projects.isEmpty ? CalmStates.noProject() : CalmStates.noTask()
-                Text(PlainWords.t(work.projects.isEmpty ? "No projects yet" : "No workspaces yet")).font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                Text(PlainWords.t(calm.line)).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+        let layout = SidebarLogic.layout(threadItems(), query: q, showAllSettled: showAllSettled)
+        let working = layout.live.filter { $0.phase == .working }.count
+        let shownProjects = work.projects.filter { SidebarLogic.matchesProject(name: $0.name, path: $0.path, query: q) }
+        if layout.live.isEmpty && layout.settledTotal == 0 && shownProjects.isEmpty {
+            let e = SidebarLogic.empty(hasProjects: !work.projects.isEmpty, query: q)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(e.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+                Text(e.hint).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                if work.projects.isEmpty && q.isEmpty {
+                    Button { addFolder() } label: { Text("add folder").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(BC.field)) }
+                        .buttonStyle(.plain).padding(.top, 4)
+                }
             }.padding(.horizontal, 10).padding(.top, 6)
         }
         let shownRaces = core.races.filter { q.isEmpty || $0.title.lowercased().contains(q) }
@@ -146,69 +151,93 @@ struct CampSidebar: View {
                 }
             }
         }
-        // Sessions: what is alive right now, newest first. Projects: the same work, kept by where it lives.
-        let sessions = (needs + working).sorted { $0.createdAt > $1.createdAt }
-        if !sessions.isEmpty {
+        if !layout.live.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text("Sessions").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).lineLimit(1).fixedSize()
-                    Text(working.isEmpty ? "\(sessions.count)" : "\(working.count) working").font(BC.text(12)).foregroundStyle(working.isEmpty ? Tok.ink3 : Tok.live).lineLimit(1).fixedSize()
-                        .bcTip(runningSummary(working.count))
+                    Text("threads").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).lineLimit(1).fixedSize()
+                    Text(working == 0 ? "\(layout.live.count)" : "\(working) working").font(BC.text(12)).foregroundStyle(working == 0 ? Tok.ink3 : Tok.live).lineLimit(1).fixedSize()
+                        .bcTip(runningSummary(working))
                     Spacer(minLength: 0)
-                    if !working.isEmpty {
+                    if working > 0 {
                         Button { BuddyStore.shared.stopEverything() } label: { Text("Stop all").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).lineLimit(1).fixedSize().padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(BC.field)) }
                             .buttonStyle(.plain).layoutPriority(1).bcTip("Stops every working Crew buddy and refuses every waiting question").accessibilityLabel("Stop everything")
                     }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 3)
-                ForEach(sessions) { row($0) }
+                ForEach(layout.live) { threadRow($0) }
             }
         }
-        if !work.projects.isEmpty || !rest.isEmpty {
-            HStack(spacing: 6) {
-                Text("Projects").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
-                Spacer(minLength: 0)
-                BCIconButton(symbol: "rectangle.split.3x1", label: "Board: every workspace by what it needs", size: 24, active: nav.current == .board) { withAnimation(Tok.hover) { nav.open(.board) } }
-                BCIconButton(symbol: "folder.badge.plus", label: "Add a project", size: 24) { nav.open(.new) }
-            }
-            .padding(.horizontal, 8).padding(.top, 2)
-        }
-        ForEach(work.projects) { p in
-            let mine = live.filter { $0.projectId == p.id }
-            // Every project gets its header, even with nothing live in it: the header opens the project's page.
-            if q.isEmpty || !mine.isEmpty { projectGroup(p, mine, hiding: Set(sessions.map(\.id))) }
-        }
-        if !settled.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                Button { withAnimation(Tok.hover) { settledOpen.toggle() } } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(settledOpen ? 90 : 0))
-                        Text("Settled").font(BC.text(12, .medium))
-                        Text("\(settled.count)").font(BC.text(12))
-                    }
-                    .foregroundStyle(Tok.ink3).padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle())
+        if !work.projects.isEmpty && !shownProjects.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Button { withAnimation(Tok.hover) { projectsOpen.toggle() } } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(projectsOpen || !q.isEmpty ? 90 : 0))
+                            Text("projects").font(BC.text(12, .medium))
+                            Text("\(shownProjects.count)").font(BC.text(12))
+                        }.foregroundStyle(Tok.ink3).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("Projects, \(projectsOpen ? "open" : "closed")")
+                    Spacer(minLength: 0)
+                    BCIconButton(symbol: "rectangle.split.3x1", label: "Board: every workspace by what it needs", size: 24, active: nav.current == .board) { withAnimation(Tok.hover) { nav.open(.board) } }
+                    BCIconButton(symbol: "folder.badge.plus", label: "Add a project folder", size: 24) { addFolder() }
                 }
-                .buttonStyle(.plain)
-                if settledOpen { ForEach(settled) { row($0) } }
+                .padding(.horizontal, 8).padding(.bottom, 2)
+                if projectsOpen || !q.isEmpty {
+                    ForEach(shownProjects) { p in
+                        ProjectHeader(project: p, count: work.workspaces.filter { $0.projectId == p.id && !$0.archived }.count, selected: nav.current == .project(p.id)) { withAnimation(Tok.hover) { nav.open(.project(p.id)) } }
+                    }
+                }
             }
         }
+        if layout.settledTotal > 0 {
+            VStack(alignment: .leading, spacing: 1) {
+                SettledHeader(count: layout.settledTotal, open: settledOpen || !q.isEmpty) { withAnimation(Tok.hover) { settledOpen.toggle() } }
+                if settledOpen || !q.isEmpty {
+                    ForEach(layout.settled) { threadRow($0) }
+                    if layout.settledHidden > 0 {
+                        Button { withAnimation(Tok.hover) { showAllSettled = true } } label: {
+                            Text(SidebarLogic.showMoreLabel(layout.settledHidden)).font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).frame(height: 24).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    } else if showAllSettled && layout.settledTotal > SidebarLogic.settledLimit && q.isEmpty {
+                        Button { withAnimation(Tok.hover) { showAllSettled = false } } label: {
+                            Text("show fewer").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).frame(height: 24).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func threadRow(_ t: ThreadItem) -> some View {
+        ThreadRow(item: t, project: work.workspace(t.id).flatMap { work.project($0.projectId) }, selected: nav.current == .workspace(t.id), cursor: cursor == t.id,
+                  renaming: renaming == t.id, menu: SidebarLogic.menu(t, hasFolder: true),
+                  open: { withAnimation(Tok.hover) { nav.open(.workspace(t.id)) } },
+                  act: { perform($0, on: t) },
+                  rename: { text in
+                      if let n = SidebarLogic.renamed(text, old: t.title) { ThreadTitles.set(t.id, n) }
+                      renaming = nil; work.objectWillChange.send()
+                  })
+    }
+
+    private func keyIDs() -> [String] {
+        let l = SidebarLogic.layout(threadItems(), query: q, showAllSettled: showAllSettled)
+        return SidebarLogic.keyOrder(l, settledOpen: settledOpen || !q.isEmpty)
+    }
+
+    private func moveCursor(_ d: Int) -> KeyPress.Result {
+        guard section == .workspaces else { return .ignored }
+        cursor = SidebarLogic.step(keyIDs(), current: cursor, by: d)
+        return .handled
+    }
+
+    private func openCursor() {
+        guard section == .workspaces, let id = cursor ?? keyIDs().first else { return }
+        withAnimation(Tok.hover) { nav.open(.workspace(id)) }
     }
 
     /// "2 working of 6", against the limit set in Settings → Agents.
     /// The core's own count (turns running, and messages waiting for a place), not a guess from the list.
     private func runningSummary(_ n: Int) -> String { core.agentLoad.queued.isEmpty && core.agentLoad.running == 0 ? "none working" : UsageLogic.load(core.agentLoad) }
-
-    /// A session already listed above is not repeated under its project; the project's count still includes it.
-    private func projectGroup(_ p: ProjectEntry, _ items: [WorkspaceEntry], hiding shown: Set<String>) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            ProjectHeader(project: p, count: items.count, selected: nav.current == .project(p.id)) { withAnimation(Tok.hover) { nav.open(.project(p.id)) } }
-            ForEach(items.filter { !shown.contains($0.id) }) { row($0) }
-        }
-    }
-
-    private func row(_ w: WorkspaceEntry) -> some View {
-        WorkspaceRow(work: work, store: store, workspace: w, selected: nav.current == .workspace(w.id)) { withAnimation(Tok.hover) { nav.open(.workspace(w.id)) } }
-    }
 
     // MARK: buddies
 
@@ -341,51 +370,6 @@ private struct ProjectHeader: View {
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .help("\(project.name): settings and scripts")
         .accessibilityLabel("\(project.name), project settings")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// A workspace in the list, Paradev's way: one 28 pt line with the buddy's face, the title, and on the right what changed or how long ago.
-private struct WorkspaceRow: View {
-    @ObservedObject var work: WorkspaceStore
-    @ObservedObject var store: BuddyStore
-    let workspace: WorkspaceEntry
-    let selected: Bool
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        let b = store.buddy(workspace.buddy).map { store.shown($0) }
-        let st = work.status(workspace.id)
-        return Button(action: action) {
-            HStack(spacing: 8) {
-                BuddyView(id: b?.sprite ?? .beepo, mood: b?.state.mood(detail: b?.detail) ?? .idle, size: 18)
-                    .frame(width: 20, height: 20)
-                Text(workspace.title).font(BC.text(13)).foregroundStyle(selected ? Tok.ink : Tok.ink.opacity(0.82)).lineLimit(1).truncationMode(.tail)
-                if workspace.parent != nil {
-                    // Started by another agent as a helper.
-                    Image(systemName: "arrow.turn.down.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Tok.ink3).help("A helper another agent started")
-                }
-                Spacer(minLength: 4)
-                if let dot = b?.state.bcDot, b?.state == .waiting || b?.state == .error {
-                    Circle().fill(dot).frame(width: 7, height: 7)
-                } else if let st, st.additions + st.deletions > 0, AppSettings.shared.campShowDiffStats, hover || selected {
-                    HStack(spacing: 3) {
-                        Text("+\(st.additions)").foregroundStyle(BC.add)
-                        Text("−\(st.deletions)").foregroundStyle(BC.remove)
-                    }.font(BC.text(10, .medium))
-                } else {
-                    TimelineView(.everyMinute) { ctx in Text(DiffLogic.ago(workspace.createdAt, now: ctx.date)).font(BC.text(11)).foregroundStyle(Tok.ink3) }
-                }
-            }
-            .padding(.horizontal, 8).frame(height: BC.rowHeight)
-            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(Tok.hover) { hover = h } }
-        .help("\(workspace.title)\n\(workspace.branch)")
-        .accessibilityLabel("\(workspace.title), \(b?.name ?? "no Crew buddy"), \(b?.state.label ?? "")")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- Base Camp thread list: each thread shows its project chip, a live status line (working 14m, needs you, done 5m) and its folder; a collapsible settled group with relative times and show more; search filters threads and projects with up/down/enter; right-click to rename, pin, archive, copy id or open the folder; add-folder button and empty states that say what to do. Renames are kept on this Mac only (belayd has no rename yet). `--base-camp` launch flag opens Base camp for screenshots.
+
 - Chat: when a backup agent answers (T-13), the transcript gets one quiet line, "continued on <agent>", with the reason on hover, and the first reply carries a small chip with the agent's name. belayd's `resumed` event gains `continuedOn`.
 - Buddy list: right-click a buddy for Pin, Mark as unread, Duplicate and Hide. Hidden buddies collect under a quiet "n hidden" row with an Unhide button. Marks are saved by belayd (`crew.buddy.mark`, `crew.buddy.duplicate`).
 
