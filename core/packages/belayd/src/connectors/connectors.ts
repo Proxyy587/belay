@@ -38,6 +38,8 @@ export interface ConnectorDeps {
   env: Record<string, string | undefined>;
   home: string;
   spawn?: Spawn;
+  /** For URL connectors; tests pass a fake. */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
   probeDir: string;
 }
 
@@ -72,6 +74,8 @@ export class Connectors {
     if (this.list.length >= MAX_CONNECTORS) return { ok: false, why: `That is the most connectors (${MAX_CONNECTORS}).` };
     const id = `c-${slug}`;
     if (this.get(id) || slug === "belay") return { ok: false, why: `There is already a connector called ${slug}.` };
+    const badEnv = Object.entries(env).find(([k, v]) => !(url?.trim() ? /^[A-Za-z0-9-]{1,64}$/ : /^[A-Za-z_][A-Za-z0-9_]{0,63}$/).test(k) || /[\0\r\n]/.test(v));
+    if (badEnv) return { ok: false, why: url?.trim() ? "Environment names for a URL are header names (letters, digits, hyphens), one NAME=value each." : "Environment names are letters, digits and underscores, such as API_KEY=value." };
     let parts: string[] = [], link: string | null = null;
     if (url?.trim()) {
       try {
@@ -121,24 +125,83 @@ export class Connectors {
     return this.list.filter((c) => c.buddies.includes(buddy)).map((c) => ({ name: slugOf(c.name), transport: c.transport, command: c.command, url: c.url, env: { ...(this.secrets[c.id] ?? {}) } }));
   }
 
-  /** Start the server, ask it who it is and which tools it has, and stop it. Never throws and never puts a secret in the answer. */
+  /** Start the server (or call the URL), ask it who it is and which tools it has, and stop it. Never throws and never puts a secret in the answer. */
   async probe(id: string, timeoutMs = 10_000): Promise<ProbeResult> {
     const c = this.get(id);
-    const fail = (error: string): ProbeResult => ({ id: id as ProbeResult["id"], ok: false, serverName: null, tools: [], error });
+    const secrets = Object.values(this.secrets[id] ?? {}).filter((v) => v.length >= 4);
+    const clean = (t: string) => secrets.reduce((acc, v) => acc.split(v).join("[hidden]"), t);
+    const fail = (error: string): ProbeResult => ({ id: id as ProbeResult["id"], ok: false, serverName: null, tools: [], error: clean(error) });
     if (!c) return fail("That connector is gone.");
-    if (c.transport === "http") return fail("Checking a remote URL is not built yet (UNVERIFIED). It can still be switched on for a Crew buddy.");
-    mkdirSync(this.d.probeDir, { recursive: true, mode: 0o700 });
-    const env = { PATH: childPath(null, this.d.env, this.d.home), HOME: this.d.home, ...(this.secrets[id] ?? {}) };
-    const r = await probeStdio(c.command, env, this.d.probeDir, this.d.spawn ?? realSpawn, timeoutMs);
+    let r: { ok: true; serverName: string | null; tools: { name: string; description: string }[] } | { ok: false; error: string };
+    if (c.transport === "http") {
+      r = await probeHttp(c.url ?? "", this.secrets[id] ?? {}, this.d.fetch ?? ((u, i) => fetch(u, i)), timeoutMs);
+    } else {
+      mkdirSync(this.d.probeDir, { recursive: true, mode: 0o700 });
+      const env = { PATH: childPath(null, this.d.env, this.d.home), HOME: this.d.home, ...(this.secrets[id] ?? {}) };
+      r = await probeStdio(c.command, env, this.d.probeDir, this.d.spawn ?? realSpawn, timeoutMs);
+    }
     return r.ok ? { id: c.id as ProbeResult["id"], ok: true, serverName: r.serverName, tools: r.tools, error: null } : fail(r.error);
   }
+}
+
+type Probed = { ok: true; serverName: string | null; tools: { name: string; description: string }[] } | { ok: false; error: string };
+
+const shapeTools = (raw: unknown) => (Array.isArray(raw) ? raw : []).slice(0, 300)
+  .map((t: any) => ({ name: String(t?.name ?? "").slice(0, 200), description: String(t?.description ?? "").replace(/\s+/g, " ").slice(0, 600) }))
+  .filter((t: { name: string }) => t.name);
+
+/** The first JSON-RPC message with this id in a streamable-HTTP body: plain JSON, or a text/event-stream of `data:` lines. */
+function rpcFrom(text: string, contentType: string, id: number): any {
+  if (/event-stream/i.test(contentType)) {
+    for (const block of text.split(/\n\n+/)) {
+      const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n");
+      try { const m = JSON.parse(data); if (m && m.id === id) return m; } catch { /* not a message */ }
+    }
+    return null;
+  }
+  try { const m = JSON.parse(text); return Array.isArray(m) ? m.find((x) => x?.id === id) ?? null : m; } catch { return null; }
+}
+
+/** Talk MCP to a remote server over streamable HTTP: initialize, the initialized notification, tools/list. `headers` are the connector's environment. */
+export async function probeHttp(url: string, headers: Record<string, string>, f: (url: string, init: RequestInit) => Promise<Response>, timeoutMs: number): Promise<Probed> {
+  const ac = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ac.abort(); }, timeoutMs);
+  let session: string | null = null;
+  const post = async (body: object, id: number | null) => {
+    const res = await f(url, { method: "POST", signal: ac.signal, redirect: "error", headers: { ...headers, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2024-11-05", ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
+    if (res.status === 401 || res.status === 403) throw new Error(`The server refused the credentials (${res.status}). Check the token under Environment.`);
+    if (res.status === 404) throw new Error("Nothing answers at that address (404). Check the URL.");
+    if (!res.ok) throw new Error(`The server answered ${res.status}.`);
+    session = res.headers.get("mcp-session-id") ?? session;
+    if (id === null) return null;
+    const m = rpcFrom((await res.text()).slice(0, 2_000_000), res.headers.get("content-type") ?? "", id);
+    if (!m) throw new Error("The server's answer was not an MCP message. Is this the MCP address?");
+    if (m.error) throw new Error(String(m.error.message ?? "The server refused the request.").slice(0, 200));
+    return m;
+  };
+  try {
+    const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "belay", version: "1" } } }, 1);
+    await post({ jsonrpc: "2.0", method: "notifications/initialized" }, null);
+    const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, 2);
+    const sn = init.result?.serverInfo?.name;
+    return { ok: true, serverName: typeof sn === "string" ? sn.slice(0, 120) : null, tools: shapeTools(list.result?.tools) };
+  } catch (e) {
+    if (timedOut) return { ok: false, error: `It did not answer within ${Math.round(timeoutMs / 1000) || 1} seconds.` };
+    const msg = e instanceof Error ? e.message : "";
+    // A network failure has no useful sentence of its own; ours says what to check. Sentences thrown above are already plain.
+    return { ok: false, error: /^(The server|Nothing answers|It did)/.test(msg) ? msg : "Could not reach it. Check the address and that the server is running." };
+  } finally { clearTimeout(timer); }
 }
 
 /** Talk MCP to a stdio server: initialize, the initialized notification, tools/list. */
 export async function probeStdio(command: string[], env: Record<string, string | undefined>, cwd: string, spawn: Spawn, timeoutMs: number):
   Promise<{ ok: true; serverName: string | null; tools: { name: string; description: string }[] } | { ok: false; error: string }> {
   let proc: Proc;
-  try { proc = spawn(command, { cwd, env }); } catch { return { ok: false, error: "The command could not be started. Check that the program exists." }; }
+  try { proc = spawn(command, { cwd, env }); } catch (e) {
+    const prog = String(command[0] ?? "").slice(0, 80), code = (e as { code?: string } | null)?.code;
+    return { ok: false, error: code === "EACCES" ? `\`${prog}\` is not allowed to run. Check that it is executable.` : `\`${prog}\` was not found, so it could not be started. Install it, or give its full path.` };
+  }
   const waiting = new Map<number, (m: any) => void>();
   let ended = false;
   void (async () => {
@@ -146,7 +209,10 @@ export async function probeStdio(command: string[], env: Record<string, string |
       for await (const line of proc.lines) {
         let m: any;
         try { m = JSON.parse(line); } catch { continue; }
-        if (m && typeof m.id === "number") waiting.get(m.id)?.(m);
+        if (!m || typeof m !== "object") continue;
+        // A message with a method is the server talking (a ping, a log notice), not an answer to us, even when its id matches one of ours.
+        if (typeof m.method === "string") { if (m.id !== undefined) proc.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...(m.method === "ping" ? { result: {} } : { error: { code: -32601, message: "not supported" } }) })); continue; }
+        if (typeof m.id === "number") waiting.get(m.id)?.(m);
       }
     } catch { /* ended */ }
     ended = true;
@@ -165,9 +231,7 @@ export async function probeStdio(command: string[], env: Record<string, string |
       proc.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
       const list = await ask(2, "tools/list", {});
       if (list.error) return { ok: false as const, error: String(list.error.message ?? "It did not list its tools.").slice(0, 200) };
-      const tools = (Array.isArray(list.result?.tools) ? list.result.tools : []).slice(0, 300)
-        .map((t: any) => ({ name: String(t?.name ?? "").slice(0, 200), description: String(t?.description ?? "").replace(/\s+/g, " ").slice(0, 600) }))
-        .filter((t: { name: string }) => t.name);
+      const tools = shapeTools(list.result?.tools);
       const sn = init.result?.serverInfo?.name;
       return { ok: true as const, serverName: typeof sn === "string" ? sn.slice(0, 120) : null, tools };
     })();
