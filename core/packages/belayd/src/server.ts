@@ -58,7 +58,7 @@ import { openScript } from "./cli/scriptrun";
 import { runRun, runSetup, runTeardown } from "./workspaces/scripts";
 import { LayoutStore } from "./tools/layouts";
 import { Browser, browserTools, checkUrl, navScript } from "./tools/browser";
-import { Computer, computerTools } from "./tools/computer";
+import { Computer, blockedFromFile, computerTools } from "./tools/computer";
 import { agentGateTools, gitTools } from "./tools/git";
 import { toolkitTools } from "./tools/toolkit";
 import { vaultTools } from "./tools/vault";
@@ -385,7 +385,17 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
   // Shells a previous run left in the daemon come back with their output and keep running.
   if (ptyClient) void ptyClient.list().then((rows) => terminals.adopt(rows, (tid, on) => ptyClient.pty(tid, on))).catch(() => undefined);
   const browser = new Browser({ profileDir: join(state, "browser"), headless: headlessBrowser });
-  const computer = new Computer({ onChange: (thread, active) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended") });
+  const computer = new Computer({
+    logDir: state, blocked: blockedFromFile(join(state, "computer-blocked.json")),
+    onChange: (thread, active, why) => note(thread, "computer", active ? "Mac lease started" : "Mac lease ended", active ? undefined : why),
+    onHold: (thread, held) => note(thread, "computer", held ? "You have control of the Mac" : "The agent has the Mac again"),
+    // Every action is shown to you (activity feed) and kept in the run, with the small before and after pictures.
+    onLog: (e) => {
+      const pics = e.before || e.after ? ` before: ${e.before ?? "none"}; after: ${e.after ?? "none"}` : "";
+      note(e.thread, "computer", e.ok ? e.what : `${e.what} (failed)`, pics.trim() || undefined);
+      runs.step(e.thread, e.ok ? e.what : `${e.what} (failed)`, e.ok ? "done" : "failed", `${e.app}${e.window ? ` - ${e.window}` : ""}.${pics}${e.error ? ` ${e.error}` : ""}`);
+    },
+  });
   const toolSocket = join(state, "tools.sock");
   const toolServer = new ToolServer(toolSocket, toolHost);
   toolServer.start();
@@ -813,7 +823,11 @@ export function startServer({ socketPath, deps, watch, stateDir, worktreeRoot, c
         return browserView(req.workspaceId, s, env.id);
       }
       case "browser.view": return browserView(req.workspaceId, s, env.id);
-      case "computer.revoke": computer.revoke(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
+      case "computer.revoke": computer.revoke(req.workspaceId, "You stopped it"); return send(s, env.id, "pong", { type: "pong" });
+      case "computer.control": {
+        for (const t of req.workspaceId ? [req.workspaceId] : computer.threads()) { if (req.take) computer.takeControl(t); else await computer.handBack(t); }
+        return send(s, env.id, "pong", { type: "pong" });
+      }
       case "agent.stopAll": return push("agent.stopAll.result", { stopped: agents.stopEverything() });
       case "agent.stop": agents.stop(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.approve":

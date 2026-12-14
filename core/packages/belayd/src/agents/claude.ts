@@ -139,7 +139,7 @@ export function belayToolTitle(name: string, input: Json): string | null {
     case "computer_key": return `Pressed ${one(input.key, 30)}`;
     case "computer_scroll": return "Scrolled";
     case "computer_open_app": return `Opened ${one(input.name, 60)}`;
-    case "computer_apps": return "Listed apps";
+    case "computer_windows": return "Listed windows";
     case "git_status": return "Checked git status";
     case "git_diff": return "Read the diff";
     case "git_commit": return `Committed: ${one(input.message, 80)}`;

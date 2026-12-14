@@ -1,0 +1,10 @@
+{
+  "about": "Apps the agent may never see or control. Matched against the app name, ignoring case. Belay copies this file to your Belay folder as computer-blocked.json the first time the computer tool runs: edit that copy.",
+  "apps": [
+    "Terminal", "iTerm", "Warp", "Ghostty", "Alacritty", "kitty",
+    "Keychain Access", "System Settings", "System Preferences", "Passwords",
+    "1Password", "Bitwarden", "LastPass", "Dashlane", "KeePass", "Enpass", "Proton Pass", "NordPass", "Keeper",
+    "Chase", "Bank of America", "Wells Fargo", "Citi", "Capital One", "Venmo", "PayPal", "Coinbase", "Robinhood", "Revolut", "Wise", "Cash App", "Fidelity", "Schwab",
+    "Belay"
+  ]
+}
