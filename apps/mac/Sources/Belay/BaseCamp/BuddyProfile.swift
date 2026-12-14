@@ -17,6 +17,7 @@ struct BCProfile: View {
     @State private var confirmRemove = false
     @State private var page: AdvancedPage?
     @State private var draftJob: String?
+    @State private var showHistory = false
     @State private var draftModel: String?
     @State private var draftFolder: String?
     @ObservedObject private var core = CoreLink.shared
@@ -104,6 +105,35 @@ struct BCProfile: View {
                 }
             } else {
                 Text("\(buddy.name) is told this at the start of every chat, whichever agent answers.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+            }
+            historyRows
+        }
+        .onAppear { core.loadDescriptionHistory(buddy.id) }
+        .onChange(of: buddy.description) { _, _ in core.loadDescriptionHistory(buddy.id) }
+    }
+
+    /// Earlier versions of the job description (the core keeps the last 20), each restorable. Restoring keeps the text it replaces.
+    @ViewBuilder private var historyRows: some View {
+        let versions = core.descriptionHistory[buddy.id] ?? []
+        if !versions.isEmpty {
+            Button { withAnimation(Tok.hover) { showHistory.toggle() } } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(showHistory ? 90 : 0))
+                    Text("Earlier versions (\(versions.count))").font(BC.text(12, .medium))
+                }.foregroundStyle(Tok.ink2)
+            }.buttonStyle(.plain).bcPointer()
+            if showHistory {
+                ForEach(versions.prefix(20)) { v in
+                    HStack(alignment: .top, spacing: Tok.s3) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(v.text).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(3)
+                            Text(AutoDates.parse(v.at)?.formatted(.dateTime.month(.abbreviated).day().hour().minute()) ?? v.at).font(BC.text(11)).foregroundStyle(Tok.ink3)
+                        }
+                        Spacer(minLength: Tok.s3)
+                        Button { core.restoreDescription(buddy.id, at: v.at); draftJob = nil } label: { Text("Restore").font(BC.text(12, .medium)).foregroundStyle(Tok.ink) }
+                            .buttonStyle(.plain).bcPointer().accessibilityLabel("Restore this version of \(buddy.name)'s job description")
+                    }
+                }
             }
         }
     }

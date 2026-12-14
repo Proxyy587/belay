@@ -197,7 +197,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   clearStale(socketPath);
 
   // The crew starts as beepo alone; buddies and tasks exist only because you (or a buddy you made) asked (docs/buddies.md).
-  const registry = new Registry(join(stateDir ?? dirname(socketPath), "crew.json"));
+  const registry = new Registry(join(stateDir ?? dirname(socketPath), "crew.json"), join(stateDir ?? dirname(socketPath), "crew-history.json"));
   const talk = new Talk(registry);
   const dataDir = stateDir ?? dirname(socketPath);
   const routines = new Routines(undefined, join(dataDir, "routines.json"));
@@ -1083,6 +1083,13 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         if (req.patch.folder && !isDir(req.patch.folder)) return send(s, env.id, "crew.refused", { type: "crew.refused", why: "that folder does not exist" });
         const r = registry.update(req.id, req.patch);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        return push("crew.roster", roster());
+      }
+      case "crew.description.history": return send(s, env.id, "crew.description.history.result", { type: "crew.description.history.result", id: req.id, versions: registry.descriptionHistory(req.id) });
+      case "crew.description.restore": {
+        const r = registry.restoreDescription(req.id, req.at);
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        send(s, env.id, "crew.description.history.result", { type: "crew.description.history.result", id: req.id, versions: registry.descriptionHistory(req.id) });
         return push("crew.roster", roster());
       }
       case "crew.buddy.mark": {

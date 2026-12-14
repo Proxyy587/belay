@@ -313,6 +313,9 @@ private struct NotifyShowData: Decodable { let notice: NotifyShowDTO }
 private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
+/// An earlier job description of a buddy (protocol `DescriptionVersion`).
+struct DescriptionVersionDTO: Decodable, Equatable, Identifiable { let at: String; let text: String; var id: String { at } }
+private struct DescriptionHistoryData: Decodable { let id: String; let versions: [DescriptionVersionDTO] }
 private struct RefusedData: Decodable { let why: String }
 private struct SkillsData: Decodable { let skills: [SkillDTO] }
 private struct SkillRevisionsData: Decodable { let id: String; let revisions: [SkillRevisionDTO] }
@@ -538,6 +541,7 @@ final class CoreLink: ObservableObject {
     @Published private(set) var engines: [EngineRowDTO] = []
     /// Every provider with its state and the command to fix it (T-04), the last Test answer for each, and which Tests are running now.
     @Published private(set) var providerSetup: [ProviderSetupDTO] = []
+    @Published private(set) var descriptionHistory: [String: [DescriptionVersionDTO]] = [:]
     @Published private(set) var providerTests: [String: ProviderTestDTO] = [:]
     @Published private(set) var providerTesting: Set<String> = []
     /// The engine whose sign-in is open in Terminal, until the CLI reports it signed in (or the user cancels).
@@ -927,6 +931,8 @@ final class CoreLink: ObservableObject {
     // MARK: crew and tasks (the core decides; these only ask)
 
     /// Changes a buddy's job description, agent, model or folder. Only the given keys change; an empty string clears one. The core checks and answers with the roster.
+    func loadDescriptionHistory(_ id: String) { request("crew.description.history", ["id": id]) }
+    func restoreDescription(_ id: String, at: String) { request("crew.description.restore", ["id": id, "at": at]) }
     func updateBuddy(_ id: String, patch: [String: String]) { request("crew.buddy.update", ["id": id, "patch": patch]) }
     /// Pin, mark unread or hide a buddy in your list. Only the given marks change; the core keeps them and answers with the roster.
     func markBuddy(_ id: String, pinned: Bool? = nil, unread: Bool? = nil, hidden: Bool? = nil) {
@@ -1758,6 +1764,8 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<AutoParseDTO>.self, from: data) { automationParse = r.data }
         case "crew.created":
             if let r = try? dec.decode(Reply<CreatedData>.self, from: data), r.data.by != "you" { madeByBuddy = (r.data.buddy.name, r.data.by) }
+        case "crew.description.history.result":
+            if let r = try? dec.decode(Reply<DescriptionHistoryData>.self, from: data) { descriptionHistory[r.data.id] = r.data.versions }
         case "crew.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { refusal = r.data.why }
         case "workspace.list.result":
