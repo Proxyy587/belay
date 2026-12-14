@@ -75,7 +75,7 @@ struct ConnectAppsSheet: View {
                 }
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(Tok.ink3)
-                    TextField("Search across apps", text: $query).textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink)
+                    TextField("Search across apps", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink)
                 }
                 .padding(.horizontal, 14).frame(height: 40).background(Capsule().fill(BC.card))
                 HStack(spacing: 8) {
@@ -83,7 +83,7 @@ struct ConnectAppsSheet: View {
                         Button { withAnimation(Tok.hover) { category = c } } label: {
                             Text(c).font(BC.text(13, .medium)).foregroundStyle(category == c ? BC.frame : Tok.ink)
                                 .padding(.horizontal, 14).frame(height: 30).background(Capsule().fill(category == c ? Tok.ink : BC.card))
-                        }.buttonStyle(.plain).accessibilityAddTraits(category == c ? .isSelected : [])
+                        }.buttonStyle(.plain).bcPointer().accessibilityAddTraits(category == c ? .isSelected : [])
                     }
                 }
                 ScrollView(.vertical, showsIndicators: false) {
@@ -141,7 +141,7 @@ struct ConnectAppsSheet: View {
         Button(action: action) {
             Text(title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 16).frame(height: 30)
                 .background(Capsule().fill(filled ? BC.selected : BC.hover))
-        }.buttonStyle(.plain).accessibilityLabel("\(title) \(title == "Connected" ? "(disconnect)" : "")")
+        }.buttonStyle(.plain).bcPointer().accessibilityLabel("\(title) \(title == "Connected" ? "(disconnect)" : "")")
     }
 
     private func guide(_ app: AppEntry, _ fields: [(key: String, label: String)], _ steps: [String], _ link: String) -> some View {
@@ -153,11 +153,11 @@ struct ConnectAppsSheet: View {
                 }
             }
             ForEach(fields, id: \.key) { f in
-                SecureField(f.label, text: Binding(get: { values[f.key] ?? "" }, set: { values[f.key] = $0 })).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                SecureField(f.label, text: Binding(get: { values[f.key] ?? "" }, set: { values[f.key] = $0 })).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                     .padding(.horizontal, 12).frame(height: 34).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.hover))
             }
             HStack(spacing: 8) {
-                if let u = URL(string: link) { Button { NSWorkspace.shared.open(u) } label: { Text("Open the page").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain) }
+                if let u = URL(string: link) { Button { NSWorkspace.shared.open(u) } label: { Text("Open the page").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain).bcPointer() }
                 Spacer()
                 if case .token(let cmd, _, _, _) = app.kind {
                     let ready = ConnectAppsLogic.ready(keys: fields.map(\.key), values: values)
@@ -170,7 +170,7 @@ struct ConnectAppsSheet: View {
                     } label: {
                         Text("Save and connect").font(BC.text(13, .medium)).foregroundStyle(ready ? BC.frame : Tok.ink3).padding(.horizontal, 16).frame(height: 30)
                             .background(Capsule().fill(ready ? Tok.ink : BC.hover))
-                    }.buttonStyle(.plain).disabled(!ready)
+                    }.buttonStyle(.plain).bcPointer().disabled(!ready)
                 }
             }
             Text("The token stays on this Mac in a private file and is never shown again.").font(BC.text(11.5)).foregroundStyle(Tok.ink3)

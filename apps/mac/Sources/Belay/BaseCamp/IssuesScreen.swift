@@ -115,7 +115,7 @@ struct IssuesScreen: View {
             VStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
-                    TextField("Search issues", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    TextField("Search issues", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                         .onSubmit { f.search(query) }
                         .onChange(of: query) { _, q in f.search(q) }
                         .accessibilityLabel("Search issues")
@@ -156,7 +156,7 @@ struct IssuesScreen: View {
 
     private var connectField: some View {
         HStack(spacing: 6) {
-            SecureField("Personal API key", text: $key).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+            SecureField("Personal API key", text: $key).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                 .padding(.horizontal, 8).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                 .onSubmit(connect).accessibilityLabel("Linear personal API key")
             pill("Save") { connect() }
@@ -261,7 +261,7 @@ struct IssuesScreen: View {
                 Text("Link").font(BC.text(13)).foregroundStyle(Tok.ink2)
                 Spacer(minLength: 12)
                 if let u = IssueLogic.openable(i.url) {
-                    Button { NSWorkspace.shared.open(u) } label: { Text("Open in browser").font(BC.text(13)).foregroundStyle(Tok.ink) }.buttonStyle(.plain)
+                    Button { NSWorkspace.shared.open(u) } label: { Text("Open in browser").font(BC.text(13)).foregroundStyle(Tok.ink) }.buttonStyle(.plain).bcPointer()
                 } else { Text("No link").font(BC.text(13)).foregroundStyle(Tok.ink3) }
             }
             .padding(.horizontal, 12).frame(height: 34)
@@ -294,7 +294,7 @@ struct IssuesScreen: View {
                     Text("Start workspace").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32)
                         .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).disabled(project == nil).opacity(project == nil ? 0.4 : 1)
+                .buttonStyle(.plain).bcPointer().disabled(project == nil).opacity(project == nil ? 0.4 : 1)
             }
             if work.projects.isEmpty {
                 Text("Add a project first (New workspace, Add a project). A workspace needs a repository to work in.").font(BC.text(12)).foregroundStyle(Tok.ink2)

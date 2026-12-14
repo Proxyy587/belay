@@ -93,7 +93,7 @@ struct ActivityPanel: View {
             Text("Always allowed here").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)
             // Custom level: type one exact command line. Only that exact line skips the question.
             HStack(spacing: 8) {
-                TextField("Allow one exact command, then Return", text: $customCommand).textFieldStyle(.plain)
+                TextField("Allow one exact command, then Return", text: $customCommand).textFieldStyle(.plain).bcTextCursor()
                     .font(BC.text(12)).foregroundStyle(Tok.ink)
                     .onSubmit {
                         let c = customCommand.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -131,7 +131,7 @@ struct ActivityPanel: View {
             Button { core.takeBackMac(workspace.id) } label: {
                 Text("Take back").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 26)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).bcPointer()
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
@@ -154,7 +154,7 @@ struct ActivityPanel: View {
                     }
                     .padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
                     .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.card))
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).bcPointer()
             }
         }
     }
@@ -189,7 +189,7 @@ private struct TerminalRow: View {
             .padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.card))
         }
-        .buttonStyle(.plain).accessibilityLabel("Show terminal \(terminal.name)")
+        .buttonStyle(.plain).bcPointer().accessibilityLabel("Show terminal \(terminal.name)")
     }
 }
 

@@ -200,7 +200,7 @@ private struct ThemeSwatch: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
         .accessibilityLabel("\(theme.name) theme")
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -284,7 +284,7 @@ struct EngineRow: View {
         Button(action: action) {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 26)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).bcPointer()
     }
 }
 
@@ -326,7 +326,7 @@ struct SettingsNav: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
-                TextField("Search settings", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                TextField("Search settings", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                     .onSubmit { if let first = Self.groups.flatMap(\.sections).first(where: { matches($0.0, $0.1) }) { nav.settingsSection = first.0 } }
                     .accessibilityLabel("Search settings")
             }
@@ -358,7 +358,7 @@ struct SettingsNav: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? BC.selected : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).padding(.horizontal, 6)
+        .buttonStyle(.plain).bcPointer().padding(.horizontal, 6)
         .accessibilityLabel(s.title).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -372,7 +372,7 @@ struct SettingsScreen: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if nav.settingsSection == .agents, let id = nav.agentId, let name = accounts.engines.first(where: { $0.id == id })?.status.name {
-                    Button { withAnimation(Tok.hover) { nav.agentId = nil } } label: { Text(nav.settingsSection.title).font(BC.text(13)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain)
+                    Button { withAnimation(Tok.hover) { nav.agentId = nil } } label: { Text(nav.settingsSection.title).font(BC.text(13)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain).bcPointer()
                         .accessibilityLabel("Back to Agents")
                     Text("/").font(BC.text(13)).foregroundStyle(Tok.ink3)
                     Text(name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
@@ -577,14 +577,14 @@ private struct WidgetsPage: View {
                             Button { if let k = s.addPage() { pageKind = k; picked = nil } } label: {
                                 Label("Add page", systemImage: "plus").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                                     .padding(.horizontal, 12).frame(height: 30).background(Capsule().fill(BC.hover))
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).bcPointer()
                         }
                     }
                     .padding(12)
                 }
                 SToggle(title: "Show this page", detail: page.enabled ? nil : "Hidden from the notch.", symbol: "eye", isOn: Binding(get: { page.enabled }, set: { s.setPageEnabled(pageKind, $0) }))
                 SRow(title: "Name") {
-                    TextField(page.kind.name, text: $newName).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    TextField(page.kind.name, text: $newName).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 180, height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                         .onSubmit { s.renamePage(pageKind, to: newName); newName = "" }
                 }
@@ -634,7 +634,7 @@ private struct WidgetsPage: View {
         return Button { withAnimation(Tok.hover) { pageKind = p.kind; picked = nil } } label: {
             Text(p.kind.name).font(BC.text(12, .medium)).foregroundStyle(on ? BC.frame : Tok.ink2).opacity(p.enabled ? 1 : 0.55)
                 .padding(.horizontal, 14).frame(height: 30).background(Capsule().fill(on ? Tok.ink : BC.hover)).contentShape(Capsule())
-        }.buttonStyle(.plain).accessibilityLabel(p.kind.name).accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(.plain).bcPointer().accessibilityLabel(p.kind.name).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// A widget as a tile the width of its size: small is half a row, wide and full are a whole row.
@@ -653,7 +653,7 @@ private struct WidgetsPage: View {
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(on ? Tok.accent : .clear, lineWidth: 2))
             .opacity(w.enabled ? 1 : 0.45).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel("\(w.kind.name), \(w.span.name)\(w.enabled ? "" : ", hidden")").accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.plain).bcPointer().accessibilityLabel("\(w.kind.name), \(w.span.name)\(w.enabled ? "" : ", hidden")").accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// Widgets laid out as the notch does: two smalls share a row; wide and full take a whole one.
@@ -683,7 +683,7 @@ private struct WeatherGroup: View {
                 SRow(title: c.label) { BCIconButton(symbol: "minus.circle", label: "Remove \(c.name)", size: 26) { s.weatherCity = nil } }
             }
             SRow(title: s.weatherCity == nil ? "City" : "Change city") {
-                TextField("Search for a city", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                TextField("Search for a city", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                     .padding(.horizontal, 10).frame(width: 200, height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                     .task(id: query) {
                         failed = false
@@ -715,7 +715,7 @@ private struct ClockZonesGroup: View {
             }
             if s.clockZones.count < ClockLogic.maxZones {
                 SRow(title: "Add a city") {
-                    TextField("Search", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    TextField("Search", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 200, height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                 }
                 ForEach(ClockLogic.search(query).filter { !s.clockZones.contains($0) }.prefix(5), id: \.self) { id in
@@ -751,12 +751,12 @@ private struct AppearancePage: View {
                 }
                 SRow(title: "Save current as") {
                     HStack(spacing: 8) {
-                        TextField("My theme", text: $newName).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                        TextField("My theme", text: $newName).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                             .padding(.horizontal, 10).frame(width: 150, height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                         Button { s.saveCurrentTheme(as: newName); newName = "" } label: {
                             Text("Save").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 30)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     }
                 }
                 SRow(title: "Share a theme", detail: importError) {
@@ -845,7 +845,7 @@ private struct AppearancePage: View {
         Button(action: action) {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 30)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).bcPointer()
     }
 }
 
@@ -924,7 +924,7 @@ private struct KeyboardPage: View {
                                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(BC.field))
                         } else { KeyChips(keys: keys.combo(id).chips) }
                     }
-                    .buttonStyle(.plain).accessibilityLabel("\(id.title), \(keys.label(id)). Change")
+                    .buttonStyle(.plain).bcPointer().accessibilityLabel("\(id.title), \(keys.label(id)). Change")
                 }
             } else {
                 KeyChips(keys: ShortcutID.defaults[id]?.chips ?? []).opacity(0.7)
@@ -936,7 +936,7 @@ private struct KeyboardPage: View {
         Button(action: action) {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(BC.field)).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).bcPointer()
     }
 
     private func start(_ id: ShortcutID) {

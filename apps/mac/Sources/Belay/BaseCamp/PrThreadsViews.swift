@@ -41,7 +41,7 @@ struct PrThreadsCard: View {
             if !resolved.isEmpty && !open.isEmpty {
                 Button { withAnimation(Tok.hover) { showResolved.toggle() } } label: {
                     Text(showResolved ? "Hide resolved" : "\(resolved.count) resolved").font(BC.text(11)).foregroundStyle(Tok.ink3)
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).bcPointer()
             }
             if showResolved { ForEach(resolved) { row($0) } }
         }
@@ -58,7 +58,7 @@ struct PrThreadsCard: View {
             if entry != nil { Text(open.isEmpty ? "none open" : "\(open.count) open").font(BC.text(12)).foregroundStyle(Tok.ink3) }
             Spacer(minLength: 0)
             if loading { ProgressView().controlSize(.small).scaleEffect(0.7) }
-            else { Button { reload() } label: { Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain).help("Read the threads again").accessibilityLabel("Refresh review threads") }
+            else { Button { reload() } label: { Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain).bcPointer().help("Read the threads again").accessibilityLabel("Refresh review threads") }
             GitPill(title: sending ? "Sending" : "Address comments", primary: true, enabled: !open.isEmpty && !sending) {
                 guard let pick = AgentPrefs.shared.resolved(thread: workspace.id), pick.canChat else { notice = "Pick an agent under the box first."; return }
                 notice = nil; sending = true
@@ -88,7 +88,7 @@ struct PrThreadsCard: View {
             if !t.resolved {
                 if replying == t.id {
                     TextField("Reply", text: $draft, axis: .vertical)
-                        .textFieldStyle(.plain).font(BC.text(12)).foregroundStyle(Tok.ink).lineLimit(1...5)
+                        .textFieldStyle(.plain).bcTextCursor().font(BC.text(12)).foregroundStyle(Tok.ink).lineLimit(1...5)
                         .padding(8).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.frame))
                         .accessibilityLabel("Reply to the thread")
                     HStack(spacing: 8) {

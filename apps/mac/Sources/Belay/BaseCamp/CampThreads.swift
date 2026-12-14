@@ -113,7 +113,7 @@ struct ThreadRow: View {
                 if let project { ProjectMark(project: project, size: 22) } else { Color.clear.frame(width: 22, height: 22) }
                 VStack(alignment: .leading, spacing: 1) {
                     if renaming {
-                        TextField("Title", text: $draft).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                        TextField("Title", text: $draft).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                             .focused($editing).onSubmit { rename(draft) }.onExitCommand { rename(item.title) }
                             .onAppear { draft = item.title; editing = true }
                     } else {
@@ -141,7 +141,7 @@ struct ThreadRow: View {
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(selected ? BC.selected : (hover || cursor) ? BC.hover : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .contextMenu {
             ForEach(menu, id: \.self) { a in Button(SidebarLogic.menuTitle(a)) { act(a) } }
@@ -176,6 +176,6 @@ struct SettledHeader: View {
             }
             .foregroundStyle(Tok.ink3).padding(.horizontal, 8).frame(height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel("Settled, \(count) threads, \(open ? "open" : "closed")")
+        .buttonStyle(.plain).bcPointer().accessibilityLabel("Settled, \(count) threads, \(open ? "open" : "closed")")
     }
 }

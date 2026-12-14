@@ -30,12 +30,12 @@ struct BranchRow: View {
                 }
                 .padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).bcAnchor($frame)
+            .buttonStyle(.plain).bcPointer().bcAnchor($frame)
             .accessibilityLabel("Branch \(BranchLogic.label(current: current))").accessibilityHint("Opens the list of branches")
             if let edit {
                 VStack(alignment: .leading, spacing: 8) {
                     TextField(edit == .create ? "New branch name" : "New name for this branch", text: $name)
-                        .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).focused($focused)
+                        .textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink).focused($focused)
                         .padding(.horizontal, 10).frame(height: 32)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                         .onSubmit(submit).onExitCommand { self.edit = nil }
@@ -55,7 +55,7 @@ struct BranchRow: View {
                     Text(why).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button { core.clearBranchProblem(workspace.id) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }
-                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                        .buttonStyle(.plain).bcPointer().accessibilityLabel("Dismiss")
                 }
                 .padding(.horizontal, 12).padding(.bottom, 10)
             }
@@ -152,7 +152,7 @@ struct GitPanel: View {
                     Text(n.text).font(BC.text(12)).foregroundStyle(n.ok ? Tok.ink2 : Tok.warning).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button { core.clearPullNote(workspace.id) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }
-                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                        .buttonStyle(.plain).bcPointer().accessibilityLabel("Dismiss")
                 }
                 .padding(.horizontal, 12).padding(.bottom, 10)
             }
@@ -175,7 +175,7 @@ struct GitPanel: View {
                 Spacer(minLength: 0)
                 if !files.isEmpty {
                     Button(action: showChanges) { Text("Review").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2) }
-                        .buttonStyle(.plain).help("See the diffs").accessibilityLabel("Review the changes")
+                        .buttonStyle(.plain).bcPointer().help("See the diffs").accessibilityLabel("Review the changes")
                 }
             }
             .padding(.horizontal, 4)
@@ -185,7 +185,7 @@ struct GitPanel: View {
                 VStack(spacing: 0) {
                     ForEach(files.prefix(12)) { f in fileRow(f) }
                     if files.count > 12 {
-                        Button(action: showChanges) { Text("\(files.count - 12) more").font(BC.text(12)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 28) }.buttonStyle(.plain)
+                        Button(action: showChanges) { Text("\(files.count - 12) more").font(BC.text(12)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(height: 28) }.buttonStyle(.plain).bcPointer()
                     }
                 }
                 .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
@@ -203,7 +203,7 @@ struct GitPanel: View {
                 Image(systemName: partial ? "minus.square.fill" : f.staged ? "checkmark.square.fill" : "square")
                     .font(.system(size: 13)).foregroundStyle(f.staged ? Tok.ink : Tok.ink3).frame(width: 28, height: 30).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help(f.staged && !partial ? "Unstage" : "Stage")
+            .buttonStyle(.plain).bcPointer().help(f.staged && !partial ? "Unstage" : "Stage")
             .accessibilityLabel("\(name), \(partial ? "partly staged" : f.staged ? "staged" : "not staged")")
             Text(name).font(BC.text(12)).foregroundStyle(Tok.ink).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 4)
@@ -234,7 +234,7 @@ struct GitPanel: View {
             }
             if commits.count > 12 && !showAll {
                 Button { withAnimation(Tok.hover) { showAll = true } } label: { Text("Show \(commits.count - 12) more").font(BC.text(12)).foregroundStyle(Tok.ink2) }
-                    .buttonStyle(.plain).padding(.horizontal, 4).padding(.top, 4)
+                    .buttonStyle(.plain).bcPointer().padding(.horizontal, 4).padding(.top, 4)
             }
         }
     }

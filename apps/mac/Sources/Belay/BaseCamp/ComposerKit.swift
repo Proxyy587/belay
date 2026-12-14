@@ -177,7 +177,7 @@ struct PopupRow: View {
             }
             .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? BC.selected : .clear))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).bcPointer()
     }
 }
 
@@ -195,7 +195,7 @@ struct AttachmentChips: View {
                         else { Image(systemName: "doc").font(.system(size: 11)).foregroundStyle(Tok.ink2) }
                         Text(a.name).font(BC.text(12)).foregroundStyle(Tok.ink).lineLimit(1).frame(maxWidth: 160)
                         Button { remove(a.id) } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Tok.ink3) }
-                            .buttonStyle(.plain).accessibilityLabel("Remove \(a.name)")
+                            .buttonStyle(.plain).bcPointer().accessibilityLabel("Remove \(a.name)")
                     }
                     .padding(.horizontal, 8).frame(height: 26)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
@@ -221,7 +221,7 @@ struct ContextMeter: View {
             }
             .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .bcTip("\(Self.k(info.used)) of \(Self.k(info.max)) tokens used\(info.cost.map { " · \($0)" } ?? "")\(info.autoCompactAt.map { ". It compacts itself at \(Self.k($0))." } ?? "") Click to compact now.", edge: .top)
         .accessibilityLabel("Context \(Int(info.percent)) percent used. Compact now")
     }

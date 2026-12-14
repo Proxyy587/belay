@@ -74,7 +74,7 @@ struct GitHostsSheet: View {
         Group {
             if secure { SecureField(placeholder, text: text) } else { TextField(placeholder, text: text) }
         }
-        .textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+        .textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
         .padding(.horizontal, 10).frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
         .onSubmit { if GitHostLogic.canSave(hostname: hostname, token: token) { save() } }

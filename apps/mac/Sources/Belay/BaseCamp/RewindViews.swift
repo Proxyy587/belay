@@ -91,7 +91,7 @@ struct RewindSheet: View {
             if !p.diff.isEmpty {
                 Button { withAnimation(Tok.hover) { showDiff.toggle() } } label: {
                     Text(showDiff ? "Hide the changes" : "Show the changes").font(BC.text(12)).foregroundStyle(Tok.ink2)
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).bcPointer()
                 if showDiff {
                     ScrollView(.vertical) {
                         VStack(alignment: .leading, spacing: 8) {

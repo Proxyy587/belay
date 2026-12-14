@@ -76,7 +76,7 @@ struct ProviderSetupRow: View {
             Text(subline).font(BC.text(12.5)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
         }
         if let onOpen {
-            Button(action: onOpen) { text.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain)
+            Button(action: onOpen) { text.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain).bcPointer()
         } else {
             text
         }

@@ -80,7 +80,7 @@ struct TerminalSpaceView: View {
                     Text("New terminal").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 14).frame(height: 30)
                         .background(Capsule().fill(BC.field))
-                }.buttonStyle(.plain).accessibilityLabel("New terminal")
+                }.buttonStyle(.plain).bcPointer().accessibilityLabel("New terminal")
                 Text("Shells keep running if you quit Belay, and are here when you open it again.")
                     .font(BC.text(11)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
@@ -102,11 +102,11 @@ private struct TabChip: View {
             Button(action: select) {
                 Text(title.count > 16 ? String(title.prefix(15)) + "…" : title).font(BC.text(12, .medium))
                     .foregroundStyle(ended ? Tok.ink3 : on ? Tok.ink : Tok.ink2).lineLimit(1).fixedSize()
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).bcPointer()
             Button(action: close) {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .semibold)).foregroundStyle(Tok.ink3).frame(width: 14, height: 14)
             }
-            .buttonStyle(.plain).opacity(hover || on ? 1 : 0).accessibilityLabel("Close \(title)")
+            .buttonStyle(.plain).bcPointer().opacity(hover || on ? 1 : 0).accessibilityLabel("Close \(title)")
         }
         .padding(.leading, 11).padding(.trailing, 6).frame(height: 26)
         .background(Capsule().fill(on ? BC.selected : hover ? BC.hover : .clear))

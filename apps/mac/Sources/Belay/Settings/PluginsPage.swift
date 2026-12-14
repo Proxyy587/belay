@@ -13,7 +13,7 @@ struct PluginsPage: View {
         SPage(title: "Plugins", subtitle: "Skills from a folder or a git repository, added to your agents. You see every file before anything is written, and removing a plugin takes its files away.") {
             SGroup(title: "Add a plugin", footer: extras.pluginNotice ?? "A folder with belay-plugin.json, a SKILL.md, or skills/<name>/SKILL.md; or an https:// or ssh:// git URL. Nothing is written until you confirm the files below.") {
                 SRow(title: "Source") {
-                    TextField("Folder or git URL", text: $source).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                    TextField("Folder or git URL", text: $source).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 300, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                 }
                 SToggle(title: "Claude Code", detail: "~/.claude/skills", isOn: $claude)
@@ -58,8 +58,8 @@ struct PluginsPage: View {
             }.frame(height: 220).background(BC.hover)
             HStack(spacing: 8) {
                 Spacer()
-                Button { extras.pluginCancel() } label: { chip("Cancel", Tok.ink) }.buttonStyle(.plain)
-                Button { extras.pluginConfirm() } label: { chip(extras.pluginBusy ? "Writing…" : "Write these files", Tok.ink) }.buttonStyle(.plain).disabled(blocked || extras.pluginBusy).opacity(blocked ? 0.4 : 1)
+                Button { extras.pluginCancel() } label: { chip("Cancel", Tok.ink) }.buttonStyle(.plain).bcPointer()
+                Button { extras.pluginConfirm() } label: { chip(extras.pluginBusy ? "Writing…" : "Write these files", Tok.ink) }.buttonStyle(.plain).bcPointer().disabled(blocked || extras.pluginBusy).opacity(blocked ? 0.4 : 1)
             }.padding(12)
         }
     }

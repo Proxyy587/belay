@@ -78,13 +78,13 @@ struct EnvironmentPanel: View {
                     Button { withAnimation(Tok.hover) { committing.toggle() } } label: {
                         rowBody("smallcircle.filled.circle", "Commit", trailing: AnyView(Image(systemName: committing ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3)))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).bcPointer()
                     if committing { CommitBox(work: work, workspace: workspace, files: changeCount).padding(.horizontal, 12).padding(.bottom, 12) }
                     divider
                     Button { withAnimation(Tok.open) { tab = .changes } } label: {
                         rowBody("doc.badge.gearshape", "Changes", trailing: AnyView(totals))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).bcPointer()
                 }
                 .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
                 .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
@@ -161,7 +161,7 @@ struct EnvironmentPanel: View {
                     }
                     .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help("Open \(c.name)").accessibilityLabel("\(c.name), \(c.state.label)")
+                .buttonStyle(.plain).bcPointer().help("Open \(c.name)").accessibilityLabel("\(c.name), \(c.state.label)")
             }
         }
     }
@@ -190,7 +190,7 @@ struct CommitBox: View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomTrailing) {
                 TextField(files == 0 ? (onlyStaged ? "Tick the files to commit" : "Nothing to commit") : "Commit message", text: $message, axis: .vertical)
-                    .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(2...5)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(2...5)
                     .padding(.leading, 10).padding(.trailing, 34).padding(.vertical, 10).frame(minHeight: 56, alignment: .topLeading)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                     .accessibilityLabel("Commit message")
@@ -221,7 +221,7 @@ struct CommitBox: View {
                 Text(mode.button(files: files)).font(BC.text(12, .medium)).foregroundStyle(BC.frame)
                     .lineLimit(1).padding(.leading, 12).padding(.trailing, 8).frame(height: 28).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(empty)
+            .buttonStyle(.plain).bcPointer().disabled(empty)
             Rectangle().fill(BC.frame.opacity(0.25)).frame(width: 1, height: 14)
             Button {
                 host.show(anchor: chevronFrame, items: CommitMode.allCases.map { BCMenuItem(id: $0.rawValue, title: $0.title, symbol: $0.symbol, detail: $0.detail, checked: $0 == mode) }, trailing: true, minWidth: 230) { modeRaw = $0 }
@@ -229,7 +229,7 @@ struct CommitBox: View {
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(BC.frame)
                     .frame(width: 26, height: 28).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).bcAnchor($chevronFrame)
+            .buttonStyle(.plain).bcPointer().bcAnchor($chevronFrame)
             .accessibilityLabel("Choose what Commit does").accessibilityHint("Commit, commit and push, or commit and open a pull request")
         }
         .background(Capsule().fill(Tok.ink)).clipShape(Capsule())
@@ -287,7 +287,7 @@ struct ChangesPanel: View {
                 .padding(.horizontal, 10).frame(height: 26)
                 .background(Capsule().fill(source == s ? BC.selected : .clear)).contentShape(Capsule())
         }
-        .buttonStyle(.plain).accessibilityAddTraits(source == s ? .isSelected : [])
+        .buttonStyle(.plain).bcPointer().accessibilityAddTraits(source == s ? .isSelected : [])
     }
 
     private var workingContent: some View {
@@ -305,7 +305,7 @@ struct ChangesPanel: View {
                     } label: {
                         Text(staged.count == s.files.count ? "Unstage all" : "Stage all").foregroundStyle(Tok.ink2)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).bcPointer()
                 }
                 .font(BC.text(12, .medium)).padding(.horizontal, 14).padding(.bottom, 8)
                 ScrollViewReader { proxy in
@@ -361,7 +361,7 @@ struct ChangesPanel: View {
                         .font(.system(size: 13)).foregroundStyle(f.staged ? Tok.ink : Tok.ink3)
                         .frame(width: 26, height: 28).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(f.staged && !partial ? "Unstage" : "Stage")
+                .buttonStyle(.plain).bcPointer().help(f.staged && !partial ? "Unstage" : "Stage")
                 .accessibilityLabel("\(name), \(partial ? "partly staged" : f.staged ? "staged" : "not staged")")
                 Button {
                     withAnimation(Tok.hover) { if isOpen { open.remove(f.path) } else { open.insert(f.path); work.loadDiff(workspace.id) } }
@@ -379,7 +379,7 @@ struct ChangesPanel: View {
                     }
                     .padding(.trailing, 8).frame(height: 28).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
             }
             if isOpen {
                 DiffFileView(file: work.diffs[workspace.id]?.first { $0.path == f.path }, review: work.isDemo ? nil : DiffReview(
@@ -487,7 +487,7 @@ struct DiffFileView: View {
                 Button { composing = composing == l.id ? nil : l.id } label: {
                     Text((side == .left ? l.old : l.new).map(String.init) ?? "").frame(width: 34, alignment: .trailing).foregroundStyle(commentable && hovered == l.id ? Tok.ink : Tok.ink3).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).disabled(!commentable)
+                .buttonStyle(.plain).bcPointer().disabled(!commentable)
                 .help(commentable ? "Comment on this line" : "")
                 .accessibilityLabel(commentable ? "Comment on line \((side == .left ? l.old : l.new) ?? 0)" : "").accessibilityHidden(!commentable)
                 Text(l.kind == .add ? "+" : l.kind == .delete ? "−" : " ").frame(width: 14).foregroundStyle(l.kind == .add ? BC.add : l.kind == .delete ? BC.remove : Tok.ink3)
@@ -521,7 +521,7 @@ struct DiffFileView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(!commentable)
+            .buttonStyle(.plain).bcPointer().disabled(!commentable)
             .help(commentable ? "Comment on this line" : "")
             .accessibilityLabel(commentable ? "Comment on line \(l.new ?? l.old ?? 0)" : "")
             .accessibilityHidden(!commentable)
@@ -553,7 +553,7 @@ private struct EnvMenuRow: View {
             }
             .padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).bcAnchor($frame)
+        .buttonStyle(.plain).bcPointer().bcAnchor($frame)
         .accessibilityLabel(title).accessibilityHint("Opens a list of choices")
     }
 }

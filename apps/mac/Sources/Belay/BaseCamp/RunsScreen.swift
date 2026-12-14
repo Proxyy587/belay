@@ -77,7 +77,7 @@ struct RunsPane: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Tok.ink3)
-                TextField("Search runs and steps", text: $query).textFieldStyle(.plain).font(BC.text(12)).foregroundStyle(Tok.ink).accessibilityLabel("Search runs")
+                TextField("Search runs and steps", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(12)).foregroundStyle(Tok.ink).accessibilityLabel("Search runs")
             }
             .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
             .padding(.horizontal, 10).padding(.top, 8)
@@ -343,7 +343,7 @@ struct ThreadRunsPane: View {
                     Button { selected = nil } label: {
                         HStack(spacing: 4) { Image(systemName: "chevron.left").font(.system(size: 10, weight: .medium)); Text("All runs").font(BC.text(12)) }
                             .foregroundStyle(Tok.ink2).padding(.horizontal, 16).padding(.vertical, 8)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                     RunDetail(run: r, name: "this chat", notice: notice,
                               rerun: { text in
                                   guard let e = r.engine else { return }

@@ -48,6 +48,6 @@ struct DayBriefCard: View {
     }
 
     private func pill(_ t: String, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) { Text(t).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.field)) }.buttonStyle(.plain)
+        Button(action: a) { Text(t).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.field)) }.buttonStyle(.plain).bcPointer()
     }
 }

@@ -60,7 +60,7 @@ private struct BannerButton: View {
                 .background(Capsule().fill(hover ? BC.selected : BC.hover))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .accessibilityLabel(title)
     }

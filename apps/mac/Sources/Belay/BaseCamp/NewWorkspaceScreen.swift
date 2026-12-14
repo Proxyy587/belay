@@ -83,7 +83,7 @@ struct NewWorkspaceScreen: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
             TextField(placeholder, text: $prompt, axis: .vertical)
-                .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
+                .textFieldStyle(.plain).bcTextCursor().font(BC.text(15)).foregroundStyle(Tok.ink)
                 .lineLimit(3...9).focused($focused)
                 .onSubmit { if canSend { submit() } }
                 .accessibilityLabel("Describe a task")
@@ -159,7 +159,7 @@ struct NewWorkspaceScreen: View {
                         .padding(.horizontal, 12).frame(height: 28)
                         .background(Capsule().fill(BC.hover)).contentShape(Capsule())
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Use the suggestion: \(s.text)")
+                    .buttonStyle(.plain).bcPointer().accessibilityLabel("Use the suggestion: \(s.text)")
                 }
                 Spacer(minLength: 0)
             }
@@ -179,7 +179,7 @@ struct NewWorkspaceScreen: View {
                     }
                     .padding(.horizontal, 4).frame(height: 24).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 if openingRef {
                     OpenRefField(projectId: project?.id) { id in withAnimation(Tok.open) { nav.open(.workspace(id)) } }
                 }
@@ -221,10 +221,10 @@ struct NewWorkspaceScreen: View {
                     Button { if let last = drafts.last { drafts.append(ContenderDraft(engine: last.engine, model: nil)) } } label: {
                         Text("Add contender").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(BC.hover)).contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).bcPointer()
                 }
                 TextField("Optional: runs this command on your Mac after each contender finishes, e.g. bun test", text: $verify)
-                    .textFieldStyle(.plain).font(BC.mono(11)).foregroundStyle(Tok.ink)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.mono(11)).foregroundStyle(Tok.ink)
                     .padding(.horizontal, 10).frame(height: 26).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                     .accessibilityLabel("Command to run on your Mac after each contender finishes")
                     .help("Runs this command on your Mac, in each contender's own folder, after it finishes. It does not ask first; it is only ever run from this form.")
@@ -266,7 +266,7 @@ struct NewWorkspaceScreen: View {
                 Text("Choose a folder…").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32)
                     .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
         }
         .padding(28).frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BC.card))
@@ -283,7 +283,7 @@ struct NewWorkspaceScreen: View {
             Button { core.retry() } label: {
                 Text(CalmStates.engineDown(failure: nil).button ?? "Retry").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(Tok.ink)).contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
         }
         .padding(28).frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(BC.card))

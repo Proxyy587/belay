@@ -38,7 +38,7 @@ struct SGroup<Content: View>: View {
                     if let title { Text(title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink2) }
                     Spacer(minLength: 0)
                     if let onReset, !isDefault {
-                        Button("Reset", action: onReset).buttonStyle(.plain).font(BC.text(12)).foregroundStyle(Tok.ink2)
+                        Button("Reset", action: onReset).buttonStyle(.plain).bcPointer().font(BC.text(12)).foregroundStyle(Tok.ink2)
                             .accessibilityLabel("Reset \(title ?? "group")")
                     }
                 }

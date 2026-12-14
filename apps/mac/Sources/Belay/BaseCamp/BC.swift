@@ -106,6 +106,7 @@ struct BCHoverButtonStyle: ButtonStyle {
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Tok.ink.opacity(pressed ? 0.10 : hovering && enabled ? 0.05 : 0)).allowsHitTesting(false))
                 .opacity(enabled ? 1 : 0.4)
                 .onHover { h in withAnimation(Tok.hover) { hovering = h } }
+                .bcPointer()
         }
     }
 }
@@ -133,7 +134,7 @@ struct BCIconButton: View {
                 .background(RoundedRectangle(cornerRadius: round ? size / 2 : 8, style: .continuous).fill(active ? BC.selected : hover ? BC.selected : (round ? BC.field : .clear)))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).pressable(pressed)
+        .buttonStyle(.plain).bcPointer().pressable(pressed)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .bcTip(label, edge: tip).accessibilityLabel(label)
     }
@@ -189,7 +190,7 @@ struct BCSegmented<T: Hashable>: View {
                         .padding(.horizontal, item.1.hasPrefix("sf:") ? pad + 2 : pad).frame(height: 26)
                         .background(Capsule().fill(on ? BC.selected : hovered == item.0 ? BC.hover : .clear)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).accessibilityLabel(BCSegmented.name(item.1))
+                .buttonStyle(.plain).bcPointer().accessibilityLabel(BCSegmented.name(item.1))
                 .onHover { inside in withAnimation(Tok.hover) { if inside { hovered = item.0 } else if hovered == item.0 { hovered = nil } } }.accessibilityAddTraits(on ? .isSelected : []).id(item.0)
                 .bcTip(BCSegmented.name(item.1))
             }
@@ -228,8 +229,45 @@ struct BCSendButton: View {
             }
             .frame(width: size, height: size).contentShape(Circle())
         }
-        .buttonStyle(.plain).disabled(!enabled && !stop)
+        .buttonStyle(.plain).bcPointer().disabled(!enabled && !stop)
         .animation(Tok.hover, value: enabled)
         .bcTip(stop ? "Stop" : label, edge: .bottom).accessibilityLabel(stop ? "Stop" : label)
     }
+}
+
+// MARK: - Pointer
+// The mouse cursor says what is under it: a hand over what you can press, an I-beam over what you can type in. Belay had hover tints
+// but never set the cursor, so nothing felt alive. macOS 15 has pointer styles; macOS 14 pushes and pops a cursor.
+
+private struct CursorFallback: ViewModifier {
+    let cursor: NSCursor
+    @Environment(\.isEnabled) private var enabled
+    @State private var pushed = false
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in
+                if inside, enabled, !pushed { cursor.push(); pushed = true }
+                else if !inside, pushed { NSCursor.pop(); pushed = false }
+            }
+            .onDisappear { if pushed { NSCursor.pop(); pushed = false } }
+    }
+}
+
+private struct PointerModifier: ViewModifier {
+    let text: Bool
+    @Environment(\.isEnabled) private var enabled
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.pointerStyle(text ? .horizontalText : (enabled ? .link : nil))
+        } else {
+            content.modifier(CursorFallback(cursor: text ? .iBeam : .pointingHand))
+        }
+    }
+}
+
+extension View {
+    /// A hand over something you can press (not over a disabled control).
+    func bcPointer() -> some View { modifier(PointerModifier(text: false)) }
+    /// An I-beam over somewhere you can type.
+    func bcTextCursor() -> some View { modifier(PointerModifier(text: true)) }
 }

@@ -42,7 +42,7 @@ struct FilesPanel: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
                 TextField(allWorkspaces ? "Search all workspaces" : "Search this workspace", text: $query)
-                    .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                     .focused($searchFocused)
                     .onSubmit { files.search(query, in: allWorkspaces ? nil : ws) }
                     // Search as you type, a beat after you stop; Return still searches at once.
@@ -53,14 +53,14 @@ struct FilesPanel: View {
                     }
                 if searching {
                     Button { query = ""; files.search("", in: nil) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Tok.ink3) }
-                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                        .buttonStyle(.plain).bcPointer().accessibilityLabel("Clear search")
                 }
                 Button { allWorkspaces.toggle(); if searching { files.search(query, in: allWorkspaces ? nil : ws) } } label: {
                     Text(allWorkspaces ? "All" : "This").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2)
                         .padding(.horizontal, 8).frame(height: 22)
                         .background(Capsule().fill(BC.field))
                 }
-                .buttonStyle(.plain).help("Search this workspace or all of them").accessibilityLabel(allWorkspaces ? "Searching all workspaces" : "Searching this workspace")
+                .buttonStyle(.plain).bcPointer().help("Search this workspace or all of them").accessibilityLabel(allWorkspaces ? "Searching all workspaces" : "Searching this workspace")
                 if !searching { BCIconButton(symbol: "arrow.clockwise", label: "Refresh files", size: 22) { refresh() } }
             }
             .padding(.horizontal, 12).frame(height: 36)
@@ -227,12 +227,12 @@ struct FilesPanel: View {
             Button { files.current[ws] = p } label: {
                 Text((p as NSString).lastPathComponent).font(BC.text(12, on ? .medium : .regular)).foregroundStyle(on ? Tok.ink : Tok.ink2).lineLimit(1)
             }
-            .buttonStyle(.plain).help(p)
+            .buttonStyle(.plain).bcPointer().help(p)
             if dirty { Circle().fill(Tok.warning).frame(width: 6, height: 6).accessibilityLabel("Unsaved") }
             Button { files.close(ws, p); if files.current[ws] == nil { showTree = true } } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Tok.ink3)
             }
-            .buttonStyle(.plain).accessibilityLabel("Close \(p)")
+            .buttonStyle(.plain).bcPointer().accessibilityLabel("Close \(p)")
         }
         .padding(.horizontal, 8).frame(height: 24)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? BC.selected : .clear))
@@ -360,7 +360,7 @@ struct QuickOpenView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "doc.text.magnifyingglass").font(.system(size: 14)).foregroundStyle(Tok.ink3)
                     TextField("Open a file by name", text: $query)
-                        .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
+                        .textFieldStyle(.plain).bcTextCursor().font(BC.text(15)).foregroundStyle(Tok.ink)
                         .focused($focused)
                         .onSubmit { if paths.indices.contains(sel) { pick(paths[sel]) } }
                         .onKeyPress(.upArrow) { sel = max(0, sel - 1); return .handled }

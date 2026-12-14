@@ -48,6 +48,6 @@ struct SpeakButton: View {
             Image(systemName: on ? "stop.fill" : "speaker.wave.2").font(.system(size: 11, weight: .medium))
                 .foregroundStyle(on ? Tok.live : Tok.ink3).frame(width: 24, height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(on ? "Stop reading" : "Read aloud").accessibilityLabel(on ? "Stop reading" : "Read this message aloud")
+        .buttonStyle(.plain).bcPointer().help(on ? "Stop reading" : "Read aloud").accessibilityLabel(on ? "Stop reading" : "Read this message aloud")
     }
 }

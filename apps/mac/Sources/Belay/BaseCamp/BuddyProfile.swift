@@ -83,18 +83,24 @@ struct BCProfile: View {
         let text = draftJob ?? buddy.description
         Text("Job description").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
         card {
+            // As tall as what is written, two lines when it is short or empty, about seven at most and then it scrolls (it was a fixed 110 pt slab).
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + max(1, Int((Double($1.count) / 38).rounded(.up))) }
             TextEditor(text: Binding(get: { text }, set: { draftJob = $0 }))
                 .font(BC.text(14)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden)
-                .frame(minHeight: 110, maxHeight: 220)
+                .frame(height: CGFloat(min(7, max(2, lines))) * 20 + 14)
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty { Text("What is \(buddy.name)'s job? One or two lines is enough.").font(BC.text(14)).foregroundStyle(Tok.ink3).padding(.top, 7).padding(.leading, 5).allowsHitTesting(false) }
+                }
+                .bcTextCursor()
                 .accessibilityLabel("Job description of \(buddy.name)")
             if draftJob != nil && draftJob != buddy.description {
                 HStack {
                     Text("\(text.count) of 4000").font(BC.text(12)).foregroundStyle(text.count > 4000 ? Tok.danger : Tok.ink3)
                     Spacer(minLength: Tok.s3)
-                    Button { draftJob = nil } label: { Text("Revert").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain)
+                    Button { draftJob = nil } label: { Text("Revert").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain).bcPointer()
                     Button { core.updateBuddy(buddy.id, patch: ["description": text]); draftJob = nil } label: {
                         Text("Save").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28).background(Capsule().fill(Tok.ink))
-                    }.buttonStyle(.plain).disabled(text.count > 4000)
+                    }.buttonStyle(.plain).bcPointer().disabled(text.count > 4000)
                 }
             } else {
                 Text("\(buddy.name) is told this at the start of every chat, whichever agent answers.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
@@ -120,14 +126,14 @@ struct BCProfile: View {
                 Text("Model").font(BC.text(14)).foregroundStyle(Tok.ink)
                 Spacer(minLength: Tok.s3)
                 TextField("Agent's default", text: Binding(get: { draftModel ?? buddy.model }, set: { draftModel = $0 }))
-                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
                     .onSubmit { if let m = draftModel { core.updateBuddy(buddy.id, patch: ["model": m]); draftModel = nil } }
             }
             HStack {
                 Text("Folder").font(BC.text(14)).foregroundStyle(Tok.ink)
                 Spacer(minLength: Tok.s3)
                 TextField("Its own folder", text: Binding(get: { draftFolder ?? buddy.folder }, set: { draftFolder = $0 }))
-                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
                     .onSubmit { if let f = draftFolder { core.updateBuddy(buddy.id, patch: ["folder": f]); draftFolder = nil } }
             }
             Text("Press return to save a model or folder. A folder must be a full path that exists.").font(BC.text(12)).foregroundStyle(Tok.ink3)
@@ -154,7 +160,7 @@ struct BCProfile: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(l.title). \(l.sentence)")
                 .accessibilityAddTraits(l == level ? .isSelected : [])
@@ -245,7 +251,7 @@ struct BCProfile: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(action == nil)
+        .buttonStyle(.plain).bcPointer().disabled(action == nil)
     }
 
     @ViewBuilder private var advanced: some View {
@@ -253,7 +259,7 @@ struct BCProfile: View {
             Button { withAnimation(Tok.hover) { page = nil } } label: {
                 HStack(spacing: 6) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold)); Text("Advanced").font(BC.text(13, .medium)) }
                     .foregroundStyle(Tok.ink2).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).bcPointer()
             NotesTab(buddy: buddy)
         } else {
             Text("This Crew buddy").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
@@ -294,7 +300,7 @@ struct BCProfile: View {
             Button { Speaker.shared.toggle("hear-\(buddy.id)", text: "Hi, I'm \(buddy.name). This is how I sound.", buddy: buddy.id) } label: {
                 Text("Hear it").font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
                     .frame(maxWidth: .infinity).frame(height: 36).background(Capsule().fill(BC.hover))
-            }.buttonStyle(.plain).accessibilityLabel("Hear \(buddy.name)'s voice")
+            }.buttonStyle(.plain).bcPointer().accessibilityLabel("Hear \(buddy.name)'s voice")
         }
     }
 
@@ -304,12 +310,12 @@ struct BCProfile: View {
                 Button { withAnimation(Tok.open) { store.remove(buddy.id) } } label: {
                     Text("Remove \(buddy.name)?").font(BC.text(14, .medium)).foregroundStyle(Tok.notch)
                         .frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(Tok.danger))
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).bcPointer()
             } else {
                 Button { withAnimation(Tok.hover) { confirmRemove = true } } label: {
                     Text("Remove Crew buddy").font(BC.text(14, .medium)).foregroundStyle(Tok.danger)
                         .frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(BC.hover))
-                }.buttonStyle(.plain).accessibilityLabel("Remove \(buddy.name)")
+                }.buttonStyle(.plain).bcPointer().accessibilityLabel("Remove \(buddy.name)")
             }
             Text("Removing a Crew buddy also removes the tasks it is running and any Crew buddy it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
         }

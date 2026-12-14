@@ -16,7 +16,7 @@ struct OpenRefField: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.triangle.pull").font(.system(size: 12)).foregroundStyle(Tok.ink3)
                 TextField("", text: $text, prompt: Text("PR number, PR link or branch name").foregroundStyle(Tok.ink3))
-                    .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                     .onSubmit(go)
                     .onChange(of: text) { _, _ in if case .failed = core.openRef { core.resetOpenRef() } }
                     .accessibilityLabel("Open a PR or branch as a workspace")
@@ -24,7 +24,7 @@ struct OpenRefField: View {
                     Text(busy ? "Opening…" : "Open").font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(BC.selected)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).disabled(busy || text.trimmingCharacters(in: .whitespaces).isEmpty)
+                .buttonStyle(.plain).bcPointer().disabled(busy || text.trimmingCharacters(in: .whitespaces).isEmpty)
                 .opacity(text.trimmingCharacters(in: .whitespaces).isEmpty ? 0.5 : 1)
             }
             .padding(.horizontal, 12).frame(height: 36)

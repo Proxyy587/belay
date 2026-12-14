@@ -64,7 +64,7 @@ struct RaceScreen: View {
                         Text("Stop all").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28)
                             .background(Capsule().fill(BC.hover)).contentShape(Capsule())
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Stop all contenders")
+                    .buttonStyle(.plain).bcPointer().accessibilityLabel("Stop all contenders")
                 }
             }
             Text(r.prompt).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(2)
@@ -105,12 +105,12 @@ struct RaceScreen: View {
                 Button { withAnimation(Tok.hover) { winner = nil; taking = RaceLogic.Taking() } } label: {
                     Text("Cancel").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 12).frame(height: 28).contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 Button { core.pickRace(r.id, winner: w, files: taking.list); winner = nil; taking = RaceLogic.Taking() } label: {
                     Text(RaceLogic.pickTitle(taking: taking.count)).font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28)
                         .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
             }
             Text(PlainWords.t("The others are saved as a commit on their own branches, then their folders are removed") + (stops > 0 ? "; \(stops) still going will be stopped" : "") + ". "
                  + (tab == .compare ? "Tick files in Compare to take them into the winner." : "Open Compare to take files from the others."))
@@ -127,7 +127,7 @@ struct RaceScreen: View {
             HStack {
                 Text("Picked \(w.map { raceName($0.engine, $0.model, core: core) } ?? "a winner")").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
                 Spacer(minLength: 8)
-                if let w { Button { openChat(w.workspaceId) } label: { Text("Open its workspace").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.hover)).contentShape(Capsule()) }.buttonStyle(.plain) }
+                if let w { Button { openChat(w.workspaceId) } label: { Text("Open its workspace").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.hover)).contentShape(Capsule()) }.buttonStyle(.plain).bcPointer() }
             }
             ForEach(core.raceKept, id: \.workspaceId) { k in
                 Text("Kept a folder: \(k.why)").font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(3)
@@ -184,7 +184,7 @@ private struct RaceColumn: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 if showOutput, !c.verify.tail.isEmpty {
                     Text(c.verify.tail).font(BC.mono(10)).foregroundStyle(Tok.ink2).lineLimit(14).textSelection(.enabled)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
@@ -197,13 +197,13 @@ private struct RaceColumn: View {
                     Text(c.state == "needs-you" ? "Answer in chat" : "Open chat").font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(c.state == "needs-you" ? Tok.warning.opacity(0.22) : BC.hover)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 if canPick {
                     Button(action: pick) {
                         Text("Pick winner").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28)
                             .background(Capsule().fill(BC.hover)).contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).bcPointer()
                 }
             }
         }
@@ -300,7 +300,7 @@ struct RaceCompareView: View {
                 }
                 .padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
             if isOpen {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 8) {
@@ -329,7 +329,7 @@ struct RaceCompareView: View {
                     }
                     .foregroundStyle(taking.has(from: c.workspaceId, path: f.path) ? Tok.ink : Tok.ink2).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("Take \(f.path) from contender \(c.n)")
+                .buttonStyle(.plain).bcPointer().accessibilityLabel("Take \(f.path) from contender \(c.n)")
             }
             if cell == nil {
                 Text("Did not touch it").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.vertical, 6)

@@ -76,7 +76,7 @@ struct PageRail: View {
                     .background(RoundedRectangle(cornerRadius: Tok.rThumb + 2, style: .continuous).fill(on ? Tok.hoverFill : hover == p ? Tok.raised : .clear))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 .help("\(p.name)  ⌘\(i + 1)")
                 .accessibilityLabel(p.name).accessibilityAddTraits(on ? .isSelected : [])
                 .onHover { h in withAnimation(Tok.hover) { hover = h ? p : (hover == p ? nil : hover) } }
@@ -90,7 +90,7 @@ struct PageRail: View {
                     }
                     .padding(.horizontal, Tok.s2).frame(height: 32).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("Add a page")
+                .buttonStyle(.plain).bcPointer().accessibilityLabel("Add a page")
             }
             Spacer(minLength: 0)
         }

@@ -52,7 +52,7 @@ struct PaletteView: View {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(Tok.ink3)
                 TextField("Search or run a command", text: $model.query)
-                    .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.text(15)).foregroundStyle(Tok.ink)
                     .focused($focused)
                     .onSubmit { model.run() }
                     .onKeyPress(.upArrow) { mouseMoved = false; model.move(-1); return .handled }

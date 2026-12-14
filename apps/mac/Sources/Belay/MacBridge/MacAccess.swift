@@ -54,7 +54,7 @@ struct LeaseBanner: View {
                     Button { core.takeBackMac(nil) } label: {
                         Text("Take back").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24)
                             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(BC.field))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                 }
                 .padding(.horizontal, 14).frame(height: 36)
                 .background(Capsule().fill(BC.card))

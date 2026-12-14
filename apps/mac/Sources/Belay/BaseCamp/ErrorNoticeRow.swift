@@ -19,7 +19,7 @@ struct ErrorNoticeRow: View {
                             Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c, forType: .string); copied = true } label: {
                                 Text(copied ? "Copied" : label).font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
                                     .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover))
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).bcPointer()
                         }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 6)
@@ -29,7 +29,7 @@ struct ErrorNoticeRow: View {
                     Button { open.toggle() } label: {
                         Text(open ? "Hide details" : (notice.actionLabel ?? "Show details")).font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
                             .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                     if open {
                         Text(full).font(.system(size: 12, design: .monospaced)).foregroundStyle(Tok.ink2).textSelection(.enabled)
                             .padding(10).frame(maxWidth: .infinity, alignment: .leading)

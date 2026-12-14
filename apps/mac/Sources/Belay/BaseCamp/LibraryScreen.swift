@@ -254,10 +254,10 @@ private struct RemindersPane: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("New reminder").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
             HStack(spacing: 8) {
-                TextField("What should I remind you about?", text: $text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                TextField("What should I remind you about?", text: $text).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                     .padding(.horizontal, 10).frame(height: 32).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                     .accessibilityLabel("Reminder text").onSubmit(submit)
-                TextField("in 20 minutes, tomorrow at 9, weekdays at 8:30", text: $when).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                TextField("in 20 minutes, tomorrow at 9, weekdays at 8:30", text: $when).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                     .padding(.horizontal, 10).frame(height: 32).frame(width: 300).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                     .accessibilityLabel("When").onSubmit(submit)
                 pill("Add") { submit() }

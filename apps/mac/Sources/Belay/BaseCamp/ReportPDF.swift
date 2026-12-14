@@ -141,7 +141,7 @@ struct ReportFileCard: View {
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(hover ? BC.selected : BC.hover))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h } }
+        .buttonStyle(.plain).bcPointer().onHover { h in withAnimation(Tok.hover) { hover = h } }
         .accessibilityLabel("Saved file \(name). Show in Finder.")
     }
 }

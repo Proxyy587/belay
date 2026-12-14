@@ -21,6 +21,38 @@ struct UsageRing: View {
     }
 }
 
+/// The footer's usage button, as Paradev draws it: the plan windows the agent reports as small rings and nothing else (two empty rings
+/// when none is reported). A tap opens the usage screen; the tooltip says what each ring is.
+struct UsageRingsButton: View {
+    @ObservedObject private var core = CoreLink.shared
+    @ObservedObject var nav: CampNav
+
+    private var windows: [UsageWindowDTO] {
+        for e in core.engines where e.status.installed && e.status.auth == "signed-in" {
+            if let u = core.insights[e.id]?.usage, u.state == "ok", !u.windows.isEmpty { return Array(u.windows.prefix(2)) }
+        }
+        return []
+    }
+
+    var body: some View {
+        let ws = windows
+        let tip = ws.isEmpty ? "Usage" : ws.map { "\($0.label): \($0.percent.map { "\(Int($0.rounded()))% used" } ?? "not reported")" }.joined(separator: "  ·  ")
+        Button { withAnimation(Tok.hover) { nav.open(.usage) } } label: {
+            HStack(spacing: 5) {
+                if ws.isEmpty { UsageRing(percent: nil, size: 15); UsageRing(percent: nil, size: 15) }
+                else { ForEach(ws) { w in UsageRing(percent: w.percent, size: 15) } }
+            }
+            .padding(.horizontal, 8).frame(height: 30)
+            .background(Capsule().fill(nav.current == .usage ? BC.field : Color.clear))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).bcPointer()
+        .bcTip(tip, edge: .top)
+        .accessibilityLabel("Usage").accessibilityValue(tip)
+        .onAppear { for e in core.engines where e.status.installed && e.status.auth == "signed-in" && core.insights[e.id] == nil { core.loadInsight(e.id) } }
+    }
+}
+
 /// The plan windows an agent reports for itself (Claude Code: 5-hour and weekly), as rings with their labels. Nothing when none is reported.
 struct UsageRingsRow: View {
     @ObservedObject private var core = CoreLink.shared

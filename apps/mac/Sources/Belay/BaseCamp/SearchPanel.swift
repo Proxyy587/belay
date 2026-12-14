@@ -18,7 +18,7 @@ struct SearchPanel: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
                 TextField("Search the text of every file", text: $query)
-                    .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).focused($focused)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink).focused($focused)
                     .onSubmit { files.search(trimmed, in: ws) }
                     // As you type, a beat after you stop; Return searches at once.
                     .task(id: query) {
@@ -29,7 +29,7 @@ struct SearchPanel: View {
                     .accessibilityLabel("Search this workspace")
                 if !query.isEmpty {
                     Button { query = ""; files.search("", in: nil) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Tok.ink3) }
-                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                        .buttonStyle(.plain).bcPointer().accessibilityLabel("Clear search")
                 }
             }
             .padding(.horizontal, 12).frame(height: 36)

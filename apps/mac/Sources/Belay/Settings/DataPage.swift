@@ -54,7 +54,7 @@ struct DataPage: View {
                         Button { core.request("vault.delete", ["name": e.name]) } label: {
                             Text("Remove").font(BC.text(12, .medium)).foregroundStyle(Tok.danger).padding(.horizontal, 12).frame(height: 28)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     }
                 }
             }
@@ -99,7 +99,7 @@ struct DataPage: View {
                 SRow(title: t.name, detail: "\(t.blurb)") {
                     Button { core.packNotice = nil; core.request("buddy.template.use", ["id": t.id]) } label: {
                         Text("Add").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                 }
             }
         }
@@ -148,11 +148,11 @@ struct DataPage: View {
     }
 
     private func field(_ prompt: String, _ text: Binding<String>) -> some View {
-        TextField(prompt, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+        TextField(prompt, text: text).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
     }
     private func secureField(_ text: Binding<String>) -> some View {
-        SecureField("", text: text).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+        SecureField("", text: text).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
     }
 }

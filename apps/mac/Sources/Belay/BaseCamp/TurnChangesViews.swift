@@ -27,7 +27,7 @@ struct TurnChangesRow: View {
             .background(Capsule().fill(hover ? BC.hover : BC.card))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .onHover { hover = $0 }
         .padding(.leading, 6)
         .accessibilityLabel("\(TurnDiffLogic.title(turn)), \(turn.added) added, \(turn.removed) removed")
@@ -110,7 +110,7 @@ struct TurnDiffSheet: View {
                 }
                 .padding(.horizontal, 8).frame(height: 30).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
             if isOpen {
                 if f.binary {
                     Text("A binary file changed.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 12).padding(.vertical, 6)

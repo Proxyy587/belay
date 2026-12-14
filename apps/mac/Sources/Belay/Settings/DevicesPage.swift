@@ -41,7 +41,7 @@ struct DevicesPage: View {
                         Button { extras.remoteRevoke(d.id) } label: {
                             Text("Revoke").font(BC.text(12, .medium)).foregroundStyle(Tok.danger).padding(.horizontal, 12).frame(height: 28)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel("Revoke \(d.name)")
+                        }.buttonStyle(.plain).bcPointer().accessibilityLabel("Revoke \(d.name)")
                     }
                 }
             }
@@ -77,7 +77,7 @@ struct DevicesPage: View {
     }
 
     private func field(_ prompt: String, _ text: Binding<String>, _ width: CGFloat) -> some View {
-        TextField(prompt, text: text).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+        TextField(prompt, text: text).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(width: width, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
     }
 }

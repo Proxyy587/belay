@@ -86,7 +86,7 @@ struct SwitchAgentRows: View {
                         .padding(.horizontal, 14).frame(height: 30).contentShape(Rectangle())
                         .background(hover == a.id ? Tok.hoverFill : .clear)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).bcPointer()
                     .onHover { hover = $0 ? a.id : (hover == a.id ? nil : hover) }
                     .accessibilityLabel("Continue this thread with \(a.name)")
                 }

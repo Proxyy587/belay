@@ -21,7 +21,7 @@ struct NoteProposalCard: View {
             }.padding(.horizontal, 4)
             if editing {
                 BCSegmented(items: noteKinds.map { ($0.0, $0.1) }, selection: $kind)
-                TextField("Note", text: $text, axis: .vertical).textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...6)
+                TextField("Note", text: $text, axis: .vertical).textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...6)
                     .padding(10).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
             } else {
                 Text(proposal.text).font(BC.text(14)).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.horizontal, 4)
@@ -38,7 +38,7 @@ struct NoteProposalCard: View {
     }
 
     private func pill(_ t: String, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) { Text(t).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.field)) }.buttonStyle(.plain)
+        Button(action: a) { Text(t).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.field)) }.buttonStyle(.plain).bcPointer()
     }
 }
 
@@ -66,7 +66,7 @@ struct SuggestionCard: View {
         .accessibilityElement(children: .contain).accessibilityLabel("Suggestion from \(CampExtrasNames.name(suggestion.buddy)): \(suggestion.step)")
     }
     private func button(_ t: String, primary: Bool = false, _ a: @escaping () -> Void) -> some View {
-        Button(action: a) { Text(t).font(BC.text(12, .medium)).foregroundStyle(primary ? Tok.notch : Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(primary ? Tok.ink : BC.field)) }.buttonStyle(.plain)
+        Button(action: a) { Text(t).font(BC.text(12, .medium)).foregroundStyle(primary ? Tok.notch : Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(primary ? Tok.ink : BC.field)) }.buttonStyle(.plain).bcPointer()
     }
 }
 
@@ -111,12 +111,12 @@ struct NotesTab: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 8) {
             BCSegmented(items: noteKinds.map { ($0.0, $0.1) }, selection: $newKind)
-            TextField(shared ? "What should every Crew buddy know about you?" : "What should \(buddy.name) remember?", text: $newText, axis: .vertical).textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...6)
+            TextField(shared ? "What should every Crew buddy know about you?" : "What should \(buddy.name) remember?", text: $newText, axis: .vertical).textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...6)
                 .padding(10).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
             Button {
                 extras.addNote(buddy.id, kind: newKind, text: newText); newText = ""; withAnimation(Tok.open) { adding = false }
             } label: { Text("Add note").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.field)) }
-                .buttonStyle(.plain).disabled(newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .buttonStyle(.plain).bcPointer().disabled(newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(Tok.s3).background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
     }
@@ -124,11 +124,11 @@ struct NotesTab: View {
     private func noteRow(_ n: NoteDTO) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if editingId == n.id {
-                TextField("Note", text: $editText, axis: .vertical).textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...6)
+                TextField("Note", text: $editText, axis: .vertical).textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...6)
                     .padding(10).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
                 HStack(spacing: 8) {
-                    Button { extras.editNote(buddy.id, id: n.id, kind: nil, text: editText); editingId = nil } label: { Text("Save").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(BC.field)) }.buttonStyle(.plain)
-                    Button { editingId = nil } label: { Text("Cancel").font(BC.text(12)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain)
+                    Button { extras.editNote(buddy.id, id: n.id, kind: nil, text: editText); editingId = nil } label: { Text("Save").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(BC.field)) }.buttonStyle(.plain).bcPointer()
+                    Button { editingId = nil } label: { Text("Cancel").font(BC.text(12)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain).bcPointer()
                 }
             } else {
                 Text((try? AttributedString(markdown: n.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(n.text))

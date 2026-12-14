@@ -91,7 +91,7 @@ struct CopyButton: View {
                 .foregroundStyle(done ? BC.add : Tok.ink3).frame(width: 24, height: 24).contentShape(Rectangle())
                 .contentTransition(.symbolEffect(.replace))
         }
-        .buttonStyle(.plain).help(label).accessibilityLabel(label)
+        .buttonStyle(.plain).bcPointer().help(label).accessibilityLabel(label)
     }
 }
 
@@ -121,7 +121,7 @@ struct CodeBlockView: View {
                     Text("Show \(lines.count - shown.count) more lines").font(BC.text(12)).foregroundStyle(Tok.ink2)
                         .frame(maxWidth: .infinity).frame(height: 28).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
             }
         }
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.frame.opacity(0.7)))
@@ -150,7 +150,7 @@ struct ThinkingRow: View {
                     }
                     .padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).keyboardShortcut(".", modifiers: .command).accessibilityLabel("Stop")
+                .buttonStyle(.plain).bcPointer().keyboardShortcut(".", modifiers: .command).accessibilityLabel("Stop")
             }
         }
         .accessibilityElement(children: .combine)
@@ -169,7 +169,7 @@ struct SuggestionChips: View {
                     Text(s).font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.horizontal, 12).frame(height: 30)
                         .background(Capsule().fill(BC.hover)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
             }
         }
     }

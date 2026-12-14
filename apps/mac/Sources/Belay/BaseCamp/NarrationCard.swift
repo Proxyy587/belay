@@ -74,7 +74,7 @@ struct GoalRunCard: View {
                         Text("Stop").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 26)
                             .background(Capsule().fill(BC.field))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).bcPointer()
                     .accessibilityLabel("Stop working on this goal")
                 }
             }

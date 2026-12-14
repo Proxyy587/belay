@@ -38,7 +38,7 @@ struct DiffToolbar: View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Tok.ink3)
-                TextField("Find in the diff", text: $prefs.query).textFieldStyle(.plain).font(BC.text(12)).foregroundStyle(Tok.ink)
+                TextField("Find in the diff", text: $prefs.query).textFieldStyle(.plain).bcTextCursor().font(BC.text(12)).foregroundStyle(Tok.ink)
                     .focused($findFocus).onSubmit { prefs.step(1, in: hits) }
                     .onKeyPress(.escape) { if prefs.query.isEmpty { findFocus = false } else { prefs.query = "" }; return .handled }
                 if !prefs.query.isEmpty {
@@ -65,7 +65,7 @@ struct DiffToolbar: View {
             Image(systemName: symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(on ? Tok.ink : Tok.ink3)
                 .frame(width: 28, height: 24).background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? BC.selected : .clear)).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(label).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.plain).bcPointer().help(label).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -129,7 +129,7 @@ struct CommitsList: View {
                 }
                 .padding(.horizontal, 8).frame(minHeight: 40).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
             .accessibilityLabel("\(c.subject), \(c.added) added, \(c.removed) removed")
             if isOpen {
                 if let files = core.commitPatches[c.sha] {

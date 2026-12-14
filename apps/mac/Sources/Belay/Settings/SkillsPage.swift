@@ -35,7 +35,7 @@ struct SkillsPage: View {
                         Button { begin(nil); name = t.name; summary = t.description; text = t.body } label: {
                             Text("Use").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     }
                 }
             }
@@ -49,7 +49,7 @@ struct SkillsPage: View {
         SGroup(title: "Import skills", footer: tools.skillsNotice ?? "Point at a folder (or a git address) that holds SKILL.md files. Imported skills are switched off for every buddy until you turn them on, and they never grant permission.") {
             SRow(title: "From a folder or a git address") {
                 HStack(spacing: 8) {
-                    TextField("~/skills or https://…", text: $importSource).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                    TextField("~/skills or https://…", text: $importSource).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 220, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                         .onSubmit { tools.importSkills(from: importSource) }.accessibilityLabel("Folder or git address to import skills from")
                     chip("Choose a folder…") { chooseFolder() }
@@ -116,10 +116,10 @@ struct SkillsPage: View {
         Button(action: action) {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).bcPointer()
     }
     private func field(_ prompt: String, _ t: Binding<String>) -> some View {
-        TextField(prompt, text: t).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+        TextField(prompt, text: t).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(width: 300, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
     }
 }

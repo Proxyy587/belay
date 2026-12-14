@@ -221,7 +221,7 @@ struct ComputerBar: View {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(prominent ? BC.frame : Tok.ink)
                 .padding(.horizontal, 12).frame(height: 28)
                 .background(Capsule().fill(prominent ? Tok.ink : BC.field)).contentShape(Capsule())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).bcPointer()
     }
 }
 
@@ -246,7 +246,7 @@ struct ComputerChat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TextField("Ask for something on your Mac", text: $text, axis: .vertical)
-                .textFieldStyle(.plain).font(BC.text(16)).foregroundStyle(Tok.ink).lineLimit(1...4)
+                .textFieldStyle(.plain).bcTextCursor().font(BC.text(16)).foregroundStyle(Tok.ink).lineLimit(1...4)
                 .focused($focused).onSubmit(send).onExitCommand(perform: close)
                 .accessibilityLabel("Ask for something on your Mac")
             if let line = ComputerLogic.gateLine(gate) { gateRow(line) }
@@ -281,7 +281,7 @@ struct ComputerChat: View {
         Button(action: action) {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 26)
                 .background(Capsule().fill(BC.field)).contentShape(Capsule())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).bcPointer()
     }
 
     private func grant(_ p: ComputerLogic.Permission) {

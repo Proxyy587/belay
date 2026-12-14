@@ -190,7 +190,7 @@ private struct BCMenuRow: View {
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .onHover { hover = $0 }
         .accessibilityLabel(item.title).accessibilityAddTraits(item.checked ? .isSelected : [])
     }
@@ -225,7 +225,7 @@ struct BCDropdown<T: Hashable>: View {
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : BC.field))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .bcAnchor($frame)
         .bcFocusRing(focused)
         .focusable().focused($focused)
@@ -261,7 +261,7 @@ struct BCPill: View {
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : BC.hover))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .bcAnchor($frame)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .accessibilityLabel(title).accessibilityHint("Opens a list of choices")

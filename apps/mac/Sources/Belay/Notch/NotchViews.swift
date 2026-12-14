@@ -299,7 +299,7 @@ struct PageDock: View {
                         .frame(width: on ? 26 : 16, height: Tok.dock)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 .help("\(p.name)  ⌘\(i + 1)")
                 .accessibilityLabel(p.name)
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -312,7 +312,7 @@ struct PageDock: View {
                     Image(systemName: "plus").font(.system(size: 9, weight: .semibold)).foregroundStyle(Tok.ink2)
                         .frame(width: 22, height: Tok.dock).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 .help("Add a page")
                 .accessibilityLabel("Add a page")
             }
@@ -717,7 +717,7 @@ struct WeatherCard: View {
             Button { if let u = URL(string: "https://open-meteo.com") { NSWorkspace.shared.open(u) } } label: {
                 Text("Open-Meteo").font(Tok.status).foregroundStyle(Tok.ink3).padding(.horizontal, Tok.s2).frame(height: Tok.button)
             }
-            .buttonStyle(.plain).help("Weather data by Open-Meteo.com (CC BY 4.0)")
+            .buttonStyle(.plain).bcPointer().help("Weather data by Open-Meteo.com (CC BY 4.0)")
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(WeatherLogic.spoken(city: city, f, fahrenheit: fahrenheit, now: now))
@@ -740,7 +740,7 @@ struct NotesCard: View {
                 Image(systemName: "square.and.pencil").font(Tok.icon).foregroundStyle(Tok.ink2)
                     .frame(width: Tok.gutter, height: Tok.gutter)
                 TextField("Capture a note", text: $notes.draft)
-                    .textFieldStyle(.plain).font(Tok.body).foregroundStyle(Tok.ink)
+                    .textFieldStyle(.plain).bcTextCursor().font(Tok.body).foregroundStyle(Tok.ink)
                     .focused($focused)
                     .onSubmit { notes.saveDraft() }
                     .accessibilityLabel("Capture a note")
@@ -1051,7 +1051,7 @@ struct WidgetEditor: View {
         HStack(spacing: Tok.s2) {
             TextField("Page name", text: Binding(get: { settings.pageNames[page.rawValue] ?? page.defaultName },
                                                  set: { settings.pageNames[page.rawValue] = String($0.prefix(PageNames.maxLength)) }))
-                .textFieldStyle(.plain).font(Tok.rowTitle).foregroundStyle(Tok.ink)
+                .textFieldStyle(.plain).bcTextCursor().font(Tok.rowTitle).foregroundStyle(Tok.ink)
                 .onSubmit { settings.renamePage(page, to: settings.pageNames[page.rawValue] ?? "") }
                 .padding(.horizontal, Tok.s3).frame(width: 170, height: 26)
                 .background(Capsule().fill(Tok.hoverFill))
@@ -1230,7 +1230,7 @@ struct IconButton: View {
                 .background(Circle().fill(pressed ? Tok.pressedFill : hover && enabled ? Tok.hoverFill : .clear))
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .pressable(pressed)
         .help(label)
         .accessibilityLabel(label)

@@ -67,6 +67,6 @@ struct WorktreeSetupRow: View {
             .foregroundStyle(on ? Tok.ink : Tok.ink2).padding(.horizontal, 10).frame(height: 28)
             .background(Capsule().fill(on ? BC.selected : BC.hover)).contentShape(Capsule())
         }
-        .buttonStyle(.plain).help(hint).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.plain).bcPointer().help(hint).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
     }
 }

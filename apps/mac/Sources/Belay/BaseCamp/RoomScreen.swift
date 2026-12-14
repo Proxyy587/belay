@@ -42,7 +42,7 @@ struct RoomScreen: View {
             if confirmRemove {
                 Button { withAnimation(Tok.open) { extras.removeRoom(room.id) } } label: {
                     Text("Delete Crew room?").font(BC.text(12, .medium)).foregroundStyle(Tok.notch).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(Tok.danger))
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).bcPointer()
             } else {
                 BCIconButton(symbol: "trash", label: "Delete this Crew room") { withAnimation(Tok.hover) { confirmRemove = true } }
             }
@@ -69,13 +69,13 @@ struct RoomScreen: View {
                 Button { withAnimation(Tok.hover) { adding.toggle() } } label: {
                     Label("Add", systemImage: adding ? "minus" : "plus").font(BC.text(12)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28)
                         .background(Capsule().fill(BC.hover))
-                }.buttonStyle(.plain).accessibilityLabel("Add a Crew buddy to the Crew room")
+                }.buttonStyle(.plain).bcPointer().accessibilityLabel("Add a Crew buddy to the Crew room")
                 if adding {
                     ForEach(rest) { b in
                         Button { extras.addMember(room.id, b.id); adding = false } label: {
                             HStack(spacing: 6) { BuddyView(id: b.sprite, size: 16); Text(b.name).font(BC.text(12)).foregroundStyle(Tok.ink) }
                                 .padding(.horizontal, 10).frame(height: 28).background(Capsule().strokeBorder(BC.line, lineWidth: 1))
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     }
                 }
             }
@@ -182,7 +182,7 @@ struct RoomScreen: View {
         return VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 8) {
                 TextField("Write to \(room.name)…  @name or @all", text: $draft, axis: .vertical)
-                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...8).focused($focused)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink).lineLimit(1...8).focused($focused)
                     .onSubmit { send(room, pick) }
                     .accessibilityLabel("Message to the Crew room")
                 HStack(spacing: 8) {
@@ -232,7 +232,7 @@ struct RoomApprovalCard: View {
                         }
                         .padding(.horizontal, 8).frame(height: 38)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(i == 0 ? BC.field : .clear)).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(o.label)
+                    }.buttonStyle(.plain).bcPointer().accessibilityLabel(o.label)
                 }
             }
         }
@@ -270,14 +270,14 @@ struct RoomsList: View {
                     }
                     .padding(.horizontal, 8).frame(height: BC.rowHeight)
                     .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(on ? BC.selected : .clear)).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Crew room \(r.name)").accessibilityAddTraits(on ? .isSelected : [])
+                }.buttonStyle(.plain).bcPointer().accessibilityLabel("Crew room \(r.name)").accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Crew room name", text: $name).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+            TextField("Crew room name", text: $name).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                 .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
             FlowLayout(spacing: 6) {
                 ForEach(store.buddies) { b in
@@ -285,7 +285,7 @@ struct RoomsList: View {
                     Button { if on { chosen.remove(b.id) } else { chosen.insert(b.id) } } label: {
                         HStack(spacing: 5) { BuddyView(id: b.sprite, size: 14); Text(b.name).font(BC.text(12)).foregroundStyle(on ? Tok.ink : Tok.ink2) }
                             .padding(.horizontal, 8).frame(height: 26).background(Capsule().fill(on ? BC.selected : BC.hover))
-                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                    }.buttonStyle(.plain).bcPointer().accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
             Button {
@@ -294,7 +294,7 @@ struct RoomsList: View {
                 name = ""; chosen = []; making = false
             } label: {
                 Text("Create Crew room").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.field))
-            }.buttonStyle(.plain).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || chosen.isEmpty)
+            }.buttonStyle(.plain).bcPointer().disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || chosen.isEmpty)
             if let n = extras.roomNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning) }
         }
         .padding(8).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.card)).padding(.horizontal, 4)

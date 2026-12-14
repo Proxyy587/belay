@@ -379,13 +379,13 @@ struct CampTitleBar: View {
                 Button { withAnimation(Tok.hover) { nav.close(t) } } label: {
                     Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Tok.ink3).frame(width: 16, height: 16).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).opacity(on ? 1 : 0).accessibilityLabel("Close \(info.title)")
+                .buttonStyle(.plain).bcPointer().opacity(on ? 1 : 0).accessibilityLabel("Close \(info.title)")
             }
             .padding(.horizontal, 10).frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? BC.selected : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(info.title).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.plain).bcPointer().accessibilityLabel(info.title).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func title(_ t: CampTarget) -> (title: String, face: BuddyID, dot: Color?) {
@@ -452,6 +452,6 @@ struct CampRail: View {
                 .overlay(alignment: .topTrailing) { if badge { Circle().fill(Tok.warning).frame(width: 7, height: 7).offset(x: -4, y: 4) } }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).bcTip(label, edge: .trailing).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(.plain).bcPointer().bcTip(label, edge: .trailing).accessibilityLabel(label).accessibilityAddTraits(on ? .isSelected : [])
     }
 }

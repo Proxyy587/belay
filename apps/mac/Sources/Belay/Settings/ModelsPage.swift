@@ -23,7 +23,7 @@ struct ModelsPage: View {
             SGroup {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
-                    TextField("Search all models", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    TextField("Search all models", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                 }
                 .padding(.horizontal, 12).frame(height: 36)
             }
@@ -43,7 +43,7 @@ struct ModelsPage: View {
                                 else {
                                     Button { prefs.set(AgentPick(engine: a.id, model: m.id), thread: nil) } label: {
                                         Text("Use").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(.plain).bcPointer()
                                 }
                             }
                         }
@@ -86,7 +86,7 @@ struct RoutingGroup: View {
                             options: RouterLogic.withCurrent(options, current: current), width: 260)
                 }
                 SRow(title: "Try a message", detail: core.routePreview.map(RouterLogic.previewLine) ?? "Type something to see which kind it is and where it would go. Nothing is sent.", symbol: "text.magnifyingglass") {
-                    TextField("e.g. fix the bug in auth.ts", text: $tryText).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    TextField("e.g. fix the bug in auth.ts", text: $tryText).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 260, height: 30).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                         .onSubmit { core.routerPreview(tryText) }.accessibilityLabel("Message to try")
                 }

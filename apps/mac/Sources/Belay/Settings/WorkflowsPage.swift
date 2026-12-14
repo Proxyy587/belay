@@ -81,7 +81,7 @@ struct WorkflowsPage: View {
             SButton(title: "Import a team", detail: "Shows what it would add. Nothing changes until you press Add.", label: "Choose a file…") { chooseTeam() }
             SRow(title: "Export your team", detail: "Every Crew buddy and its routines, without secrets.") {
                 HStack(spacing: 8) {
-                    TextField("Team name", text: $teamName).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    TextField("Team name", text: $teamName).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 140, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                         .accessibilityLabel("Team name")
                     chip("Export…") { exportTeam() }

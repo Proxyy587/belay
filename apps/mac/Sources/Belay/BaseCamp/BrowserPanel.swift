@@ -32,7 +32,7 @@ struct BrowserPanel: View {
                 BCIconButton(symbol: "chevron.right", label: "Forward", size: 24) { nav.view?.goForward() }
                 BCIconButton(symbol: "arrow.clockwise", label: "Reload", size: 24) { nav.view?.reload() }
                 TextField("localhost:3000", text: $field)
-                    .textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                    .textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                     .padding(.horizontal, 10).frame(height: 28)
                     .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.field))
                     .onSubmit { go(field) }
@@ -93,7 +93,7 @@ struct BrowserPanel: View {
                             }
                             .padding(.horizontal, 9).frame(height: 24).background(Capsule().fill(BC.selected))
                         }
-                        .buttonStyle(.plain).accessibilityLabel("Open port \(p.port), \(p.command)")
+                        .buttonStyle(.plain).bcPointer().accessibilityLabel("Open port \(p.port), \(p.command)")
                     }
                 }
             }

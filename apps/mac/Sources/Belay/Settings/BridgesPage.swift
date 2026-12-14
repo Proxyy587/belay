@@ -62,18 +62,18 @@ private struct BridgeGroup: View {
             } else {
                 SRow(title: "Bot token", detail: kind == "telegram" ? "From @BotFather." : kind == "slack" ? "Your own Slack app's bot token, starting xoxb-." : "From the Discord developer portal.") {
                     HStack(spacing: 8) {
-                        SecureField("Paste token", text: $token).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                        SecureField("Paste token", text: $token).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                             .padding(.horizontal, 10).frame(width: 200, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                             .accessibilityLabel("\(BridgesLogic.title(kind)) bot token")
                         Button { save(enabled: true) } label: {
                             Text("Save").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                        }.buttonStyle(.plain).disabled(token.trimmingCharacters(in: .whitespaces).count < 10).opacity(token.trimmingCharacters(in: .whitespaces).count < 10 ? 0.5 : 1)
+                        }.buttonStyle(.plain).bcPointer().disabled(token.trimmingCharacters(in: .whitespaces).count < 10).opacity(token.trimmingCharacters(in: .whitespaces).count < 10 ? 0.5 : 1)
                     }
                 }
             }
             SRow(title: kind == "telegram" ? "Allowed chat ids" : kind == "slack" ? "Allowed member ids" : "Allowed user ids", detail: bad ? (kind == "slack" ? "Member ids like U012ABC, separated by commas, at most 10." : "Digits only, separated by commas, at most 10.") : "Only these may answer.") {
-                TextField("12345678", text: $allowText).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(bad ? Tok.danger : Tok.ink)
+                TextField("12345678", text: $allowText).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(bad ? Tok.danger : Tok.ink)
                     .padding(.horizontal, 10).frame(width: 200, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                     .onSubmit { save(enabled: row?.enabled ?? false) }
                     .accessibilityLabel("Allowed ids")

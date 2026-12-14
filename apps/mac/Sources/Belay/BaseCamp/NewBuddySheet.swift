@@ -33,10 +33,10 @@ struct NewBuddySheet: View {
                 VStack(spacing: 10) {
                     BuddyView(id: chosen, mood: .idle, size: 84, hop: hop).padding(.top, 14)
                     TextField("Name", text: Binding(get: { name }, set: { name = $0; typed = true }))
-                        .textFieldStyle(.plain).font(BC.text(17, .medium)).foregroundStyle(Tok.ink).multilineTextAlignment(.center)
+                        .textFieldStyle(.plain).bcTextCursor().font(BC.text(17, .medium)).foregroundStyle(Tok.ink).multilineTextAlignment(.center)
                         .focused($focused).onSubmit(create).frame(height: 32)
                     TextField("What it does (optional)", text: $job)
-                        .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center)
+                        .textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center)
                         .onSubmit(create).frame(height: 22)
                     faces.padding(.top, 8)
                     providerRow
@@ -48,11 +48,11 @@ struct NewBuddySheet: View {
                     Spacer()
                     Button(action: close) {
                         Text("Cancel").font(BC.text(13, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(BC.hover))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                     Button(action: create) {
                         Text("Create").font(BC.text(13, .medium)).foregroundStyle(valid ? BC.frame : Tok.ink3).padding(.horizontal, 18).frame(height: 32)
                             .background(Capsule().fill(valid ? Tok.ink : BC.hover))
-                    }.buttonStyle(.plain).disabled(!valid).keyboardShortcut(.defaultAction)
+                    }.buttonStyle(.plain).bcPointer().disabled(!valid).keyboardShortcut(.defaultAction)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)
             }
@@ -78,7 +78,7 @@ struct NewBuddySheet: View {
                             BuddyView(id: c, size: 32).frame(width: 52, height: 52)
                                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(chosen == c ? BC.selected : .clear))
                                 .contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel(c.rawValue).accessibilityAddTraits(chosen == c ? .isSelected : [])
+                        }.buttonStyle(.plain).bcPointer().accessibilityLabel(c.rawValue).accessibilityAddTraits(chosen == c ? .isSelected : [])
                     }
                 }
             }
@@ -94,7 +94,7 @@ struct NewBuddySheet: View {
                     ForEach(core.roleTemplates) { t in
                         Button { nav.buddySnapshot = Set(store.buddies.map(\.id)); core.request("buddy.template.use", ["id": t.id]); close() } label: {
                             Text(t.name).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(BC.hover))
-                        }.buttonStyle(.plain).accessibilityLabel("Start from the \(t.name) role: \(t.job)")
+                        }.buttonStyle(.plain).bcPointer().accessibilityLabel("Start from the \(t.name) role: \(t.job)")
                     }
                 }
             }.padding(.top, 6)
@@ -122,7 +122,7 @@ struct NewBuddySheet: View {
         Button(action: action) {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(on ? BC.frame : Tok.ink).padding(.horizontal, 10).frame(height: 26)
                 .background(Capsule().fill(on ? Tok.ink : BC.hover))
-        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        }.buttonStyle(.plain).bcPointer().accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func create() {

@@ -89,7 +89,7 @@ struct ComputerPage: View {
                 }
                 SRow(title: "Add an app") {
                     HStack(spacing: 8) {
-                        TextField("App name", text: $newApp).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                        TextField("App name", text: $newApp).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                             .padding(.horizontal, 10).frame(width: 180, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                             .onSubmit(addApp).accessibilityLabel("App name to block")
                         chip("Add", action: addApp).disabled(ComputerLogic.normalise(newApp) == nil).opacity(ComputerLogic.normalise(newApp) == nil ? 0.5 : 1)

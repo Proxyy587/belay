@@ -37,7 +37,7 @@ struct CampSidebar: View {
             HStack(spacing: 6) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
-                    TextField("Search", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    TextField("Search", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                         .focused(searching).onExitCommand { query = ""; cursor = nil; searching.wrappedValue = false }
                         .onKeyPress(.downArrow) { moveCursor(1) }
                         .onKeyPress(.upArrow) { moveCursor(-1) }
@@ -79,8 +79,6 @@ struct CampSidebar: View {
     private var footer: some View {
         let connected = AppEntry.all.filter { $0.linked(in: CampExtras.shared.connectors) != nil }.count
         return VStack(alignment: .leading, spacing: 8) {
-            // The plan windows the agent itself reports, as rings; nothing here when none is reported.
-            UsageRingsRow(nav: nav)
             Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 12)).foregroundStyle(Tok.ink2)
@@ -89,7 +87,7 @@ struct CampSidebar: View {
                     if connected > 0 { Text("\(connected)").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(BC.field)) }
                 }
                 .padding(.horizontal, 12).frame(height: 34).background(Capsule().fill(BC.hover)).contentShape(Capsule())
-            }.buttonStyle(.plain).accessibilityLabel("Connect apps")
+            }.buttonStyle(.plain).bcPointer().accessibilityLabel("Connect apps")
             CampFooterBar(nav: nav)
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -118,7 +116,7 @@ struct CampSidebar: View {
                 Text(e.hint).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                 if work.projects.isEmpty && q.isEmpty {
                     Button { addFolder() } label: { Text("add folder").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(BC.field)) }
-                        .buttonStyle(.plain).padding(.top, 4)
+                        .buttonStyle(.plain).bcPointer().padding(.top, 4)
                 }
             }.padding(.horizontal, 10).padding(.top, 6)
         }
@@ -142,7 +140,7 @@ struct CampSidebar: View {
                         .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(nav.current == .race(r.id) ? BC.selected : .clear))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Race \(r.title)")
+                    .buttonStyle(.plain).bcPointer().accessibilityLabel("Race \(r.title)")
                 }
             }
         }
@@ -155,7 +153,7 @@ struct CampSidebar: View {
                     Spacer(minLength: 0)
                     if working > 0 {
                         Button { BuddyStore.shared.stopEverything() } label: { Text("Stop all").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).lineLimit(1).fixedSize().padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(BC.field)) }
-                            .buttonStyle(.plain).layoutPriority(1).bcTip("Stops every working Crew buddy and refuses every waiting question").accessibilityLabel("Stop everything")
+                            .buttonStyle(.plain).bcPointer().layoutPriority(1).bcTip("Stops every working Crew buddy and refuses every waiting question").accessibilityLabel("Stop everything")
                     }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 3)
@@ -171,7 +169,7 @@ struct CampSidebar: View {
                             Text("projects").font(BC.text(12, .medium))
                             Text("\(shownProjects.count)").font(BC.text(12))
                         }.foregroundStyle(Tok.ink3).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("Projects, \(projectsOpen ? "open" : "closed")")
+                    }.buttonStyle(.plain).bcPointer().accessibilityLabel("Projects, \(projectsOpen ? "open" : "closed")")
                     Spacer(minLength: 0)
                     BCIconButton(symbol: "rectangle.split.3x1", label: "Board: every workspace by what it needs", size: 24, active: nav.current == .board) { withAnimation(Tok.hover) { nav.open(.board) } }
                     BCIconButton(symbol: "folder.badge.plus", label: "Add a project folder", size: 24) { addFolder() }
@@ -192,11 +190,11 @@ struct CampSidebar: View {
                     if layout.settledHidden > 0 {
                         Button { withAnimation(Tok.hover) { showAllSettled = true } } label: {
                             Text(SidebarLogic.showMoreLabel(layout.settledHidden)).font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).frame(height: 24).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     } else if showAllSettled && layout.settledTotal > SidebarLogic.settledLimit && q.isEmpty {
                         Button { withAnimation(Tok.hover) { showAllSettled = false } } label: {
                             Text("show fewer").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).frame(height: 24).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     }
                 }
             }
@@ -276,7 +274,7 @@ struct CampSidebar: View {
                     }
                     .foregroundStyle(Tok.ink3).padding(.horizontal, 10).frame(height: 26).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 .accessibilityLabel(hiddenOpen ? "Hide the \(label) list" : "Show the \(label) list")
                 if hiddenOpen {
                     ForEach(hiddenBuddies) { e in
@@ -285,7 +283,7 @@ struct CampSidebar: View {
                             Text(e.name).font(BC.text(13)).foregroundStyle(Tok.ink2).lineLimit(1)
                             Spacer(minLength: 0)
                             Button("Unhide") { withAnimation(Tok.hover) { store.mark(e.id, hidden: false) } }
-                                .buttonStyle(.plain).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                                .buttonStyle(.plain).bcPointer().font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                                 .padding(.horizontal, 10).frame(height: 22).background(Capsule().fill(BC.hover))
                                 .accessibilityLabel("Unhide \(e.name)")
                         }
@@ -313,7 +311,7 @@ struct CampSidebar: View {
                 }
                 .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
         }
     }
 
@@ -333,7 +331,7 @@ struct CampSidebar: View {
                         }
                         .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).bcPointer()
                 }
             }
         }
@@ -361,7 +359,7 @@ private struct ProjectHeader: View {
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .help("\(project.name): settings and scripts")
         .accessibilityLabel("\(project.name), project settings")
@@ -402,7 +400,7 @@ private struct BuddyRow: View {
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .contextMenu {
             ForEach(RosterLogic.menu(id: entry.id, hidden: entry.hidden), id: \.action.hashValue) { item in
@@ -421,7 +419,7 @@ private struct BuddyRow: View {
 }
 
 
-/// The bottom of the sidebar, as T3 has it: who you are, then quiet icons. Usage opens the usage screen, Settings the settings page, and an
+/// The bottom of the sidebar, as T3 has it: who you are, then quiet icons. Usage opens the usage screen (as rings), and an
 /// Update pill shows only while a newer Belay is out (it opens the release page; right-click for "Not now").
 struct CampFooterBar: View {
     @ObservedObject var nav: CampNav
@@ -435,13 +433,12 @@ struct CampFooterBar: View {
                 Button { updates.download() } label: {
                     Text("Update").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(Tok.ink))
                 }
-                .buttonStyle(.plain).bcTip("Belay \(f.version.hasPrefix("v") ? String(f.version.dropFirst()) : f.version) is out. Opens the release page.", edge: .top)
+                .buttonStyle(.plain).bcPointer().bcTip("Belay \(f.version.hasPrefix("v") ? String(f.version.dropFirst()) : f.version) is out. Opens the release page.", edge: .top)
                 .contextMenu { Button("Not now") { withAnimation(Tok.hover) { updates.later() } } }
                 .accessibilityLabel("Update to Belay \(f.version)")
                 .transition(.opacity)
             }
-            BCIconButton(symbol: "chart.bar", label: "Usage", tip: .top, size: 30, active: nav.current == .usage) { withAnimation(Tok.hover) { nav.open(.usage) } }
-            BCIconButton(symbol: "gearshape", label: "Settings  \(ShortcutStore.shared.label(.settings))", tip: .top, size: 30, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
+            UsageRingsButton(nav: nav)   // Settings is the gear at the bottom of the left rail: one gear, not two
         }
         .animation(Tok.hover, value: updates.found)
     }

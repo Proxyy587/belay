@@ -24,7 +24,7 @@ struct HeldAnswer: View {
             HStack(spacing: Tok.s2) {
                 Text(p.summary).font(Tok.meta).foregroundStyle(Tok.ink2).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Tok.s2)
-                Button("Deny") { live.answer(session, allow: false) }.buttonStyle(.plain).font(Tok.font(12, .medium)).foregroundStyle(Tok.ink2)
+                Button("Deny") { live.answer(session, allow: false) }.buttonStyle(.plain).bcPointer().font(Tok.font(12, .medium)).foregroundStyle(Tok.ink2)
                     .accessibilityLabel("Deny \(p.tool)")
                 PillButton(title: "Allow") { live.answer(session, allow: true) }
             }
@@ -74,7 +74,7 @@ private struct OutsideRow: View {
                 .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(hover ? BC.hover : .clear))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
             .onHover { h in withAnimation(Tok.hover) { hover = h } }
             .help("\(session.cwd)\nClick to bring \(session.terminal?.name ?? "its terminal") forward")
             .contextMenu { Button("Dismiss") { live.dismiss(session) } }
@@ -111,7 +111,7 @@ struct SessionsCard: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).bcPointer()
                         .accessibilityLabel("\(SessionsLogic.title(s)), \(SessionsLogic.label(s.status)). Brings its terminal forward.")
                         HeldAnswer(session: s)
                     }
@@ -152,7 +152,7 @@ struct HooksGroup: View {
     Button(action: action) {
         Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 26)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-    }.buttonStyle(.plain)
+    }.buttonStyle(.plain).bcPointer()
 }
 
 private struct HookRow: View {

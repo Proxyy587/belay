@@ -249,7 +249,7 @@ private struct RunRow: View {
                 if let d = run.date { Text(d.formatted(.dateTime.month(.abbreviated).day().hour().minute())).font(BC.text(11)).foregroundStyle(Tok.ink3) }
                 if let ws = run.workspaceId {
                     Button { open(ws) } label: { Text(run.status == "needs-you" ? "Open to answer" : "Open workspace").font(BC.text(12, .medium)).foregroundStyle(run.status == "needs-you" ? Tok.warning : Tok.ink2) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).bcPointer()
                 }
             }
             if let w = run.waiting { Text("Waiting for you: \(w)").font(BC.text(12)).foregroundStyle(Tok.warning) }
@@ -310,11 +310,11 @@ private struct AutomationEditor: View {
             HStack(spacing: 8) {
                 Text("Runs ask before they act, like any other.").font(BC.text(12)).foregroundStyle(Tok.ink3)
                 Spacer()
-                Button { close() } label: { Text("Cancel").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.horizontal, 14).frame(height: 32) }.buttonStyle(.plain)
+                Button { close() } label: { Text("Cancel").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.horizontal, 14).frame(height: 32) }.buttonStyle(.plain).bcPointer()
                 Button(action: save) {
                     Text(draft.id == nil ? "Create" : "Save").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32)
                         .background(Capsule().fill(draft.complete ? Tok.ink : Tok.ink.opacity(0.25)))
-                }.buttonStyle(.plain).disabled(!draft.complete)
+                }.buttonStyle(.plain).bcPointer().disabled(!draft.complete)
             }
             .padding(.horizontal, 20).frame(height: 56).overlay(alignment: .top) { Rectangle().fill(BC.line).frame(height: 1) }
         }
@@ -336,7 +336,7 @@ private struct AutomationEditor: View {
         VStack(alignment: .leading, spacing: 6) { Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink3); c() }
     }
     private func text(_ placeholder: String, _ b: Binding<String>, mono: Bool = false) -> some View {
-        TextField(placeholder, text: b).textFieldStyle(.plain).font(mono ? BC.mono(12) : BC.text(13)).foregroundStyle(Tok.ink)
+        TextField(placeholder, text: b).textFieldStyle(.plain).bcTextCursor().font(mono ? BC.mono(12) : BC.text(13)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(height: 32).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)).accessibilityLabel(placeholder)
     }
 

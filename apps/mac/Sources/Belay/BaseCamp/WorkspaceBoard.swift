@@ -74,7 +74,7 @@ struct WorkspaceBoardScreen: View {
             Text("Start one from a project and it shows up here, in the column that fits what it is doing.").font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center).frame(maxWidth: 320)
             Button { withAnimation(Tok.hover) { nav.open(.new) } } label: {
                 Text("New workspace").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(Tok.ink))
-            }.buttonStyle(.plain).padding(.top, 6)
+            }.buttonStyle(.plain).bcPointer().padding(.top, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 60)
     }
@@ -103,7 +103,7 @@ struct WorkspaceBoardScreen: View {
                     Button { withAnimation(Tok.hover) { selection = BoardLogic.toggleColumn(ids, in: selection) } } label: {
                         Text(all ? "Clear" : "Select all").font(BC.text(11, .medium)).foregroundStyle(Tok.ink3).padding(.horizontal, 6).frame(height: 20).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel(all ? "Clear \(c.title)" : "Select all in \(c.title)")
+                    .buttonStyle(.plain).bcPointer().accessibilityLabel(all ? "Clear \(c.title)" : "Select all in \(c.title)")
                 }
             }
             .padding(.horizontal, 4)
@@ -139,7 +139,7 @@ struct WorkspaceBoardScreen: View {
         return HStack(spacing: 8) {
             Text("\(selection.count) selected").font(BC.text(13, .medium)).foregroundStyle(Tok.ink).padding(.leading, 6)
             if naming {
-                TextField("Group name", text: $newGroup).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).frame(width: 140).focused($groupFocus)
+                TextField("Group name", text: $newGroup).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink).frame(width: 140).focused($groupFocus)
                     .padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.field))
                     .onSubmit { commitGroup() }.onExitCommand { naming = false; newGroup = "" }
                 barButton("Add", primary: true) { commitGroup() }
@@ -164,7 +164,7 @@ struct WorkspaceBoardScreen: View {
         Button(action: action) {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(primary ? BC.frame : danger ? Tok.danger : Tok.ink)
                 .padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(primary ? Tok.ink : BC.hover)).contentShape(Capsule())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).bcPointer()
     }
 
     private func commitGroup() {
@@ -206,14 +206,14 @@ private struct BoardCard: View {
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle").font(.system(size: 15))
                             .foregroundStyle(selected ? Tok.accent : Tok.ink3.opacity(hover || selecting ? 1 : 0.0)).frame(width: 18, height: 18).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel(selected ? "Unselect \(workspace.title)" : "Select \(workspace.title)")
+                    .buttonStyle(.plain).bcPointer().accessibilityLabel(selected ? "Unselect \(workspace.title)" : "Select \(workspace.title)")
                     Text(workspace.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(2).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     Button(action: pin) {
                         Image(systemName: pinned ? "pin.fill" : "pin").font(.system(size: 11)).foregroundStyle(pinned ? Tok.ink2 : Tok.ink3)
                             .opacity(pinned || hover ? 1 : 0).frame(width: 18, height: 18).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel(pinned ? "Unpin \(workspace.title)" : "Pin \(workspace.title)")
+                    .buttonStyle(.plain).bcPointer().accessibilityLabel(pinned ? "Unpin \(workspace.title)" : "Pin \(workspace.title)")
                 }
                 HStack(spacing: 6) {
                     BuddyView(id: b?.sprite ?? .beepo, mood: b?.state.mood(detail: b?.detail) ?? .idle, size: 16).frame(width: 18, height: 18)
@@ -237,7 +237,7 @@ private struct BoardCard: View {
             .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(selected ? Tok.accent.opacity(0.7) : BC.line, lineWidth: selected ? 1.5 : 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(workspace.title), \(project)\(pinned ? ", pinned" : "")\(group.map { ", group \($0)" } ?? "")")
@@ -361,6 +361,6 @@ private struct BulkSheet: View {
                 .padding(.horizontal, 16).frame(height: 32)
                 .background(Capsule().fill(!enabled ? BC.hover : primary ? (danger ? Tok.danger : Tok.ink) : BC.hover))
         }
-        .buttonStyle(.plain).disabled(!enabled)
+        .buttonStyle(.plain).bcPointer().disabled(!enabled)
     }
 }

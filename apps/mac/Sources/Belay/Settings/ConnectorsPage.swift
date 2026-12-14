@@ -39,7 +39,7 @@ struct ConnectorsPage: View {
             SRow(title: "Check", detail: probe == nil ? "Starts it once and asks for its tools." : probe!.ok ? "\(probe!.serverName ?? "Server"): \(probe!.tools.count) tools" : probe!.error) {
                 Button { extras.probe(c.id) } label: {
                     Text(extras.probing.contains(c.id) ? "Checking…" : "Check").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                }.buttonStyle(.plain).disabled(extras.probing.contains(c.id))
+                }.buttonStyle(.plain).bcPointer().disabled(extras.probing.contains(c.id))
             }
             if let p = probe, p.ok {
                 ForEach(p.tools) { t in SRow(title: t.name, detail: t.description.isEmpty ? nil : t.description) { EmptyView() } }
@@ -60,7 +60,7 @@ struct ConnectorsPage: View {
             if remote { SRow(title: "URL", detail: "https only (http for this Mac).") { field("https://example.com/mcp", $url) } }
             else { SRow(title: "Command", detail: "Run directly, not through a shell: program and arguments.") { field("npx -y some-mcp-server", $command) } }
             SRow(title: "Environment", detail: "Optional.") {
-                SecureField("NAME=value", text: $env).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                SecureField("NAME=value", text: $env).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                     .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
             }
             SButton(title: "Add", label: "Add connector") {
@@ -76,7 +76,7 @@ struct ConnectorsPage: View {
                 SRow(title: t.name, detail: t.note) {
                     Button { name = t.name; command = t.command; remote = false } label: {
                         Text("Use").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                 }
             }
         }
@@ -114,7 +114,7 @@ struct ConnectorsPage: View {
     static func lines(_ s: String) -> [String] { s.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
 
     private func field(_ prompt: String, _ text: Binding<String>) -> some View {
-        TextField(prompt, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+        TextField(prompt, text: text).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
     }
 

@@ -26,7 +26,7 @@ struct ToolGroupRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
             .onHover { h in withAnimation(Tok.hover) { hover = h } }
             .accessibilityLabel(StepGroupLogic.summary(pairs))
             .accessibilityValue(open ? "Expanded" : "Collapsed")
@@ -58,7 +58,7 @@ struct ImageGrid: View {
                         Button { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } label: {
                             ChatThumb(path: p, tall: shown.count == 1 ? 260 : 130)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).bcPointer()
                         .help((p as NSString).lastPathComponent)
                         .accessibilityLabel("Picture, \((p as NSString).lastPathComponent)").accessibilityHint("Opens it")
                     }
@@ -111,7 +111,7 @@ struct JumpToLatest: View {
             .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h } }
+        .buttonStyle(.plain).bcPointer().onHover { h in withAnimation(Tok.hover) { hover = h } }
         .accessibilityLabel("Jump to latest message")
     }
 }

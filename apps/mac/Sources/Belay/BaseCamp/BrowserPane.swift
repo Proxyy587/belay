@@ -47,7 +47,7 @@ struct BrowserPane: View {
             BCIconButton(symbol: "chevron.left", label: "Back", size: 24) { core.browserNav(workspace, "back") }
             BCIconButton(symbol: "chevron.right", label: "Forward", size: 24) { core.browserNav(workspace, "forward") }
             BCIconButton(symbol: "arrow.clockwise", label: "Reload", size: 24) { core.browserNav(workspace, "reload") }
-            TextField("Address", text: $address).textFieldStyle(.plain).font(BC.text(12)).foregroundStyle(Tok.ink)
+            TextField("Address", text: $address).textFieldStyle(.plain).bcTextCursor().font(BC.text(12)).foregroundStyle(Tok.ink)
                 .focused($typing).onSubmit { let a = address.trimmingCharacters(in: .whitespaces); if !a.isEmpty { core.browserNav(workspace, "go", url: a) } }
                 .padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(BC.field))
             if let u = view?.url, let url = URL(string: u) {

@@ -37,7 +37,7 @@ struct RoutineBudgetView: View {
     private func field(_ placeholder: String, _ text: Binding<String>, prefix: String?, width: CGFloat, label: String) -> some View {
         HStack(spacing: 2) {
             if let prefix { Text(prefix).font(BC.text(13)).foregroundStyle(Tok.ink3) }
-            TextField(placeholder, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
+            TextField(placeholder, text: text).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
                 .onSubmit(save).accessibilityLabel(label)
         }
         .padding(.horizontal, 8).frame(width: width, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))

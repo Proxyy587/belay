@@ -78,7 +78,7 @@ struct BuddiesCard: View {
                 Spacer(minLength: 0)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .accessibilityLabel("\(b.name), \(b.state.label)")
         .accessibilityHint("Next Crew buddy")
     }
@@ -114,7 +114,7 @@ struct BuddiesCard: View {
                     .background(Capsule().fill(on ? Tok.hoverFill : .clear))
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
                 .help("\(e.name) · \(e.state.label)")
                 .accessibilityLabel("\(e.name), \(e.state.label)")
             }
@@ -160,17 +160,17 @@ struct BuddiesCard: View {
                     .padding(.horizontal, Tok.s2).frame(height: 22)
                     .background(Capsule().fill(taskMode ? Tok.ink : Tok.hoverFill))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
             .help(taskMode ? "Sending a task: \(b.name) plans it and asks you before it runs" : "Send as a task instead of a message")
             .accessibilityLabel("Send as task").accessibilityAddTraits(taskMode ? .isSelected : [])
             TextField(taskMode ? "Tell \(b.name) what to do" : "Ask \(b.name)", text: $store.draft)
-                .textFieldStyle(.plain).font(Tok.body).foregroundStyle(Tok.ink)
+                .textFieldStyle(.plain).bcTextCursor().font(Tok.body).foregroundStyle(Tok.ink)
                 .focused($focused)
                 .onSubmit { if !empty { submit() } }
                 .accessibilityLabel(taskMode ? "Task for \(b.name)" : "Ask \(b.name)")
             if taskMode {
                 TextField("Limit", text: $limitText)
-                    .textFieldStyle(.plain).font(Tok.digits).foregroundStyle(Tok.ink)
+                    .textFieldStyle(.plain).bcTextCursor().font(Tok.digits).foregroundStyle(Tok.ink)
                     .multilineTextAlignment(.trailing).frame(width: 52)
                     .help("The most this task may spend. Leave empty if it spends nothing.")
                     .accessibilityLabel("Spending limit")
@@ -210,7 +210,7 @@ struct BuddiesCard: View {
                         .padding(.vertical, Tok.s1).padding(.horizontal, Tok.s2)
                         .background(RoundedRectangle(cornerRadius: Tok.rThumb, style: .continuous).fill(e.id == b.id ? Tok.hoverFill : .clear))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).bcPointer()
                     .accessibilityLabel("\(e.name), \(e.state.label)")
                 }
                 Button { withAnimation(Tok.open) { creating = true } } label: {
@@ -221,7 +221,7 @@ struct BuddiesCard: View {
                     }
                     .padding(.vertical, Tok.s1).padding(.horizontal, Tok.s2)
                 }
-                .buttonStyle(.plain).accessibilityLabel("New Crew buddy")
+                .buttonStyle(.plain).bcPointer().accessibilityLabel("New Crew buddy")
             }
             .frame(width: 128, alignment: .leading)
             VStack(alignment: .leading, spacing: Tok.s3) {

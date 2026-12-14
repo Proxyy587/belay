@@ -17,7 +17,7 @@ struct GitPill: View {
                 .background(Capsule().fill(primary ? Tok.ink : BC.hover))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.35)
+        .buttonStyle(.plain).bcPointer().disabled(!enabled).opacity(enabled ? 1 : 0.35)
     }
 }
 
@@ -111,11 +111,11 @@ struct GitActionsRow: View {
                     .padding(.horizontal, 10).frame(height: 24)
                     .background(Capsule().fill(BC.hover)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).disabled(pr.checks.isEmpty)
+                .buttonStyle(.plain).bcPointer().disabled(pr.checks.isEmpty)
                 .accessibilityLabel("Pull request \(GitFlowLogic.chip(pr))")
                 if let u = GitFlowLogic.safeURL(pr.url) {
                     Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.forward").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }
-                        .buttonStyle(.plain).help("Open on GitHub").accessibilityLabel("Open the pull request on GitHub")
+                        .buttonStyle(.plain).bcPointer().help("Open on GitHub").accessibilityLabel("Open the pull request on GitHub")
                 }
                 Spacer(minLength: 0)
                 if pr.state == "open" {
@@ -186,7 +186,7 @@ struct GitActionsRow: View {
                     Text(note).font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button { core.dismissFixNotice(workspace.id) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }
-                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                        .buttonStyle(.plain).bcPointer().accessibilityLabel("Dismiss")
                 }
             }
             if let ciNotice { Text(ciNotice).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
@@ -206,7 +206,7 @@ struct GitActionsRow: View {
                         Text("Open as a draft").font(BC.text(12)).foregroundStyle(Tok.ink2)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).bcPointer()
             } else if let h = state?.host {
                 Text("Add your \(GitHostLogic.name(h)) token under Pull requests, Git hosts, then try again.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
@@ -233,7 +233,7 @@ struct GitActionsRow: View {
 
     private func field(_ placeholder: String, text: Binding<String>, lines: ClosedRange<Int>) -> some View {
         TextField(placeholder, text: text, axis: .vertical)
-            .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(lines)
+            .textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink).lineLimit(lines)
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
             .accessibilityLabel(placeholder)
@@ -263,9 +263,9 @@ struct InlineComment: View {
             Button { review.resolve(comment) } label: {
                 Image(systemName: comment.resolved ? "arrow.uturn.backward" : "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3)
             }
-            .buttonStyle(.plain).help(comment.resolved ? "Reopen" : "Resolve").accessibilityLabel(comment.resolved ? "Reopen comment" : "Resolve comment")
+            .buttonStyle(.plain).bcPointer().help(comment.resolved ? "Reopen" : "Resolve").accessibilityLabel(comment.resolved ? "Reopen comment" : "Resolve comment")
             Button { review.delete(comment) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }
-                .buttonStyle(.plain).help("Delete").accessibilityLabel("Delete comment")
+                .buttonStyle(.plain).bcPointer().help("Delete").accessibilityLabel("Delete comment")
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(BC.card)
@@ -281,7 +281,7 @@ struct CommentComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             TextField("Comment on this line", text: $text, axis: .vertical)
-                .textFieldStyle(.plain).font(BC.text(12)).foregroundStyle(Tok.ink).lineLimit(1...5).focused($focused)
+                .textFieldStyle(.plain).bcTextCursor().font(BC.text(12)).foregroundStyle(Tok.ink).lineLimit(1...5).focused($focused)
                 .padding(8).background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(BC.hover))
                 .accessibilityLabel("Comment on this line")
             HStack(spacing: 8) {
@@ -324,14 +324,14 @@ struct ReviewList: View {
                         Button { core.updateReviewComment(workspace.id, commentId: c.id, resolved: !c.resolved) } label: {
                             Image(systemName: c.resolved ? "checkmark.circle.fill" : "circle").font(.system(size: 13)).foregroundStyle(c.resolved ? BC.add : Tok.ink3)
                         }
-                        .buttonStyle(.plain).accessibilityLabel(c.resolved ? "Reopen comment" : "Resolve comment")
+                        .buttonStyle(.plain).bcPointer().accessibilityLabel(c.resolved ? "Reopen comment" : "Resolve comment")
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\((c.path as NSString).lastPathComponent):\(c.line)").font(BC.mono(11)).foregroundStyle(Tok.ink3).lineLimit(1)
                             Text(c.text).font(BC.text(12)).foregroundStyle(c.resolved ? Tok.ink3 : Tok.ink).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                         Button { core.deleteReviewComment(workspace.id, commentId: c.id) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3) }
-                            .buttonStyle(.plain).help("Delete").accessibilityLabel("Delete comment")
+                            .buttonStyle(.plain).bcPointer().help("Delete").accessibilityLabel("Delete comment")
                     }
                     .padding(.horizontal, 8).padding(.vertical, 6)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))

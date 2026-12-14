@@ -44,7 +44,7 @@ struct WorkspaceScreen: View {
                             Button { withAnimation(Tok.open) { panel = false } } label: {
                                 HStack(spacing: 6) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold)); Text("Back to chat").font(BC.text(12, .medium)); Spacer() }
                                     .foregroundStyle(Tok.ink2).padding(.horizontal, 14).frame(height: 32).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityLabel("Back to chat")
+                            }.buttonStyle(.plain).bcPointer().accessibilityLabel("Back to chat")
                         }
                         EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) }, openWorkspace: { openWindow(.workspace($0)) })
                     }
@@ -245,7 +245,7 @@ struct ConversationPanel: View {
                     .font(BC.text(12, .medium)).padding(.horizontal, 10).frame(height: 26)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover)).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help("Show changes").accessibilityLabel("Changes, \(c.0) added, \(c.1) removed")
+                .buttonStyle(.plain).bcPointer().help("Show changes").accessibilityLabel("Changes, \(c.0) added, \(c.1) removed")
             }
             BCIconButton(symbol: "magnifyingglass", label: "Find in this chat", active: finding) { toggleFind() }
             BCIconButton(symbol: "square.and.arrow.up", label: "Export this chat as Markdown") { exportChat() }
@@ -274,7 +274,7 @@ struct ConversationPanel: View {
     private var findBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
-            TextField("Find in this chat", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+            TextField("Find in this chat", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                 .focused($findFocus).onSubmit { step(1) }
                 .onChange(of: query) { hit = 0 }
             Text(matches.isEmpty ? (query.isEmpty ? "" : "No matches") : "\(min(hit, matches.count - 1) + 1) of \(matches.count)")
@@ -360,7 +360,7 @@ struct ConversationPanel: View {
                 if let place = store.queuePosition[threadKey] {
                     // Over the limit on agents working at once: the message waits, and Stop takes it back.
                     Text(UsageLogic.place(place)).font(BC.text(13)).foregroundStyle(Tok.ink3).accessibilityLabel(UsageLogic.place(place))
-                } else if buddy.state == .working { ThinkingRow(label: devChat ? (buddy.detail == nil ? "Thinking" : "Working") + (buddy.detail.map { " · \($0)" } ?? "") : "Thinking", face: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail), stop: { store.stopAgent(threadKey) }) }
+                } else if buddy.state == .working { ThinkingRow(label: devChat ? (buddy.detail == nil ? "Thinking" : "Working") + (buddy.detail.map { " · \($0)" } ?? "") : "Thinking", face: buddy.sprite, mood: buddy.state.mood(detail: buddy.detail)) }
                 Color.clear.frame(height: 1).id("bottom")
                     .onAppear { if !EndDistance.modern { away = false; nearEnd = true } }
                     .onDisappear { if !EndDistance.modern { away = true; nearEnd = false } }
@@ -494,7 +494,7 @@ struct ConversationPanel: View {
                         ReactionChips(thread: threadKey, text: line.text, marks: marks)
                         if let t = turnRows[line.id] { TurnChangesRow(core: core, workspaceId: threadKey, turn: t, working: buddy.state == .working) }
                         if let n = line.notice { ErrorNoticeRow(notice: n) }
-                        if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain) }
+                        if line.failed { Button { retry(line) } label: { Label("Try again", systemImage: "arrow.clockwise").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.hover)) }.buttonStyle(.plain).bcPointer() }
                     }
                 }
                 .padding(.bottom, last ? 0 : 2)
@@ -547,7 +547,7 @@ private struct DevChips: View {
                     Text(a.label).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 14).frame(height: 32)
                         .background(Capsule().fill(hover == a.label ? BC.selected : BC.hover)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h ? a.label : (hover == a.label ? nil : hover) } }
+                .buttonStyle(.plain).bcPointer().onHover { h in withAnimation(Tok.hover) { hover = h ? a.label : (hover == a.label ? nil : hover) } }
                 .accessibilityLabel(a.label)
             }
         }
@@ -606,7 +606,7 @@ private struct StarterCard: View {
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hover == i ? BC.selected : .clear))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h ? i : (hover == i ? nil : hover) } }
+                .buttonStyle(.plain).bcPointer().onHover { h in withAnimation(Tok.hover) { hover = h ? i : (hover == i ? nil : hover) } }
             }
         }
         .padding(8)
@@ -692,7 +692,7 @@ private struct MessageToolButton: View {
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover || active ? Tok.ink.opacity(0.07) : .clear))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { h in hover = h }.bcTip(label, edge: .bottom).accessibilityLabel(label)
+        .buttonStyle(.plain).bcPointer().onHover { h in hover = h }.bcTip(label, edge: .bottom).accessibilityLabel(label)
     }
 }
 
@@ -709,7 +709,7 @@ private struct ReactionChips: View {
                     Button { withAnimation(Tok.hover) { marks.toggleReaction(thread, text, e) } } label: {
                         Text(e).font(.system(size: 13)).padding(.horizontal, 7).frame(height: 24)
                             .background(Capsule().fill(BC.hover)).overlay(Capsule().strokeBorder(BC.line, lineWidth: 1))
-                    }.buttonStyle(.plain).accessibilityLabel("Reaction \(e), click to remove")
+                    }.buttonStyle(.plain).bcPointer().accessibilityLabel("Reaction \(e), click to remove")
                 }
             }
         }
@@ -766,7 +766,7 @@ struct ForkAction: View {
             }
             .foregroundStyle(Tok.ink3).padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).bcAnchor($frame)
+        .buttonStyle(.plain).bcPointer().bcAnchor($frame)
         .opacity(visible ? 1 : 0)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityLabel("Fork from this message")
@@ -823,7 +823,7 @@ struct StepRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
             .onHover { h in withAnimation(Tok.hover) { hover = h } }
             if open, let d = detail {
                 ScrollView(.vertical) {
@@ -918,7 +918,7 @@ private struct RopeCard: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(first || hover ? BC.field : .clear))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h } }
+            .buttonStyle(.plain).bcPointer().onHover { h in withAnimation(Tok.hover) { hover = h } }
             .accessibilityLabel(title)
         }
     }
@@ -980,7 +980,7 @@ private struct AgentApprovalCard: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(first || hover ? BC.field : .clear))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).onHover { h in withAnimation(Tok.hover) { hover = h } }
+            .buttonStyle(.plain).bcPointer().onHover { h in withAnimation(Tok.hover) { hover = h } }
             .accessibilityLabel(title)
         }
     }
@@ -1040,8 +1040,8 @@ struct Composer: View {
                             Image(systemName: "checklist").font(.system(size: 10))
                             Text("Task").font(BC.text(12, .medium))
                             Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                            TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).frame(width: 40)
-                            Button { task = false } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }.buttonStyle(.plain).accessibilityLabel("Back to Ask")
+                            TextField("0", text: $limit).textFieldStyle(.plain).bcTextCursor().font(Tok.digits).frame(width: 40)
+                            Button { task = false } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }.buttonStyle(.plain).bcPointer().accessibilityLabel("Back to Ask")
                         }
                         .foregroundStyle(Tok.ink2).help("The most this task may spend. Leave empty if it spends nothing.")
                     }
@@ -1056,20 +1056,21 @@ struct Composer: View {
                     if isAgentThread && !task { AgentPickerBar(thread: threadKey).transition(.opacity) }
                     Spacer(minLength: 0)
                     if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }
-                    if running && buddy.state == .working && empty && !task && isAgentThread {
+                    if running && empty && !task && isAgentThread {
                         // Working with nothing typed: the red square stops it, where the send button was.
-                        BCSendButton(size: 32, enabled: true, stop: true, label: "Stop") { store.stopAgent(threadKey) }
-                    } else if empty && !(running && buddy.state == .working) && !task && isAgentThread && (store.held[threadKey] ?? []).isEmpty {
+                        BCSendButton(size: 32, enabled: true, stop: true, label: "Stop  ⌘.") { store.stopAgent(threadKey) }
+                            .keyboardShortcut(".", modifiers: .command)
+                    } else if empty && !running && !task && isAgentThread && (store.held[threadKey] ?? []).isEmpty {
                         // Nothing typed: the round button starts a call instead (hands-free talk, read aloud).
                         Button { CallMode.shared.start(thread: threadKey, buddy: buddy) } label: {
                             WaveGlyph(color: BC.frame).frame(width: 32, height: 32).background(Circle().fill(Tok.ink))
-                        }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
+                        }.buttonStyle(.plain).bcPointer().bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
                     } else if running && !empty && !task && isAgentThread {
                         // Working: two calm choices. Queue (Return) waits for the turn to end; Send now cancels it and goes first.
                         Button { send(draft, steer: .interrupt) } label: { Text("Send now").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.field)) }
-                            .buttonStyle(.plain).bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
+                            .buttonStyle(.plain).bcPointer().bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
                         Button { send(draft) } label: { Text("Queue").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)) }
-                            .buttonStyle(.plain).accessibilityLabel("Queue: send this when it has finished")
+                            .buttonStyle(.plain).bcPointer().accessibilityLabel("Queue: send this when it has finished")
                     } else {
                         BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
                     }
@@ -1088,8 +1089,8 @@ struct Composer: View {
                                 Image(systemName: "checklist").font(.system(size: 10))
                                 Text("Task").font(BC.text(12, .medium))
                                 Text("Limit").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                                TextField("0", text: $limit).textFieldStyle(.plain).font(Tok.digits).frame(width: 40)
-                                Button { task = false } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }.buttonStyle(.plain).accessibilityLabel("Back to Ask")
+                                TextField("0", text: $limit).textFieldStyle(.plain).bcTextCursor().font(Tok.digits).frame(width: 40)
+                                Button { task = false } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }.buttonStyle(.plain).bcPointer().accessibilityLabel("Back to Ask")
                             }
                             .foregroundStyle(Tok.ink2).help("The most this task may spend. Leave empty if it spends nothing.")
                         }
@@ -1097,19 +1098,23 @@ struct Composer: View {
                     }
                     .frame(minHeight: 32, alignment: .center)
                     if isAgentThread && !task { MicButton(thread: threadKey, draft: draft).frame(height: 32) }
-                    if empty && !running && !task && isAgentThread && (store.held[threadKey] ?? []).isEmpty {
+                    if running && empty && !task && isAgentThread {
+                        // Working with nothing typed: the red square stops it, in the box where you send, not up in the chat.
+                        BCSendButton(size: 32, enabled: true, stop: true, label: "Stop  ⌘.") { store.stopAgent(threadKey) }
+                            .keyboardShortcut(".", modifiers: .command)
+                    } else if empty && !running && !task && isAgentThread && (store.held[threadKey] ?? []).isEmpty {
                         // Nothing typed: the round button starts a call instead (hands-free talk, read aloud).
                         Button { CallMode.shared.start(thread: threadKey, buddy: buddy) } label: {
                             WaveGlyph(color: BC.frame).frame(width: 32, height: 32).background(Circle().fill(Tok.ink))
-                        }.buttonStyle(.plain).bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
+                        }.buttonStyle(.plain).bcPointer().bcTip("Talk with \(buddy.name)", edge: .bottom).accessibilityLabel("Start a call with \(buddy.name)")
                     } else {
                         // While the buddy works a message waits its turn (shown above the box); Stop lives beside "Working", where the work is.
                         if running && !empty && !task && isAgentThread {
                             // Working: two calm choices. Queue (Return) waits for the turn to end; Send now cancels it and goes first.
                             Button { send(draft, steer: .interrupt) } label: { Text("Send now").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(BC.field)) }
-                                .buttonStyle(.plain).bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
+                                .buttonStyle(.plain).bcPointer().bcTip("Stops what it is doing, then sends this first", edge: .top).accessibilityLabel("Send now: stop the current work and send this first")
                             Button { send(draft) } label: { Text("Queue").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(Tok.ink)) }
-                                .buttonStyle(.plain).accessibilityLabel("Queue: send this when it has finished")
+                                .buttonStyle(.plain).bcPointer().accessibilityLabel("Queue: send this when it has finished")
                         } else {
                             BCSendButton(size: 32, enabled: !empty && !(running && task), label: running ? "Send when it has finished" : (task ? "Send task" : "Send")) { send(draft) }
                         }
@@ -1150,7 +1155,7 @@ struct Composer: View {
 
     private func inputField(_ draft: Binding<String>, empty: Bool, slash: String?, slashItems: [SlashItem], mention: String?, hash: String?, dollar: String?, extra: [MentionItem], hits: [FileHitDTO]) -> some View {
                         TextField(task ? "Tell \(buddy.name) what to do" : workbench ? "Ask anything. @ files, $ skills, / commands" : "Message \(buddy.name)", text: draft, axis: .vertical)
-                            .textFieldStyle(.plain).font(BC.text(15)).foregroundStyle(Tok.ink)
+                            .textFieldStyle(.plain).bcTextCursor().font(BC.text(15)).foregroundStyle(Tok.ink)
                             .lineLimit(1...8).focused($focused)
                             .onAppear { RegionFocus.shared.appear(.composer) }
                             .onDisappear { RegionFocus.shared.disappear(.composer) }
@@ -1385,9 +1390,9 @@ struct QueuedChips: View {
                     Text(MessageQueue.label(index: i, interrupting: m.cutsIn)).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
                     Text(MessageQueue.preview(m.text)).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
                     Spacer(minLength: 6)
-                    if m.coreID == nil && i == 0 && !running { Button { store.sendHeld(thread) } label: { Text("Send now").font(BC.text(11, .medium)).foregroundStyle(Tok.ink) }.buttonStyle(.plain) }
+                    if m.coreID == nil && i == 0 && !running { Button { store.sendHeld(thread) } label: { Text("Send now").font(BC.text(11, .medium)).foregroundStyle(Tok.ink) }.buttonStyle(.plain).bcPointer() }
                     Button { store.unhold(thread, id: m.id) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3) }
-                        .buttonStyle(.plain).accessibilityLabel("Remove waiting message")
+                        .buttonStyle(.plain).bcPointer().accessibilityLabel("Remove waiting message")
                 }
                 .padding(.horizontal, 12).frame(height: 28)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))

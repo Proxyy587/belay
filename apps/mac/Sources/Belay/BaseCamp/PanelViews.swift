@@ -95,7 +95,7 @@ struct PanelEmpty: View {
                 Button(action: action.run) {
                     Text(action.title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 12).frame(height: 28).background(Capsule().fill(BC.field)).contentShape(Capsule())
-                }.buttonStyle(.plain).padding(.top, 4)
+                }.buttonStyle(.plain).bcPointer().padding(.top, 4)
             }
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)

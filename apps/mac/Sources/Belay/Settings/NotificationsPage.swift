@@ -55,7 +55,7 @@ struct NotificationsPage: View {
                 SGroup(title: "Routines you silenced", footer: "Turn a routine back on from Automations.") {
                     ForEach(s.mutedRoutines, id: \.self) { id in
                         SRow(title: core.automations.first { $0.id == id }?.name ?? id) {
-                            Button { edit { $0.mutedRoutines.removeAll { $0 == id } } } label: { Text("Allow again").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)) }.buttonStyle(.plain)
+                            Button { edit { $0.mutedRoutines.removeAll { $0 == id } } } label: { Text("Allow again").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)) }.buttonStyle(.plain).bcPointer()
                         }
                     }
                 }
@@ -79,16 +79,16 @@ struct NotificationsPage: View {
             }
             ForEach(items, id: \.self) { w in
                 SRow(title: w) {
-                    Button { remove(w) } label: { Text("Remove").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 12).frame(height: 28) }.buttonStyle(.plain)
+                    Button { remove(w) } label: { Text("Remove").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 12).frame(height: 28) }.buttonStyle(.plain).bcPointer()
                         .accessibilityLabel("Remove \(w)")
                 }
             }
             SRow(title: "Add") {
                 HStack(spacing: 8) {
-                    TextField(prompt, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    TextField(prompt, text: text).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 200, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                         .onSubmit { commit(text, add) }
-                    Button { commit(text, add) } label: { Text("Add").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)) }.buttonStyle(.plain)
+                    Button { commit(text, add) } label: { Text("Add").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)) }.buttonStyle(.plain).bcPointer()
                 }
             }
         }

@@ -136,7 +136,7 @@ struct CallOverlay: View {
                         .scaleEffect(someoneTalking ? 1 + 0.025 * sin(t * 7) : 1))
                     .animation(Tok.hover, value: someoneTalking)
                 Button { call.interrupt() } label: { BuddyView(id: s.face, mood: mood, size: 104).frame(width: 150, height: 150).contentShape(Circle()) }
-                    .buttonStyle(.plain).accessibilityLabel("\(s.name), \(statusText)").bcTip(call.phase == .speaking ? "Cut in" : statusText, edge: .top)
+                    .buttonStyle(.plain).bcPointer().accessibilityLabel("\(s.name), \(statusText)").bcTip(call.phase == .speaking ? "Cut in" : statusText, edge: .top)
             }
             .frame(width: 270, height: 270)
         }
@@ -167,7 +167,7 @@ struct CallOverlay: View {
             Button { call.end() } label: {
                 Image(systemName: "phone.down.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 72, height: 56).background(Capsule().fill(Color(hex: "#E8706B")))
-            }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("End call").bcTip("End call", edge: .top)
+            }.buttonStyle(.plain).bcPointer().keyboardShortcut(.cancelAction).accessibilityLabel("End call").bcTip("End call", edge: .top)
         }
         .padding(10)
         .background(Capsule().fill(Dyn.color(dark: "#222120", light: "#FFFFFF")))
@@ -178,7 +178,7 @@ struct CallOverlay: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(on ? BC.frame : Tok.ink)
                 .frame(width: 56, height: 56).background(Circle().fill(on ? Tok.ink : BC.field)).contentShape(Circle())
-        }.buttonStyle(.plain).accessibilityLabel(label).bcTip(label, edge: .top)
+        }.buttonStyle(.plain).bcPointer().accessibilityLabel(label).bcTip(label, edge: .top)
     }
     private var mood: BuddyMood { call.phase == .listening ? .listening : call.phase == .thinking ? .thinking : .excited }
     private var statusText: String { call.phase == .listening ? (call.muted ? "Mic is off" : "Listening") : call.phase == .thinking ? "Thinking" : "Speaking" }

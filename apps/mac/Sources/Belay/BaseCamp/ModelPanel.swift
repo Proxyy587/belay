@@ -51,7 +51,7 @@ struct ModelPanel: View {
     private var search: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Tok.ink3)
-            TextField("Search models", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink).focused($searching)
+            TextField("Search models", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink).focused($searching)
                 .onExitCommand { dismiss() }
                 .onSubmit { if let first = visible(choice?.models ?? []).first { choose(first.id) } }
                 .accessibilityLabel("Search models")
@@ -110,7 +110,7 @@ struct ModelPanel: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                 } else if showAll, q.isEmpty, all.count > 5 {
                     Button { withAnimation(Tok.hover) { showAll = false } } label: {
                         HStack(spacing: 8) {
@@ -119,7 +119,7 @@ struct ModelPanel: View {
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                 }
                 if all.isEmpty { Text(loading ? "Loading its models…" : "This agent listed no models").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 8).frame(height: 28, alignment: .leading) }
                 if !q.isEmpty && shown.isEmpty && !all.isEmpty { Text("No model matches").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 8).frame(height: 28, alignment: .leading) }
@@ -159,7 +159,7 @@ struct ModelPanel: View {
                     }
                     .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("Account \(a.name)").accessibilityAddTraits(a.id == current ? .isSelected : [])
+                .buttonStyle(.plain).bcPointer().accessibilityLabel("Account \(a.name)").accessibilityAddTraits(a.id == current ? .isSelected : [])
             }
         }
         .padding(6)
@@ -190,7 +190,7 @@ struct ModelPanel: View {
                 }
                 .padding(.horizontal, 14).frame(height: 32).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
             agentFooter(choice)
         }
     }
@@ -210,7 +210,7 @@ struct ModelPanel: View {
             }
             .padding(.horizontal, 14).frame(height: 32).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
     }
 
     // MARK: changes
@@ -253,14 +253,14 @@ private struct PanelRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).bcPointer()
             .accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
             if let star {
                 Button(action: toggleStar) {
                     Image(systemName: star ? "star.fill" : "star").font(.system(size: 11)).foregroundStyle(star ? Tok.ink : Tok.ink3)
                         .frame(width: 20, height: 20).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).opacity(star || hover ? 1 : 0).accessibilityLabel(star ? "Remove \(title) from favorites" : "Add \(title) to favorites")
+                .buttonStyle(.plain).bcPointer().opacity(star || hover ? 1 : 0).accessibilityLabel(star ? "Remove \(title) from favorites" : "Add \(title) to favorites")
             }
         }
         .padding(.horizontal, 8).frame(height: 28)
@@ -287,7 +287,7 @@ struct EffortCard: View {
             HStack {
                 Text("Effort").font(BC.text(11, .medium)).foregroundStyle(Tok.ink3)
                 Spacer(minLength: 0)
-                if settled != nil { Button { set(nil) } label: { Text("Reset").font(BC.text(11)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain).accessibilityLabel("Use the agent's own effort") }
+                if settled != nil { Button { set(nil) } label: { Text("Reset").font(BC.text(11)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain).bcPointer().accessibilityLabel("Use the agent's own effort") }
             }
             Text(shown.map { AgentPickText.effortName(levels[$0]) } ?? "Default").font(BC.text(13, .semibold)).foregroundStyle(shown == nil ? Tok.ink2 : Tok.accent)
             EffortSlider(count: levels.count, index: settled, drag: $drag) { i in set(levels[i]) }

@@ -84,7 +84,7 @@ struct ProjectScreen: View {
 
     private func field(_ text: Binding<String>, _ prompt: String, width: CGFloat, mono: Bool) -> some View {
         TextField("", text: text, prompt: Text(prompt).foregroundStyle(Tok.ink3))
-            .textFieldStyle(.plain).font(mono ? BC.mono(12) : BC.text(13)).foregroundStyle(Tok.ink)
+            .textFieldStyle(.plain).bcTextCursor().font(mono ? BC.mono(12) : BC.text(13)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(width: width, height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
     }
@@ -96,7 +96,7 @@ struct ProjectScreen: View {
                 Text(detail).font(BC.text(12)).foregroundStyle(Tok.ink3)
             }
             TextField("", text: text, prompt: Text("Nothing").foregroundStyle(Tok.ink3), axis: .vertical)
-                .textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink).lineLimit(1...6)
+                .textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink).lineLimit(1...6)
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                 .accessibilityLabel("\(title) script")
@@ -137,12 +137,12 @@ struct ProjectScreen: View {
         if changed {
             HStack(spacing: 8) {
                 Button("Revert") { withAnimation(Tok.hover) { draft = p.settings } }
-                    .buttonStyle(.plain).font(BC.text(12)).foregroundStyle(Tok.ink2)
+                    .buttonStyle(.plain).bcPointer().font(BC.text(12)).foregroundStyle(Tok.ink2)
                 Button { saving = true; work.saveSettings(p.id, draft) } label: {
                     Text("Save").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28)
                         .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
                 }
-                .buttonStyle(.plain).keyboardShortcut("s", modifiers: .command)
+                .buttonStyle(.plain).bcPointer().keyboardShortcut("s", modifiers: .command)
             }
             .transition(.opacity)
             .offset(y: -34)
@@ -194,12 +194,12 @@ struct ProjectScreen: View {
                         Button { work.trustRepoScripts(p.id, hash: "") } label: {
                             Text("Stop allowing").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 14).frame(height: 28)
                                 .background(Capsule().fill(BC.selected)).contentShape(Capsule())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     } else {
                         Button { work.trustRepoScripts(p.id, hash: r.hash) } label: {
                             Text("Allow these scripts").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28)
                                 .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     }
                     if let n = work.notice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2) }
                 }
@@ -222,11 +222,11 @@ struct ProjectScreen: View {
                     Button { core.previewImport(p.id) } label: {
                         Text(p.repo.imported ? "Look again" : "Look for a setup").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 14).frame(height: 28)
                             .background(Capsule().fill(BC.selected)).contentShape(Capsule())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                     if p.repo.imported {
                         Button { core.applyImport(p.id, hash: "") } label: {
                             Text("Forget the import").font(BC.text(12)).foregroundStyle(Tok.ink2)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     }
                 }
             }
@@ -266,11 +266,11 @@ struct ProjectScreen: View {
                         Button { core.applyImport(p.id, hash: i.hash) } label: {
                             Text("Import \(MigrateLogic.summary(i))").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28)
                                 .background(Capsule().fill(Tok.ink)).contentShape(Capsule())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).bcPointer()
                     }
                     Button { core.dropImportPreview(p.id) } label: {
                         Text(i.found ? "Not now" : "Close").font(BC.text(12)).foregroundStyle(Tok.ink2)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).bcPointer()
                     if let n = core.workspaceNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2) }
                 }
             } else {
@@ -304,7 +304,7 @@ struct ProjectScreen: View {
                     .padding(.horizontal, 14).frame(height: 40).contentShape(Rectangle())
                     .overlay(alignment: .top) { Rectangle().fill(BC.line).frame(height: 1) }
                 }
-                .buttonStyle(.plain).accessibilityLabel("\(w.title)\(w.archived ? ", settled" : "")")
+                .buttonStyle(.plain).bcPointer().accessibilityLabel("\(w.title)\(w.archived ? ", settled" : "")")
             }
         }
     }

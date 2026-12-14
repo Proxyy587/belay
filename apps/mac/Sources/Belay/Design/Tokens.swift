@@ -236,7 +236,7 @@ struct Chip: View {
                 .background(Capsule().fill(hover ? Tok.pressedFill : Tok.hoverFill))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .pressable(pressed)
         .help(label).accessibilityLabel(label)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
@@ -257,7 +257,7 @@ struct PillButton: View {
                 .background(Capsule().fill(Tok.ink.opacity(hover ? 0.885 : 1)))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .pressable(pressed)
         .accessibilityLabel(title)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }

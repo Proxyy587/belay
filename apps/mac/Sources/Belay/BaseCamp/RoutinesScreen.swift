@@ -29,7 +29,7 @@ struct RoutinesScreen: View {
                 Button { withAnimation(Tok.open) { creating.toggle() } } label: {
                     HStack(spacing: 6) { Image(systemName: creating ? "xmark" : "plus").font(.system(size: 11, weight: .medium)); Text(creating ? "Cancel" : "New routine").font(BC.text(12, .medium)) }
                         .foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                }.buttonStyle(.plain).accessibilityLabel(creating ? "Cancel the new routine" : "New routine")
+                }.buttonStyle(.plain).bcPointer().accessibilityLabel(creating ? "Cancel the new routine" : "New routine")
             }
             .padding(.horizontal, 16).frame(height: 44)
             if core.state != .ready {
@@ -141,7 +141,7 @@ struct RoutinesScreen: View {
             HStack(spacing: 6) { Image(systemName: symbol).font(.system(size: 11, weight: .medium)); Text(title).font(BC.text(12, .medium)) }
                 .foregroundStyle(destructive ? Tok.danger : Tok.ink).padding(.horizontal, 12).frame(height: 28)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(title)
+        }.buttonStyle(.plain).bcPointer().accessibilityLabel(title)
     }
 }
 
@@ -173,7 +173,7 @@ private struct RunRow: View {
             .padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
             .background(hover ? BC.hover : .clear).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .onHover { hover = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(result.label), \(RoutineLogic.when(started, now: Date())). \(RoutineLogic.detail(result: result, why: run.why, message: run.message)). Opens the chat at this run.")
@@ -217,14 +217,14 @@ struct RoutineForm: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Goal").font(BC.text(14)).foregroundStyle(Tok.ink)
                     TextField("What should it do each time?", text: $goal, axis: .vertical).lineLimit(2...5)
-                        .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink)
+                        .textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink)
                         .padding(8).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                         .accessibilityLabel("Goal")
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("When").font(BC.text(14)).foregroundStyle(Tok.ink)
                     TextField("every 2 minutes, weekdays at 9am, tomorrow at 3pm", text: $words)
-                        .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink)
+                        .textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink)
                         .padding(8).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                         .accessibilityLabel("When, in plain words")
                         .onChange(of: words) { _, t in ask(t) }
@@ -243,7 +243,7 @@ struct RoutineForm: View {
                     Spacer(minLength: 0)
                     Button(action: create) {
                         Text("Create routine").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 30).background(Capsule().fill(Tok.ink))
-                    }.buttonStyle(.plain).opacity(can ? 1 : 0.35).disabled(!can)
+                    }.buttonStyle(.plain).bcPointer().opacity(can ? 1 : 0.35).disabled(!can)
                 }
             }
             .padding(Tok.s4).frame(maxWidth: .infinity, alignment: .leading)

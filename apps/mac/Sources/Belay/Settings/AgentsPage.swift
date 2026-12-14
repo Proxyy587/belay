@@ -57,7 +57,7 @@ struct BCMeter: View {
     Button(action: action) {
         Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 26)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-    }.buttonStyle(.plain)
+    }.buttonStyle(.plain).bcPointer()
 }
 
 struct AgentsPage: View {
@@ -291,7 +291,7 @@ private struct RegistryGroup: View {
         SGroup(title: "Agent registry", footer: "The official list of Agent Client Protocol agents. Adding one starts the command shown, once, to check it speaks ACP. Nothing runs until you tap Add. Agents that are only a download are listed but cannot be added yet.") {
             SRow(title: "Find an agent", detail: status.isEmpty ? nil : status) {
                 HStack(spacing: 8) {
-                    TextField("Search", text: $query).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                    TextField("Search", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 160, height: 28)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                     chip(core.registryBusy ? "Loading…" : "Reload") { core.loadRegistry(refresh: true) }
@@ -347,7 +347,7 @@ private struct CustomAgentsGroup: View {
     }
 
     private func field(_ title: String, text: Binding<String>, width: CGFloat) -> some View {
-        TextField(title, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+        TextField(title, text: text).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(width: width, height: 28)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
     }
@@ -372,7 +372,7 @@ private struct AccountsGroup: View {
             SGroup(title: "Add an account", footer: "Run \(agentName) under another login, such as work and personal. Belay makes a folder for it in your home folder (\(agent == "claude" ? "~/.claude-name" : "~/.codex-name")) and opens \(agentName)'s own sign-in in Terminal. Belay never sees the password or the token, and removing an account here leaves its folder alone.") {
                 SRow(title: "Name") {
                     HStack(spacing: 8) {
-                        TextField("Work", text: $name).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                        TextField("Work", text: $name).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                             .padding(.horizontal, 10).frame(width: 200, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                             .onSubmit(add)
                         chip("Add and sign in") { add() }.opacity(name.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1).allowsHitTesting(!name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -428,13 +428,13 @@ private struct AccountCard: View {
                     Button { openMenu() } label: {
                         Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(Tok.ink2).frame(width: 28, height: 26).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).bcAnchor($frame).accessibilityLabel("More for \(account.name)")
+                    .buttonStyle(.plain).bcPointer().bcAnchor($frame).accessibilityLabel("More for \(account.name)")
                 }
             }
             if renaming {
                 SRow(title: "Rename") {
                     HStack(spacing: 8) {
-                        TextField("Name", text: $newName).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+                        TextField("Name", text: $newName).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                             .padding(.horizontal, 10).frame(width: 180, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                             .onSubmit(commitRename)
                         chip("Save") { commitRename() }
@@ -465,7 +465,7 @@ private struct AccountCard: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(account.isDefault ? "Default account" : "Make \(account.name) the default").accessibilityAddTraits(account.isDefault ? .isSelected : [])
+        .buttonStyle(.plain).bcPointer().accessibilityLabel(account.isDefault ? "Default account" : "Make \(account.name) the default").accessibilityAddTraits(account.isDefault ? .isSelected : [])
     }
 
     @ViewBuilder private var usage: some View {
@@ -574,7 +574,7 @@ private struct ProvidersGroup: View {
             if kind == "custom" { SRow(title: "Address", detail: "Ends in /v1, like https://api.example.com/v1") { field("https://…/v1", $url, 260) } }
             if kind == "custom" {
                 SRow(title: "Key", detail: "Optional for a server on this Mac.") {
-                    SecureField("", text: $key).textFieldStyle(.plain).font(BC.mono(12)).foregroundStyle(Tok.ink)
+                    SecureField("", text: $key).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                 }
             }
@@ -590,7 +590,7 @@ private struct ProvidersGroup: View {
     }
 
     private func field(_ title: String, _ text: Binding<String>, _ width: CGFloat) -> some View {
-        TextField(title, text: text).textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
+        TextField(title, text: text).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
             .padding(.horizontal, 10).frame(width: width, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
     }
 }

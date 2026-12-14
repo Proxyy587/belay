@@ -17,7 +17,7 @@ struct ToggleChip: View {
                 .background(Capsule().fill(on ? Tok.ink : hover ? Tok.pressedFill : Tok.hoverFill))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .help(help).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
     }
@@ -30,7 +30,7 @@ struct BuddyField: View {
     var onSubmit: () -> Void = {}
     var body: some View {
         TextField(placeholder, text: $text)
-            .textFieldStyle(.plain).font(Tok.body).foregroundStyle(Tok.ink)
+            .textFieldStyle(.plain).bcTextCursor().font(Tok.body).foregroundStyle(Tok.ink)
             .onSubmit(onSubmit)
             .padding(.horizontal, Tok.s3)
             .frame(minHeight: Tok.button + 2)
@@ -100,7 +100,8 @@ struct NewBuddyForm: View {
         }
     }
 
-    private var faces: some View { HStack(spacing: Tok.s1) { faceButtons } }
+    /// Every character in one row that scrolls sideways: a fixed row cut the last faces off at the panel's edge and they could not be reached.
+    private var faces: some View { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: Tok.s1) { faceButtons } } }
 
     @ViewBuilder private var faceButtons: some View {
         ForEach(BuddyID.allCases) { c in
@@ -108,7 +109,7 @@ struct NewBuddyForm: View {
                 BuddyView(id: c, size: 28).padding(5)
                     .background(Circle().fill(chosen == c ? Tok.hoverFill : .clear))
             }
-            .buttonStyle(.plain).accessibilityLabel(c.rawValue).accessibilityAddTraits(chosen == c ? .isSelected : [])
+            .buttonStyle(.plain).bcPointer().accessibilityLabel(c.rawValue).accessibilityAddTraits(chosen == c ? .isSelected : [])
         }
     }
 

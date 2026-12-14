@@ -261,7 +261,7 @@ struct ModelPill: View {
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : BC.hover))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).bcPointer()
         .bcAnchor($frame)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
         .help("\(choice?.name ?? "Agent"): model and effort" + (choice?.plan.map { " (\(bcSentence($0)) plan)" } ?? ""))

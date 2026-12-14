@@ -135,7 +135,7 @@ struct MicButton: View {
                 VoiceBars(levels: dictation.levels).frame(width: 74, height: 22).transition(.opacity)
                 Button { draft = base; dictation.discard() } label: {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tok.ink2).frame(width: 28, height: 28).contentShape(Circle())
-                }.buttonStyle(.plain).bcTip("Throw it away", edge: .bottom).accessibilityLabel("Discard what was heard")
+                }.buttonStyle(.plain).bcPointer().bcTip("Throw it away", edge: .bottom).accessibilityLabel("Discard what was heard")
             }
             Button {
                 dictation.clearFailure()
@@ -148,7 +148,7 @@ struct MicButton: View {
                     .background(Circle().fill(on ? Tok.ink : hover ? BC.hover : .clear))
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain).keyboardShortcut("d", modifiers: [.command, .shift])
+            .buttonStyle(.plain).bcPointer().keyboardShortcut("d", modifiers: [.command, .shift])
             .onHover { h in withAnimation(Tok.hover) { hover = h } }
             .bcTip(on ? "Keep what you said" : "Speak your message", edge: .bottom).accessibilityLabel(on ? "Stop listening" : "Speak your message")
         }
