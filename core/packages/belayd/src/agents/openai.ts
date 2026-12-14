@@ -17,7 +17,7 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 
 export interface BelayTools {
   list(): { name: string; description: string; inputSchema: object }[];
-  invoke(name: string, args: unknown): Promise<{ text: string; isError: boolean; image?: { mime: string; data: string } }>;
+  invoke(name: string, args: unknown): Promise<{ text: string; isError: boolean; image?: { mime: string; data: string }; images?: { mime: string; data: string }[] }>;
 }
 
 export interface OpenAiOptions {
@@ -159,7 +159,7 @@ export class OpenAiAdapter implements Adapter {
           if (this.ac.signal.aborted) return this.emit({ kind: "done", reason: "cancelled", message: null });
           const out = await this.runTool(c.id, c.name, c.args, mode);
           this.messages.push({ role: "tool", tool_call_id: c.id, content: out.text });
-          if (out.image) this.addPicture(out.image, model);
+          for (const im of [out.image, ...(out.images ?? [])]) if (im) this.addPicture(im, model);
         }
       }
       this.emit({ kind: "text", text: "\n\n(I stopped here: that was a lot of steps in one go. Say \"continue\" to carry on.)" });
@@ -296,19 +296,19 @@ export class OpenAiAdapter implements Adapter {
     return { text, calls: [...calls.values()].filter((c) => c.name).map((c) => ({ ...c, id: c.id || `call-${++this.n}` })) };
   }
 
-  private async runTool(id: string, name: string, rawArgs: string, mode: string): Promise<{ text: string; image?: { mime: string; data: string } }> {
+  private async runTool(id: string, name: string, rawArgs: string, mode: string): Promise<{ text: string; image?: { mime: string; data: string }; images?: { mime: string; data: string }[] }> {
     let args: Json = {};
     try { args = rawArgs.trim() ? JSON.parse(rawArgs) : {}; } catch { this.emit({ kind: "tool", id, title: `${name} (bad arguments)`, status: "failed" }); return { text: "The arguments were not valid JSON. Try the call again." }; }
     const label = name === "read_file" ? `Read ${String(args.path ?? "")}` : name === "list_dir" ? `List ${String(args.path ?? ".")}` : name === "write_file" ? `Write ${String(args.path ?? "")}` : name;
     this.emit({ kind: "tool", id, title: label.slice(0, 280), status: "running" });
-    let out: { text: string; ok: boolean; image?: { mime: string; data: string } };
+    let out: { text: string; ok: boolean; image?: { mime: string; data: string }; images?: { mime: string; data: string }[] };
     try { out = await this.dispatch(id, name, args, mode); } catch (e) { out = { text: e instanceof Error ? e.message : "That failed.", ok: false }; }
     const text = out.text.length > MAX_TOOL_OUTPUT ? `${out.text.slice(0, MAX_TOOL_OUTPUT)}\n… (cut)` : out.text;
     this.emit({ kind: "tool", id, title: label.slice(0, 280), status: out.ok ? "done" : "failed", detail: text.slice(0, 7000) });
-    return { text, image: out.image };
+    return { text, image: out.image, images: out.images };
   }
 
-  private async dispatch(id: string, name: string, a: Json, mode: string): Promise<{ text: string; ok: boolean; image?: { mime: string; data: string } }> {
+  private async dispatch(id: string, name: string, a: Json, mode: string): Promise<{ text: string; ok: boolean; image?: { mime: string; data: string }; images?: { mime: string; data: string }[] }> {
     if (name === "read_file") {
       const p = confine(this.o.cwd, String(a.path ?? ""));
       if (!p) return { text: "That path is outside the workspace folder.", ok: false };
@@ -345,7 +345,7 @@ export class OpenAiAdapter implements Adapter {
     }
     if (!this.o.tools) return { text: `There is no tool called ${name}.`, ok: false };
     const r = await this.o.tools.invoke(name, a);
-    return { text: r.text, ok: !r.isError, image: r.image };
+    return { text: r.text, ok: !r.isError, image: r.image, images: r.images };
   }
 
   private ask(id: string, title: string, detail: string): Promise<boolean> {

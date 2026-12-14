@@ -44,7 +44,7 @@ export async function runMcp(socketPath: string, token: string, input: AsyncIter
           const r = await ask({ op: "call", name: m.params?.name, args: m.params?.arguments ?? {} });
           if (r.error) return out({ id: m.id, result: { isError: true, content: [{ type: "text", text: String(r.error) }] } });
           const content: Json[] = [{ type: "text", text: String(r.text ?? "") }];
-          if (r.image) content.push({ type: "image", data: r.image.data, mimeType: r.image.mime });
+          for (const im of [r.image, ...(r.images ?? [])]) if (im) content.push({ type: "image", data: im.data, mimeType: im.mime });
           return out({ id: m.id, result: { isError: r.isError === true, content } });
         }
         default: return out({ id: m.id, error: { code: -32601, message: `no method ${m.method}` } });

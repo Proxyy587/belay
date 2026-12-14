@@ -25,7 +25,7 @@ export type Reach = "helpers" | "terminal" | "browser" | "computer" | "git" | "w
 export const REACHES: Reach[] = ["helpers", "terminal", "browser", "computer", "git", "web", "reports", "reminders", "vault", "skills"];
 
 /** What a tool hands back: text, and optionally one picture (a screenshot). */
-export type ToolResult = { text: string; image?: { mime: string; data: string } };
+export type ToolResult = { text: string; image?: { mime: string; data: string }; /** More pictures after `image` (a check at several widths). */ images?: { mime: string; data: string }[] };
 export class ToolError extends Error {}
 
 export interface Prop { type: "string" | "number" | "boolean"; description: string; enum?: string[] }
