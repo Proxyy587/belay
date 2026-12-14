@@ -46,12 +46,11 @@ test("every request type with wrong fields gets a typed error that echoes its id
     if (NEEDS_NOTHING.has(t)) continue;
     bad.forEach((d, i) => { const id = `f-${ids.length}`; ids.push(id); frames.push(JSON.stringify({ v: 1, id, type: t, data: d })); void i; });
   }
-  const got = await raw(frames, ids.length, 8_000, true);
+  const got = await raw(frames, ids.length, 4_000, true);
   const byId = new Map<string, any[]>();
   for (const m of got) byId.set(m.id, [...(byId.get(m.id) ?? []), m]);
   // A request that is valid with no useful fields may legitimately be fire-and-forget; list who stayed silent so a hang is visible here.
   const silent = [...new Set(ids.filter((id) => !byId.has(id)).map((id) => frames[Number(id.slice(2))]!).map((f) => JSON.parse(f).type as string))];
-  console.log("silent request types:", silent.join(", ") || "none");
   expect(silent.length).toBeLessThan(8);
   let errors = 0;
   for (const m of got) { expect(typeof m.type).toBe("string"); if (m.type === "error") { errors++; expect(typeof m.data.message).toBe("string"); expect(m.data.message.length).toBeLessThan(400); } }
