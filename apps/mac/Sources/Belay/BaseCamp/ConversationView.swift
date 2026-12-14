@@ -417,6 +417,11 @@ struct ConversationPanel: View {
                 let last = i == run.lines.count - 1
                 HoverReveal { pointing in
                     VStack(alignment: .leading, spacing: 6) {
+                        if line.marker {
+                            // A failover leaves one quiet line, not a message: no bubble, no toolbar. The reason is on hover.
+                            Text(line.text).font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.leading, 4)
+                                .help(line.why ?? "").accessibilityLabel(line.why ?? line.text)
+                        } else {
                         HStack(alignment: .center, spacing: 6) {
                             if ChatBubble.emojiOnly(line.text) {
                                 Text(line.text).font(.system(size: 40)).padding(.vertical, 2)
@@ -430,6 +435,11 @@ struct ConversationPanel: View {
                             }
                             MessageToolbar(text: line.text, key: "\(line.id)", thread: threadKey, marks: marks, retry: line.failed ? { retry(line) } : nil, visible: pointing) { store.drafts[threadKey] = ChatExport.quote(line.text) }
                             Spacer(minLength: 0)
+                        }
+                        if let who = line.answeredBy {
+                            Text(who).font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 8).frame(height: 20)
+                                .background(Capsule().fill(BC.hover)).padding(.leading, 4).accessibilityLabel("Answered by \(who)")
+                        }
                         }
                         // Command and file rows belong to developer chats (workspaces). A buddy is a personal agent: it just talks.
                         // A file the buddy saved is always shown as a card, in any chat.

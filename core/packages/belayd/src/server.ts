@@ -1044,6 +1044,17 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
         return push("crew.roster", roster());
       }
+      case "crew.buddy.mark": {
+        const r = registry.mark(req.id, { pinned: req.pinned, unread: req.unread, hidden: req.hidden });
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        return push("crew.roster", roster());
+      }
+      case "crew.buddy.duplicate": {
+        const r = registry.duplicate(req.id);
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        push("crew.created", { buddy: r.value, by: "you" });
+        return push("crew.roster", roster());
+      }
       case "crew.buddy.remove": {
         const r = registry.remove(req.by, req.id);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });

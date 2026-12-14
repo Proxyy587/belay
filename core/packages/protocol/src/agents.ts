@@ -81,7 +81,11 @@ export const AgentEvent = z.discriminatedUnion("kind", [
   /** The message is waiting for a free place (the limit on agents working at once). `position` 1 is next; 0 means it has started. */
   z.object({ kind: z.literal("queued"), position: z.number().int().nonnegative() }),
   /** Belay picked this thread's interrupted turn up again after a restart. */
-  z.object({ kind: z.literal("resumed"), message: z.string().max(400) }),
+  z.object({
+    kind: z.literal("resumed"), message: z.string().max(400),
+    /** Set when a backup agent took the message (T-13): who answers now, so the chat can say "continued on ..." and name the answerer. Absent on a plain resume. */
+    continuedOn: z.object({ engine: AgentId, name: z.string().max(120) }).optional(),
+  }),
   /** A sub-agent the agent started (Claude Code's Task tool): one row per `id`, updated as it works. `last` is its latest step in words. */
   z.object({ kind: z.literal("subagent"), id: z.string().max(200), name: z.string().max(120), state: z.lazy(() => SubagentState), last: z.string().max(300).nullable() }),
   /** One calm plain-words line about what the agent is doing now (B-090). Built from tool names only, never file contents or command output. */

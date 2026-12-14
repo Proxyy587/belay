@@ -18,6 +18,7 @@ struct CampSidebar: View {
     @Binding var query: String
     var searching: FocusState<Bool>.Binding
     @State private var settledOpen = false
+    @State private var hiddenOpen = false
     @ObservedObject private var core = CoreLink.shared
 
     private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -214,24 +215,61 @@ struct CampSidebar: View {
     private struct BuddyGroup: Identifiable { let title: String; let members: [BuddyEntry]; var id: String { title } }
 
     private var buddyGroups: [BuddyGroup] {
-        let shown = store.buddies.map { store.shown($0) }
+        let shown = RosterLogic.visible(store.buddies.map { store.shown($0) }, hidden: \.hidden)
         let all = q.isEmpty ? shown : shown.filter { $0.name.lowercased().contains(q) || $0.job.lowercased().contains(q) }
-        let ordered = AppSettings.shared.buddyOrder == "name" ? all.sorted { $0.name.lowercased() < $1.name.lowercased() } : BuddyLogic.ordered(all, state: \.state)
+        let ordered = RosterLogic.pinnedFirst(AppSettings.shared.buddyOrder == "name" ? all.sorted { $0.name.lowercased() < $1.name.lowercased() } : BuddyLogic.ordered(all, state: \.state), pinned: \.pinned)
         let sets: [(String, Set<BuddyRunState>)] = [("Needs you", [.waiting, .error]), ("Working", [.working]), ("Ready", [.idle, .done]), ("Paused", [.paused])]
-        return sets.compactMap { title, states in
+        let groups = sets.compactMap { title, states -> BuddyGroup? in
             let m = ordered.filter { states.contains($0.state) }
             return m.isEmpty ? nil : BuddyGroup(title: title, members: m)
         }
+        // Pinned buddies lead the flat list whatever they are doing: one group holds them, the state groups hold the rest.
+        let pins = ordered.filter(\.pinned)
+        return pins.isEmpty ? groups : [BuddyGroup(title: "Pinned", members: pins)] + groups.map { BuddyGroup(title: $0.title, members: $0.members.filter { !$0.pinned }) }.filter { !$0.members.isEmpty }
     }
+
+    private var hiddenBuddies: [BuddyEntry] { RosterLogic.hiddenOnes(store.buddies, hidden: \.hidden) }
 
     /// One flat, roomy list in dusk bot's order (needs you, then working, then the rest), with no group headings: the row says the rest.
     @ViewBuilder private var buddies: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(buddyGroups.flatMap(\.members)) { e in
-                BuddyRow(entry: e, preview: store.preview(e), selected: nav.current == .buddy(e.id), main: e.id == "beepo") { withAnimation(Tok.hover) { nav.open(.buddy(e.id)) } }
+                BuddyRow(entry: e, preview: store.preview(e), selected: nav.current == .buddy(e.id), main: e.id == "beepo", store: store) {
+                    if e.unread { store.mark(e.id, unread: false) }
+                    withAnimation(Tok.hover) { nav.open(.buddy(e.id)) }
+                }
             }
         }
-        if buddyGroups.isEmpty { Text("No Crew buddy called that").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        if buddyGroups.isEmpty { Text(hiddenBuddies.isEmpty || !q.isEmpty ? "No Crew buddy called that" : "Everyone is hidden").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        // The way back: a quiet row, only when something is hidden. It opens in place; Unhide is on each one's menu and is the row's own button.
+        if let label = RosterLogic.hiddenLabel(hiddenBuddies.count), q.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Button { withAnimation(Tok.hover) { hiddenOpen.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(hiddenOpen ? 90 : 0))
+                        Text(label).font(BC.text(12))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Tok.ink3).padding(.horizontal, 10).frame(height: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(hiddenOpen ? "Hide the \(label) list" : "Show the \(label) list")
+                if hiddenOpen {
+                    ForEach(hiddenBuddies) { e in
+                        HStack(spacing: 10) {
+                            BuddyView(id: e.sprite, mood: .idle, size: 22).frame(width: 26, height: 26).opacity(0.6)
+                            Text(e.name).font(BC.text(13)).foregroundStyle(Tok.ink2).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Button("Unhide") { withAnimation(Tok.hover) { store.mark(e.id, hidden: false) } }
+                                .buttonStyle(.plain).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                                .padding(.horizontal, 10).frame(height: 22).background(Capsule().fill(BC.hover))
+                                .accessibilityLabel("Unhide \(e.name)")
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 3)
+                    }
+                }
+            }
+        }
     }
 
     // MARK: tasks, routines
@@ -358,6 +396,7 @@ private struct BuddyRow: View {
     let preview: (text: String, waiting: Bool)
     let selected: Bool
     var main = false
+    let store: BuddyStore
     let action: () -> Void
     @State private var hover = false
 
@@ -370,11 +409,15 @@ private struct BuddyRow: View {
                         if main { Image(systemName: "star.fill").font(.system(size: 7, weight: .bold)).foregroundStyle(Tok.notch).frame(width: 15, height: 15).background(Circle().fill(Tok.warning)).offset(x: 2, y: 2) }
                     }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.name).font(BC.text(15, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(entry.name).font(BC.text(15, entry.unread ? .semibold : .medium)).foregroundStyle(Tok.ink).lineLimit(1)
+                        if entry.pinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Tok.ink3).accessibilityHidden(true) }
+                    }
                     Text(preview.text).font(BC.text(13)).foregroundStyle(preview.waiting ? Tok.warning : Tok.ink2).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
                 if let dot = entry.state.bcDot { Circle().fill(dot).frame(width: 8, height: 8) }
+                else if entry.unread { Circle().fill(Tok.ink).frame(width: 8, height: 8) }
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected ? BC.selected : hover ? BC.hover : .clear))
@@ -382,7 +425,18 @@ private struct BuddyRow: View {
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(Tok.hover) { hover = h } }
-        .accessibilityLabel("\(entry.name), \(preview.text)")
+        .contextMenu {
+            ForEach(RosterLogic.menu(id: entry.id, hidden: entry.hidden), id: \.action.hashValue) { item in
+                switch item.action {
+                case .pin: Button(RosterLogic.pinTitle(pinned: entry.pinned)) { withAnimation(Tok.hover) { store.mark(entry.id, pinned: !entry.pinned) } }
+                case .unread: Button(RosterLogic.unreadTitle(unread: entry.unread)) { withAnimation(Tok.hover) { store.mark(entry.id, unread: !entry.unread) } }
+                case .duplicate: Button("Duplicate") { store.duplicate(entry.id) }
+                case .hide: Button("Hide") { withAnimation(Tok.hover) { store.mark(entry.id, hidden: true) } }
+                case .unhide: Button("Unhide") { withAnimation(Tok.hover) { store.mark(entry.id, hidden: false) } }
+                }
+            }
+        }
+        .accessibilityLabel("\(entry.name), \(entry.unread ? "unread, " : "")\(preview.text)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -73,6 +73,10 @@ describe("backup provider (T-13)", () => {
     await until(() => texts(r.pushed) === "from backup");
     expect(notes(r.pushed)[0]).toContain("Claude Code is at its limit");
     expect(notes(r.pushed)[0]).toContain("OpenCode");
+    // The marker names who answers, as data, so no shell has to parse the sentence (T-21).
+    const cont = r.pushed.find((e) => e.kind === "resumed") as { continuedOn?: { engine: string; name: string } };
+    expect(cont.continuedOn?.engine).toBe("opencode");
+    expect(cont.continuedOn?.name).toContain("OpenCode");
     expect(r.st.opencodePrompts[0]).toContain("fix the bug");
     // The message is in the transcript once: the backup's turn is Belay's, not something you said again.
     expect(r.m.transcripts.lines("ws-a").filter((l) => l.role === "you")).toHaveLength(1);
@@ -86,6 +90,7 @@ describe("backup provider (T-13)", () => {
     await until(() => texts(r.pushed) === "from backup");
     expect(r.st.prompts).toHaveLength(0);
     expect(notes(r.pushed)[0]).toContain("not available");
+    expect((r.pushed.find((e) => e.kind === "resumed") as { continuedOn?: { engine: string } }).continuedOn?.engine).toBe("opencode");
     r.m.closeAll();
   });
 

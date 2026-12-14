@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- Chat: when a backup agent answers (T-13), the transcript gets one quiet line, "continued on <agent>", with the reason on hover, and the first reply carries a small chip with the agent's name. belayd's `resumed` event gains `continuedOn`.
+- Buddy list: right-click a buddy for Pin, Mark as unread, Duplicate and Hide. Hidden buddies collect under a quiet "n hidden" row with an Unhide button. Marks are saved by belayd (`crew.buddy.mark`, `crew.buddy.duplicate`).
+
 - Mac: keeps the Mac awake while buddies work or a routine is due within 5 minutes (setting, on by default, off under 20% battery); quitting with work running asks first; menu bar menu is Open Belay, Stop all, Quit (T-19F).
 
 ### Added

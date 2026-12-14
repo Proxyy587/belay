@@ -32,6 +32,10 @@ export const Buddy = z.object({
   model: z.string().max(200).optional(),
   /** A folder on this machine the buddy works in. Absent: the buddy's own folder inside Belay's state. */
   folder: z.string().max(1000).optional(),
+  /** Roster marks you set (T-21). Absent means false. A hidden buddy still works and still answers; it only leaves the list until you unhide it. */
+  pinned: z.boolean().optional(),
+  unread: z.boolean().optional(),
+  hidden: z.boolean().optional(),
 });
 export type Buddy = z.infer<typeof Buddy>;
 
@@ -154,6 +158,10 @@ export const CrewRequest = z.discriminatedUnion("type", [
     name: z.string().min(1).max(24).optional(), job: z.string().max(80).optional(), description: z.string().max(JOB_DESCRIPTION_MAX).optional(),
     provider: z.union([AgentId, z.literal("")]).optional(), model: z.string().max(200).optional(), folder: z.string().max(1000).optional(),
   }) }),
+  /** Pin, mark unread or hide a buddy in your list (T-21). Only the fields given change; false clears. beepo cannot be hidden. */
+  z.object({ type: z.literal("crew.buddy.mark"), id: BuddyId, pinned: z.boolean().optional(), unread: z.boolean().optional(), hidden: z.boolean().optional() }),
+  /** Make a copy of a buddy under a new name: same job, reach, freedom, agent and folder; not its chats, notes, routines or helpers. */
+  z.object({ type: z.literal("crew.buddy.duplicate"), id: BuddyId }),
   z.object({ type: z.literal("crew.buddy.remove"), by: z.union([z.literal("you"), BuddyId]).default("you"), id: BuddyId }),
   /** Change how much a buddy may do without asking. Only you can: a buddy never raises its own freedom. The safety floor (outside the folder, secrets, outward actions) asks at every level. */
   z.object({ type: z.literal("crew.buddy.autonomy"), id: BuddyId, autonomy: Autonomy }),

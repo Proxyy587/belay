@@ -377,7 +377,7 @@ export class AgentManager {
         const tried = [...(req.tried ?? []), req.engine];
         const b = await this.pickBackup(req.engine, tried);
         if (b) {
-          this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${out ? "is not available" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.` });
+          this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${out ? "is not available" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.`, continuedOn: { engine: b as AgentId, name: this.nameOf(b) } });
           return this.send({ ...req, engine: b as AgentId, model: undefined, mode: undefined, effort: undefined, account: undefined, tried }, opts);
         }
       }
@@ -971,7 +971,7 @@ export class AgentManager {
     const tried = [...(req.tried ?? []), req.engine];
     const b = await this.pickBackup(req.engine, tried);
     if (b) {
-      this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${err.kind === "login" ? "is signed out" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.` });
+      this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${err.kind === "login" ? "is signed out" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.`, continuedOn: { engine: b as AgentId, name: this.nameOf(b) } });
       const r = await this.send({ ...req, engine: b as AgentId, model: undefined, mode: undefined, effort: undefined, account: undefined, tried }, { hidden: true, queue: true });
       if (!r.ok) this.d.push(ws, { kind: "done", reason: "error", message: `${this.nameOf(b)} could not take it: ${r.why}`, errorKind: "other" });
       return;

@@ -7,6 +7,7 @@ enum ChatExport {
     static func markdown(title: String, buddy: String, lines: [ChatLine], nameOf: (String) -> String) -> String {
         var out = "# \(title)\n\nChat with \(buddy)\n"
         for l in lines {
+            if l.marker { out += "\n_\(l.text)_\n"; continue }
             let who = l.from.map(nameOf) ?? "You"
             out += "\n**\(who):**\n\n\(l.text)\n"
             if !l.steps.isEmpty { out += "\n" + l.steps.map { "- \($0.label)" }.joined(separator: "\n") + "\n" }
