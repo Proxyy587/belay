@@ -486,9 +486,10 @@ private struct BaseCampPage: View {
     private var editors: [(value: String, title: String)] { [("", "Ask each time")] + OpenIn.installedEditors.map { ($0.name, $0.name) } }
     var body: some View {
         SPage(title: "Home", subtitle: "Belay's main window: lists, chat and workspaces.") {
-            SGroup(title: "Look", onReset: { s.campComfortable = false; s.campSidebarWidth = 264; s.campPanelWidth = 372; s.campChatSize = 14; s.campShowDiffStats = true; s.campAppearance = "system"; s.campTextScale = 1; s.diffPalette = "standard" },
-                   isDefault: !s.campComfortable && s.campSidebarWidth == 264 && s.campPanelWidth == 372 && s.campChatSize == 14 && s.campShowDiffStats && s.campAppearance == "system" && s.campTextScale == 1 && s.diffPalette == "standard") {
+            SGroup(title: "Look", onReset: { s.campComfortable = false; s.campSidebarWidth = 264; s.campPanelWidth = 372; s.campChatSize = 14; s.campShowDiffStats = true; s.campAppearance = "system"; s.campTextScale = 1; s.diffPalette = "standard"; s.buddyStyleName = "smooth" },
+                   isDefault: !s.campComfortable && s.campSidebarWidth == 264 && s.campPanelWidth == 372 && s.campChatSize == 14 && s.campShowDiffStats && s.campAppearance == "system" && s.campTextScale == 1 && s.diffPalette == "standard" && s.buddyStyleName == "smooth") {
                 SSegment(title: "Appearance", detail: "Light, dark, or follow the Mac. The notch stays dark.", symbol: "circle.lefthalf.filled", selection: $s.campAppearance, options: [("system", "System"), ("light", "Light"), ("dark", "Dark")])
+                SSegment(title: "Buddy style", detail: "Smooth vector buddies, or the pixel-art ones. Changes the notch, chats and lists at once.", symbol: "square.grid.3x3", selection: $s.buddyStyleName, options: [("smooth", "Smooth"), ("pixel", "Pixel")])
                 SToggle(title: "Roomy lists", detail: "Taller rows in the sidebar.", symbol: "list.bullet.indent", isOn: $s.campComfortable)
                 SSlider(title: "Sidebar width", detail: "Or drag its edge in the window.", value: $s.campSidebarWidth, range: 200...420, step: 4) { "\(Int($0)) pt" }
                 SSlider(title: "Side panel width", detail: "A workspace's details or a Crew buddy's profile.", value: $s.campPanelWidth, range: 260...560, step: 4) { "\(Int($0)) pt" }

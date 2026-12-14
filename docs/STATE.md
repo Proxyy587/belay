@@ -1,6 +1,8 @@
 # STATE: Belay
 Updated 2026-12-14. Branch: `main`. Plan: `docs/tickets.md`. Goal: ship v0.1 on Tue 2026-12-22, then fix and add what users ask for. Competitors: T3 Code, Paradev, dusk bot.
 
+**New agent? Read `docs/HANDOVER.md` first.**
+
 ## Loop (every ticket)
 1. Plan mode: files + tests, owner approves. 2. Tests first, build until green. 3. Owner checks by hand (exact steps given). 4. Commit, update this file, explain-back quiz, one question at a time.
 Before any commit: `.claude/skills/belay/scripts/verify-repo.sh`; `cd core/packages/belayd && bun test`; `cd apps/mac && swift build` (0 warnings).

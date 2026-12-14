@@ -23,7 +23,7 @@ struct BuddyFace: View {
     let entry: BuddyEntry
     var size: CGFloat = 28
     var body: some View {
-        BuddyView(id: entry.sprite, style: .smooth, mood: entry.state.mood, size: size)
+        BuddyView(id: entry.sprite, mood: entry.state.mood, size: size)
             .overlay(alignment: .topTrailing) {
                 if let dot = entry.state.dot { Circle().fill(dot).frame(width: 7, height: 7).offset(x: 2, y: -2) }
             }
@@ -314,7 +314,7 @@ struct RoutineRow: View {
     var body: some View {
         let r = routine
         HStack(spacing: Tok.s2) {
-            BuddyView(id: store.sprite(of: r.buddy), style: .smooth, mood: r.paused ? .sleep : .idle, size: 22)
+            BuddyView(id: store.sprite(of: r.buddy), mood: r.paused ? .sleep : .idle, size: 22)
             VStack(alignment: .leading, spacing: 0) {
                 Text(r.goal).font(Tok.body).foregroundStyle(r.paused ? Tok.ink3 : Tok.ink).lineLimit(1).truncationMode(.tail)
                 StatusLine(text: r.paused ? "\(r.when) · paused" : "\(r.when) · \(BuddyLogic.until(r.next, now: now))")

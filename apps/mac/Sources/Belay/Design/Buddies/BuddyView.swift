@@ -12,7 +12,9 @@ import SwiftUI
 /// Nothing animates at rest: motion happens only when `mood` or `hop` changes, and lasts at most 280 ms.
 struct BuddyView: View {
     let id: BuddyID
-    var style: BuddyStyle = .smooth
+    /// nil follows the user's choice in Settings (smooth or pixel); pass a value only to show one style on purpose (the review window).
+    var style: BuddyStyle?
+    @ObservedObject private var settings = AppSettings.shared
     var mood: BuddyMood = .idle
     var size: CGFloat = 64
     var eyeColor: Color?
@@ -21,7 +23,7 @@ struct BuddyView: View {
 
     var body: some View {
         Group {
-            switch style {
+            switch style ?? settings.buddyStyle {
             case .smooth: SmoothBuddy(art: BuddyArt.smooth(id), mood: mood, size: size, eyeColor: eyeColor, tint: tint, hop: hop)
             case .pixel: PixelBuddy(art: BuddyArt.pixel(id), mood: mood, size: size, eyeColor: eyeColor, tint: tint, hop: hop)
             }

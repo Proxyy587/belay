@@ -66,6 +66,9 @@ final class AppSettings: ObservableObject {
     @Published var speechVoice: String? { didSet { if let v = speechVoice { save(v, "speechVoice") } else { d.removeObject(forKey: "speechVoice") } } }
     /// Whether your own messages wear the buddy's colour ("buddy") or stay grey ("neutral"), and how the buddy list is ordered ("state" puts what needs you first, "name" is A to Z).
     @Published var messageColor: String { didSet { save(messageColor, "messageColor") } }
+    /// How every buddy is drawn: "smooth" (clean vector) or "pixel" (the pixel-art sprites). Settings → Home → Look. Applies live everywhere.
+    @Published var buddyStyleName: String { didSet { save(buddyStyleName, "buddyStyle"); themeRevision &+= 1 } }
+    var buddyStyle: BuddyStyle { BuddyStyle(rawValue: buddyStyleName) ?? .smooth }
     @Published var buddyOrder: String { didSet { save(buddyOrder, "buddyOrder") } }
     /// How fast replies are read aloud (AVSpeechUtterance rate, 0.3 slow to 0.65 quick; the system's default is 0.5).
     @Published var speechRate: Double { didSet { save(speechRate, "speechRate") } }
@@ -269,6 +272,7 @@ final class AppSettings: ObservableObject {
         keepAwakeWhileWorking = d.object(forKey: "keepAwakeWhileWorking") as? Bool ?? true
         speechVoice = d.string(forKey: "speechVoice")
         messageColor = d.string(forKey: "messageColor") ?? "buddy"
+        buddyStyleName = d.string(forKey: "buddyStyle") ?? "smooth"
         buddyOrder = d.string(forKey: "buddyOrder") ?? "state"
         speechRate = min(0.65, max(0.3, d.object(forKey: "speechRate") as? Double ?? 0.5))
         readRepliesAloud = d.object(forKey: "readRepliesAloud") as? Bool ?? false

@@ -86,3 +86,18 @@ Cluster branches B-084 to B-113 (git hosts, side chats, browser pane, bridges, c
 - Keep-awake for a routine run asks the engine for `nextRunAt` only when belayd pushes `crew.routines`; push it again when a routine is edited while idle (the app timer is correct only after the next push).
 - Tauri port of this (T-11): same rules live in `AwakeLogic`; the Tauri shell should reuse the engine's busy state, not recompute it.
 - A Settings choice for the 5-minute "routine due soon" window and the 20% battery limit.
+
+## Competitive pass (2026-12-14, from the T3 Code / Paradev / OpenMausBot / dusk bot gap research)
+Goal: a user picks Belay over those four. Not yet built; each agent works in `feat/<ticket>`.
+
+| # | Ticket | Area | Status |
+|---|---|---|---|
+| T-21 | Failover you can see: chat chip and "continued on <provider>" marker when a backup answers; contact-roster right-click (pin, mark unread, duplicate, hide) | Swift BaseCamp | merged (see HANDOVER.md) |
+| T-22 | Event triggers for routines (GitHub PR, Linear issue, Sentry, generic webhook) + Slack bridge (outbound-only, ADR 0044) | `automations/`, `bridges/` | todo |
+| T-23 | Install a team from one Markdown file; export / import a buddy or crew as a file (secrets stripped) | `packs/` | todo |
+| T-24 | Auto-router in rooms (message without @mention goes to the right buddy, with visible reason); per-routine cost cap + daily budget | `crew/` | todo |
+| T-25 | Themes (import a theme file) + full keybinding editor in Settings | Swift `Settings/` | todo |
+| T-26 | Workflows: multi-step durable runs with a human approval step; `belay orchestrate` so one agent can spawn and read workers | new `workflows/`, `cli/` | todo |
+| Parked, needs owner decision | Phone relay + push (new protocol / hosting), connected-apps OAuth marketplace (new deps), design mode in browser pane, guest links, i18n | | |
+
+Status of T-21 to T-26 (2026-12-14): all merged into local `main`, engine tests green, none hand-checked. Also merged: T-20 (computer use engine), T-34 (money/message gate, ADR 0050), T-35 (SKILL.md skills), pixel buddy style setting. Next: T-28, T-36, T-21F/T-22F. Full handover: `docs/HANDOVER.md`.

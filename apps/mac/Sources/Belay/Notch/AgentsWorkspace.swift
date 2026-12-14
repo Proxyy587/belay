@@ -14,7 +14,7 @@ struct NeedsYouBar: View {
             let allow = ApprovalPick.allow(a.options.map { ApprovalOption(id: $0.id, allow: $0.allow, label: $0.label) })
             let deny = ApprovalPick.deny(a.options.map { ApprovalOption(id: $0.id, allow: $0.allow, label: $0.label) })
             HStack(spacing: Tok.s2) {
-                BuddyView(id: store.sprite(of: key), style: .smooth, mood: .idle, size: 22)
+                BuddyView(id: store.sprite(of: key), mood: .idle, size: 22)
                 Text(ApprovalPick.line(buddy: who?.name ?? WorkspaceStore.shared.workspace(key)?.title ?? "An agent", title: a.title, more: store.needsYouCount - 1))
                     .font(Tok.rowTitle).foregroundStyle(Tok.ink).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: Tok.s2)
@@ -29,7 +29,7 @@ struct NeedsYouBar: View {
         } else if let t = store.tasks.filter({ $0.state.needsYou }).sorted(by: { $0.state.urgency < $1.state.urgency }).first {
             let more = store.needsYouCount - 1
             HStack(spacing: Tok.s2) {
-                BuddyView(id: store.sprite(of: t.buddy), style: .smooth, mood: .idle, size: 22)
+                BuddyView(id: store.sprite(of: t.buddy), mood: .idle, size: 22)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(t.goal).font(Tok.rowTitle).foregroundStyle(Tok.ink).lineLimit(1).truncationMode(.tail)
                     StatusLine(text: t.state == .planOK ? "plan ready" : (t.current?.kind == "payment" ? "your turn to pay" : "needs your OK") + (more > 0 ? " · +\(more) more" : ""))
