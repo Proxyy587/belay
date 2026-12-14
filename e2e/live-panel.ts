@@ -2,6 +2,7 @@
 //   bun e2e/live-panel.ts          runs the audit and prints PASS/FAIL per check
 //   bun e2e/live-panel.ts serve    starts belayd on that repo and prints {sock, ws} so the Mac app can attach (--core-socket)
 // No agent is started and nothing leaves this machine (the remote is a local bare repo).
+// belayd puts the workspace's worktree under ~/.belay/worktrees/<project>/: remove ~/.belay/worktrees/demo-app afterwards.
 import { mkdtempSync, realpathSync, writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { tmpdir } from "node:os";

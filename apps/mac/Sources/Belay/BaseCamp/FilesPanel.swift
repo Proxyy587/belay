@@ -25,6 +25,10 @@ struct FilesPanel: View {
             files.list(ws)
             files.recheck(ws)
             if currentPath != nil { showTree = false }
+            #if DEBUG
+            // `--files-query needle`: type that into the search box, so a screenshot needs no typing.
+            if let i = CommandLine.arguments.firstIndex(of: "--files-query"), i + 1 < CommandLine.arguments.count, query.isEmpty { query = CommandLine.arguments[i + 1] }
+            #endif
         }
         .onChange(of: files.current[ws]) { _, p in if p != nil { showTree = false } }
         .accessibilityElement(children: .contain)
@@ -41,6 +45,12 @@ struct FilesPanel: View {
                     .textFieldStyle(.plain).font(BC.text(13)).foregroundStyle(Tok.ink)
                     .focused($searchFocused)
                     .onSubmit { files.search(query, in: allWorkspaces ? nil : ws) }
+                    // Search as you type, a beat after you stop; Return still searches at once.
+                    .task(id: query) {
+                        guard searching else { return }
+                        try? await Task.sleep(nanoseconds: 300_000_000)
+                        if !Task.isCancelled { files.search(query, in: allWorkspaces ? nil : ws) }
+                    }
                 if searching {
                     Button { query = ""; files.search("", in: nil) } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Tok.ink3) }
                         .buttonStyle(.plain).accessibilityLabel("Clear search")
@@ -51,6 +61,7 @@ struct FilesPanel: View {
                         .background(Capsule().fill(BC.field))
                 }
                 .buttonStyle(.plain).help("Search this workspace or all of them").accessibilityLabel(allWorkspaces ? "Searching all workspaces" : "Searching this workspace")
+                if !searching { BCIconButton(symbol: "arrow.clockwise", label: "Refresh files", size: 22) { refresh() } }
             }
             .padding(.horizontal, 12).frame(height: 36)
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.field))
@@ -61,41 +72,64 @@ struct FilesPanel: View {
     }
 
     private var results: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        let hits = files.searchHits
+        let groups = PanelSearch.group(hits.map { ($0.path + (allWorkspaces ? "\u{1}" + $0.workspaceId : ""), $0.line, $0.text) })
+        return ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 2) {
-                if files.searching { Text("Searching…").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(12) }
-                else if files.searchQuery != query { Text("Press Return to search").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(12) }
-                else if files.searchHits.isEmpty { Text("No matches").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(12) }
-                ForEach(files.searchHits) { h in
-                    Button { openHit(h) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(h.path).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).lineLimit(1).truncationMode(.head)
-                                Text(":\(h.line)").font(BC.mono(11)).foregroundStyle(Tok.ink3)
-                                if allWorkspaces, let w = WorkspaceStore.shared.workspace(h.workspaceId) {
-                                    Spacer(minLength: 0)
-                                    Text(w.title).font(BC.text(11)).foregroundStyle(Tok.ink3).lineLimit(1)
-                                }
-                            }
-                            Text(h.text).font(BC.mono(11)).foregroundStyle(Tok.ink2).lineLimit(1)
-                        }
-                        .padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(RowButton())
+                if files.searching && hits.isEmpty { Text("Searching…").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(12) }
+                else if hits.isEmpty { Text("No matches").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(12) }
+                else {
+                    Text(PanelSearch.summary(matches: hits.count, files: groups.count, truncated: files.searchTruncated)).font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).padding(.bottom, 2)
                 }
-                if files.searchTruncated { Text("Showing the first matches").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(12) }
+                // One flat list with its own ids: nested ForEachs inside a LazyVStack share ids across groups and drop rows.
+                ForEach(flatRows(groups)) { row in
+                    let parts = row.path.components(separatedBy: "\u{1}")
+                    let path = parts[0], wsId = parts.count > 1 ? parts[1] : ws
+                    if let l = row.line {
+                        Button { openHit(path: path, workspaceId: wsId, line: l.line) } label: {
+                            HStack(spacing: 8) {
+                                Text("\(l.line)").font(BC.mono(11)).foregroundStyle(Tok.ink3).frame(minWidth: 26, alignment: .trailing)
+                                Text(l.text).font(BC.mono(11)).foregroundStyle(Tok.ink2).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(RowButton())
+                    } else {
+                    HStack(spacing: 6) {
+                        FileIconView(name: (path as NSString).lastPathComponent)
+                        Text((path as NSString).lastPathComponent).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).lineLimit(1)
+                        let dir = (path as NSString).deletingLastPathComponent
+                        if !dir.isEmpty { Text(dir).font(BC.text(11)).foregroundStyle(Tok.ink3).lineLimit(1).truncationMode(.head) }
+                        if allWorkspaces, let w = WorkspaceStore.shared.workspace(wsId) { Spacer(minLength: 0); Text(w.title).font(BC.text(11)).foregroundStyle(Tok.ink3).lineLimit(1) }
+                    }
+                    .padding(.horizontal, 10).padding(.top, 8)
+                    }
+                }
+                if files.searchTruncated { Text("Showing the first matches. Narrow the search to see the rest.").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(12) }
             }
             .padding(.horizontal, 8).padding(.bottom, 8)
         }
     }
 
-    private func openHit(_ h: SearchHitDTO) {
-        if h.workspaceId == ws { files.open(ws, h.path, line: h.line); showTree = false }
+    private struct ResultRow: Identifiable { let id: String; let path: String; let line: (line: Int, text: String)? }
+    private func flatRows(_ groups: [SearchGroup]) -> [ResultRow] {
+        groups.flatMap { g in
+            [ResultRow(id: g.path, path: g.path, line: nil)] + g.lines.enumerated().map { ResultRow(id: "\(g.path)#\($0.offset)", path: g.path, line: $0.element) }
+        }
+    }
+
+    private func refresh() {
+        files.list(ws)
+        for d in expanded where !d.isEmpty { files.list(ws, dir: d) }
+    }
+
+    private func openHit(path: String, workspaceId: String, line: Int) {
+        if workspaceId == ws { files.open(ws, path, line: line); showTree = false }
         else {
-            files.open(h.workspaceId, h.path, line: h.line)
-            files.wantsFiles = h.workspaceId
-            files.navigate?(h.workspaceId)
+            files.open(workspaceId, path, line: line)
+            files.wantsFiles = workspaceId
+            files.navigate?(workspaceId)
         }
         query = ""
     }
@@ -119,11 +153,15 @@ struct FilesPanel: View {
         ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if files.listings[FilesStore.key(ws, "")] == nil { Text("Loading…").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(12) }
+                else if rows.isEmpty { PanelEmpty(title: PanelWords.filesEmpty.title, detail: PanelWords.filesEmpty.detail).frame(height: 220) }
                 ForEach(rows) { r in
                     Button { tap(r) } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: r.entry.dir ? (expanded.contains(r.path) ? "chevron.down" : "chevron.right") : "doc")
-                                .font(.system(size: r.entry.dir ? 9 : 11, weight: r.entry.dir ? .semibold : .regular)).foregroundStyle(Tok.ink3).frame(width: 14)
+                            if r.entry.dir {
+                                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(Tok.ink3).frame(width: 10)
+                                    .rotationEffect(.degrees(expanded.contains(r.path) ? 90 : 0))
+                            } else { Color.clear.frame(width: 10, height: 1) }
+                            FileIconView(name: r.entry.name, dir: r.entry.dir, open: expanded.contains(r.path))
                             Text(r.entry.name).font(BC.text(13)).foregroundStyle(r.entry.dir ? Tok.ink : Tok.ink2).lineLimit(1)
                             if !r.entry.dir, files.doc(ws, r.path)?.dirty == true { Circle().fill(Tok.warning).frame(width: 6, height: 6) }
                             Spacer(minLength: 0)
