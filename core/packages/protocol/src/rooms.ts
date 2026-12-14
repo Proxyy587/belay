@@ -1,7 +1,7 @@
 // Protocol v1, rooms subset: several buddies in one thread (docs/rooms-notes-connectors.md). Additive within v1.
 import { z } from "zod";
 import { AgentEvent, AgentId, Effort } from "./agents";
-import { BuddyId } from "./crew";
+import { Autonomy, BuddyId } from "./crew";
 
 export const RoomId = z.string().regex(/^rm[a-z0-9]{3,10}$/);
 
@@ -21,6 +21,8 @@ export const RoomMessage = z.object({
   to: z.array(BuddyId).max(32),
   text: z.string().max(100_000),
   handoff: Handoff.optional(),
+  /** On your message when belayd chose who answers (you named nobody): who, why in one line, and how it chose. `to` holds the same buddy. */
+  route: z.object({ buddy: BuddyId, reason: z.string().max(200), by: z.enum(["model", "keywords", "lead", "you"]) }).optional(),
 });
 export type RoomMessage = z.infer<typeof RoomMessage>;
 
@@ -47,7 +49,11 @@ export const RoomRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("room.member.remove"), roomId: RoomId, buddy: BuddyId }),
   z.object({ type: z.literal("room.member.mute"), roomId: RoomId, buddy: BuddyId, muted: z.boolean() }),
   /** Say something in the room. `@name` addresses one buddy, `@all` every unmuted member, nothing goes to the room's lead (its first unmuted member). */
-  z.object({ type: z.literal("room.send"), roomId: RoomId, text: z.string().min(1).max(20_000), run: RoomRun }),
+  z.object({ type: z.literal("room.send"), roomId: RoomId, text: z.string().min(1).max(20_000), run: RoomRun,
+    /** The most freedom you will let an unaddressed message reach. Sent: belayd picks the best buddy at or below it. Absent: the lead answers, as before. */
+    level: Autonomy.optional(),
+    /** Override the choice: answer with this buddy (a @mention in the text does the same). */
+    to: BuddyId.optional() }),
   z.object({ type: z.literal("room.stop"), roomId: RoomId }),
   z.object({ type: z.literal("room.approve"), roomId: RoomId, buddy: BuddyId, approvalId: z.string().max(64), optionId: z.string().max(200) }),
   z.object({ type: z.literal("room.history"), roomId: RoomId }),

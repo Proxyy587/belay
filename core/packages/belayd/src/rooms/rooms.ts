@@ -4,7 +4,7 @@
 // message in the log. Loops are stopped three ways: a hop limit, no handoff to yourself, and a rate limit per room.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AgentEvent, Room, RoomMessage, RoomRun } from "@belay/protocol";
+import type { AgentEvent, Autonomy, Room, RoomMessage, RoomRun } from "@belay/protocol";
 
 export type SendResult = { ok: true } | { ok: false; why: string };
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
@@ -29,6 +29,8 @@ export interface RoomDeps {
   stop(thread: string): void;
   approve(thread: string, approvalId: string, optionId: string): boolean;
   push(type: string, data: object): void;
+  /** Auto-router (T-24): who should answer a message that names nobody, among these unmuted members, at or below `level`. null: nobody is eligible. */
+  route?(text: string, members: string[], level: Autonomy): Promise<{ buddy: string; reason: string; by: "model" | "keywords" | "lead" } | null>;
 }
 
 interface Saved { rooms: Room[]; logs: Record<string, RoomMessage[]>; cursors: Record<string, Record<string, number>>; runs: Record<string, RoomRun> }
@@ -200,12 +202,30 @@ export class Rooms {
 
   // ---- talking ----
   /** You said something. A new message of yours starts a fresh chain: hop 0. */
-  async userSays(roomId: string, text: string, run: RoomRun): Promise<Result<RoomMessage>> {
+  async userSays(roomId: string, text: string, run: RoomRun, opts: { level?: Autonomy; to?: string } = {}): Promise<Result<RoomMessage>> {
     const r = this.get(roomId);
     if (!r) return { ok: false, why: "that Crew room is gone" };
-    const a = addressees(text, r.members);
+    let a = addressees(text, r.members);
+    let route: RoomMessage["route"];
+    const named = /(?:^|\s)@[a-z][a-z0-9-]{1,23}(?![a-z0-9-])/.test(text);
+    if (!named && opts.to) {
+      // You chose: it is the same as an @mention, so muted and unknown buddies are reported the same way.
+      a = addressees(`@${opts.to} ${text}`, r.members);
+      if (a.to.length) route = { buddy: opts.to, reason: "You chose this buddy.", by: "you" };
+    } else if (!named && opts.level && this.d.route) {
+      const active = r.members.filter((m) => !m.muted).map((m) => m.buddy);
+      const pick = active.length ? await this.d.route(text, active, opts.level).catch(() => null) : null;
+      if (pick && active.includes(pick.buddy)) { a = { to: [pick.buddy], muted: [], unknown: [] }; route = { buddy: pick.buddy, reason: pick.reason.slice(0, 200), by: pick.by }; }
+      else if (active.length) {
+        // Nobody is at or below your level: say so rather than wake a buddy with more freedom than you allowed.
+        this.runs[roomId] = run;
+        const msg = this.append(roomId, { kind: "you", from: "you", to: [], text });
+        this.say(roomId, `No Crew buddy here is at or below the approval level you set (${opts.level}). Name one with @name, or raise the level.`);
+        return { ok: true, value: msg };
+      }
+    }
     this.runs[roomId] = run;
-    const msg = this.append(roomId, { kind: "you", from: "you", to: a.to, text });
+    const msg = this.append(roomId, { kind: "you", from: "you", to: a.to, text, ...(route ? { route } : {}) });
     for (const n of a.unknown) this.say(roomId, `${n} is not in this Crew room.`);
     for (const n of a.muted) this.say(roomId, `${n} is muted. Unmute them to talk to them.`);
     if (!a.to.length && !a.unknown.length && !a.muted.length) this.say(roomId, "Everyone here is muted.");

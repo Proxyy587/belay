@@ -29,7 +29,9 @@ export interface RunnerDeps {
   emit(run: RoutineRun): void;
 }
 
-type Active = { run: RoutineRun; text: string; open: Set<string> };
+type Active = { run: RoutineRun; text: string; open: Set<string>; costUsd: number | null };
+
+const usd = (n: number) => "$" + n.toFixed(2);
 
 export class RoutineRunner {
   private active = new Map<string, Active>(); // by thread
@@ -56,12 +58,14 @@ export class RoutineRunner {
 
   private async start(r: Routine, trigger: RoutineRun["trigger"], scheduledFor: Date | null): Promise<RoutineRun | null> {
     const thread = r.buddy;
+    // Budgets guard what runs by itself; Run now is your own call and is never blocked.
+    if (trigger !== "manual") { const over = this.overBudget(r); if (over) return this.stopForBudget(r, trigger, scheduledFor, over); }
     const busyWhy = this.byRoutine.has(r.id) ? "the last run was still going" : this.d.busy(thread) ? `${this.d.name(r.buddy)} was busy with something else` : null;
     if (busyWhy) return this.hold(r, trigger, scheduledFor, busyWhy);
     if (r.mode === "fresh") this.d.fresh(thread);
     const now = this.d.now().toISOString();
-    const run = this.d.runs.add({ routineId: r.id, buddy: r.buddy, goal: r.goal, trigger, scheduledFor: scheduledFor?.toISOString() ?? null, startedAt: now, endedAt: null, result: "running", why: null, message: null, cost: null, thread, sessionId: null, lineStart: this.d.lines(thread), lineEnd: null });
-    this.active.set(thread, { run, text: "", open: new Set() });
+    const run = this.d.runs.add({ routineId: r.id, buddy: r.buddy, goal: r.goal, trigger, scheduledFor: scheduledFor?.toISOString() ?? null, startedAt: now, endedAt: null, result: "running", why: null, message: null, cost: null, costUsd: null, thread, sessionId: null, lineStart: this.d.lines(thread), lineEnd: null });
+    this.active.set(thread, { run, text: "", open: new Set(), costUsd: null });
     this.byRoutine.set(r.id, thread);
     this.show(run);
     const sent = await this.d.send(thread, r.goal);
@@ -84,7 +88,7 @@ export class RoutineRunner {
       return null;
     }
     const now = this.d.now().toISOString();
-    const run = this.d.runs.add({ routineId: r.id, buddy: r.buddy, goal: r.goal, trigger, scheduledFor: scheduledFor?.toISOString() ?? null, startedAt: now, endedAt: now, result: "skipped", why: `Skipped: ${why}.`, message: null, cost: null, thread: r.buddy, sessionId: null, lineStart: this.d.lines(r.buddy), lineEnd: this.d.lines(r.buddy) });
+    const run = this.d.runs.add({ routineId: r.id, buddy: r.buddy, goal: r.goal, trigger, scheduledFor: scheduledFor?.toISOString() ?? null, startedAt: now, endedAt: now, result: "skipped", why: `Skipped: ${why}.`, message: null, cost: null, costUsd: null, thread: r.buddy, sessionId: null, lineStart: this.d.lines(r.buddy), lineEnd: this.d.lines(r.buddy) });
     this.show(run);
     return run;
   }
@@ -104,10 +108,16 @@ export class RoutineRunner {
     const a = this.active.get(thread);
     if (!a) {
       const rc = this.recent.get(thread);
+      if (rc && e.kind === "usage" && typeof e.costUsd === "number" && this.d.now().getTime() - rc.at < 120_000) {
+        const prev = this.d.runs.get(rc.id);
+        const r = prev && this.d.runs.update(rc.id, { costUsd: (prev.costUsd ?? 0) + e.costUsd });
+        if (r) { this.show(r); const rt = this.d.routines.get(r.routineId); if (rt) this.pauseIfOver(rt); }
+      }
       if (rc && e.kind === "context" && e.cost && this.d.now().getTime() - rc.at < 120_000) { const r = this.d.runs.update(rc.id, { cost: e.cost.slice(0, 400) }); if (r) this.show(r); }
       return;
     }
     const id = a.run.id;
+    if (e.kind === "usage" && typeof e.costUsd === "number") a.costUsd = (a.costUsd ?? 0) + e.costUsd;
     switch (e.kind) {
       case "started": if (e.sessionId) this.show(this.d.runs.update(id, { sessionId: e.sessionId })!); break;
       case "text": a.text = (a.text + e.text).slice(-2000); break;
@@ -136,13 +146,48 @@ export class RoutineRunner {
     const run0 = this.d.runs.get(id)!;
     const a = this.active.get(run0.thread);
     const text = (a?.text ?? "").replace(/\s+/g, " ").trim();
-    const run = this.d.runs.update(id, { result, why, endedAt: this.d.now().toISOString(), message: text ? text.slice(-400) : null, cost: this.d.cost(run0.thread), lineEnd: this.d.lines(run0.thread) })!;
+    const run = this.d.runs.update(id, { result, why, endedAt: this.d.now().toISOString(), message: text ? text.slice(-400) : null, cost: this.d.cost(run0.thread), costUsd: a?.costUsd ?? null, lineEnd: this.d.lines(run0.thread) })!;
     this.active.delete(run0.thread);
     this.byRoutine.delete(run0.routineId);
     this.recent.set(run0.thread, { id, at: this.d.now().getTime() });
     this.show(run);
     if (result === "failed" && tell) this.d.notify({ kind: "failed", title: `${this.d.name(run.buddy)}'s routine failed`, body: `${run.goal.slice(0, 120)}: ${why ?? "it did not finish"}`, buddy: run.buddy, link: { workspaceId: run.thread, routineRunId: run.id }, routineId: run.routineId });
+    const rt = this.d.routines.get(run.routineId);
+    if (rt) this.pauseIfOver(rt);
     this.retryQueued();
+    return run;
+  }
+
+  /** What this routine's runs have used since local midnight (skipped runs cost nothing and do not count). */
+  private today(routineId: string): { runs: number; usd: number } {
+    const start = new Date(this.d.now()); start.setHours(0, 0, 0, 0);
+    const mine = this.d.runs.list(routineId, 10_000).filter((x) => x.result !== "skipped" && Date.parse(x.startedAt) >= start.getTime());
+    return { runs: mine.length, usd: mine.reduce((n, x) => n + (x.costUsd ?? 0), 0) };
+  }
+  private overBudget(r: Routine): string | null {
+    const t = this.today(r.id);
+    if (r.maxRunsPerDay && t.runs >= r.maxRunsPerDay) return `Used its daily budget of ${r.maxRunsPerDay} run${r.maxRunsPerDay === 1 ? "" : "s"} (${t.runs} today).`;
+    if (r.costCapUsd && t.usd >= r.costCapUsd) return `Spent ${usd(t.usd)} today, at or over its ${usd(r.costCapUsd)} daily cost cap.`;
+    return null;
+  }
+  /** After a run: stop the next one if the cost cap is now spent (the run count is checked as a run starts). */
+  private pauseIfOver(r: Routine) {
+    if (r.paused || !r.costCapUsd) return;
+    const t = this.today(r.id);
+    if (t.usd >= r.costCapUsd) this.pauseForBudget(r, `Spent ${usd(t.usd)} today, at or over its ${usd(r.costCapUsd)} daily cost cap.`);
+  }
+  private pauseForBudget(r: Routine, why: string) {
+    if (!this.d.routines.pauseFor(r.id, why)) return;
+    this.queued.delete(r.id);
+    this.d.notify({ kind: "failed", title: `${this.d.name(r.buddy)}'s routine paused`, body: `${r.goal.slice(0, 120)}: ${why}`, buddy: r.buddy, link: { workspaceId: r.buddy }, routineId: r.id });
+    this.d.changed();
+  }
+  /** A run was due but the budget is spent: record it as skipped with the reason, and pause the routine until you resume it. */
+  private stopForBudget(r: Routine, trigger: RoutineRun["trigger"], scheduledFor: Date | null, why: string): RoutineRun {
+    const now = this.d.now().toISOString();
+    const run = this.d.runs.add({ routineId: r.id, buddy: r.buddy, goal: r.goal, trigger, scheduledFor: scheduledFor?.toISOString() ?? null, startedAt: now, endedAt: now, result: "skipped", why: `Paused: ${why}`, message: null, cost: null, costUsd: null, thread: r.buddy, sessionId: null, lineStart: this.d.lines(r.buddy), lineEnd: this.d.lines(r.buddy) });
+    this.pauseForBudget(r, why);
+    this.show(run);
     return run;
   }
 

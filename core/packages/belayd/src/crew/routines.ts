@@ -10,6 +10,13 @@ export const MAX_ROUTINES = 20;
 /** A run that starts this much after its time is a catch-up (the Mac slept or belayd was off). */
 export const LATE_MS = 90_000;
 
+/** A cap must be a positive amount; a run budget a whole number of at least 1. null clears. */
+function budgetWhy(o: { costCapUsd?: number | null; maxRunsPerDay?: number | null }): string | null {
+  if (o.costCapUsd != null && !(o.costCapUsd > 0 && o.costCapUsd <= 100_000)) return "the cost cap must be more than $0";
+  if (o.maxRunsPerDay != null && !(Number.isInteger(o.maxRunsPerDay) && o.maxRunsPerDay >= 1 && o.maxRunsPerDay <= 10_000)) return "the daily run budget must be a whole number of at least 1";
+  return null;
+}
+
 export class Routines {
   private list: Routine[] = [];
   /** When each routine was made: the point its first run counts from. */
@@ -23,7 +30,10 @@ export class Routines {
     for (const r of saved.routines) {
       if (!r || typeof r.id !== "string" || typeof r.buddy !== "string" || typeof r.goal !== "string" || !r.schedule) continue;
       const { born, ...routine } = r;
-      this.list.push({ ...routine, paused: !!routine.paused, lastRunAt: routine.lastRunAt ?? null, mode: routine.mode === "fresh" ? "fresh" : "continue", overlap: routine.overlap === "queue" ? "queue" : "skip" });
+      this.list.push({ ...routine, paused: !!routine.paused, lastRunAt: routine.lastRunAt ?? null, mode: routine.mode === "fresh" ? "fresh" : "continue", overlap: routine.overlap === "queue" ? "queue" : "skip",
+        costCapUsd: typeof routine.costCapUsd === "number" && routine.costCapUsd > 0 ? routine.costCapUsd : null,
+        maxRunsPerDay: Number.isInteger(routine.maxRunsPerDay) && (routine.maxRunsPerDay as number) >= 1 ? routine.maxRunsPerDay! : null,
+        pausedWhy: routine.paused && typeof routine.pausedWhy === "string" ? routine.pausedWhy : null });
       const when = born ? new Date(born) : null;
       this.born.set(r.id, when && !Number.isNaN(when.getTime()) ? when : this.now());
     }
@@ -37,12 +47,14 @@ export class Routines {
   get all(): readonly Routine[] { return this.list; }
   get(id: string): Routine | undefined { return this.list.find((r) => r.id === id); }
 
-  create(buddy: string, goal: string, schedule: Schedule, opts: { mode?: Routine["mode"]; overlap?: Routine["overlap"] } = {}): Result<Routine> {
+  create(buddy: string, goal: string, schedule: Schedule, opts: { mode?: Routine["mode"]; overlap?: Routine["overlap"]; costCapUsd?: number | null; maxRunsPerDay?: number | null } = {}): Result<Routine> {
     if (!goal.trim()) return { ok: false, why: "say what the routine is for" };
     if (this.list.length >= MAX_ROUTINES) return { ok: false, why: `that's ${MAX_ROUTINES} routines; remove one first` };
     if (schedule.kind === "every" && schedule.minutes < 1) return { ok: false, why: "a routine can run at most every minute" };
     if (schedule.kind === "once" && Date.parse(schedule.at) <= this.now().getTime()) return { ok: false, why: "that time has already passed" };
-    const r: Routine = { id: `r${++this.n}`, buddy, goal: goal.trim(), schedule, paused: false, lastRunAt: null, mode: opts.mode ?? "continue", overlap: opts.overlap ?? "skip" };
+    const bad = budgetWhy(opts);
+    if (bad) return { ok: false, why: bad };
+    const r: Routine = { id: `r${++this.n}`, buddy, goal: goal.trim(), schedule, paused: false, lastRunAt: null, mode: opts.mode ?? "continue", overlap: opts.overlap ?? "skip", costCapUsd: opts.costCapUsd ?? null, maxRunsPerDay: opts.maxRunsPerDay ?? null, pausedWhy: null };
     this.list.push(r);
     this.born.set(r.id, this.now());
     this.save();
@@ -50,12 +62,16 @@ export class Routines {
   }
 
   /** Change what you can change about a routine. Only the fields given. A new schedule counts from now. */
-  update(id: string, p: { goal?: string; schedule?: Schedule; mode?: Routine["mode"]; overlap?: Routine["overlap"] }): Result<Routine> {
+  update(id: string, p: { goal?: string; schedule?: Schedule; mode?: Routine["mode"]; overlap?: Routine["overlap"]; costCapUsd?: number | null; maxRunsPerDay?: number | null }): Result<Routine> {
     const r = this.get(id);
     if (!r) return { ok: false, why: "that routine is gone" };
     if (p.goal !== undefined && !p.goal.trim()) return { ok: false, why: "say what the routine is for" };
     if (p.schedule?.kind === "once" && Date.parse(p.schedule.at) <= this.now().getTime()) return { ok: false, why: "that time has already passed" };
+    const bad = budgetWhy(p);
+    if (bad) return { ok: false, why: bad };
     if (p.goal !== undefined) r.goal = p.goal.trim();
+    if (p.costCapUsd !== undefined) r.costCapUsd = p.costCapUsd;
+    if (p.maxRunsPerDay !== undefined) r.maxRunsPerDay = p.maxRunsPerDay;
     if (p.schedule) { r.schedule = p.schedule; r.lastRunAt = null; this.born.set(id, this.now()); }
     if (p.mode) r.mode = p.mode;
     if (p.overlap) r.overlap = p.overlap;
@@ -82,8 +98,19 @@ export class Routines {
     const r = this.get(id);
     if (!r) return false;
     r.paused = paused;
+    r.pausedWhy = null; // you pausing or resuming it replaces whatever belayd said
     // Resuming doesn't owe the time spent paused: count from now.
     if (!paused) this.born.set(id, this.now());
+    this.save();
+    return true;
+  }
+
+  /** Belay pauses it because a budget is spent. The reason stays until you resume. */
+  pauseFor(id: string, why: string): boolean {
+    const r = this.get(id);
+    if (!r) return false;
+    r.paused = true;
+    r.pausedWhy = why.slice(0, 400);
     this.save();
     return true;
   }

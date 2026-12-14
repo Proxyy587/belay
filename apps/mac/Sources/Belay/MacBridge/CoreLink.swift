@@ -256,8 +256,12 @@ struct RoutineDTO: Equatable, Identifiable {
     /// "continue" (the buddy's own chat) or "fresh" (a new chat every run); "skip" or "queue" when a run is still going (T-08).
     var mode: String = "continue"
     var overlap: String = "skip"
+    /// Budgets (T-24): spend cap in US dollars per day, runs per day, and why the core paused it when one was spent.
+    var costCapUsd: Double? = nil
+    var maxRunsPerDay: Int? = nil
+    var pausedWhy: String? = nil
 }
-private struct RoutineWire: Decodable { let id: String; let buddy: String; let goal: String; let paused: Bool; let mode: String?; let overlap: String? }
+private struct RoutineWire: Decodable { let id: String; let buddy: String; let goal: String; let paused: Bool; let mode: String?; let overlap: String?; let costCapUsd: Double?; let maxRunsPerDay: Int?; let pausedWhy: String? }
 /// One run of a routine as the core recorded it (T-08).
 struct RoutineRunDTO: Decodable, Equatable, Identifiable {
     let id: String
@@ -272,6 +276,8 @@ struct RoutineRunDTO: Decodable, Equatable, Identifiable {
     let why: String?
     let message: String?
     let cost: String?
+    /// The cost in US dollars the agent reported (T-24); counts toward the routine's cap.
+    var costUsd: Double? = nil
     let thread: String
     let sessionId: String?
     let lineStart: Int
@@ -1525,7 +1531,7 @@ final class CoreLink: ObservableObject {
                 let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
                 routines = r.data.routines.map { w in
                     let next = (r.data.nextRun[w.id] ?? nil).flatMap { iso.date(from: $0) }
-                    return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next, mode: w.mode ?? "continue", overlap: w.overlap ?? "skip")
+                    return RoutineDTO(id: w.id, buddy: w.buddy, goal: w.goal, paused: w.paused, when: r.data.when[w.id] ?? "", next: next, mode: w.mode ?? "continue", overlap: w.overlap ?? "skip", costCapUsd: w.costCapUsd, maxRunsPerDay: w.maxRunsPerDay, pausedWhy: w.pausedWhy)
                 }
             }
         case "providers.result":
