@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Team packs (T-23): install a whole team (buddies, job descriptions, provider hints, routines) from one Markdown file with front matter. `belay pack import <file>` previews first and installs only with `--yes`; `belay pack export <file> [buddy...]` writes the crew with secrets and paths stripped. Imports never bring keys, folders, reach or an approval level above ask. Protocol: `team.pack.preview`, `team.pack.install`, `team.pack.export`.
 - Failed agent turns carry an `errorKind` (login, usage-limit, not-started, other), the same for Claude, Codex, ACP and API-key drivers. One shared driver contract test suite.
 
 

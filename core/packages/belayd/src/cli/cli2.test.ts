@@ -261,3 +261,23 @@ test("the plist escapes odd paths and has no secrets", () => {
   expect(p).toContain("/Users/a&amp;b/&lt;x&gt;/belayd");
   expect(p).not.toMatch(/TOKEN|KEY|SECRET/);
 });
+
+test("pack import shows a preview and installs nothing without --yes; --yes installs; export strips secrets", async () => {
+  const file = join(tmp, "team.md");
+  writeFileSync(file, "---\nformat: belay-team\nv: 1\nname: T\n---\n## Cli Tester\n- sprite: pip\n- job: tests the cli\n- token: abc\n\n### Routines\n- every 2h: look around\n");
+  const dry = await belay(["pack", "import", file]);
+  expect(dry.code).toBe(0);
+  expect(dry.out).toContain("+ buddy Cli Tester");
+  expect(dry.out).toContain("Nothing was installed");
+  expect(dry.out).toContain("token");
+  const yes = await belay(["pack", "import", file, "--yes", "--json"]);
+  expect(json(yes)).toEqual(expect.objectContaining({ installed: true, buddies: 1, routines: 1 }));
+  const out = join(tmp, "exported.md");
+  const ex = await belay(["pack", "export", out, "cli-tester", "--name", "Mine"]);
+  expect(ex.code).toBe(0);
+  const md = readFileSync(out, "utf8");
+  expect(md).toContain("name: Mine");
+  expect(md).toContain("- every 2h: look around");
+  expect(md).not.toContain("token");
+  expect((await belay(["pack", "import", join(tmp, "nope.md")])).code).toBe(1);
+});

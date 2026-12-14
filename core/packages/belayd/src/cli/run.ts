@@ -2,7 +2,7 @@
 // no environment dumps, no message text echoed back. When Belay is not running it says so and exits; it never hangs or starts the app.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { CoreReply, CliScriptName } from "@belay/protocol";
 import { completion, schema } from "./commands";
 import { defaultServiceEnv, install, plistFor, plistPath, status as serviceStatus, uninstall, type ServiceEnv } from "./launchd";
@@ -28,6 +28,8 @@ const HELP = `belay: drive Belay from a terminal or another agent
   belay ports <workspace>                   dev servers the workspace has running
   belay scripts run <workspace> setup|run|teardown
   belay service install [--yes] [--listen host:port] | uninstall | status    keep belayd --headless running (launchd)
+  belay pack import <file> [--yes]          install a team from one Markdown file (without --yes: only shows what it would add)
+  belay pack export <file> [buddy...] [--name <team>]    write buddies, or the whole crew, to a team file (no secrets, no paths)
   belay completion zsh|bash|fish            print a completion script
   belay schema                              every command as JSON
   belay mcp                                 serve these same commands to another agent over MCP (stdio)
@@ -110,7 +112,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   try {
     if (argv.includes("--help") || argv.includes("-h") || argv.length === 0) { io.out(HELP.trimEnd()); return EXIT.ok; }
     if (argv.includes("--version")) { io.out(json ? JSON.stringify({ version: VERSION, protocol: 1 }) : `belay ${VERSION} (protocol 1)`); return EXIT.ok; }
-    const { flags, rest } = parse(argv, ["socket", "base", "until", "timeout", "agent", "lines", "last", "listen"], ["json", "archived", "remove-worktree", "no-enter", "yes"]);
+    const { flags, rest } = parse(argv, ["socket", "base", "until", "timeout", "agent", "lines", "last", "listen", "name"], ["json", "archived", "remove-worktree", "no-enter", "yes"]);
     const socket = typeof flags.socket === "string" ? flags.socket : defaultSocket(io.env);
     const [cmd, sub, ...more] = rest;
     const usage = () => fail(EXIT.usage, "unknown or incomplete command. belay --help lists them.", "usage");
@@ -198,6 +200,25 @@ export async function run(argv: string[], io: Io): Promise<number> {
       if (!r.ok) return fail(EXIT.error, r.why, "foreign");
       show([`Wrote ${r.path} (${r.note}). Remove it any time with: belay service uninstall`], { written: true, path: r.path, loaded: r.loaded, note: r.note });
       return r.loaded ? EXIT.ok : EXIT.error;
+    }
+    if (cmd === "pack" && sub === "import" && more.length === 1) {
+      const path = resolve(more[0]!);
+      const pv: any = await call(socket, "team.pack.preview", { path }, 15_000);
+      if (pv.type === "team.pack.refused") return fail(EXIT.error, pv.why, "refused");
+      if (flags.yes !== true) {
+        show([`${pv.name}: this would add`, ...pv.diff, ...(pv.warnings.length ? ["", "Left out or changed:", ...pv.warnings.map((w: string) => `  ${w}`)] : []), "", `Nothing was installed. Read it, then run: belay pack import ${more[0]} --yes`], { installed: false, name: pv.name, diff: pv.diff, warnings: pv.warnings });
+        return EXIT.ok;
+      }
+      const d: any = await call(socket, "team.pack.install", { path, hash: pv.hash }, 15_000);
+      if (d.type === "team.pack.refused") return fail(EXIT.error, d.why, "refused");
+      show([`Installed ${plural(d.buddies, "buddy")}, ${plural(d.routines, "routine")}, ${plural(d.notes, "suggestion")}. They start careful: every plan still waits for your OK.`, ...d.skipped.map((x: string) => `skipped: ${x}`)], { installed: true, buddies: d.buddies, routines: d.routines, notes: d.notes, skipped: d.skipped });
+      return EXIT.ok;
+    }
+    if (cmd === "pack" && sub === "export" && more.length >= 1) {
+      const d: any = await call(socket, "team.pack.export", { path: resolve(more[0]!), buddies: more.slice(1), ...(typeof flags.name === "string" ? { name: flags.name } : {}) }, 15_000);
+      if (d.type === "team.pack.refused") return fail(EXIT.error, d.why, "refused");
+      show([`Wrote ${plural(d.buddies, "buddy")} and ${plural(d.routines, "routine")} to ${more[0]}. Secrets and paths were left out.`], { written: true, buddies: d.buddies, routines: d.routines });
+      return EXIT.ok;
     }
     if (cmd === "replies" && sub && !more.length) {
       const n = flags.last === undefined ? 1 : Number(flags.last);
