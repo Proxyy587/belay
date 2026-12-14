@@ -149,6 +149,32 @@ describe("codex adapter", () => {
     a.close();
   });
 
+  test("a file change card names the files Codex already announced, and the level may allow them", async () => {
+    const mk = (auto?: (t: string, i: any) => boolean) => {
+      const p = codexAgent({ onTurn: (_m, out) => {
+        out(item("item/started", { type: "fileChange", id: "f1", status: "inProgress", changes: [{ path: "/w/src/a.ts", diff: "+x", kind: { type: "update" } }] }));
+        out({ id: "s7", method: "item/fileChange/requestApproval", params: { threadId: THREAD, turnId: "t1", itemId: "f1", grantRoot: null } });
+      } });
+      const events: AgentEvent[] = [];
+      const spawn: Spawn = () => p;
+      const a = new CodexAdapter({ command: ["codex", "app-server"], cwd: "/w", env: {}, spawn, sink: (e) => void events.push(e), resume: null, auto } as any);
+      return { p, a, events };
+    };
+    const asked = mk();
+    const d1 = asked.a.prompt("go", {});
+    await until(() => asked.events.some((e) => e.kind === "approval"));
+    expect((asked.events.find((e) => e.kind === "approval") as any).title).toBe("Edit src/a.ts");
+    asked.p.out(completed()); await d1; asked.a.close();
+    const calls: any[] = [];
+    const auto = mk((t, i) => { calls.push([t, i]); return true; });
+    const d2 = auto.a.prompt("go", {});
+    await until(() => auto.p.sent.some((m) => m.id === "s7"));
+    expect(auto.p.sent.find((m) => m.id === "s7")).toMatchObject({ result: { decision: "accept" } });
+    expect(auto.events.some((e) => e.kind === "approval")).toBe(false);
+    expect(calls).toEqual([["Edit", { file_path: "/w/src/a.ts" }]]);
+    auto.p.out(completed()); await d2; auto.a.close();
+  });
+
   test("a file change card, and declining sends decline", async () => {
     const p = codexAgent({ onTurn: (_m, out) => out({ id: "s7", method: "item/fileChange/requestApproval", params: { threadId: THREAD, turnId: "t1", itemId: "f1", reason: "Write a.ts", grantRoot: "/w" } }) });
     const { a, events } = adapter(p);

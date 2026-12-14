@@ -557,7 +557,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     return r;
   };
   const board = new Board({ stateDir: stateDir ?? dirname(socketPath), ws: workspaces, run: gitRun, archive: archiveWs });
-  const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
+  const cli = new CliService({ askMs: askTimeoutMs, workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
   // Workflows and `belay orchestrate` workers (ADR 0048). A worker is a thread of its own at its buddy's level; approval steps are the normal cards.
   const workflows: Workflows = new Workflows({
     file: join(state, "workflows.json"),
@@ -567,7 +567,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       return r.ok ? { ok: true } : { ok: false, why: r.why };
     },
     stop: (thread) => { agents.stop(thread); },
-    ask: (title, detail) => cli.confirm(title, detail),
+    ask: (title, detail, signal) => cli.confirm(title, detail, signal),
     push: (type, data) => push(type, data),
   });
   // Paired devices (ADR 0041): the network listener is off unless the user turned it on (or started `--headless --listen`).
@@ -623,6 +623,9 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     activity: routineRunner.activity(),
   });
   /** A routine's time came (or you pressed Run now): its goal goes to the buddy as a chat turn and the run is recorded (T-08). */
+  // Failure marks and mutes left for routines or automations deleted before this fix (or while belayd was off) go now.
+  notifyPolicy.prune(new Set([...routines.all.map((r) => r.id), ...automations.state().automations.map((a) => a.id)]));
+  routines.onRemove = (id) => { routineRunner.forget(id); notifyPolicy.forgetRoutine(id); };
   const routineRunner: RoutineRunner = new RoutineRunner({
     now: () => new Date(), routines, runs: routineRuns,
     send: async (thread, text) => {
@@ -819,6 +822,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         push("agent.sessions.result", { workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
         return push("agent.history.result", { workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       }
+      case "agent.cards": return send(s, env.id, "agent.cards.result", { type: "agent.cards.result", cards: agents.cards() });
       case "agent.history": return send(s, env.id, "agent.history.result", { type: "agent.history.result", workspaceId: req.workspaceId, lines: agents.transcripts.lines(req.workspaceId) });
       case "agent.subagents": return send(s, env.id, "agent.subagents.result", { type: "agent.subagents.result", workspaceId: req.workspaceId, items: agents.subagents.list(req.workspaceId) });
       case "agent.switch": {
@@ -1294,7 +1298,10 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       }
       case "workspace.ports": {
         const r = await ports.list(req.id);
-        return r.ok ? send(s, env.id, "workspace.ports.result", { type: "workspace.ports.result", id: req.id, ports: r.value }) : refuse(r.why);
+        if (r.ok) return send(s, env.id, "workspace.ports.result", { type: "workspace.ports.result", id: req.id, ports: r.value });
+        // Say why, then say the list is empty: the app must never keep showing ports from an earlier scan that this one could not repeat.
+        refuse(r.why);
+        return send(s, env.id, "workspace.ports.result", { type: "workspace.ports.result", id: req.id, ports: [] });
       }
       case "workspace.ports.kill": {
         // Makes a card and pushes it; the process is stopped only by workspace.action.answer.

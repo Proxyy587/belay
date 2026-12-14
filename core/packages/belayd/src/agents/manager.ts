@@ -162,6 +162,8 @@ export class AgentManager {
   private brokered = new Map<string, { thread: string; title: string; resolve(allowed: boolean, optionId: string): void }>();
   /** The agent's own questions waiting on you, per thread, so "blocked" can be told from "working". */
   private asking = new Map<string, Map<string, string>>();
+  /** The approval cards open now, whole, so a client that connects late can be shown them (agent.cards). */
+  private openCards = new Map<string, { ws: string; event: Extract<AgentEvent, { kind: "approval" }> }>();
   /** Reaches you allowed for a whole chat ("Allow for this chat"). Gone when belayd restarts. */
   private grants = new Map<string, Set<string>>();
   private askN = 0;
@@ -288,10 +290,13 @@ export class AgentManager {
       const r = await this.send({ workspaceId: ws, engine: i.engine, text, model: i.model, mode: i.mode, effort: i.effort, account: i.account ?? undefined }, { hidden: true });
       if (!r.ok) continue;
       picked.push(ws);
-      this.d.push(ws, { kind: "resumed", message: hasSession ? "Belay restarted while this was working. It carried on from where it stopped." : "Belay restarted while this was working. It started the last message again." });
+      this.note(ws, { kind: "resumed", message: hasSession ? "Belay restarted while this was working. It carried on from where it stopped." : "Belay restarted while this was working. It started the last message again." });
     }
     return picked;
   }
+
+  /** A one-line notice (resumed, continued on a backup) that is also written to the history, so it is still there after a restart. */
+  private note(ws: string, e: Extract<AgentEvent, { kind: "resumed" }>) { this.transcripts.event(ws, e); this.d.push(ws, e); }
 
   /** A forked thread: its words so far, and the briefing its first message will carry. */
   seedFork(thread: string, lines: import("@belay/protocol").TranscriptLine[], briefing: string) {
@@ -377,7 +382,7 @@ export class AgentManager {
         const tried = [...(req.tried ?? []), req.engine];
         const b = await this.pickBackup(req.engine, tried);
         if (b) {
-          this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${out ? "is not available" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.`, continuedOn: { engine: b as AgentId, name: this.nameOf(b) } });
+          this.note(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${out ? "is not available" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.`, continuedOn: { engine: b as AgentId, name: this.nameOf(b) } });
           return this.send({ ...req, engine: b as AgentId, model: undefined, mode: undefined, effort: undefined, account: undefined, tried }, opts);
         }
       }
@@ -417,8 +422,8 @@ export class AgentManager {
       const sink: Sink = (raw) => {
         if (adapter && this.muted.has(adapter)) return;
         const e = raw.kind === "done" && raw.reason === "error" && !raw.friendly ? { ...raw, friendly: friendlyError(raw.errorKind, raw.message) } : raw;
-        if (e.kind === "approval") { this.track(ws).set(e.id, e.title); this.arm(ws, e); }
-        if (e.kind === "approval.resolved") { this.asking.get(ws)?.delete(e.id); this.disarm(e.id); }
+        if (e.kind === "approval") { this.track(ws).set(e.id, e.title); this.openCards.set(e.id, { ws, event: e }); this.arm(ws, e); }
+        if (e.kind === "approval.resolved") { this.asking.get(ws)?.delete(e.id); this.openCards.delete(e.id); this.disarm(e.id); }
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
         if (e.kind === "done") { this.lastDone.set(ws, e.reason); if (e.reason === "error") this.lastErr.set(ws, { kind: e.errorKind ?? classifyError(e.message), message: e.message ?? "" }); else this.lastErr.delete(ws); }
         this.transcripts.event(ws, e);
@@ -882,6 +887,7 @@ export class AgentManager {
         const allowed = allowedIn && options.some((o) => o.id === optionId && o.allow);
         clearTimeout(timer);
         this.asking.get(ws)?.delete(id);
+        this.openCards.delete(id);
         if (allowed && optionId === "chat" && q.grant) { let g = this.grants.get(ws); if (!g) this.grants.set(ws, (g = new Set())); g.add(q.grant); }
         const resolved: AgentEvent = { kind: "approval.resolved", id, allowed };
         this.d.runs?.observe(ws, resolved);
@@ -894,7 +900,8 @@ export class AgentManager {
       this.brokered.set(id, { thread: ws, title: q.title, resolve: finish });
       this.track(ws).set(id, q.title);
       this.checkOrphans();
-      const card: AgentEvent = { kind: "approval", id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options };
+      const card = { kind: "approval" as const, id, title: q.title.slice(0, 300), detail: q.detail?.slice(0, 600) ?? null, options };
+      this.openCards.set(id, { ws, event: card });
       this.d.runs?.observe(ws, card);
       this.d.push(ws, card);
     });
@@ -902,6 +909,9 @@ export class AgentManager {
 
   /** Forget what you allowed for a whole chat. */
   revokeGrants(ws: string) { this.grants.delete(ws); }
+
+  /** Every approval card still waiting for an answer. */
+  cards(): { workspaceId: string; event: Extract<AgentEvent, { kind: "approval" }> }[] { return [...this.openCards.entries()].filter(([id, c]) => { const live = this.asking.get(c.ws)?.has(id) ?? false; if (!live) this.openCards.delete(id); return live; }).map(([, c]) => c).map((c) => ({ workspaceId: c.ws, event: c.event })); }
 
   /** Where a thread stands: working, waiting for your answer, or idle. */
   state(ws: string): ThreadState {
@@ -971,7 +981,7 @@ export class AgentManager {
     const tried = [...(req.tried ?? []), req.engine];
     const b = await this.pickBackup(req.engine, tried);
     if (b) {
-      this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${err.kind === "login" ? "is signed out" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.`, continuedOn: { engine: b as AgentId, name: this.nameOf(b) } });
+      this.note(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} ${err.kind === "login" ? "is signed out" : "is at its limit"}. Belay sent your message to ${this.nameOf(b)} instead.`, continuedOn: { engine: b as AgentId, name: this.nameOf(b) } });
       const r = await this.send({ ...req, engine: b as AgentId, model: undefined, mode: undefined, effort: undefined, account: undefined, tried }, { hidden: true, queue: true });
       if (!r.ok) this.d.push(ws, { kind: "done", reason: "error", message: `${this.nameOf(b)} could not take it: ${r.why}`, errorKind: "other" });
       return;
@@ -979,7 +989,7 @@ export class AgentManager {
     // No backup. At a limit with a known reset, hold the message and send it again then. Never in a mode that skips every question: nobody is there to answer.
     if (err.kind === "usage-limit" && resumeAt && f.policy.get().pauseAtLimit && !(req.mode && NO_ASK_MODES.has(req.mode))) {
       this.hold({ workspaceId: ws, engine: req.engine, text: req.text, model: req.model, mode: req.mode, effort: req.effort, account: req.account, resumeAt: resumeAt.getTime() });
-      this.d.push(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} is at its limit. Belay will send your message again at ${resumeAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` });
+      this.note(ws, { kind: "resumed", message: `${this.nameOf(req.engine)} is at its limit. Belay will send your message again at ${resumeAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` });
     }
   }
 
@@ -1004,7 +1014,7 @@ export class AgentManager {
     this.held.delete(ws); this.heldTimers.delete(ws); this.saveHeld();
     this.d.onLoad?.();
     const r = await this.send({ workspaceId: ws, engine: h.engine as AgentId, text: h.text, model: h.model, mode: h.mode, effort: h.effort as Effort | undefined, account: h.account, failover: true }, { hidden: true, queue: true });
-    if (r.ok) this.d.push(ws, { kind: "resumed", message: `${this.nameOf(h.engine)} limit has reset. Belay sent your message again.` });
+    if (r.ok) this.note(ws, { kind: "resumed", message: `${this.nameOf(h.engine)} limit has reset. Belay sent your message again.` });
     else this.d.push(ws, { kind: "done", reason: "error", message: `Could not send the held message: ${r.why}`, errorKind: "other" });
   }
 

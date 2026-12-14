@@ -26,7 +26,7 @@ export interface WorkflowDeps {
   send(thread: string, buddy: string, text: string): Promise<{ ok: true } | { ok: false; why: string }>;
   stop(thread: string): void;
   /** A normal approval card for the user. `by` says how it ended: you, timeout, belayd-restarted. Never throws; no answer is a no. */
-  ask(title: string, detail: string): Promise<{ allow: boolean; by: string }>;
+  ask(title: string, detail: string, signal?: AbortSignal): Promise<{ allow: boolean; by: string }>;
   push(type: string, data: object): void;
   /** How long one buddy step may take. */
   stepTimeoutMs?: number;
@@ -39,6 +39,7 @@ export const threadFor = (runId: string, stepId: string) => `wf-${runId}-${stepI
 export class Workflows {
   private runs: WorkflowRun[] = [];
   private turns = new Map<string, Turn>();
+  private cards = new Map<string, AbortController>();
   private driving = new Set<string>();
   private waiters = new Set<() => void>();
   private n = 0;
@@ -137,6 +138,7 @@ export class Workflows {
     const run = this.get(id);
     if (!run) return { ok: false, code: "missing", why: "no such workflow run" };
     if (!this.live(run)) return { ok: false, code: "invalid", why: "that run has already ended" };
+    this.cards.get(run.id)?.abort();
     for (const [stepId, r] of Object.entries(run.steps)) if (r.status === "running" || r.status === "waiting") { run.steps[stepId] = { ...r, status: "failed", why: "cancelled", endedAt: this.now() }; const t = threadFor(run.id, stepId); this.turns.get(t)?.settle({ ok: false, text: "", why: "cancelled" }); this.d.stop(t); }
     run.status = "cancelled"; run.endedAt = this.now(); run.why = "You cancelled it.";
     this.log(run, null, "Cancelled.");
@@ -219,7 +221,12 @@ export class Workflows {
     run.status = "waiting";
     this.log(run, step.id, `Waiting for you: ${step.title}`);
     this.changed(run);
-    const a = await this.d.ask(`Workflow "${run.name.slice(0, 60)}" asks: ${step.title}`, (step.detail ?? "").slice(0, 600));
+    const ctl = new AbortController();
+    this.cards.set(run.id, ctl);
+    const a = await this.d.ask(`Workflow "${run.name.slice(0, 60)}" asks: ${step.title}`, (step.detail ?? "").slice(0, 600), ctl.signal);
+    if (this.cards.get(run.id) === ctl) this.cards.delete(run.id);
+    // You cancelled the run while its card was open: the cancel already wrote the step and the run; leave them alone.
+    if (!this.live(run)) return { kind: "fail", why: "cancelled" };
     // belayd is quitting: the card was refused by the shutdown, not by you. Leave the step waiting so resume() asks again.
     if (this.closed) return { kind: "next" };
     this.mark(run, step.id, { status: a.allow ? "done" : "failed", by: a.by, endedAt: this.now(), why: a.allow ? null : `refused (${a.by})`, output: a.allow ? "allowed" : "refused" });

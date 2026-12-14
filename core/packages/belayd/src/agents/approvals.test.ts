@@ -156,3 +156,26 @@ describe("manager: fails closed", () => {
     t.m.closeAll();
   });
 });
+
+describe("reading and fetching at each level (ACP read and fetch kinds)", () => {
+  const W2 = "/w";
+  test("a read inside the folder is allowed from edits up; secrets and the wide world are not", () => {
+    expect(levelAllows("ask", "Read", { file_path: "/w/a.ts" }, W2)).toBe(false);
+    expect(levelAllows("edits", "Read", { file_path: "/w/a.ts" }, W2)).toBe(true);
+    expect(levelAllows("edits", "Read", { file_path: "/etc/hosts" }, W2)).toBe(false);
+    expect(levelAllows("full", "Read", { file_path: "/etc/hosts" }, W2)).toBe(true);
+    for (const l of ["edits", "full"] as Level[]) expect(levelAllows(l, "Read", { file_path: "/w/.env" }, W2)).toBe(false);
+  });
+  test("a fetch goes ahead only at full access, never on a checkout page", () => {
+    expect(levelAllows("edits", "WebFetch", { url: "https://example.com" }, W2)).toBe(false);
+    expect(levelAllows("full", "WebFetch", { url: "https://example.com/docs" }, W2)).toBe(true);
+  });
+});
+
+import { acpUse } from "./acp";
+test("acpUse reads the ACP read and fetch kinds, and gives up when it cannot tell", () => {
+  expect(acpUse({ kind: "read", locations: [{ path: "/w/a.ts" }] })).toEqual({ tool: "Read", input: { file_path: "/w/a.ts" } });
+  expect(acpUse({ kind: "fetch", rawInput: { url: "https://x.dev" } })).toEqual({ tool: "WebFetch", input: { url: "https://x.dev" } });
+  expect(acpUse({ kind: "read" })).toBeNull();
+  expect(acpUse({ kind: "fetch", rawInput: {} })).toBeNull();
+});

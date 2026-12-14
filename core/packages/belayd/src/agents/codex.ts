@@ -120,6 +120,8 @@ export class CodexAdapter implements Adapter {
   private cancelAsked = false;
   private startingTurn = false;
   private streamed = new Set<string>();
+  /** File paths of each fileChange item Codex announced, so its later approval request can name them (the request itself carries none). */
+  private changed = new Map<string, string[]>();
   private lastError: string | null = null;
   private announced = false;
   private mode: string;
@@ -180,6 +182,10 @@ export class CodexAdapter implements Adapter {
         const item = (p.item ?? {}) as Json;
         const done = method === "item/completed";
         const row = itemRow(item, this.o.cwd);
+        if (item.type === "fileChange" && Array.isArray(item.changes)) {
+          const paths = (item.changes as Json[]).map((c) => cap(c.path, 500)).filter(Boolean).slice(0, 20);
+          if (paths.length) { this.changed.set(String(item.id), paths); if (this.changed.size > 200) this.changed.delete(this.changed.keys().next().value!); }
+        }
         if (row) this.o.sink({ kind: "tool", ...row });
         else if (done && item.type === "agentMessage" && item.text && !this.streamed.has(String(item.id))) this.o.sink({ kind: "text", text: cap(item.text, 100_000) });
         else if (done && item.type === "plan" && item.text) this.o.sink({ kind: "text", text: cap(item.text, 100_000) });
@@ -258,15 +264,20 @@ export class CodexAdapter implements Adapter {
     const cancelAt = options.findIndex((x) => x.id === "cancel");
     if (cancelAt >= 0 && !options.some((x) => x.id === "decline")) options.splice(cancelAt, 0, { id: "decline", allow: false, value: "decline" });
     if (!options.length) return this.send({ id: m.id, result: { decision: "cancel" } });
-    // Only commands can be judged: a file-change request carries no file names, so it always asks.
+    // A command is judged by its text. A file-change request carries no names itself, but the item it belongs to was announced just before
+    // with its files: if every file is known and the level and floor allow each, it goes ahead; unknown files always ask.
     const yes = options.find((x) => x.id === "accept");
+    const files = !command ? this.changed.get(String(p.itemId)) : undefined;
     if (command && yes && typeof p.command === "string" && this.o.auto?.("Bash", { command: unwrapShell(p.command) }) && this.o.auto?.("Bash", { command: p.command })) {
+      return this.send({ id: m.id, result: { decision: yes.value } });
+    }
+    if (files?.length && yes && !p.grantRoot && files.every((f) => this.o.auto?.("Edit", { file_path: f }))) {
       return this.send({ id: m.id, result: { decision: yes.value } });
     }
     const id = `ap-${++this.n}`;
     this.approvals.set(id, { rpcId: m.id, options });
-    const title = command ? `${gate ? `${gate.title}: ` : ""}Run ${cap(verb(unwrapShell(String(p.command ?? "a command"))), 220)}` : cap(p.reason, 200) || "Edit files";
-    const detail = [gate?.why ?? "", cap(p.reason, 400), command && p.cwd ? `in ${cap(p.cwd, 200)}` : "", !command && p.grantRoot ? `for everything under ${cap(p.grantRoot, 200)}` : ""].filter(Boolean).join("\n") || null;
+    const title = command ? `${gate ? `${gate.title}: ` : ""}Run ${cap(verb(unwrapShell(String(p.command ?? "a command"))), 220)}` : cap(p.reason, 200) || (files?.length ? `Edit ${files.slice(0, 3).map((f) => (this.o.cwd && f.startsWith(this.o.cwd + "/") ? f.slice(this.o.cwd.length + 1) : f)).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}` : "Edit files");
+    const detail = [gate?.why ?? "", cap(p.reason, 400), files?.length ? `Files: ${files.slice(0, 6).join(", ")}` : "", command && p.cwd ? `in ${cap(p.cwd, 200)}` : "", !command && p.grantRoot ? `for everything under ${cap(p.grantRoot, 200)}` : ""].filter(Boolean).join("\n") || null;
     this.o.sink({ kind: "approval", id, title, detail, options: options.map((x) => ({ id: x.id, label: LABELS[x.id] ?? x.id, allow: x.allow })) });
   }
 

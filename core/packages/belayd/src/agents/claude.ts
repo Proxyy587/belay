@@ -167,6 +167,7 @@ export class ClaudeAdapter implements Adapter {
   private trusted = new Set<string>();
   private turn: { finish(e: Extract<AgentEvent, { kind: "done" }>): void } | null = null;
   private streamed = new Set<string>();
+  private syntheticText = "";
   /** Sub-agents started this session: the Task tool call's id and the name its row shows. */
   private subs = new Map<string, string>();
   private announced = false;
@@ -290,6 +291,8 @@ export class ClaudeAdapter implements Adapter {
             }
           }
           // Text arrives as deltas; only a message that streamed none is shown from here, so nothing appears twice.
+          // A made-up message (model "<synthetic>") carries Claude Code's own error words; it is held and shown only if the turn then does not fail.
+          else if (b.type === "text" && b.text && msg.model === "<synthetic>") this.syntheticText += cap(b.text, 10_000);
           else if (b.type === "text" && b.text && !this.streamed.has(String(msg.id))) this.o.sink({ kind: "text", text: cap(b.text, 100_000) });
         }
         break;
@@ -328,6 +331,8 @@ export class ClaudeAdapter implements Adapter {
       case "result": {
         const failed = m.is_error === true || (typeof m.subtype === "string" && m.subtype.startsWith("error"));
         const cancelled = this.stopped;
+        if (this.syntheticText && !failed) this.o.sink({ kind: "text", text: this.syntheticText });
+        this.syntheticText = "";
         const used = claudeUsage(m, this.model);
         if (used) this.o.sink(used);
         this.turn?.finish({ kind: "done", reason: cancelled ? "cancelled" : failed ? "error" : "end", message: failed && !cancelled ? withResetNote(cap(m.result, 1000) || "Claude Code could not finish.") : null });

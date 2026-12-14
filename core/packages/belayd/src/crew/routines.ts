@@ -22,6 +22,8 @@ export class Routines {
   /** When each routine was made: the point its first run counts from. */
   private born = new Map<string, Date>();
   private n = 0;
+  /** Called with the id of every routine that goes away (deleted, its buddy removed, a one-time run finished), so what other parts kept for it can go too. */
+  onRemove?: (id: string) => void;
   /** `file`: where routines are kept (0600), so they survive a restart. Absent: memory only (tests). */
   constructor(private now: () => Date = () => new Date(), private file?: string) {
     if (!file) return;
@@ -83,7 +85,7 @@ export class Routines {
     const had = this.list.some((r) => r.id === id);
     this.list = this.list.filter((r) => r.id !== id);
     this.born.delete(id);
-    if (had) this.save();
+    if (had) { this.save(); this.onRemove?.(id); }
     return had;
   }
 

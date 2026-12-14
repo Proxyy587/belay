@@ -213,3 +213,9 @@ test("remote.*: off by default; a pairing code and a revoke come back as remote.
   expect(p.pairing.code).toMatch(/^\d{8}$/);
   expect((await ask("remote.device.revoke", { id: "nope" }, (m) => m.type === "remote.state")).at(-1).data.devices).toEqual([]);
 });
+
+test("a refused workspace.ports also clears the list: the app is never left showing ports that were there before", async () => {
+  const got = await ask("workspace.ports", { id: "ws-nope" }, (m) => m.type === "workspace.ports.result");
+  expect(got.map((m) => m.type)).toEqual(["workspace.refused", "workspace.ports.result"]);
+  expect(got[1].data).toMatchObject({ id: "ws-nope", ports: [] });
+});

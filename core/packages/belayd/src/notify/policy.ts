@@ -113,6 +113,16 @@ export class NotifyPolicy {
     if (was || muted) this.save();
   }
 
+  /** Drop every failure mark and mute for a routine or automation that no longer exists (it went away some way `forgetRoutine` did not see). */
+  prune(live: ReadonlySet<string>) {
+    const dead = [...this.failing].filter((id) => !live.has(id));
+    const mutedDead = this.s.mutedRoutines.filter((id) => !live.has(id));
+    if (!dead.length && !mutedDead.length) return;
+    for (const id of dead) this.failing.delete(id);
+    if (mutedDead.length) this.s = { ...this.s, mutedRoutines: this.s.mutedRoutines.filter((id) => live.has(id)) };
+    this.save();
+  }
+
   /** A routine's run worked: a later failure may be announced again. */
   routineOk(id: string) { if (this.failing.delete(id)) this.save(); }
 
