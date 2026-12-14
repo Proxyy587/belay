@@ -56,6 +56,8 @@ private struct ArtShape: Shape {
 
 private struct SmoothBuddy: View {
     @ObservedObject private var gate = MotionGate.shared
+    /// 1 = eyes open. Animated faces blink now and then; nothing else moves (a face that sways 15 times a second cost 40% CPU for one profile).
+    @State private var blink: CGFloat = 1
     let art: BuddyArt.Smooth
     let mood: BuddyMood
     let size: CGFloat
@@ -79,8 +81,8 @@ private struct SmoothBuddy: View {
                     ArtShape(path: layer.path, scale: k).fill(tint ?? layer.color)
                 }
             }
-            TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !mood.animated || Tok.reduceMotion || !gate.visible)) { tl in
-                let m = MoodMotion.at(tl.date.timeIntervalSinceReferenceDate, mood: mood)
+            Group {
+                let m = MoodMotion.still(mood, blink: blink)
                 let shape = mood.eyeShape
                 let anchor = UnitPoint(x: 0.5, y: art.eyeCenterY / art.size.height)
                 let box = art.eyes.boundingRect
@@ -116,6 +118,18 @@ private struct SmoothBuddy: View {
         .frame(width: w, height: h)
         .offset(y: mood == .hover ? -h * 0.04 : 0)
         .animation(Tok.lift, value: mood)
+        .task(id: mood.animated && !Tok.reduceMotion && gate.visible) {
+            // A short blink every few seconds, each face on its own beat: two small animations, not a redraw per frame.
+            blink = 1
+            guard mood.animated, !Tok.reduceMotion, gate.visible else { return }
+            try? await Task.sleep(for: .seconds(Double.random(in: 0.4...4.6)))
+            while !Task.isCancelled {
+                withAnimation(.easeIn(duration: 0.07)) { blink = 0.12 }
+                try? await Task.sleep(for: .milliseconds(90))
+                withAnimation(.easeOut(duration: 0.07)) { blink = 1 }
+                try? await Task.sleep(for: .seconds(4.6))
+            }
+        }
         .keyframeAnimator(initialValue: 0.0, trigger: hop) { content, v in
             content.offset(y: -v * hopHeight)
         } keyframes: { _ in

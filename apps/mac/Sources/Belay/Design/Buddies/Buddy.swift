@@ -254,6 +254,13 @@ final class BuddyAnimator {
 enum MoodMotion {
     struct Pose: Equatable { var sx: CGFloat = 1, sy: CGFloat = 1, dx: CGFloat = 0, dy: CGFloat = 0, blink: CGFloat = 1 }
 
+    /// The pose a face holds: the mood's lean and size at a fixed moment, with the blink the face passes in. No clock, so nothing redraws.
+    static func still(_ mood: BuddyMood, blink: CGFloat) -> Pose {
+        var p = at(1.2, mood: mood)
+        p.blink = blink
+        return p
+    }
+
     static func at(_ t: Double, mood: BuddyMood) -> Pose {
         var p = Pose()
         // A blink every ~4.6 s that takes 140 ms, for faces that are awake and looking.
