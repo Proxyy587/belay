@@ -372,21 +372,31 @@ final class AppSettings: ObservableObject {
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "\(theme.name).belaytheme.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? enc.encode(theme).write(to: url)
+        try? ThemeFile.export(theme)?.write(to: url)
     }
 
-    /// Returns an error line for the UI, or nil on success.
-    func importTheme() -> String? {
+    /// Asks for a theme file and reads it over the current look (docs/theme-format.md). nil when the user cancelled.
+    func readThemeFile() -> Result<ThemeFile.Parsed, ThemeFile.Failure>? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        guard let data = try? Data(contentsOf: url), let t = Theme.decode(data) else {
-            return "That file isn't a Belay theme. Export one from Settings to see the format."
-        }
-        theme = t
-        return nil
+        guard let data = try? Data(contentsOf: url) else { return .failure(.notJSON) }
+        return ThemeFile.parse(data, base: theme)
     }
+
+    /// Shows an imported look on the notch right away. It is not saved under its own name until the user keeps it.
+    func preview(_ imported: Theme) {
+        var t = imported
+        t.rows = theme.rows
+        t.name = ThemeFile.uniqueName(t.name, avoiding: Theme.presets.map(\.name) + savedThemes.map(\.name))
+        theme = t
+    }
+
+    /// Puts a previous look back (the user's own rows are never touched by a preview).
+    func restore(_ previous: Theme) { theme = previous }
+
+    /// Names the previewed theme in the list, so it survives choosing another one.
+    func keepCurrentTheme() { saveCurrentTheme(as: theme.name) }
 
     private func saveTheme() { if let data = try? JSONEncoder().encode(theme) { d.set(data, forKey: "theme") } }
     private func persistSaved() { if let data = try? JSONEncoder().encode(savedThemes) { d.set(data, forKey: "savedThemes") } }

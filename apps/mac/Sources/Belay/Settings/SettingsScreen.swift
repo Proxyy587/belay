@@ -722,13 +722,15 @@ private struct AppearancePage: View {
     @ObservedObject var s = AppSettings.shared
     @State private var newName = ""
     @State private var importError: String?
+    /// A theme file being tried out: the look to go back to, and what the file changed or got wrong.
+    @State private var trial: (previous: Theme, notes: [String])?
     var body: some View {
         SPage(title: "Notch appearance", subtitle: "Every colour, font, shape and motion of the notch, with a live sample.") {
             NotchPreview()
             SGroup(title: "Theme", onReset: { s.theme = s.themeBase }, isDefault: s.theme == s.themeBase) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
-                        ForEach(Theme.presets + s.savedThemes, id: \.name) { t in
+                        ForEach(Theme.presets + s.savedThemes + (trial != nil ? [s.theme] : []), id: \.name) { t in
                             ThemeSwatch(theme: t, selected: s.theme.name == t.name) { s.apply(t) }
                                 .contextMenu {
                                     if s.savedThemes.contains(where: { $0.name == t.name }) { Button("Delete \(t.name)") { s.deleteSavedTheme(named: t.name) } }
@@ -749,9 +751,26 @@ private struct AppearancePage: View {
                 }
                 SRow(title: "Share a theme", detail: importError) {
                     HStack(spacing: 8) {
-                        pill("Import…") { importError = s.importTheme() }
+                        pill("Import…") { importFile() }
                         pill("Export…") { s.exportTheme() }
                     }
+                }
+            }
+            if let trial {
+                SGroup(title: "Trying \(s.theme.name)", footer: "It is on the notch now but not saved. Keep adds it to your themes; Undo brings back what you had.") {
+                    ForEach(trial.notes, id: \.self) { SRow(title: $0) { EmptyView() } }
+                    SRow(title: "Use this theme") {
+                        HStack(spacing: 8) {
+                            pill("Undo") { s.restore(trial.previous); self.trial = nil }
+                            pill("Keep") { s.keepCurrentTheme(); self.trial = nil }
+                        }
+                    }
+                }
+            }
+            let weak = ThemeCheck.problems(s.theme)
+            if !weak.isEmpty {
+                SGroup(title: "Readability", footer: "Text needs 4.5 to 1 against its background and accents 3 to 1, on the notch and in a light window. Adjust the colours below, or leave it if that is the look you want.") {
+                    ForEach(weak, id: \.label) { f in SRow(title: ThemeCheck.message(f)) { EmptyView() } }
                 }
             }
             SGroup(title: "Fonts", onReset: { s.resetTheme(.fonts) }, isDefault: s.themeIsDefault(.fonts)) {
@@ -799,6 +818,19 @@ private struct AppearancePage: View {
         }
     }
 
+    private func importFile() {
+        importError = nil
+        guard let result = s.readThemeFile() else { return }
+        switch result {
+        case .failure(.notJSON): importError = "That file could not be read as JSON."
+        case .failure(.notATheme): importError = "That file has none of a theme's settings. See docs/theme-format.md for the format."
+        case .success(let p):
+            let before = trial?.previous ?? s.theme
+            s.preview(p.theme)
+            trial = (before, p.notes)
+        }
+    }
+
     private func pill(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 30)
@@ -843,37 +875,39 @@ private struct KeyboardPage: View {
     @State private var monitor: Any?
 
     var body: some View {
-        SPage(title: "Keyboard", subtitle: "Click a shortcut, then press the keys you want. Esc cancels.") {
+        SPage(title: "Keyboard", subtitle: "Click a shortcut, then press the keys you want. Esc cancels, Delete puts the original back.") {
             ForEach(ShortcutID.Group.allCases, id: \.self) { g in
                 let ids = ShortcutID.allCases.filter { $0.group == g }
-                SGroup(title: g.rawValue, footer: g == .belay ? "A shortcut needs ⌘, ⌃ or ⌥. Keys macOS uses for editing (copy, paste) are kept." : nil,
-                       onReset: g == .belay ? { keys.resetAll(); stop() } : nil, isDefault: g != .belay || keys.overrides.isEmpty) {
+                SGroup(title: g.rawValue, footer: g == .belay ? "A shortcut needs \u{2318}, \u{2303} or \u{2325}. Keys macOS uses for editing (copy, paste) are kept." : nil,
+                       onReset: g == .belay ? { keys.resetAll(); stop(); note = nil; pending = nil } : nil, isDefault: g != .belay || keys.overrides.isEmpty) {
                     ForEach(ids, id: \.self) { id in row(id) }
                 }
             }
-            if let note { Text(note).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
-            if let p = pending {
-                SGroup {
-                    SRow(title: "\(p.combo.text) is already \(p.owner.title)", detail: p.owner.rebindable ? "Swap them, or keep what you had." : "That one can't be changed.") {
-                        HStack(spacing: 8) {
-                            if p.owner.rebindable { pill("Swap") { keys.assign(p.combo, to: p.id, swap: true); pending = nil } }
-                            pill("Keep") { pending = nil }
-                        }
-                    }
-                }
-            }
             SGroup(title: "Notch", footer: "Opens the notch on Notes with the field ready. Needs no extra permission.") {
-                SToggle(title: "Capture a note", detail: s.notesShortcut && s.notesShortcutTaken ? "⌃⌥N is taken by another app." : nil, symbol: "note.text", isOn: $s.notesShortcut)
+                SToggle(title: "Capture a note, \u{2303}\u{2325}N", detail: s.notesShortcut && s.notesShortcutTaken ? "\u{2303}\u{2325}N is taken by another app." : nil, symbol: "note.text", isOn: $s.notesShortcut)
             }
         }
         .onDisappear { stop() }
     }
 
+    /// What to say under a row: the problem with the chord being tried, the clash waiting for an answer, or the fixed-key note.
+    private func detail(_ id: ShortcutID) -> String? {
+        if let p = pending, p.id == id {
+            return p.owner.rebindable ? "\(p.combo.text) is already \(p.owner.title). Swap them, or keep what you had."
+                                      : "\(p.combo.text) is already \(p.owner.title), and that one can't be changed."
+        }
+        if recording == id, let note { return note }
+        return id.fixedNote
+    }
+
     private func row(_ id: ShortcutID) -> some View {
-        SRow(title: id.title, detail: id.fixedNote) {
+        SRow(title: id.title, detail: detail(id)) {
             if id.rebindable {
                 HStack(spacing: 8) {
-                    if keys.isCustom(id) { pill("Reset") { keys.reset(id); note = nil; pending = nil } }
+                    if let p = pending, p.id == id {
+                        if p.owner.rebindable { pill("Swap") { keys.assign(p.combo, to: id, swap: true); pending = nil } }
+                        pill("Keep") { pending = nil }
+                    } else if keys.isCustom(id) { pill("Reset") { keys.reset(id); note = nil; pending = nil } }
                     Button { if recording == id { stop() } else { start(id) } } label: {
                         if recording == id {
                             Text("Press keys…").font(BC.text(12)).foregroundStyle(Tok.ink2).padding(.horizontal, 10).frame(height: 22)
@@ -899,8 +933,9 @@ private struct KeyboardPage: View {
         stop(); note = nil; pending = nil; recording = id
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             let esc = e.keyCode == 53
+            let del = e.keyCode == 51 || e.keyCode == 117
             let c = ShortcutStore.combo(from: e)
-            MainActor.assumeIsolated { handle(id, esc: esc, combo: c) }
+            MainActor.assumeIsolated { if del { keys.reset(id); note = nil; stop() } else { handle(id, esc: esc, combo: c) } }
             return nil
         }
     }
