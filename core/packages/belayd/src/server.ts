@@ -53,6 +53,8 @@ import { join } from "node:path";
 import { NotifyPolicy, type Candidate } from "./notify/policy";
 import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
 import { Rooms } from "./rooms/rooms";
+import { Workflows } from "./workflows/engine";
+import { parseWorkflow } from "./workflows/parse";
 import { ROLE_TEMPLATES, templateList } from "./packs/templates";
 import { ABOUT_ME, DEFAULT_BUDGET_TOKENS, Notes } from "./notes/notes";
 import { CATALOG, Connectors } from "./connectors/connectors";
@@ -369,6 +371,8 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     if (registry.get(thread)) return thread;
     const r = rooms.threadInfo(thread);
     if (r) return r.buddy;
+    const wf = workflows.threadInfo(thread);
+    if (wf) return wf.buddy;
     const b = workspaces.workspace(thread)?.buddy;
     return b && registry.get(b) ? b : null;
   };
@@ -403,7 +407,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   toolHost.visible = (thread, name) => { const b = buddyOfThread(thread); return !b || offered(toolSelections.get(b), name); };
   const skills = new Skills(join(state, "skills.json"));
   const note = (thread: string, kind: Reach, title: string, detail?: string) => push("tools.activity", { workspaceId: thread, kind, title, detail: detail ?? null });
-  const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
+  const cwdOf = (thread: string) => { const w = workspaces.workspace(thread); if (w) return w.archived ? null : w.path; const r = rooms.threadInfo(thread) ?? workflows.threadInfo(thread); return buddyHome(r ? r.buddy : thread); };
   const providers = new Providers({ file: join(state, "providers.json"), keyFile: join(state, "providers-keys.json"), secrets });
   // Provider setup: every AI in one list, and a tiny test call (T-04). Neither runs an install or a sign-in.
   const setupList = () => buildSetup({
@@ -437,14 +441,14 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
     // Level per buddy; the floor lives in agents/rules.ts. A card nobody can answer is refused after a grace (never allowed).
-    levelOf: (thread) => { const b = buddyOfThread(thread); return b ? registry.get(b)?.autonomy : undefined; },
+    levelOf: (thread) => { const b = buddyOfThread(thread); return b ? workflows.levelFor(thread, registry.get(b)?.autonomy) : undefined; },
     canAnswer: () => clients.size > 0 || !!bridges?.state().bridges.some((b) => b.running) || (() => { const r = remote?.state(); return !!r && !!r.listening && r.devices.length > 0; })(),
     ...(orphanMs !== undefined ? { orphanMs: orphanMs } : {}),
     ...(askTimeoutMs !== undefined ? { askTimeoutMs: askTimeoutMs } : {}),
     persona: (thread) => { const b = buddyOfThread(thread); return b ? personaFor(registry.get(b)) : null; },
     defaults: (thread) => { const b = registry.get(thread); return b?.provider ? { engine: b.provider, model: b.model } : null; },
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); { const mine = routineRunner.owns(workspaceId); routineRunner.observe(workspaceId, event); if (!mine) notifyAgent(workspaceId, event); } races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event }); { const mine = routineRunner.owns(workspaceId); routineRunner.observe(workspaceId, event); if (!mine) notifyAgent(workspaceId, event); } workflows.observe(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnStart: (ws, turnId, prompt) => turnDiffs.begin(ws, turnId, prompt),
@@ -522,6 +526,18 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   };
   const board = new Board({ stateDir: stateDir ?? dirname(socketPath), ws: workspaces, run: gitRun, archive: archiveWs });
   const cli = new CliService({ workspaces, agents, engines: rows, archive: archiveWs, created: (workspace) => push("workspace.updated", { workspace }), push: (type, data) => push(type, data), terminals, listPorts: (id) => ports.list(id), openScript: (w, name) => openScript(w, name, workspaces, terminals, deps.env) });
+  // Workflows and `belay orchestrate` workers (ADR 0048). A worker is a thread of its own at its buddy's level; approval steps are the normal cards.
+  const workflows: Workflows = new Workflows({
+    file: join(state, "workflows.json"),
+    buddy: (id) => { const b = registry.get(id); return b ? { name: b.name, level: b.autonomy } : null; },
+    send: async (thread, buddy, text) => {
+      const r = await agents.send({ workspaceId: thread, engine: (registry.get(buddy)?.provider ?? "claude") as AgentId, text, failover: true });
+      return r.ok ? { ok: true } : { ok: false, why: r.why };
+    },
+    stop: (thread) => { agents.stop(thread); },
+    ask: (title, detail) => cli.confirm(title, detail),
+    push: (type, data) => push(type, data),
+  });
   // Paired devices (ADR 0041): the network listener is off unless the user turned it on (or started `--headless --listen`).
   remote = new RemoteService({
     stateDir: state, override: remoteOverride,
@@ -695,6 +711,36 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         return r.ok ? send(s, env.id, "cli.replies.result", { type: "cli.replies.result", workspaceId: r.value.id, replies: r.value.replies }) : no(r);
       }
       case "cli.answer": cli.answer(req.id, req.allow); return;
+      // ---- workflows and orchestrate workers (ADR 0048). Starting anything raises a card first; no answer is a no. ----
+      case "workflow.list": return send(s, env.id, "workflow.list.result", { type: "workflow.list.result", runs: workflows.list() });
+      case "workflow.get": { const r = workflows.get(req.id); return r ? send(s, env.id, "workflow.get.result", { type: "workflow.get.result", run: r }) : send(s, env.id, "workflow.refused", { type: "workflow.refused", code: "missing", why: "no such workflow run" }); }
+      case "workflow.cancel": { const r = workflows.cancel(req.id); return r.ok ? send(s, env.id, "workflow.get.result", { type: "workflow.get.result", run: r.value }) : send(s, env.id, "workflow.refused", { type: "workflow.refused", code: r.code, why: r.why }); }
+      case "workflow.start": case "orchestrate.spawn": {
+        const refuse = (code: "denied" | "invalid" | "missing", why: string) => send(s, env.id, "workflow.refused", { type: "workflow.refused", code, why });
+        let title: string, detail: string;
+        if (req.type === "workflow.start") {
+          const p = parseWorkflow(req.text, req.format);
+          if (!p.ok) return refuse("invalid", p.why);
+          title = `A command-line tool wants to run the workflow "${p.def.name}"`;
+          detail = `${p.def.steps.length} steps: ${p.def.steps.map((x) => x.type).join(", ")}. Each buddy keeps its own approval level.`;
+        } else {
+          title = `A command-line tool wants to start ${req.workers.length} buddy worker${req.workers.length === 1 ? "" : "s"}`;
+          detail = req.workers.map((w) => `${registry.get(w.buddy)?.name ?? w.buddy}${w.level ? ` (at most ${w.level})` : ""}: ${w.prompt.replace(/\s+/g, " ").slice(0, 80)}`).join("; ");
+        }
+        const a = await cli.confirm(title, detail);
+        if (!a.allow) return refuse("denied", "not allowed: the person said no, or did not answer in time");
+        const r = req.type === "workflow.start" ? workflows.start(req.text, req.format) : workflows.spawn(req.workers);
+        return r.ok ? send(s, env.id, "workflow.started", { type: "workflow.started", runs: Array.isArray(r.value) ? r.value : [r.value] }) : refuse(r.code, r.why);
+      }
+      case "workflow.wait": {
+        const ac = new AbortController();
+        const gone = waiters.get(s) ?? new Set<AbortController>();
+        gone.add(ac); waiters.set(s, gone);
+        const r = await Promise.race([workflows.wait(req.ids, req.timeoutSeconds * 1000), new Promise<null>((res) => ac.signal.addEventListener("abort", () => res(null)))]);
+        gone.delete(ac);
+        if (!r) return;
+        return send(s, env.id, "workflow.wait.result", { type: "workflow.wait.result", runs: r.runs, timedOut: r.timedOut });
+      }
       case "sessions.list": return send(s, env.id, "sessions.result", sessionsResult());
       case "sessions.seen": sessionStore.seen(req.id); return;
       case "sessions.dismiss": sessionStore.dismiss(req.id); return;
@@ -1502,7 +1548,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       },
   });
   // A turn a restart cut short is picked up again (when switched on). Soon after start, so the shell has had time to connect.
-  const resumeTimer = setTimeout(() => { void agents.resumeInterrupted().catch(() => undefined); agents.restoreHeld(); }, resumeDelayMs);
+  const resumeTimer = setTimeout(() => { void agents.resumeInterrupted().catch(() => undefined); agents.restoreHeld(); workflows.resume(); }, resumeDelayMs);
   resumeTimer.unref?.();
   return {
     socketPath,
@@ -1510,6 +1556,6 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
+    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); workflows.close(); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
   };
 }

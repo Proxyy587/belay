@@ -31,6 +31,19 @@ const TOOLS: Tool[] = [
   { name: "belay_ports", description: "Dev servers a workspace has running.", props: { workspace: { type: "string", description: "Workspace id or exact title." } }, required: ["workspace"], argv: (a) => (s(a, "workspace") ? ["ports", "--", s(a, "workspace")!] : null) },
   { name: "belay_terminals", description: "Terminals open in a workspace. With `terminal`, what that terminal shows now (read only).", props: { workspace: { type: "string", description: "Workspace id or exact title." }, terminal: { type: "string", description: "A terminal id to read." } }, required: ["workspace"], argv: (a) => (s(a, "workspace") ? (s(a, "terminal") ? ["terminals", "read", "--", s(a, "workspace")!, s(a, "terminal")!] : ["terminals", "list", "--", s(a, "workspace")!]) : null) },
   { name: "belay_archive_workspace", description: "Archive a workspace. The person is asked in the Belay app first.", props: { workspace: { type: "string", description: "Workspace id." }, remove_worktree: { type: "boolean", description: "Also delete its copy of the files." } }, required: ["workspace"], argv: (a) => (s(a, "workspace") ? ["workspaces", "archive", s(a, "workspace")!, ...(a.remove_worktree === true ? ["--remove-worktree"] : [])] : null) },
+  {
+    name: "belay_orchestrate_spawn", description: "Start a buddy worker on a job. It runs at its buddy's own approval level (never yours, never higher); `level` can only lower it. The person is asked in the Belay app first. Returns a run id.",
+    props: { buddy: { type: "string", description: "A crew buddy's id." }, prompt: { type: "string", description: "The job." }, level: { type: "string", description: "Lower the worker's level for this job.", enum: ["ask", "edits", "full"] } }, required: ["buddy", "prompt"],
+    argv: (a) => (s(a, "buddy") && s(a, "prompt") ? ["orchestrate", "spawn", ...(s(a, "level") ? ["--level", s(a, "level")!] : []), "--", s(a, "buddy")!, s(a, "prompt")!] : null),
+  },
+  {
+    name: "belay_orchestrate_wait", description: "Wait until worker runs end. Never answers a card; a worker that needs a person keeps waiting for them.",
+    props: { runs: { type: "string", description: "Run ids, separated by spaces or commas." }, timeout_seconds: { type: "number", description: "1 to 3600. Default 600." } }, required: ["runs"],
+    argv: (a) => { const ids = (s(a, "runs") ?? "").split(/[\s,]+/).filter((x) => /^wf[a-z0-9]{3,12}$/.test(x)).slice(0, 16); return ids.length ? ["orchestrate", "wait", "--timeout", String(Math.min(3600, Math.max(1, Number(a.timeout_seconds) || 600))), "--", ...ids] : null; },
+  },
+  { name: "belay_orchestrate_result", description: "A worker's output once its run has ended.", props: { run: { type: "string", description: "A run id." } }, required: ["run"], argv: (a) => (s(a, "run") ? ["orchestrate", "result", "--", s(a, "run")!] : null) },
+  { name: "belay_workflow_run", description: "Run a multi-step workflow file (JSON or Markdown). The person is asked in the Belay app first.", props: { file: { type: "string", description: "Path to the workflow file." } }, required: ["file"], argv: (a) => (s(a, "file") ? ["workflow", "run", "--", s(a, "file")!] : null) },
+  { name: "belay_workflow_status", description: "Steps and log of a workflow run, or the list of runs when no id is given.", props: { run: { type: "string", description: "A run id." } }, required: [], argv: (a) => (s(a, "run") ? ["workflow", "status", "--", s(a, "run")!] : ["workflow", "list"]) },
 ];
 
 export const MCP_VERSION = "2024-11-05";
@@ -52,7 +65,7 @@ export async function handle(m: Msg, exec: (argv: string[]) => Promise<{ code: n
       const argv = t.argv(m.params?.arguments ?? {});
       if (!argv) return ok({ isError: true, content: [{ type: "text", text: `missing or invalid arguments for ${t.name}` }] });
       const r = await exec(argv);
-      return ok({ isError: r.code !== 0 && !(t.name === "belay_wait" && (r.code === 3 || r.code === 4)), content: [{ type: "text", text: r.text }] });
+      return ok({ isError: r.code !== 0 && !((t.name === "belay_wait" && (r.code === 3 || r.code === 4)) || (t.name === "belay_orchestrate_wait" && r.code === 4)), content: [{ type: "text", text: r.text }] });
     }
     default: return no(-32601, "method not found");
   }

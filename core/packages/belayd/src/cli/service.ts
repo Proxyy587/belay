@@ -28,7 +28,7 @@ export interface CliDeps {
 }
 
 export class CliService {
-  private cards = new Map<string, { resolve(allow: boolean): void; timer: ReturnType<typeof setTimeout> }>();
+  private cards = new Map<string, { resolve(allow: boolean, by: string): void; timer: ReturnType<typeof setTimeout> }>();
   private n = 0;
   constructor(private d: CliDeps) {}
 
@@ -58,17 +58,22 @@ export class CliService {
   /** Ask a person. In a workspace's own conversation when there is one (the very card an agent's tool raises), else in the app. */
   private async ask(thread: string | null, title: string, detail: string): Promise<boolean> {
     if (thread) return this.d.agents.ask(thread, { title, detail, always: true });
+    return (await this.confirm(title, detail)).allow;
+  }
+
+  /** A card in the app with no conversation to sit in. `by` says how it ended: you, timeout, or belayd-restarted (belayd quit). Unanswered is a no. */
+  confirm(title: string, detail: string): Promise<{ allow: boolean; by: string }> {
     const id = `cli-${++this.n}`;
-    return new Promise<boolean>((resolve) => {
-      const done = (allow: boolean) => {
+    return new Promise((resolve) => {
+      const done = (allow: boolean, by: string) => {
         const c = this.cards.get(id);
         if (!c) return;
         clearTimeout(c.timer);
         this.cards.delete(id);
         this.d.push("cli.approval.resolved", { id });
-        resolve(allow);
+        resolve({ allow, by });
       };
-      const timer = setTimeout(() => done(false), this.d.askMs ?? 600_000);
+      const timer = setTimeout(() => done(false, "timeout"), this.d.askMs ?? 600_000);
       timer.unref?.();
       this.cards.set(id, { resolve: done, timer });
       this.d.push("cli.approval", { id, title: title.slice(0, 300), detail: detail.slice(0, 600) });
@@ -76,9 +81,9 @@ export class CliService {
   }
 
   /** The person's answer from the app. Unknown ids are ignored. */
-  answer(id: string, allow: boolean): boolean { const c = this.cards.get(id); if (!c) return false; c.resolve(allow); return true; }
+  answer(id: string, allow: boolean): boolean { const c = this.cards.get(id); if (!c) return false; c.resolve(allow, "you"); return true; }
   /** belayd is quitting: every waiting card is a no. */
-  close() { for (const c of [...this.cards.values()]) c.resolve(false); }
+  close() { for (const c of [...this.cards.values()]) c.resolve(false, "belayd-restarted"); }
 
   async status() {
     const l = this.d.workspaces.list();

@@ -7,6 +7,7 @@ import { AgentReply, AgentRequest } from "./agents";
 import { RegistryReply, RegistryRequest } from "./registry";
 import { AutomationReply, AutomationRequest } from "./automations";
 import { RoomReply, RoomRequest } from "./rooms";
+import { WorkflowReply, WorkflowRequest } from "./workflows";
 import { NotesReply, NotesRequest } from "./notes";
 import { SuggestionReply, SuggestionRequest } from "./suggestions";
 import { ConnectorReply, ConnectorRequest } from "./connectors";
@@ -55,6 +56,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...AccountRequest.options,
   ...AutomationRequest.options,
   ...RoomRequest.options,
+  ...WorkflowRequest.options,
   ...NotesRequest.options,
   ...SuggestionRequest.options,
   ...ConnectorRequest.options,
@@ -105,6 +107,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...AccountReply.options,
   ...AutomationReply.options,
   ...RoomReply.options,
+  ...WorkflowReply.options,
   ...NotesReply.options,
   ...SuggestionReply.options,
   ...ConnectorReply.options,

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Mac: keeps the Mac awake while buddies work or a routine is due within 5 minutes (setting, on by default, off under 20% battery); quitting with work running asks first; menu bar menu is Open Belay, Stop all, Quit (T-19F).
 
 ### Added
+- Workflows (T-26): `belay workflow run|list|status|cancel` runs a file of buddy, approval, condition and parallel steps; `belay orchestrate spawn|wait|result` and five `belay mcp` tools start and read workers. A worker never gets more than its buddy's level, approvals fail closed, runs resume after a restart (ADR 0049).
 - Approvals (T-07): three levels per buddy (Ask first, Auto edits, Full access; the old "routine" reads as Auto edits), applied to Claude, Codex, ACP and API-key agents; the safety floor is one readable file (`agents/floor.ts`) and asks at every level; every decision is written to the run log; fail closed on timeout, closed app and restart (ADR 0047).
 - Routines run for real (T-08): the goal goes to the buddy's chat (continue or fresh), each run is recorded, no overlap (skip or queue), one catch-up run after sleep, notifications for cards and failures, a busy / next-run-soon state, plain-word schedules (`crew.routine.parse`).
 - Mac app: approval picker in the buddy profile, Allow / Deny in the notch bar, notification click opens the card (T-07F); Routines page with history (T-08F).
