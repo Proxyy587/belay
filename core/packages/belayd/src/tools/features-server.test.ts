@@ -190,3 +190,18 @@ test("a workspace's terminal layout is kept by belayd and comes back on request"
   await c.until((m) => m.type === "terminal.layout.result" && m.data.layout === '{"tabs":[]}');
   c.close();
 });
+
+test("T-24: an unaddressed room message with a level is routed (keywords when the model gives no usable answer), and says who and why", async () => {
+  const c = await connect();
+  c.ask("crew.buddy.create", { by: "you", spec: { name: "Fixer", sprite: "fig", job: "fixes bugs in code", autonomy: "ask" } });
+  await c.until((m) => m.type === "crew.created");
+  c.ask("room.create", { name: "Route", members: ["beepo", "fixer"] });
+  const room = (await c.until((m) => m.type === "room.updated" && m.data.room.name === "Route")).data.room;
+  c.ask("room.send", { roomId: room.id, text: "please fix the bug in the code", run, level: "ask" });
+  const you = await c.until((m) => m.type === "room.message" && m.data.message.kind === "you" && m.data.message.text.includes("fix the bug"));
+  expect(you.data.message.route).toMatchObject({ buddy: "fixer", by: "keywords" });
+  expect(you.data.message.route.reason.length).toBeGreaterThan(0);
+  const reply = await c.until((m) => m.type === "room.message" && m.data.message.kind === "buddy" && m.data.message.from === "fixer");
+  expect(reply.data.message.text).toContain("done:");
+  c.close();
+});

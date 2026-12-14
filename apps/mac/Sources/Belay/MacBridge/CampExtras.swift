@@ -7,6 +7,8 @@ import Foundation
 struct RoomMemberDTO: Decodable, Equatable { let buddy: String; let muted: Bool }
 struct RoomDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let members: [RoomMemberDTO]; let createdAt: String }
 struct HandoffDTO: Decodable, Equatable { let from: String; let to: String; let task: String; let hop: Int }
+/// Who the auto-router chose for your message and why (T-24). `by`: model | keywords | lead | you.
+struct RoomRouteDTO: Decodable, Equatable { let buddy: String; let reason: String; let by: String }
 struct RoomMessageDTO: Decodable, Equatable, Identifiable {
     let id: String
     let at: String
@@ -15,6 +17,7 @@ struct RoomMessageDTO: Decodable, Equatable, Identifiable {
     let to: [String]
     let text: String
     let handoff: HandoffDTO?
+    var route: RoomRouteDTO? = nil
 }
 struct NoteDTO: Decodable, Equatable, Identifiable { let id: String; let kind: String; let text: String; let pinned: Bool; let createdAt: String; let updatedAt: String }
 struct SuggestionDTO: Decodable, Equatable, Identifiable { let id: String; let buddy: String; let goal: String; let step: String; let at: String }

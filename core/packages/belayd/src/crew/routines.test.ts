@@ -125,3 +125,27 @@ describe("routines on disk", () => {
     rmSync(d, { recursive: true, force: true });
   });
 });
+
+describe("budgets (T-24)", () => {
+  const { mkdtempSync } = require("node:fs") as typeof import("node:fs");
+  const { tmpdir } = require("node:os") as typeof import("node:os");
+  const { join } = require("node:path") as typeof import("node:path");
+  test("caps are saved, can be changed and cleared with null, and survive a restart", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rt-")); const f = join(dir, "r.json");
+    const a = new Routines(() => new Date("2026-12-14T10:00:00Z"), f);
+    a.create("pip", "x", { kind: "every", minutes: 5 }, { costCapUsd: 2, maxRunsPerDay: 10 });
+    expect(a.get("r1")).toMatchObject({ costCapUsd: 2, maxRunsPerDay: 10 });
+    a.update("r1", { costCapUsd: 3, maxRunsPerDay: null });
+    a.pauseFor("r1", "Spent $3.10 of its $3 daily cost cap.");
+    const b = new Routines(() => new Date("2026-12-14T10:00:00Z"), f);
+    expect(b.get("r1")).toMatchObject({ costCapUsd: 3, maxRunsPerDay: null, paused: true, pausedWhy: "Spent $3.10 of its $3 daily cost cap." });
+    b.update("r1", { costCapUsd: null });
+    expect(b.get("r1")!.costCapUsd).toBeNull();
+  });
+  test("refuses nonsense caps", () => {
+    const a = new Routines(() => new Date());
+    expect(a.create("pip", "x", { kind: "every", minutes: 5 }, { costCapUsd: 0 }).ok).toBe(false);
+    expect(a.create("pip", "x", { kind: "every", minutes: 5 }, { maxRunsPerDay: 0 }).ok).toBe(false);
+    expect(a.create("pip", "x", { kind: "every", minutes: 5 }, { maxRunsPerDay: 1.5 }).ok).toBe(false);
+  });
+});

@@ -224,3 +224,76 @@ describe("restart", () => {
     expect(again.list().some((r) => r.result === "running" || r.result === "waiting")).toBe(false);
   });
 });
+
+const usage = (usd: number | null): AgentEvent => ({ kind: "usage", model: "m", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: usd, models: [] });
+
+describe("budgets (T-24): cost cap and daily run budget", () => {
+  test("a run records the dollars the agent reported, summed", async () => {
+    const t = rig(); t.routines.create("pip", "x", { kind: "every", minutes: 1 });
+    t.advance(61_000); t.runner.tick(); await flush();
+    t.ev("pip", usage(0.02)); t.ev("pip", usage(0.03)); t.done("pip");
+    expect(t.runs.list()[0]!.costUsd).toBeCloseTo(0.05);
+  });
+  test("an agent that reports no dollars leaves costUsd null", async () => {
+    const t = rig(); t.routines.create("pip", "x", { kind: "every", minutes: 1 });
+    t.advance(61_000); t.runner.tick(); await flush();
+    t.ev("pip", usage(null)); t.done("pip");
+    expect(t.runs.list()[0]!.costUsd ?? null).toBeNull();
+  });
+  test("the run that reaches the cap pauses the routine with the reason and tells you; nothing more is sent", async () => {
+    const t = rig(); t.routines.create("pip", "x", { kind: "every", minutes: 1 }, { costCapUsd: 0.05 });
+    t.advance(61_000); t.runner.tick(); await flush();
+    t.ev("pip", usage(0.06)); t.done("pip");
+    const r = t.routines.get("r1")!;
+    expect(r.paused).toBe(true);
+    expect(r.pausedWhy).toContain("$0.06");
+    expect(r.pausedWhy).toContain("$0.05");
+    expect(t.notices.some((n) => n.routineId === "r1" && /paused/i.test(n.title))).toBe(true);
+    t.advance(61_000); t.runner.tick(); await flush();
+    expect(t.sent).toHaveLength(1);
+  });
+  test("under the cap it keeps running", async () => {
+    const t = rig(); t.routines.create("pip", "x", { kind: "every", minutes: 1 }, { costCapUsd: 1 });
+    for (let i = 0; i < 3; i++) { t.advance(61_000); t.runner.tick(); await flush(); t.ev("pip", usage(0.1)); t.done("pip"); }
+    expect(t.sent).toHaveLength(3);
+    expect(t.routines.get("r1")!.paused).toBe(false);
+  });
+  test("a late cost line after the run ended still counts toward the cap", async () => {
+    const t = rig(); t.routines.create("pip", "x", { kind: "every", minutes: 1 }, { costCapUsd: 0.05 });
+    t.advance(61_000); t.runner.tick(); await flush();
+    t.done("pip");
+    t.ev("pip", usage(0.2));
+    expect(t.runs.list()[0]!.costUsd).toBeCloseTo(0.2);
+    expect(t.routines.get("r1")!.paused).toBe(true);
+  });
+  test("the daily run budget: the run past it is not sent; the routine pauses and the history says why", async () => {
+    const t = rig(); t.routines.create("pip", "x", { kind: "every", minutes: 1 }, { maxRunsPerDay: 2 });
+    for (let i = 0; i < 3; i++) { t.advance(61_000); t.runner.tick(); await flush(); t.done("pip"); }
+    expect(t.sent).toHaveLength(2);
+    const r = t.routines.get("r1")!;
+    expect(r.paused).toBe(true);
+    expect(r.pausedWhy).toContain("2 runs");
+    expect(t.runs.list()[0]).toMatchObject({ result: "skipped" });
+    expect(t.runs.list()[0]!.why).toContain("2 runs");
+    expect(t.notices.some((n) => /paused/i.test(n.title))).toBe(true);
+  });
+  test("a new day starts a new budget", async () => {
+    const t = rig(); t.routines.create("pip", "x", { kind: "every", minutes: 1 }, { maxRunsPerDay: 1 });
+    t.advance(61_000); t.runner.tick(); await flush(); t.done("pip");
+    t.advance(25 * 3600_000); t.routines.setPaused("r1", false); t.runner.tick(); t.advance(61_000); t.runner.tick(); await flush();
+    expect(t.sent).toHaveLength(2);
+  });
+  test("Run now is your own call: it is not blocked by the budget", async () => {
+    const t = rig(); t.routines.create("pip", "x", { kind: "every", minutes: 60 }, { maxRunsPerDay: 1 });
+    await t.runner.runNow("r1"); t.done("pip");
+    await t.runner.runNow("r1"); t.done("pip");
+    expect(t.sent).toHaveLength(2);
+  });
+  test("resuming clears the reason", async () => {
+    const t = rig(); t.routines.create("pip", "x", { kind: "every", minutes: 1 }, { maxRunsPerDay: 1 });
+    for (let i = 0; i < 2; i++) { t.advance(61_000); t.runner.tick(); await flush(); t.done("pip"); }
+    expect(t.routines.get("r1")!.pausedWhy).toBeTruthy();
+    t.routines.setPaused("r1", false);
+    expect(t.routines.get("r1")!.pausedWhy ?? null).toBeNull();
+  });
+});

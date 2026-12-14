@@ -72,6 +72,11 @@ export const Routine = z.object({
   mode: z.enum(["continue", "fresh"]).default("continue"),
   /** A run that is due while the last one still goes: dropped ("skip", and the history says so) or kept for when it ends ("queue", one at most). */
   overlap: z.enum(["skip", "queue"]).default("skip"),
+  /** Budgets (T-24). Spend cap in USD across this routine's runs since local midnight, and a cap on runs per local day. null/absent: no cap. */
+  costCapUsd: z.number().positive().max(100_000).nullable().optional(),
+  maxRunsPerDay: z.number().int().min(1).max(10_000).nullable().optional(),
+  /** Why belayd paused it (a budget was spent). Cleared when you resume. null/absent: paused by you, or not paused. */
+  pausedWhy: z.string().max(400).nullable().optional(),
 });
 export type Routine = z.infer<typeof Routine>;
 
@@ -94,6 +99,8 @@ export const RoutineRun = z.object({
   message: z.string().max(400).nullable(),
   /** The cost line the agent's own CLI reported, if it did; never estimated. */
   cost: z.string().max(400).nullable(),
+  /** The cost in US dollars as the agent reported it (summed over the run); null when it reported none (Codex reports tokens only). Counts toward the routine's cost cap. */
+  costUsd: z.number().nonnegative().nullable().optional(),
   /** The chat the run happened in, and where in it the run starts and ends (line numbers), so the shell can open the chat at that point. */
   thread: z.string().max(200),
   sessionId: z.string().max(200).nullable(),
@@ -131,9 +138,9 @@ export const CrewRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.routine.pause"), id: z.string(), paused: z.boolean() }),
   z.object({ type: z.literal("crew.routine.runNow"), id: z.string() }),
   /** A routine makes a task when its time comes; the task still waits for your OK to its plan (ADR 0026). */
-  z.object({ type: z.literal("crew.routine.create"), buddy: BuddyId, goal: z.string().min(1).max(500), schedule: Schedule, mode: z.enum(["continue", "fresh"]).optional(), overlap: z.enum(["skip", "queue"]).optional() }),
+  z.object({ type: z.literal("crew.routine.create"), buddy: BuddyId, goal: z.string().min(1).max(500), schedule: Schedule, mode: z.enum(["continue", "fresh"]).optional(), overlap: z.enum(["skip", "queue"]).optional(), costCapUsd: z.number().positive().max(100_000).optional(), maxRunsPerDay: z.number().int().min(1).max(10_000).optional() }),
   /** Change a routine's goal, schedule, chat mode or overlap choice. Only the fields given change. */
-  z.object({ type: z.literal("crew.routine.update"), id: z.string(), goal: z.string().min(1).max(500).optional(), schedule: Schedule.optional(), mode: z.enum(["continue", "fresh"]).optional(), overlap: z.enum(["skip", "queue"]).optional() }),
+  z.object({ type: z.literal("crew.routine.update"), id: z.string(), goal: z.string().min(1).max(500).optional(), schedule: Schedule.optional(), mode: z.enum(["continue", "fresh"]).optional(), overlap: z.enum(["skip", "queue"]).optional(), /** null clears the cap. */ costCapUsd: z.number().positive().max(100_000).nullable().optional(), maxRunsPerDay: z.number().int().min(1).max(10_000).nullable().optional() }),
   /** Read a schedule typed in plain words; the answer carries the next 3 run times or why it did not make sense. */
   z.object({ type: z.literal("crew.routine.parse"), text: z.string().max(200) }),
   /** The runs of one routine (or all), newest first. */

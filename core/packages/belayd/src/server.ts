@@ -11,6 +11,8 @@ import { Routines } from "./crew/routines";
 import { FLOOR } from "./agents/floor";
 import { RoutineRuns } from "./crew/routine-runs";
 import { RoutineRunner } from "./crew/routine-runner";
+import { autoRoute } from "./crew/autoroute";
+import { modelRouter } from "./crew/model-route";
 import { parseWords } from "./crew/words";
 import { Talk } from "./crew/talk";
 import * as M from "./tasks/machine";
@@ -472,6 +474,10 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     stop: (thread) => { agents.stop(thread); },
     approve: (thread, approvalId, optionId) => agents.approve(thread, approvalId, optionId),
     push: (type, data) => push(type, data),
+    route: (text, members, level) => {
+      const cands = members.map((id) => registry.get(id)).filter((b): b is NonNullable<typeof b> => !!b).map((b) => ({ buddy: b.id, name: b.name, job: b.job, description: b.description, autonomy: b.autonomy }));
+      return autoRoute(text, cands, level, modelRouter(testDeps));
+    },
   });
   const reports = new Reports(join(state, "reports"));
   const reportsNow = () => ({ reports: reports.list(), dir: reports.dir });
@@ -942,13 +948,13 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         return send(s, env.id, "crew.routines", { type: "crew.routines", ...routineState() });
       case "crew.routine.create": {
         if (!registry.get(req.buddy)) return send(s, env.id, "crew.refused", { type: "crew.refused", why: `${req.buddy} is not on your crew` });
-        const r = routines.create(req.buddy, req.goal, req.schedule, { mode: req.mode, overlap: req.overlap });
+        const r = routines.create(req.buddy, req.goal, req.schedule, { mode: req.mode, overlap: req.overlap, costCapUsd: req.costCapUsd, maxRunsPerDay: req.maxRunsPerDay });
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
         return push("crew.routines", routineState());
       }
       case "crew.floor": return send(s, env.id, "crew.floor.result", { type: "crew.floor.result", lines: FLOOR.map((l) => ({ id: l.id, plain: l.plain })) });
       case "crew.routine.update": {
-        const r = routines.update(req.id, { goal: req.goal, schedule: req.schedule, mode: req.mode, overlap: req.overlap });
+        const r = routines.update(req.id, { goal: req.goal, schedule: req.schedule, mode: req.mode, overlap: req.overlap, costCapUsd: req.costCapUsd, maxRunsPerDay: req.maxRunsPerDay });
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
         return push("crew.routines", routineState());
       }
@@ -1018,7 +1024,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "room.member.add": { const r = rooms.addMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.member.remove": { const r = rooms.removeMember(req.roomId, req.buddy); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.member.mute": { const r = rooms.mute(req.roomId, req.buddy, req.muted); return r.ok ? undefined : roomNo(s, env.id, r.why); }
-      case "room.send": { const r = await rooms.userSays(req.roomId, req.text, req.run); return r.ok ? undefined : roomNo(s, env.id, r.why); }
+      case "room.send": { const r = await rooms.userSays(req.roomId, req.text, req.run, { level: req.level, to: req.to }); return r.ok ? undefined : roomNo(s, env.id, r.why); }
       case "room.stop": rooms.stopAll(req.roomId); return;
       case "room.approve": if (!rooms.approve(req.roomId, req.buddy, req.approvalId, req.optionId)) roomNo(s, env.id, "that question is no longer waiting"); return;
       // ---- notes ----

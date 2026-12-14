@@ -130,6 +130,17 @@ test("a routine is made on request, and 'run now' really runs it and records the
   expect(bad.at(-1).data.why).toContain("ghost");
 });
 
+test("a routine takes a cost cap and a daily run budget, and they can be changed and cleared (T-24)", async () => {
+  const made = await ask("crew.routine.create", { buddy: "beepo", goal: "watch the logs", schedule: { kind: "every", minutes: 30 }, costCapUsd: 2.5, maxRunsPerDay: 20 }, (m) => m.type === "crew.routines");
+  const mine = made.at(-1).data.routines.find((x: any) => x.goal === "watch the logs");
+  expect(mine).toMatchObject({ costCapUsd: 2.5, maxRunsPerDay: 20 });
+  const upd = await ask("crew.routine.update", { id: mine.id, costCapUsd: null, maxRunsPerDay: 5 }, (m) => m.type === "crew.routines");
+  expect(upd.at(-1).data.routines.find((x: any) => x.id === mine.id)).toMatchObject({ costCapUsd: null, maxRunsPerDay: 5 });
+  const bad = await ask("crew.routine.create", { buddy: "beepo", goal: "x", schedule: { kind: "every", minutes: 30 }, maxRunsPerDay: 0 }, (m) => m.type === "error" || m.type === "crew.refused");
+  expect(bad.at(-1).type).not.toBe("crew.routines");
+  await ask("crew.routine.remove", { id: mine.id }, (m) => m.type === "crew.routines");
+});
+
 test("the safety floor is listed in plain sentences for the profile screen (T-07F)", async () => {
   const r = await ask("crew.floor", {}, (m) => m.type === "crew.floor.result");
   const lines = r.find((m: any) => m.type === "crew.floor.result").data.lines;
