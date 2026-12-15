@@ -1294,6 +1294,28 @@ final class CoreLink: ObservableObject {
         request("workspace.review.add", d)
     }
     func listTurnDiffs(_ id: String) { request("turn.diff.list", ["id": id]) }
+    #if DEBUG
+    /// `--workbench-demo`: sample turn changes, a sub-agent with a report and a context breakdown for the demo workspace, in memory only.
+    func loadWorkbenchDemo(_ ws: String) {
+        turnDiffs[ws] = [TurnDiffEntry(turnId: "run-0000000001", workspaceId: ws, prompt: "move the theme controls into their own tab", startedAt: "2026-12-15T10:00:00Z", endedAt: "2026-12-15T10:02:00Z",
+            files: [TurnDiffFileEntry(path: "Sources/Belay/Settings/ThemeTab.swift", added: 15, removed: 0, binary: false), TurnDiffFileEntry(path: "docs/tickets.md", added: 1, removed: 1, binary: false), TurnDiffFileEntry(path: "Sources/Belay/Settings/SettingsWindow.swift", added: 86, removed: 31, binary: false, undone: true)],
+            added: 102, removed: 32, truncated: false)]
+        subagents[ws] = [
+            SubagentDTO(id: "t1", name: "reviewer", state: "done", last: "Found two problems.", report: "Found two problems in the new tab.\n\n- `Sources/Belay/Settings/ThemeTab.swift` builds its rows twice on every redraw.\n- docs/tickets.md still lists the old tab name.\n\nNothing else needs changing.",
+                        toolCalls: 12, files: ["Sources/Belay/Settings/ThemeTab.swift", "docs/tickets.md"], tokens: 4300, startedAt: "2026-12-15T10:00:00Z", endedAt: "2026-12-15T10:01:20Z"),
+            SubagentDTO(id: "t2", name: "builder", state: "running", last: "Edit Sources/Belay/Settings/AppSettings.swift", report: nil, toolCalls: 4, files: ["Sources/Belay/Settings/AppSettings.swift"], tokens: nil, startedAt: "2026-12-15T10:01:00Z", endedAt: nil),
+        ]
+        func c(_ id: String, _ t: Int?, _ l: String? = nil) -> ContextCategoryDTO { ContextCategoryDTO(id: id, label: l, tokens: t) }
+        contextBreakdowns[ws] = ContextBreakdownDTO(id: ws, engine: "claude", model: "claude-opus-5", windowTokens: 200_000, usedTokens: 52_000, percent: 26,
+            autoCompact: ContextAutoCompactDTO(enabled: true, atTokens: 167_000), source: "agent",
+            categories: [c("messages", 31_500), c("systemTools", 9_800), c("systemPrompt", 3_100), c("mcpTools", 4_200), c("memoryFiles", 2_300), c("skills", 700), c("customAgents", 400), c("free", 113_000), c("buffer", 35_000)],
+            mcpTools: [ContextItemDTO(name: "screenshot", detail: "browser", tokens: 640), ContextItemDTO(name: "click", detail: "browser", tokens: 310), ContextItemDTO(name: "write_report", detail: "belay", tokens: nil)],
+            memoryFiles: [ContextItemDTO(name: "/Users/me/Developer/belay/CLAUDE.md", detail: "Project", tokens: 1_900), ContextItemDTO(name: "/Users/me/.claude/CLAUDE.md", detail: "User", tokens: 400)],
+            customAgents: [ContextItemDTO(name: "reviewer", detail: "project", tokens: 220)],
+            skills: [ContextItemDTO(name: "belay-design", detail: "project", tokens: 400), ContextItemDTO(name: "work-habits", detail: "user", tokens: 300)])
+    }
+    #endif
+
     func loadContextBreakdown(_ id: String) { request("context.breakdown", ["id": id]) }
     /// Put one file of one turn back. belayd refuses (and writes nothing) unless the file is exactly as the turn left it; its words come back in `undoNotes`.
     func undoTurnFile(_ id: String, turnId: String, path: String) {

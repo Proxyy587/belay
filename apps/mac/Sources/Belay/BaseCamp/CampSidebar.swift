@@ -78,21 +78,14 @@ struct CampSidebar: View {
         }
     }
 
+    /// One footer: a quiet "Connect apps" row, then who you are on the left and usage and Settings on the right. Both rows share one inset.
     private var footer: some View {
         let connected = AppEntry.all.filter { $0.linked(in: CampExtras.shared.connectors) != nil }.count
-        return VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(Tok.open) { nav.connectApps = true } } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 12)).foregroundStyle(Tok.ink2)
-                    Text("Connect apps").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
-                    Spacer(minLength: 0)
-                    if connected > 0 { Text("\(connected)").font(BC.text(11, .medium)).foregroundStyle(Tok.ink2).padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(BC.field)) }
-                }
-                .padding(.horizontal, 12).frame(height: 34).background(Capsule().fill(BC.hover)).contentShape(Capsule())
-            }.buttonStyle(.plain).bcPointer().accessibilityLabel("Connect apps")
+        return VStack(alignment: .leading, spacing: 4) {
+            ConnectAppsRow(count: connected) { withAnimation(Tok.open) { nav.connectApps = true } }
             CampFooterBar(nav: nav)
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 8)
     }
 
     private func label(_ s: String, count: Int? = nil) -> some View {
@@ -428,38 +421,70 @@ private struct BuddyRow: View {
 }
 
 
-/// The bottom of the sidebar, as T3 has it: who you are, then quiet icons. Usage opens the usage screen (as rings), and an
-/// Update pill shows only while a newer Belay is out (it opens the release page; right-click for "Not now").
+/// A quiet row, not a pill: it takes a tone only when you point at it.
+struct ConnectAppsRow: View {
+    let count: Int
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "puzzlepiece.extension").font(.system(size: 12)).foregroundStyle(Tok.ink2).frame(width: 28)
+                Text("Connect apps").font(BC.text(13)).foregroundStyle(Tok.ink2).lineLimit(1)
+                Spacer(minLength: 0)
+                if count > 0 { Text("\(count)").font(BC.text(11, .medium)).foregroundStyle(Tok.ink3) }
+            }
+            .padding(.horizontal, 2).frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(hover ? BC.hover : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).bcPointer()
+        .onHover { hover = $0 }
+        .accessibilityLabel("Connect apps")
+    }
+}
+
+/// The bottom of the sidebar: who you are (avatar, name, plan) on the left; the usage rings and the one Settings gear on the right.
+/// An Update pill shows only while a newer Belay is out (it opens the release page; right-click for "Not now").
 struct CampFooterBar: View {
     @ObservedObject var nav: CampNav
     @ObservedObject private var updates = UpdateChecker.shared
+    @ObservedObject private var core = CoreLink.shared
+
+    /// The plan of the first signed-in agent, as that agent says it ("Pro", "Max"). Nothing when none says.
+    private var plan: String? {
+        core.engines.first { $0.status.installed && $0.status.auth == "signed-in" && ($0.status.plan ?? "").isEmpty == false }?.status.plan.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+    }
+    private var name: String { NSFullUserName().isEmpty ? NSUserName() : NSFullUserName() }
 
     var body: some View {
-        HStack(spacing: 4) {
-            Avatar()
+        HStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Text(String(name.first.map { String($0) } ?? "B").uppercased())
+                    .font(BC.text(12, .semibold)).foregroundStyle(Tok.ink2)
+                    .frame(width: 28, height: 28).background(Circle().fill(BC.field))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).lineLimit(1).truncationMode(.tail)
+                    if let plan { Text(plan).font(BC.text(11)).foregroundStyle(Tok.ink3).lineLimit(1) }
+                }
+            }
+            .layoutPriority(0)
+            .accessibilityElement(children: .combine).accessibilityLabel(plan.map { "\(name), \($0) plan" } ?? name)
             Spacer(minLength: 4)
             if let f = updates.found {
                 Button { updates.download() } label: {
-                    Text("Update").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 12).frame(height: 26).background(Capsule().fill(Tok.ink))
+                    Text("Update").font(BC.text(12, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 10).frame(height: 28).background(Capsule().fill(Tok.ink))
                 }
                 .buttonStyle(.plain).bcPointer().bcTip("Belay \(f.version.hasPrefix("v") ? String(f.version.dropFirst()) : f.version) is out. Opens the release page.", edge: .top)
                 .contextMenu { Button("Not now") { withAnimation(Tok.hover) { updates.later() } } }
                 .accessibilityLabel("Update to Belay \(f.version)")
                 .transition(.opacity)
             }
-            UsageRingsButton(nav: nav)   // Settings is the gear at the bottom of the left rail: one gear, not two
+            UsageRingsButton(nav: nav).fixedSize().layoutPriority(1)
+            BCIconButton(symbol: "gearshape", label: "Settings  \(ShortcutStore.shared.label(.settings))", tip: .top, size: 28, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
+                .layoutPriority(1)
         }
+        .padding(.horizontal, 2).frame(minHeight: 36)
         .animation(Tok.hover, value: updates.found)
-    }
-
-    /// The first letter of the Mac user's name on a tonal circle. Local only; nothing here is sent anywhere.
-    private struct Avatar: View {
-        private var name: String { NSFullUserName().isEmpty ? NSUserName() : NSFullUserName() }
-        var body: some View {
-            Text(String(name.first.map { String($0) } ?? "B").uppercased())
-                .font(BC.text(12, .semibold)).foregroundStyle(Tok.ink2)
-                .frame(width: 28, height: 28).background(Circle().fill(BC.field))
-                .bcTip(name, edge: .top).accessibilityLabel(name)
-        }
     }
 }

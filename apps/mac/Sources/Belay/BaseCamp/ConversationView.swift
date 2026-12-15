@@ -13,6 +13,7 @@ struct WorkspaceScreen: View {
     @ObservedObject private var settings = AppSettings.shared
     @State private var panel = true
     @State private var quickOpen = false
+    @ObservedObject private var subDetail = SubagentDetail.shared
     #if DEBUG
     @State private var tab = CommandLine.arguments.contains("--changes") ? EnvTab.changes : CommandLine.arguments.contains("--runs-tab") ? EnvTab.runs : CommandLine.arguments.contains("--terminal") ? EnvTab.terminal : CommandLine.arguments.contains("--files") ? EnvTab.files : CommandLine.arguments.contains("--browser") ? EnvTab.browser : CommandLine.arguments.contains("--git-tab") ? EnvTab.git : CommandLine.arguments.contains("--search-tab") ? EnvTab.search : CommandLine.arguments.contains("--checks-tab") ? EnvTab.checks : EnvTab.overview   // screenshots
     #else
@@ -36,7 +37,9 @@ struct WorkspaceScreen: View {
                                   crumb: (work.project(w.projectId)?.name, w.title), dev: true,
                                   changes: st.map { ($0.additions, $0.deletions) },
                                   showChanges: { withAnimation(Tok.open) { tab = .changes; panel = true } },
-                                  panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) }) }
+                                  panel: $panel, standalone: standalone, openWindow: { openWindow(.workspace(w.id)) })
+                    .environment(\.chatWorkspace, w.id)
+                    .frame(minWidth: 0, maxWidth: .infinity) }
                 if panel && room {
                     if !full { BCResizeHandle(width: $settings.campPanelWidth, range: lo...hi, panelOnRight: true, reset: 372) }
                     VStack(spacing: 0) {
@@ -49,6 +52,8 @@ struct WorkspaceScreen: View {
                         EnvironmentPanel(store: store, work: work, workspace: w, buddy: b, tab: $tab, openBuddy: { openWindow(.buddy($0)) }, openWorkspace: { openWindow(.workspace($0)) })
                     }
                         .frame(width: full ? geo.size.width : CGFloat(min(hi, max(lo, settings.campPanelWidth))))
+                        .clipped()
+                        .overlay(alignment: .trailing) { detailPane(w: w, geo: geo, full: full, panelWidth: CGFloat(min(hi, max(lo, settings.campPanelWidth)))) }
                         .bcRegion(.sidePanel)
                         .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
@@ -70,6 +75,20 @@ struct WorkspaceScreen: View {
 }
 
 extension WorkspaceScreen {
+    /// A sub-agent's report, sliding in over the side panel (its width, or most of the window when expanded).
+    @ViewBuilder fileprivate func detailPane(w: WorkspaceEntry, geo: GeometryProxy, full: Bool, panelWidth: CGFloat) -> some View {
+        if let sel = subDetail.selection, sel.workspace == w.id, let row = (core.subagents[w.id] ?? []).first(where: { $0.id == sel.id }) {
+            let wide = subDetail.expanded ? max(panelWidth, min(geo.size.width - 120, 760)) : (full ? geo.size.width : panelWidth)
+            SubagentDetailPane(workspace: w, row: row, branch: work.status(w.id)?.branch, openFile: { p in
+                FilesStore.shared.open(w.id, p); withAnimation(Tok.open) { tab = .files; panel = true }; subDetail.close()
+            })
+            .frame(width: wide)
+            .frame(maxHeight: .infinity)
+            .transition(Tok.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+            .zIndex(5)
+        }
+    }
+
     /// A pull request was just opened into review: land on its Changes tab.
     fileprivate func focusReview() {
         guard core.reviewFocus == id else { return }

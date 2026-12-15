@@ -172,9 +172,11 @@ struct BCSegmented<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
     var pad: CGFloat = 12
+    /// Icon tabs share the width equally, so a strip of many never runs past its container and the spacing is even.
+    var spread = false
     @State private var hovered: T?
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: spread ? 0 : 2) {
             ForEach(items, id: \.0) { item in
                 let on = item.0 == selection
                 Button { withAnimation(Tok.hover) { selection = item.0 } } label: {
@@ -187,7 +189,9 @@ struct BCSegmented<T: Hashable>: View {
                         }
                     }
                     .foregroundStyle(on ? Tok.ink : Tok.ink2)
-                        .padding(.horizontal, item.1.hasPrefix("sf:") ? pad + 2 : pad).frame(height: 26)
+                        .padding(.horizontal, spread ? 0 : (item.1.hasPrefix("sf:") ? pad + 2 : pad))
+                        .frame(minWidth: spread ? 26 : nil, maxWidth: spread ? .infinity : nil)
+                        .frame(height: spread ? 28 : 26)
                         .background(Capsule().fill(on ? BC.selected : hovered == item.0 ? BC.hover : .clear)).contentShape(Capsule())
                 }
                 .buttonStyle(.plain).bcPointer().accessibilityLabel(BCSegmented.name(item.1))

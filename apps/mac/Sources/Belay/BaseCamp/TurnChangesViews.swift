@@ -3,36 +3,112 @@ import SwiftUI
 // The "Changes" row under an agent turn in a workspace chat, and the diff it opens. Click a line to comment; the comments go to the
 // Crew buddy as one message. belayd records the diffs and sends the message (core/WORKSPACES.md, turn.diff.* and workspace.review.*).
 
-/// One quiet row: what this turn changed. It opens the diff.
+/// What this turn changed, one quiet row per file: "Edited tickets.md +1 −1 ›", with Undo at the right. A row opens the diff; Undo puts
+/// that one file back, and only when it is exactly as the turn left it (belayd decides and says why when not). Many files fold into "N more".
 struct TurnChangesRow: View {
     @ObservedObject var core: CoreLink
     let workspaceId: String
     let turn: TurnDiffEntry
     let working: Bool
     @State private var open = false
-    @State private var hover = false
 
     var body: some View {
-        Button { open = true } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Tok.ink3)
-                Text(TurnDiffLogic.title(turn)).font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
-                Text("+\(turn.added)").font(BC.text(12, .medium)).foregroundStyle(BC.add)
-                Text("−\(turn.removed)").font(BC.text(12, .medium)).foregroundStyle(BC.remove)
-                let n = TurnDiffLogic.comments(core.reviews[workspaceId] ?? [], turnId: turn.turnId).filter { !$0.resolved }.count
-                if n > 0 { Text("\(n) \(n == 1 ? "comment" : "comments")").font(BC.text(12)).foregroundStyle(Tok.ink3) }
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3)
+        let r = TurnDiffLogic.rows(turn)
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(r.shown) { f in ChangeFileRow(core: core, workspaceId: workspaceId, turn: turn, file: f) { open = true } }
+            if r.more > 0 {
+                MoreFilesRow(count: r.more, comments: TurnDiffLogic.comments(core.reviews[workspaceId] ?? [], turnId: turn.turnId).filter { !$0.resolved }.count) { open = true }
             }
-            .padding(.horizontal, 10).frame(height: 26)
-            .background(Capsule().fill(hover ? BC.hover : BC.card))
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain).bcPointer()
-        .onHover { hover = $0 }
         .padding(.leading, 6)
-        .accessibilityLabel("\(TurnDiffLogic.title(turn)), \(turn.added) added, \(turn.removed) removed")
-        .accessibilityHint("Opens the changes from this turn")
+        .accessibilityElement(children: .contain)
         .sheet(isPresented: $open) { TurnDiffSheet(core: core, workspaceId: workspaceId, turn: turn, working: working, close: { open = false }) }
+    }
+}
+
+private struct ChangeFileRow: View {
+    @ObservedObject var core: CoreLink
+    let workspaceId: String
+    let turn: TurnDiffEntry
+    let file: TurnDiffFileEntry
+    let openDiff: () -> Void
+    @State private var hover = false
+    @State private var undoHover = false
+
+    private var key: String { turn.turnId + "/" + file.path }
+    private var busy: Bool { core.undoing.contains(key) }
+    private var note: String? { core.undoNotes[key] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Button(action: openDiff) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Tok.ink3).frame(width: 14)
+                        Text(TurnDiffLogic.rowTitle(file)).font(BC.text(12, .medium)).foregroundStyle(file.undone == true ? Tok.ink3 : Tok.ink2)
+                            .lineLimit(1).truncationMode(.middle).strikethrough(file.undone == true, color: Tok.ink3)
+                        if !file.binary && file.undone != true {
+                            Text("+\(file.added)").font(BC.text(12, .medium)).foregroundStyle(BC.add).fixedSize()
+                            Text("−\(file.removed)").font(BC.text(12, .medium)).foregroundStyle(BC.remove).fixedSize()
+                        }
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8).frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(hover ? BC.hover : BC.card))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).bcPointer()
+                .onHover { hover = $0 }
+                .help(file.path)
+                .accessibilityLabel("\(TurnDiffLogic.rowTitle(file)), \(file.added) added, \(file.removed) removed")
+                .accessibilityHint("Opens the changes from this turn")
+                if TurnDiffLogic.canUndo(file) {
+                    Button { core.undoTurnFile(workspaceId, turnId: turn.turnId, path: file.path) } label: {
+                        Text(busy ? "Undoing" : "Undo").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                            .padding(.horizontal, 10).frame(height: 28)
+                            .background(Capsule().fill(undoHover ? BC.hover : BC.card)).contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain).bcPointer().disabled(busy)
+                    .onHover { undoHover = $0 }
+                    .accessibilityLabel("Undo \(TurnDiffLogic.fileName(file.path))")
+                    .accessibilityHint("Puts this file back as it was before this turn, only if you have not changed it since")
+                } else if file.undone == true {
+                    Text("Put back").font(BC.text(12)).foregroundStyle(Tok.ink3).frame(width: 58, height: 28)
+                }
+            }
+            if let note {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(note.prefix(1).uppercased() + note.dropFirst() + ".").font(BC.text(11)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
+                    Button("Dismiss") { core.clearUndoNote(key) }.buttonStyle(.plain).bcPointer().font(BC.text(11)).foregroundStyle(Tok.ink3)
+                }
+                .padding(.leading, 30)
+            }
+        }
+        .animation(Tok.hover, value: file.undone)
+    }
+}
+
+private struct MoreFilesRow: View {
+    let count: Int
+    let comments: Int
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "doc.on.doc").font(.system(size: 11)).foregroundStyle(Tok.ink3).frame(width: 14)
+                Text("\(count) more \(count == 1 ? "file" : "files")").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                if comments > 0 { Text("\(comments) \(comments == 1 ? "comment" : "comments")").font(BC.text(12)).foregroundStyle(Tok.ink3) }
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Tok.ink3)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(hover ? BC.hover : BC.card))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).bcPointer().onHover { hover = $0 }
+        .accessibilityLabel("\(count) more changed files").accessibilityHint("Opens the changes from this turn")
     }
 }
 
