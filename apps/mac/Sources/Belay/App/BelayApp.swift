@@ -40,7 +40,11 @@ final class BelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if visible { controller?.open() } else { controller?.close() }
         }
         notch = controller
+        #if DEBUG
         controller.start(openOnLaunch: CommandLine.arguments.contains("--expand"))
+        #else
+        controller.start(openOnLaunch: false)
+        #endif
         installStatusItem()
         BelayNotifier.shared.attach()
         CoreLink.shared.startIfRequested()
@@ -50,19 +54,21 @@ final class BelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         CampExtras.shared.attach(CoreLink.shared)
         ComputerDesk.shared.start()
 
-        let args = CommandLine.arguments
+        var openedByFlag = false
         #if DEBUG
+        let args = CommandLine.arguments
         if let name = Self.argument("--settings-pane"), let s = SettingsSection.allCases.first(where: { $0.rawValue.hasPrefix(name.lowercased()) }) { camp.nav.settingsSection = s }
         if let id = Self.argument("--agent") { camp.nav.agentId = id }
-        #endif
-        if args.contains("--pulls") { camp.open(.pulls) }   // screenshots
+        if args.contains("--pulls") { camp.open(.pulls) }
         if args.contains("--library") { camp.open(.library) }
         if args.contains("--usage") { camp.open(.usage) }
         if args.contains("--issues") { camp.open(.issues) }
         if args.contains("--routines") { camp.open(.routines) }
         if let id = Self.argument("--buddy") { camp.open(.buddy(id)) }
-        if args.contains("--settings") { camp.showSettings() }
-        else if !args.contains("--no-window"), !Self.launchedAsLoginItem, AppSettings.shared.openCampAtLaunch { camp.show() }
+        if args.contains("--settings") { camp.showSettings(); openedByFlag = true }
+        if args.contains("--no-window") { openedByFlag = true }
+        #endif
+        if !openedByFlag, !Self.launchedAsLoginItem, AppSettings.shared.openCampAtLaunch { camp.show() }
         #if DEBUG
         if let id = Self.argument("--buddy-window") { camp.open(.buddy(id)) }
         if let id = Self.argument("--workspace-window") { camp.open(.workspace(id)) }
@@ -99,12 +105,14 @@ final class BelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// With the notch on, Belay keeps running when you close Base camp. With it off there would be nothing left, so it quits.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !AppSettings.shared.smartNotch }
 
+    #if DEBUG
     /// `--flag value` from the command line (debug launches).
     private static func argument(_ flag: String) -> String? {
         let a = CommandLine.arguments
         guard let i = a.firstIndex(of: flag), i + 1 < a.count else { return nil }
         return a[i + 1]
     }
+    #endif
 
     /// Quitting with work running asks first; Quit stops the turns, then the core (T-19F).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

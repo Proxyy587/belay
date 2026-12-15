@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Production polish (feat/polish-production)
+
+- Release builds carry no debug or demo code: every launch flag (`--buddies-demo`, `--workbench-demo`, `--settings-pane`, `--expand`, `--core-dir`, `--no-core`, probes and the rest), the sample crew, projects and calendar, and the demo menu items are compiled out with `#if DEBUG`. A `strings` check of the release binary finds none of them. `--render-icon` is debug-only, as `make-icon.sh` already builds debug.
+
 ### Release readiness (chore/release-readiness)
 
 - Packaging: `scripts/package-mac.sh [--smoke]` builds the release app with belayd and `belay` inside, signs ad hoc, checks the bundle and the signature, makes and verifies the DMG, and with `--smoke` launches the packaged app once and quits only that copy. `apps/mac/scripts/make-dmg.sh` now calls it. App version is 0.1.0. `docs/release.md` lists what the owner must still do for Developer ID signing, notarization (B-027) and updates.

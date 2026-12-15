@@ -110,7 +110,11 @@ final class WorkspaceStore: ObservableObject {
     @Published private(set) var diffs: [String: [DiffFile]] = [:]
     /// Why the last attempt was refused, in the core's words: shown until the next try.
     @Published var notice: String?
+    #if DEBUG
     @Published private(set) var isDemo = false
+    #else
+    let isDemo = false
+    #endif
 
     func project(_ id: String) -> ProjectEntry? { projects.first { $0.id == id } }
     func workspace(_ id: String) -> WorkspaceEntry? { workspaces.first { $0.id == id } }
@@ -232,6 +236,7 @@ final class WorkspaceStore: ObservableObject {
 
     // MARK: demo
 
+    #if DEBUG
     /// `--buddies-demo`: two projects, workspaces on them with changes, and one settled. In memory only.
     func loadDemo() {
         isDemo = true
@@ -297,4 +302,5 @@ final class WorkspaceStore: ObservableObject {
             """),
         ]
     }
+    #endif
 }

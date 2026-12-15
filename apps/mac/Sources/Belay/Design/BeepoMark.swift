@@ -54,10 +54,12 @@ enum BeepoMark {
 
     /// `--render-icon <file.png>`: writes the app icon and quits. `scripts/make-icon.sh` turns it into AppIcon.icns.
     static func renderIconIfAsked() {
+        #if DEBUG
         let a = CommandLine.arguments
         guard let i = a.firstIndex(of: "--render-icon"), a.indices.contains(i + 1) else { return }
         guard let data = appIconPNG() else { FileHandle.standardError.write(Data("icon render failed\n".utf8)); exit(1) }
         do { try data.write(to: URL(fileURLWithPath: a[i + 1])) } catch { FileHandle.standardError.write(Data("\(error)\n".utf8)); exit(1) }
         exit(0)
+        #endif
     }
 }
