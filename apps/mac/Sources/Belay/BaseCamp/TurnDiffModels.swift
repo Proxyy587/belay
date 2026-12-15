@@ -9,6 +9,8 @@ struct TurnDiffFileEntry: Decodable, Equatable, Identifiable {
     let added: Int
     let removed: Int
     let binary: Bool
+    /// You put this file back with Undo.
+    var undone: Bool? = nil
 }
 
 struct TurnDiffEntry: Decodable, Equatable, Identifiable {
@@ -43,6 +45,20 @@ enum TurnDiffLogic {
 
     /// The row's words: "Changed 3 files".
     static func title(_ t: TurnDiffEntry) -> String { "Changed \(fileCount(t.files.count))" }
+
+    /// The file's own name, for a row: "tickets.md".
+    static func fileName(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
+
+    /// "Edited tickets.md". A file that was undone says so.
+    static func rowTitle(_ f: TurnDiffFileEntry) -> String { (f.undone == true ? "Undone " : "Edited ") + fileName(f.path) }
+
+    /// A binary file or one already put back has no Undo.
+    static func canUndo(_ f: TurnDiffFileEntry) -> Bool { !f.binary && f.undone != true }
+
+    /// The rows a turn shows under the reply: its first files, then "N more files" when there are many. Never an empty row list for a changed turn.
+    static func rows(_ t: TurnDiffEntry, limit: Int = 4) -> (shown: [TurnDiffFileEntry], more: Int) {
+        t.files.count <= limit ? (t.files, 0) : (Array(t.files.prefix(limit - 1)), t.files.count - (limit - 1))
+    }
 
     /// One line of one turn, as the prompt belayd keeps it: whitespace collapsed, at most 300 characters.
     static func normalize(_ s: String) -> String {

@@ -893,6 +893,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "agent.steer.drop": agents.steering.drop(req.workspaceId, req.id); return send(s, env.id, "pong", { type: "pong" });
       case "agent.commands": return send(s, env.id, "agent.commands.result", { type: "agent.commands.result", workspaceId: req.workspaceId, items: await agents.commands(req.workspaceId) });
       case "agent.files": return send(s, env.id, "agent.files.result", { type: "agent.files.result", workspaceId: req.workspaceId, query: req.query, items: await agents.files(req.workspaceId, req.query) });
+      case "context.breakdown": return send(s, env.id, "context.breakdown.result", { type: "context.breakdown.result", breakdown: await agents.contextBreakdown(req.id) });
       case "agent.context": await agents.context(req.workspaceId); return send(s, env.id, "pong", { type: "pong" });
       case "agent.sessions": return send(s, env.id, "agent.sessions.result", { type: "agent.sessions.result", workspaceId: req.workspaceId, sessions: agents.sessionsOf(req.workspaceId) });
       case "agent.session.use": {
@@ -1797,6 +1798,12 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         const g = turnDiffs.get(req.id, req.turnId, req.path);
         if (!g) return refuse("that turn's changes are gone");
         return send(s, env.id, "turn.diff.get.result", { type: "turn.diff.get.result", id: req.id, turnId: req.turnId, path: req.path ?? "", diff: g.diff, truncated: g.truncated });
+      }
+      case "turn.file.undo": {
+        const r = await turnDiffs.undoFile(req.id, req.turnId, req.path);
+        if (!r.ok) return refuse(r.why);
+        send(s, env.id, "turn.file.undo.result", { type: "turn.file.undo.result", id: req.id, turnId: req.turnId, path: req.path, turn: r.turn });
+        return push("turn.diff.updated", { id: req.id, turn: r.turn });
       }
       case "workspace.commits": {
         const w = workspaces.workspace(req.id);

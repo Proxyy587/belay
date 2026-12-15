@@ -13,7 +13,18 @@ export type Effort = z.infer<typeof Effort>;
 /** A sub-agent's state: `waiting` means it asked for your permission. */
 export const SubagentState = z.enum(["running", "waiting", "done", "failed", "stopped"]);
 export type SubagentState = z.infer<typeof SubagentState>;
-export const SubagentRow = z.object({ id: z.string().max(200), name: z.string().max(120), state: SubagentState, last: z.string().max(300).nullable() });
+/** What belayd saw of one sub-agent, for its detail pane. Everything is optional and only what was seen is set: `tokens` only when the agent reported it,
+ *  `report` only once it finished, `files` the paths its own tools opened or changed. */
+export const SubagentFacts = z.object({
+  report: z.string().max(8000).nullable().optional(),
+  toolCalls: z.number().int().nonnegative().optional(),
+  files: z.array(z.string().max(1000)).max(12).optional(),
+  tokens: z.number().int().nonnegative().nullable().optional(),
+  startedAt: z.string().max(40).optional(),
+  endedAt: z.string().max(40).nullable().optional(),
+});
+export type SubagentFacts = z.infer<typeof SubagentFacts>;
+export const SubagentRow = z.object({ id: z.string().max(200), name: z.string().max(120), state: SubagentState, last: z.string().max(300).nullable() }).extend(SubagentFacts.shape);
 export type SubagentRow = z.infer<typeof SubagentRow>;
 
 export const SlashCommand = z.object({ name: z.string().max(120), description: z.string().max(400), hint: z.string().max(120).nullable() });
@@ -87,7 +98,7 @@ export const AgentEvent = z.discriminatedUnion("kind", [
     continuedOn: z.object({ engine: AgentId, name: z.string().max(120) }).optional(),
   }),
   /** A sub-agent the agent started (Claude Code's Task tool): one row per `id`, updated as it works. `last` is its latest step in words. */
-  z.object({ kind: z.literal("subagent"), id: z.string().max(200), name: z.string().max(120), state: z.lazy(() => SubagentState), last: z.string().max(300).nullable() }),
+  z.object({ kind: z.literal("subagent"), id: z.string().max(200), name: z.string().max(120), state: z.lazy(() => SubagentState), last: z.string().max(300).nullable() }).extend(SubagentFacts.shape),
   /** One calm plain-words line about what the agent is doing now (B-090). Built from tool names only, never file contents or command output. */
   z.object({ kind: z.literal("narration"), text: z.string().max(200) }),
   /** The turn is over. `error` carries the agent's own words. */

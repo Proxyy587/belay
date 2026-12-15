@@ -1,5 +1,5 @@
 // The sub-agents an agent started, per thread (B-092). Built from `subagent` events, kept on disk so the panel is the same after a restart.
-// Only names, states and one short line each are kept: never a sub-agent's full output.
+// Names, states, one short line, and for the detail pane its final report (capped), counts and file names. Never its tool output or transcript.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { AgentEvent, SubagentRow } from "@belay/protocol";
@@ -35,8 +35,11 @@ export class Subagents {
         if (e.name) hit.name = e.name;
         hit.state = e.state;
         if (e.last !== null) hit.last = e.last;
+        keepFacts(hit, e);
       } else {
-        list.push({ id: e.id, name: e.name, state: e.state, last: e.last });
+        const row: SubagentRow = { id: e.id, name: e.name, state: e.state, last: e.last };
+        keepFacts(row, e);
+        list.push(row);
         if (list.length > MAX_SUBAGENTS) list.splice(0, list.length - MAX_SUBAGENTS);
       }
       this.threads.delete(ws);
@@ -53,7 +56,7 @@ export class Subagents {
   endTurn(ws: string, reason: "end" | "cancelled" | "error"): boolean {
     let changed = false;
     for (const r of this.threads.get(ws) ?? []) {
-      if (r.state === "running" || r.state === "waiting") { r.state = reason === "end" ? "done" : "stopped"; changed = true; }
+      if (r.state === "running" || r.state === "waiting") { r.state = reason === "end" ? "done" : "stopped"; if (r.startedAt && !r.endedAt) r.endedAt = new Date().toISOString(); changed = true; }
     }
     if (changed) this.save();
     return changed;
@@ -69,6 +72,16 @@ export class Subagents {
       renameSync(`${this.file}.tmp`, this.file);
     } catch { /* the panel is a convenience */ }
   }
+}
+
+/** Copy the facts an event carries onto the row. A fact the event does not carry keeps its old value; a report is never cleared. */
+function keepFacts(row: SubagentRow, e: Extract<AgentEvent, { kind: "subagent" }>) {
+  if (e.report) row.report = e.report;
+  if (e.toolCalls !== undefined) row.toolCalls = e.toolCalls;
+  if (e.files?.length) row.files = e.files;
+  if (e.tokens !== undefined && e.tokens !== null) row.tokens = e.tokens;
+  if (e.startedAt && !row.startedAt) row.startedAt = e.startedAt;
+  if (e.endedAt) row.endedAt = e.endedAt;
 }
 
 /** A short name for the sub-agent row: its type if the tool gave one, else the first words of its description. */

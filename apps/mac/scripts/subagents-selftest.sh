@@ -3,5 +3,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$(mktemp -d)/subagents-selftest"
-swiftc -O -swift-version 6 Sources/Belay/BaseCamp/SubagentsLogic.swift Tests/SubagentsSelfTest/main.swift -o "$out"
+swiftc -O -swift-version 6 Sources/Belay/BaseCamp/SubagentsLogic.swift Sources/Belay/BaseCamp/UsageLogic.swift Tests/SubagentsSelfTest/main.swift -o "$out"
 "$out"

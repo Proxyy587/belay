@@ -123,6 +123,13 @@ struct AgentEventDTO: Decodable, Equatable {
     let name: String?
     let state: String?          // running | waiting | done | failed | stopped
     let last: String?
+    // subagent facts for its detail pane (all optional: only what belayd saw)
+    let report: String?
+    let toolCalls: Int?
+    let files: [String]?
+    let tokens: Int?
+    let startedAt: String?
+    let endedAt: String?
     // resumed: set when a backup agent took the message (T-13); names who answers now
     let continuedOn: ContinuedOnDTO?
 }
@@ -691,6 +698,11 @@ final class CoreLink: ObservableObject {
     /// What each agent turn changed, per workspace (newest first), and a turn's parsed patch once opened (keyed by turn id).
     @Published private(set) var turnDiffs: [String: [TurnDiffEntry]] = [:]
     @Published private(set) var turnPatches: [String: [DiffFile]] = [:]
+    /// What fills each workspace's context window, as its agent reported it (nil: not asked yet).
+    @Published private(set) var contextBreakdowns: [String: ContextBreakdownDTO] = [:]
+    /// The last answer to an Undo that was refused, by "turnId/path", in belayd's words.
+    @Published private(set) var undoNotes: [String: String] = [:]
+    @Published private(set) var undoing: Set<String> = []
     /// The commits of a workspace's branch since its base, with the base's name, and a commit's parsed patch (keyed by sha).
     @Published private(set) var commitLists: [String: (base: String, commits: [CommitEntry])] = [:]
     @Published private(set) var commitPatches: [String: [DiffFile]] = [:]
@@ -880,7 +892,8 @@ final class CoreLink: ObservableObject {
         if e.kind == "rules" { alwaysRules[ws] = e.rules ?? [] }
         if e.kind == "compacted" { loadContext(ws) }
         if e.kind == "subagent", let id = e.id, let state = e.state {
-            subagents[ws] = SubagentsLogic.apply(subagents[ws] ?? [], id: id, name: e.name ?? "", state: state, last: e.last)
+            subagents[ws] = SubagentsLogic.apply(subagents[ws] ?? [], id: id, name: e.name ?? "", state: state, last: e.last,
+                facts: SubagentFactsDTO(report: e.report, toolCalls: e.toolCalls, files: e.files, tokens: e.tokens, startedAt: e.startedAt, endedAt: e.endedAt))
         }
         if e.kind == "narration", let t = e.text { narration[ws] = t }
         if e.kind == "done" {
@@ -1281,6 +1294,18 @@ final class CoreLink: ObservableObject {
         request("workspace.review.add", d)
     }
     func listTurnDiffs(_ id: String) { request("turn.diff.list", ["id": id]) }
+    func loadContextBreakdown(_ id: String) { request("context.breakdown", ["id": id]) }
+    /// Put one file of one turn back. belayd refuses (and writes nothing) unless the file is exactly as the turn left it; its words come back in `undoNotes`.
+    func undoTurnFile(_ id: String, turnId: String, path: String) {
+        let key = turnId + "/" + path
+        undoNotes[key] = nil; undoing.insert(key)
+        request("turn.file.undo", ["id": id, "turnId": turnId, "path": path]) { [weak self] line in
+            guard let self else { return }
+            self.undoing.remove(key)
+            if line.contains("\"workspace.refused\""), let r = try? JSONDecoder().decode(Reply<RefusedData>.self, from: Data(line.utf8)) { self.undoNotes[key] = r.data.why }
+        }
+    }
+    func clearUndoNote(_ key: String) { undoNotes[key] = nil }
     func loadTurnPatch(_ id: String, turnId: String) { request("turn.diff.get", ["id": id, "turnId": turnId]) }
     func listCommits(_ id: String) { request("workspace.commits", ["id": id]) }
     func loadCommitPatch(_ id: String, sha: String) { request("workspace.commits.diff", ["id": id, "sha": sha]) }
@@ -1846,6 +1871,10 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<ReviewSentData>.self, from: data) { reviewNotice[r.data.id] = TurnDiffLogic.sentNotice(count: r.data.count, queued: r.data.queued ?? false) }
         case "turn.diff.list.result":
             if let r = try? dec.decode(Reply<TurnListData>.self, from: data) { turnDiffs[r.data.id] = r.data.turns }
+        case "turn.file.undo.result":
+            if let r = try? dec.decode(Reply<TurnUpdatedData>.self, from: data) { turnDiffs[r.data.id] = (turnDiffs[r.data.id] ?? []).map { $0.turnId == r.data.turn.turnId ? r.data.turn : $0 } }
+        case "context.breakdown.result":
+            if let r = try? dec.decode(Reply<ContextBreakdownData>.self, from: data) { contextBreakdowns[r.data.breakdown.id] = r.data.breakdown }
         case "turn.diff.updated":
             if let r = try? dec.decode(Reply<TurnUpdatedData>.self, from: data) { turnDiffs[r.data.id] = [r.data.turn] + (turnDiffs[r.data.id] ?? []).filter { $0.turnId != r.data.turn.turnId } }
         case "turn.diff.get.result":

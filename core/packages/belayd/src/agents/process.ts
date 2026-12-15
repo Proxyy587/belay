@@ -44,6 +44,8 @@ export interface Adapter {
   prompt(text: string, opts: { model?: string; mode?: string; effort?: string; attachments?: Resolved[] }): Promise<void>;
   /** Ask the agent how full its context is and tell the sink (Claude Code only). */
   refreshContext?(): Promise<void>;
+  /** The agent's own breakdown of what fills its context window, or null when it cannot say (Claude Code only). */
+  contextBreakdown?(who: { id: string; engine: string }): Promise<import("@belay/protocol").ContextBreakdown | null>;
   /** The commands and skills it knows, once it has said (Claude Code only). */
   commands?(): { name: string; description: string; hint: string | null }[];
   cancel(): void;

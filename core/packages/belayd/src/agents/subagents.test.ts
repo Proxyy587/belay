@@ -54,6 +54,25 @@ describe("Claude sub-agent events", () => {
     a.close();
   });
 
+  test("the end of a sub-agent carries its report, its tool-call count, its files and, only when the CLI said, its tokens", async () => {
+    const p = fakeProc((m, out) => {
+      if (m.type !== "user") return;
+      out(init());
+      out(taskUse("t1", { subagent_type: "reviewer", description: "review" }));
+      out(subUse("t1", "Read", { file_path: "/w/src/a.ts" })); out(subUse("t1", "Edit", { file_path: "/w/src/a.ts" })); out(subUse("t1", "Grep", { pattern: "x" }));
+      out({ ...taskResult("t1", "Found two problems in src/a.ts.\nSecond line."), tool_use_result: { totalTokens: 4321 } });
+      out(taskUse("t2", { description: "quiet" })); out(taskResult("t2", "ok"));
+      out(result());
+    });
+    const { a, subs } = adapter(p);
+    await a.prompt("go", {});
+    const end1 = subs().filter((s) => s.id === "t1").at(-1)!, end2 = subs().filter((s) => s.id === "t2").at(-1)!;
+    expect(end1).toMatchObject({ state: "done", toolCalls: 3, files: ["src/a.ts"], report: "Found two problems in src/a.ts.\nSecond line.", tokens: 4321 });
+    expect(end1.startedAt).toBeTruthy(); expect(end1.endedAt).toBeTruthy();
+    expect(end2.tokens).toBeNull(); expect(end2.toolCalls).toBe(0);
+    a.close();
+  });
+
   test("a failed Task result marks it failed; two sub-agents stay two rows", async () => {
     const p = fakeProc((m, out) => {
       if (m.type !== "user") return;
@@ -201,5 +220,22 @@ describe("switching agent mid-thread", () => {
     expect(await m.switchEngine("ws-aaaaaa", "claude")).toEqual({ ok: false, why: "that agent is already answering here" });
     expect((await m.switchEngine("ws-aaaaaa", "amp")) as any).toMatchObject({ ok: false });
     m.closeAll();
+  });
+});
+
+describe("sub-agent facts (the detail pane)", () => {
+  test("the row keeps counts, files, times and the final report, and a late line never clears the report", () => {
+    const s = new Subagents();
+    s.event("ws-1", { kind: "subagent", id: "t1", name: "reviewer", state: "running", last: null, toolCalls: 0, files: [], startedAt: "2026-12-15T10:00:00.000Z" });
+    s.event("ws-1", { kind: "subagent", id: "t1", name: "reviewer", state: "running", last: "Read a.ts", toolCalls: 2, files: ["src/a.ts", "b.md"], startedAt: "2026-12-15T10:00:01.000Z" });
+    s.event("ws-1", { kind: "subagent", id: "t1", name: "reviewer", state: "done", last: "Done", toolCalls: 3, report: "Found two problems in src/a.ts.", tokens: 1234, endedAt: "2026-12-15T10:01:00.000Z" });
+    s.event("ws-1", { kind: "subagent", id: "t1", name: "reviewer", state: "done", last: "again" });
+    const r = s.list("ws-1")[0]!;
+    expect(r).toMatchObject({ toolCalls: 3, files: ["src/a.ts", "b.md"], report: "Found two problems in src/a.ts.", tokens: 1234, startedAt: "2026-12-15T10:00:00.000Z", endedAt: "2026-12-15T10:01:00.000Z" });
+  });
+  test("an agent that reports no tokens leaves them unset, never zero", () => {
+    const s = new Subagents();
+    s.event("ws-1", { kind: "subagent", id: "t2", name: "x", state: "done", last: null, tokens: null, report: "ok" });
+    expect(s.list("ws-1")[0]!.tokens).toBeUndefined();
   });
 });

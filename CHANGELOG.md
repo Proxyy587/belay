@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Workbench layout (feat/ui-workbench-layout)
+
+- Engine: `context.breakdown` (protocol `context.ts`) answers what fills an agent's context window by category, with the MCP tools, memory files, custom agents and skills that take room. Claude Code's own `get_context_usage` is the source; a number it does not give is null and is never estimated. Codex gives only its used/window meter (source "meter"); nothing yet reported is source "none".
+- Engine: `turn.file.undo` puts one file of one agent turn back. It applies that file's part of the saved patch in reverse and refuses, writing nothing, unless the file is byte-for-byte what the turn left it (a later edit of yours is never overwritten). Binary files are refused. The turn is pushed again with the file marked `undone`.
+- Engine: a sub-agent row now carries what belayd saw of it for a detail pane: its final report (capped), its tool-call count, the files its tools named, start and end time, and tokens only when the CLI reported them.
+
 ### Connectors and Settings sweep (feat/connectors-settings-sweep)
 
 - Chat bridges: a service that accepts the connection and never answers now ends in a readable error (40 s limit) instead of a bridge stuck on "Connecting"; a revoked token stops the retries and shows "refused the token" in Settings; a failing poll is one log row instead of fifty; ids that are not ids are left out with a sentence (they used to be saved, then dropped on restart); turning a bridge on with no token says so. Tests: `bridges/failures.test.ts`.

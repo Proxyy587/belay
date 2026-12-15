@@ -208,3 +208,17 @@ describe("questions and plans", () => {
     await until(() => answered().length === 3);
   });
 });
+
+describe("context.breakdown", () => {
+  test("none before a session, then the agent's own figures from the live session", async () => {
+    const { m, pushed } = setup();
+    expect((await m.contextBreakdown("ws-aaaaaa")).source).toBe("none");
+    await m.send({ workspaceId: "ws-aaaaaa", engine: "claude", text: "hi" });
+    await until(() => pushed.some(([, e]) => e.kind === "context"));
+    const b = await m.contextBreakdown("ws-aaaaaa");
+    expect(b.source).toBe("agent");
+    expect(b.usedTokens).toBe(50_000); expect(b.windowTokens).toBe(200_000); expect(b.percent).toBe(25);
+    expect(b.autoCompact.atTokens).toBe(180_000);
+    expect(b.categories).toEqual([]); // the fake CLI gave no categories: none are invented
+  });
+});

@@ -97,6 +97,43 @@ export class TurnDiffs {
     return { turn, diff: hit ?? "", truncated: turn.truncated && !hit };
   }
 
+  /** Put one file back as it was before the turn, by applying that file's part of the turn's patch in reverse. `git apply` refuses unless the
+   *  file is exactly as the turn left it, so a later edit of yours is never overwritten. Nothing is written on a refusal. */
+  async undoFile(ws: string, turnId: string, path: string): Promise<{ ok: true; turn: TurnDiff } | { ok: false; why: string }> {
+    const g = this.get(ws, turnId, path);
+    const cwd = this.d.cwdOf(ws);
+    if (!g || !cwd || !existsSync(cwd)) return { ok: false, why: "that turn's changes are gone" };
+    const file = g.turn.files.find((f) => f.path === path);
+    if (!file) return { ok: false, why: "that file was not part of this turn" };
+    if (file.undone) return { ok: false, why: "that file is already put back" };
+    if (file.binary) return { ok: false, why: "a binary file cannot be undone here" };
+    if (!g.diff.trim()) return { ok: false, why: "this turn's patch was cut short, so that file cannot be undone safely" };
+    // Strict: the file must be byte-for-byte what the turn left (the patch names its blob), not merely patchable.
+    const m = /^index [0-9a-f]+\.\.([0-9a-f]+)/m.exec(g.diff);
+    if (!m) return { ok: false, why: "this turn's patch for that file cannot be checked, so it cannot be undone safely" };
+    const abs = join(cwd, path);
+    const gone = /^0+$/.test(m[1]!);
+    const here = existsSync(abs);
+    let same = gone ? !here : here;
+    if (same && !gone) { const h = await gitRunEnv(["hash-object", "--", path], cwd, {}); same = h.code === 0 && h.stdout.trim().startsWith(m[1]!); }
+    if (!same) return { ok: false, why: "that file changed since, so Undo would overwrite newer edits. Nothing was changed" };
+    mkdirSync(join(this.d.dir, ws), { recursive: true, mode: 0o700 });
+    const tmp = join(this.d.dir, ws, `.undo-${process.pid}-${randomAlnum(8)}.patch`);
+    try {
+      writeFileSync(tmp, g.diff, { mode: 0o600 });
+      const args = ["apply", "-R", "--whitespace=nowarn"];
+      const check = await gitRunEnv([...args, "--check", tmp], cwd, {});
+      if (check.code !== 0) return { ok: false, why: "that file changed since, so Undo would overwrite newer edits. Nothing was changed" };
+      const done = await gitRunEnv([...args, tmp], cwd, {});
+      if (done.code !== 0) return { ok: false, why: "Undo could not write that file. Nothing was changed" };
+    } finally { rmSync(tmp, { force: true }); }
+    file.undone = true;
+    const all = this.index(ws).map((t) => (t.turnId === turnId ? { ...t, files: t.files.map((f) => (f.path === path ? { ...f, undone: true } : f)) } : t));
+    const idx = join(this.d.dir, ws, "index.json"), t2 = `${idx}.${process.pid}.tmp`;
+    writeFileSync(t2, JSON.stringify(all), { mode: 0o600 }); renameSync(t2, idx); chmodSync(idx, 0o600);
+    return { ok: true, turn: all.find((t) => t.turnId === turnId)! };
+  }
+
   private async snapshot(cwd: string): Promise<string | null> {
     const inside = await gitRunEnv(["rev-parse", "--is-inside-work-tree"], cwd, {});
     if (inside.code !== 0 || inside.stdout.trim() !== "true") return null;
