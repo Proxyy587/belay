@@ -105,7 +105,7 @@ Status of T-21 to T-26 (2026-12-14): all merged into local `main`, engine tests 
 ## Next batch (2026-12-14, from the UI/agent swarm and the Clarity dogfood, `docs/dogfood-clarity.md`)
 | # | Ticket | Status |
 |---|---|---|
-| T-40 | Per-project policy file: deny-read `.env*`, deny `db:*`, `drizzle-kit`, `git push`, deploys, protected branches; enforced for every agent, shown on the notch | built on `feat/t40-t41-policy-worktrees` (notch line still to do) |
+| T-40 | Per-project policy file: deny-read `.env*`, deny `db:*`, `drizzle-kit`, `git push`, deploys, protected branches; enforced for every agent, shown on the notch | built and merged (notch "Blocked" wing added 2026-12-15, owner check pending) |
 | T-41 | One-click worktree: branch + install command + env profile (placeholder/copy/none), listed with dirty state and agent | built on `feat/t40-t41-policy-worktrees` |
 | T-42 | Checks panel (typecheck, lint, tests per worktree, auto re-run, failures link to file:line) | built on `feat/t42-t47-checks-fanout`, not seen on screen |
 | T-43 | Visible agent pointer that flies to the target before a click (Clicky idea, MIT, ideas only) | built (branch feat/t43-t46-pointer-cursors), not seen on screen |
