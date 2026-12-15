@@ -47,5 +47,18 @@ check(NotifyActions.category(shown(reply: true)) == .reply, "banner: a finished 
 check(NotifyActions.category(shown(routine: "au-abc123")) == .routine, "banner: a routine keeps Stop sending me these")
 check(NotifyActions.category(shown()) == .plain, "banner: nothing else gets buttons")
 
+// belay:// links: navigation only, ids strictly shaped, anything else ignored
+func link(_ s: String) -> NotifyLinkDTO? { URL(string: s).flatMap { DeepLink.parse($0, automationOfRun: { $0 == "run-ab12cd34" ? "au-abc123" : nil }) } }
+check(link("belay://workspace/ws-abc123")?.workspaceId == "ws-abc123", "link: belay://workspace/<id> opens that workspace")
+check(link("belay://chat/pip")?.workspaceId == "pip", "link: belay://chat/<id> opens a buddy's chat")
+check(link("belay://buddy/fizz-the-dj")?.workspaceId == "fizz-the-dj", "link: belay://buddy/<id>")
+check(link("belay://automation/au-abc123")?.automationId == "au-abc123", "link: belay://automation/<id>")
+check(link("belay://run/run-ab12cd34")?.automationId == "au-abc123" && link("belay://run/run-ab12cd34")?.runId == "run-ab12cd34", "link: belay://run/<id> finds its automation")
+check(link("belay://run/run-zzzzzzzz")?.runId == "run-zzzzzzzz" && link("belay://run/run-zzzzzzzz")?.automationId == nil, "link: an unknown run still opens Automations")
+check(link("belay://workspace/../../etc") == nil && link("belay://workspace/") == nil && link("belay://workspace/a b") == nil, "link: odd ids are ignored")
+check(link("belay://delete/ws-1") == nil && link("https://example.com/workspace/ws-1") == nil, "link: unknown actions and other schemes are ignored")
+check(link("belay://workspace/" + String(repeating: "a", count: 65)) == nil, "link: over-long ids are ignored")
+check(DeepLink.url(workspace: "ws-abc123")?.absoluteString == "belay://workspace/ws-abc123", "link: a link can be built for a workspace")
+
 if failures > 0 { print("\n\(failures) FAILED"); exit(1) }
 print("\nALL PASSED")

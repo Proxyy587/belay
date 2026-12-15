@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- `belay://` deep links: `belay://workspace/<id>`, `chat/<id>`, `buddy/<id>`, `automation/<id>` and `run/<id>` open that place in Base camp (the scheme is registered in Info.plist). Links only navigate, ids must look like Belay's own, and anything else is ignored. Self-test: `apps/mac/scripts/approval-selftest.sh`.
 - Notification banners you can answer: an approval banner has **Allow once** (needs the Mac unlocked) and **Don't allow**; a finished or failed chat has a **Reply** box that goes to that chat as your next message (`notify.reply`). belayd decides what may be offered (`bannerAnswers`): never a standing "Always allow" or a chat-wide allow from a banner, and no Allow at all when only those exist. Routine banners keep "Stop sending me these".
 - Auto-resume at a plan limit is now in the app: Settings > Agents has "When an agent hits its limit" (wait and send again when it resets, a backup agent per agent, which agents are limited and when they return, the messages waiting with Stop waiting), and the Usage page leads with a banner when an agent is at its limit. belayd now pushes `failover.state` to every window when a limit or a held message changes.
 - Buddy job-description history: every change to a buddy's job description keeps the text it replaced (newest 20, `crew-history.json`), and the profile lists earlier versions with Restore. Restoring keeps what it replaced, so it can be undone (`crew.description.history`, `crew.description.restore`).

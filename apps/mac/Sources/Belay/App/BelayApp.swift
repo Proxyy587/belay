@@ -80,6 +80,16 @@ final class BelayApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
+    /// `belay://` links (Info.plist registers the scheme): they only navigate, see `DeepLink`.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let core = CoreLink.shared
+        for url in urls {
+            guard let link = DeepLink.parse(url, automationOfRun: { run in core.automationRuns.first { $0.value.contains { $0.id == run } }?.key }) else { continue }
+            if link.automationId == nil, link.runId != nil { BaseCampController.shared.show(); BaseCampController.shared.nav.open(.automations) }
+            else { BelayNotifier.shared.open(link) }
+        }
+    }
+
     /// A click on the Dock icon with no window open brings Base camp back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { BaseCampController.shared.show() }
