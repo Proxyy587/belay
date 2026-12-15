@@ -11,10 +11,17 @@ import { check as floorCheck } from "./floor";
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
 import { typedSink } from "./errors";
+import { relativeTo } from "../platform/pathutil";
 import { codexMcpConfig, type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
 const cap = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
+/** The files of a Codex change list, whichever shape it came in: [{path}], ["path"], or a { path: change } map (older Codex builds). */
+export function changePaths(v: unknown): string[] {
+  const one = (c: unknown) => (typeof c === "string" ? c : c && typeof c === "object" ? (c as Json).path ?? (c as Json).file ?? (c as Json).filePath : undefined);
+  const raw = Array.isArray(v) ? v.map(one) : v && typeof v === "object" ? Object.keys(v) : [];
+  return raw.filter((x): x is string => typeof x === "string" && x.length > 0).map((x) => x.slice(0, 500)).slice(0, 20);
+}
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
 
 /** The oldest Codex whose app-server frames were seen (Paradev's recorded run). Older ones are refused with a plain sentence. */
@@ -81,7 +88,7 @@ export function itemRow(item: Json, cwd: string): { id: string; title: string; s
   const done = item.status === "completed" || item.status === "done";
   const failed = item.status === "failed" || item.status === "declined";
   const status = failed ? "failed" : done ? "done" : "running";
-  const rel = (p: string) => (cwd && p.startsWith(cwd + "/") ? p.slice(cwd.length + 1) : p);
+  const rel = (p: string) => relativeTo(cwd ?? "", p);
   switch (item.type) {
     case "commandExecution": {
       const out = cap(item.aggregatedOutput, 6000);
@@ -89,7 +96,7 @@ export function itemRow(item: Json, cwd: string): { id: string; title: string; s
       return { id, title: `Ran ${cap(verb(cmd), 200)}`, status, ...(out ? { detail: `$ ${cap(cmd, 1000)}\n${out}` } : {}) };
     }
     case "fileChange": {
-      const changes = (Array.isArray(item.changes) ? item.changes : []) as Json[];
+      const changes = (Array.isArray(item.changes) ? item.changes : item.changes && typeof item.changes === "object" ? Object.entries(item.changes as Json).map(([path, c]) => ({ ...((c ?? {}) as Json), path })) : []) as Json[];
       const names = changes.slice(0, 3).map((c) => rel(cap(c.path, 200))).join(", ");
       const diff = changes.map((c) => `${rel(cap(c.path, 200))}\n${cap(c.diff, 3000)}`).join("\n").slice(0, 7000);
       return { id, title: `Edited ${names}${changes.length > 3 ? ` and ${changes.length - 3} more` : ""}`.trim(), status, ...(diff ? { detail: diff } : {}) };
@@ -184,8 +191,8 @@ export class CodexAdapter implements Adapter {
         const item = (p.item ?? {}) as Json;
         const done = method === "item/completed";
         const row = itemRow(item, this.o.cwd);
-        if (item.type === "fileChange" && Array.isArray(item.changes)) {
-          const paths = (item.changes as Json[]).map((c) => cap(c.path, 500)).filter(Boolean).slice(0, 20);
+        if (item.type === "fileChange") {
+          const paths = changePaths(item.changes);
           if (paths.length) { this.changed.set(String(item.id), paths); if (this.changed.size > 200) this.changed.delete(this.changed.keys().next().value!); }
         }
         if (row) this.o.sink({ kind: "tool", ...row });
@@ -254,7 +261,7 @@ export class CodexAdapter implements Adapter {
     const p = (m.params ?? {}) as Json;
     // The project's policy refuses outright: the agent is told "declined", nobody is asked (T-40).
     if (this.o.deny) {
-      const files = !command ? this.changed.get(String(p.itemId)) : undefined;
+      const files = !command ? this.filesOf(p) : undefined;
       const no = command && typeof p.command === "string" ? this.o.deny("Bash", { command: unwrapShell(p.command) }) ?? this.o.deny("Bash", { command: p.command }) : (files ?? []).map((f) => this.o.deny!("Edit", { file_path: f })).find(Boolean) ?? null;
       if (no) { this.o.sink({ kind: "tool", id: `deny-${++this.n}`, title: "Refused by the project's policy", status: "failed", detail: no }); return this.send({ id: m.id, result: { decision: "decline" } }); }
     }
@@ -275,7 +282,7 @@ export class CodexAdapter implements Adapter {
     // A command is judged by its text. A file-change request carries no names itself, but the item it belongs to was announced just before
     // with its files: if every file is known and the level and floor allow each, it goes ahead; unknown files always ask.
     const yes = options.find((x) => x.id === "accept");
-    const files = !command ? this.changed.get(String(p.itemId)) : undefined;
+    const files = !command ? this.filesOf(p) : undefined;
     if (command && yes && typeof p.command === "string" && this.o.auto?.("Bash", { command: unwrapShell(p.command) }) && this.o.auto?.("Bash", { command: p.command })) {
       return this.send({ id: m.id, result: { decision: yes.value } });
     }
@@ -284,9 +291,17 @@ export class CodexAdapter implements Adapter {
     }
     const id = `ap-${++this.n}`;
     this.approvals.set(id, { rpcId: m.id, options });
-    const title = command ? `${gate ? `${gate.title}: ` : ""}Run ${cap(verb(unwrapShell(String(p.command ?? "a command"))), 220)}` : cap(p.reason, 200) || (files?.length ? `Edit ${files.slice(0, 3).map((f) => (this.o.cwd && f.startsWith(this.o.cwd + "/") ? f.slice(this.o.cwd.length + 1) : f)).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}` : "Edit files");
+    const title = command ? `${gate ? `${gate.title}: ` : ""}Run ${cap(verb(unwrapShell(String(p.command ?? "a command"))), 220)}` : cap(p.reason, 200) || (files?.length ? `Edit ${files.slice(0, 3).map((f) => (this.o.cwd && f.startsWith(this.o.cwd + "/") ? f.slice(this.o.cwd.length + 1) : f)).join(", ")}${files.length > 3 ? ` and ${files.length - 3} more` : ""}` : p.grantRoot ? `Edit files under ${cap(p.grantRoot, 200)}` : "Edit files");
     const detail = [gate?.why ?? "", cap(p.reason, 400), files?.length ? `Files: ${files.slice(0, 6).join(", ")}` : "", command && p.cwd ? `in ${cap(p.cwd, 200)}` : "", !command && p.grantRoot ? `for everything under ${cap(p.grantRoot, 200)}` : ""].filter(Boolean).join("\n") || null;
     this.o.sink({ kind: "approval", id, title, detail, options: options.map((x) => ({ id: x.id, label: LABELS[x.id] ?? x.id, allow: x.allow })) });
+  }
+
+  /** The files a file-change request is about: those announced with its item, else any the request itself lists. */
+  private filesOf(p: Json): string[] | undefined {
+    const known = this.changed.get(String(p.itemId));
+    if (known?.length) return known;
+    const own = [...changePaths(p.changes), ...changePaths(p.fileChanges)];
+    return own.length ? own : undefined;
   }
 
   resolveApproval(id: string, optId: string): boolean {

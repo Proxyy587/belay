@@ -12,8 +12,9 @@
 // ever allows anything (ADR 0011), so a hostile repo gains nothing by shipping one. The owner edits the file; an agent that tries to
 // write under `.belay/` always gets a card (floor.ts lists `.belay` as a sensitive folder).
 //
-// Honest limits: shell commands are read, not run, so a program that builds a file name at run time (`python -c`, `$(...)`) can slip past
-// the read check. The floor and the approval level still apply to it. Untouched here: reads outside the workspace (the agent's own prompt
+// Honest limits: shell commands are read, not run. Inline scripts (`python -c`, `node -e`, heredocs) that open files and build the name at
+// run time are refused when the project blocks any reads (they cannot be checked); a script FILE the agent wrote earlier cannot be read
+// here, so the floor and the approval level still apply to it. Untouched here: reads outside the workspace (the agent's own prompt
 // handles those) and what an agent can do through a connector.
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -354,6 +355,20 @@ function outsideRefusal(cmds: Cmd[], cwd: string): string | null {
   return null;
 }
 
+// ---- code that builds a file name when it runs -----------------------------------------------------------------------------------
+/** Inline code (`python -c`, `node -e`, a heredoc) that opens files AND makes a name up at run time, so no list of words can show which file it reads. */
+const FILE_API = /\b(open|readFile\w*|read_text|read_bytes|File\.(read|open)|fs\.|Bun\.file|fopen|file_get_contents|glob|listdir|readdir|scandir|walk|fromfile|loadtxt|read_csv|cat)\b|require\(|import\s/i;
+const DYNAMIC_NAME = /(['"]\s*\+|\+\s*['"]|\.join\(|\bjoin\(|\bchr\(|fromCharCode|\bformat\(|\bf['"]|\$\{|%s|\bbase64|b64decode|atob|Buffer\.from|\bdecode\(|\bbytes\(|\bglob\b|listdir|readdir|scandir|\bwalk\(|environ|getenv|process\.env|\bsys\.argv|\bargv\b|\beval\b|\bexec\b|\bgetattr\b|\brot13|\breverse|\[::-1\]|\bvar\s|\blet\s|\bconst\s|^\s*\w+\s*=\s*['"]|;\s*\w+\s*=\s*['"])/m;
+const INLINE_FLAG = /^-[a-zA-Z]*[ceEpr]$|^--(eval|print|command|exec)$/;
+function opaqueScript(prog: string, w: string[], raw: string): boolean {
+  if (!INTERPRETERS.has(prog) && !SHELLS.has(prog)) return false;
+  if (["sed", "awk", "gawk", "sqlite3", "psql"].includes(prog)) return false;
+  const at = w.findIndex((a, i) => i > 0 && INLINE_FLAG.test(a));
+  const code = at >= 0 ? w[at + 1] : /<<-?\s*['"]?\w+/.test(raw) || w.includes("-") ? raw : undefined;
+  if (!code) return false;
+  return FILE_API.test(code) && DYNAMIC_NAME.test(code);
+}
+
 // ---- the check ------------------------------------------------------------------------------------------------------------------
 const READ_TOOLS = new Set(["Read", "Grep", "Glob", "NotebookRead", "read_file", "view"]);
 const why = (_l: Loaded, what: string) => `Refused by this project's policy (${FILE}): ${what}. This is not a question for the user: do not try another way round it. The project owner can change the policy file.`;
@@ -387,7 +402,7 @@ function leaves(a: string, cwd: string): boolean {
 }
 const PATTERN_FIRST = new Set(["grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "gawk"]);
 /** Code handed to an interpreter that opens files AND works the name out at run time: the name cannot be checked, so it is refused. */
-const FILE_API = /\b(open|read_?file|readFileSync|readFile|File\.(read|open)|fopen|file_get_contents|cat|glob|listdir|scandir|walk|readdir|readdirSync|Dir\.|IO\.read|require\(['"]fs)/i;
+const FILE_API_ARG = /\b(open|read_?file|readFileSync|readFile|File\.(read|open)|fopen|file_get_contents|cat|glob|listdir|scandir|walk|readdir|readdirSync|Dir\.|IO\.read|require\(['"]fs)/i;
 const BUILDS_NAME = /['"]\s*(\+|\.)\s*['"]|\bchr\(|fromCharCode|\.join\(|\bjoin\(|\bformat\(|%s|\\x[0-9a-f]{2}|base64|b64decode|\bgetenv|environ|process\.env|\bglob|listdir|scandir|readdir|\bwalk\b|\$\(|`|\bprintf\b|f['"]|\$\{/i;
 
 export function policyDenyWith(l: Loaded, tool: string, input: Json, cwd: string): Refusal | null {
@@ -429,9 +444,10 @@ export function policyDenyWith(l: Loaded, tool: string, input: Json, cwd: string
         if (interp) {
           for (const a of w.slice(1)) {
             if (a.startsWith("-") || !/[\s()]/.test(a) || a.length < 6) continue;
-            if (FILE_API.test(a) && BUILDS_NAME.test(a)) return { rule: "read", reason: why(l, "Belay cannot tell which file this code opens (it works the name out when it runs), and this project blocks reading some files") };
+            if (FILE_API_ARG.test(a) && BUILDS_NAME.test(a)) return { rule: "read", reason: why(l, "Belay cannot tell which file this code opens (it works the name out when it runs), and this project blocks reading some files") };
           }
         }
+        if (opaqueScript(prog, w, command)) return { rule: "read", reason: why(l, "Belay cannot tell which file this script reads (it builds the name at run time), and this project blocks reading some files") };
         for (const a of w.slice(1)) {
           const pieces = interp && /[\s"'()]/.test(a) ? a.split(/[\s"'`;,()<>|&=:{}\[\]]+/).filter(Boolean) : [a.replace(/^-[^=]*=/, ""), a.slice(a.lastIndexOf(":") + 1), a.slice(a.lastIndexOf("=") + 1)];
           for (const piece of pieces) {

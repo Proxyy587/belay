@@ -1,6 +1,8 @@
 // Terminals the agent can use and you can watch. Shells run in a real PTY (so dev servers, REPLs and colourful tools behave), belayd owns
 // them (the shell app can quit and reopen), and each one is tied to its thread's folder. Paradev's pty-daemon is the model; Bun hosts the
 // PTY itself (verified here), so there is no extra process. Replay is a bounded buffer, not a full scrollback.
+import { defaultShell, shellArgv } from "../platform/pathutil";
+import { osId } from "../platform";
 import { ToolError, clip, need, num, str, bool, type ToolCtx, type ToolDef } from "./host";
 
 const MAX_BUFFER = 200_000;
@@ -86,7 +88,7 @@ export class Terminals {
     if (this.items.size >= MAX_TOTAL) for (const t of this.items.values()) if (t.exit !== null) this.items.delete(t.id);
     if (this.items.size >= MAX_TOTAL) throw new ToolError("Too many terminals are open on this Mac. Close some first.");
     const id = `t${++this.n}`;
-    const shell = this.o.shell ?? this.o.env.SHELL ?? "/bin/zsh";
+    const shell = this.o.shell ?? defaultShell(this.o.env, osId());
     const term: Term = { id, thread, name: (name ?? id).slice(0, 40), cwd, buf: "", exit: null, started: Date.now(), lastData: Date.now(), pty: null as unknown as Pty };
     term.pty = (this.o.pty ?? realPty)(cmd ?? [shell, "-i"], { cwd, env: this.cleanEnv(thread), cols: 120, rows: 32, id, thread, name: term.name }, (s) => {
       term.buf = (term.buf + s).slice(-MAX_BUFFER);
@@ -242,8 +244,7 @@ export function terminalTools(d: { terminals: Terminals; cwdOf(thread: string): 
         if (!cwd) throw new ToolError("There is no folder for this chat.");
         const command = need(a, "command", 4000);
         await gate(ctx, command, "Run a command");
-        const shell = process.env.SHELL ?? "/bin/zsh";
-        const t = d.terminals.open(ctx.thread, cwd, "run", [shell, "-lc", command]);
+        const t = d.terminals.open(ctx.thread, cwd, "run", shellArgv(defaultShell(process.env, osId()), command, osId()));
         const r = await d.terminals.wait(t, { idleMs: Number.MAX_SAFE_INTEGER, timeoutMs: (num(a, "timeout_seconds", 1, 900) ?? 120) * 1000 });
         const out = clip(d.terminals.text(t, 400), 10_000);
         const code = t.exit;

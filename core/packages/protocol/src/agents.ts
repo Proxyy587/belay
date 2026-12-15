@@ -108,6 +108,8 @@ export const TranscriptLine = z.object({
   turnId: z.string().max(16).optional(),
   text: z.string().max(100_000),
   steps: z.array(z.object({ id: z.string().max(200), label: z.string().max(300), status: z.enum(["running", "done", "failed"]), detail: z.string().max(8000).optional() })).max(200),
+  /** On a failover note ("X is at its limit, sent to Y"): who answers now, so a reloaded chat shows the same marker as a live one. */
+  continuedOn: z.object({ engine: AgentId, name: z.string().max(120) }).optional(),
 });
 export type TranscriptLine = z.infer<typeof TranscriptLine>;
 

@@ -70,7 +70,7 @@ export class Transcripts {
       case "resumed":
         // "Continued on another agent" / "Belay restarted": a line of its own, so the next words start a new agent line.
         this.open.delete(key);
-        this.push(key, { role: "agent", text: e.message, steps: [] });
+        this.push(key, { role: "agent", text: e.message, steps: [], ...(e.continuedOn ? { continuedOn: e.continuedOn } : {}) });
         this.save();
         break;
       case "done":

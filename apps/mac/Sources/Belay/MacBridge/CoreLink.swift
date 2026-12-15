@@ -147,7 +147,7 @@ private struct FilesData: Decodable { let workspaceId: String; let query: String
 private struct SessionsData: Decodable { let workspaceId: String; let sessions: [SessionRowDTO] }
 /// One saved line of a conversation, replayed after a restart.
 struct TranscriptStepDTO: Decodable, Equatable { let id: String; let label: String; let status: String; let detail: String? }
-struct TranscriptLineDTO: Decodable, Equatable { let role: String; let turnId: String?; let text: String; let steps: [TranscriptStepDTO] }
+struct TranscriptLineDTO: Decodable, Equatable { let role: String; let turnId: String?; let text: String; let steps: [TranscriptStepDTO]; let continuedOn: ContinuedOnDTO? }
 private struct HistoryData: Decodable { let workspaceId: String; let lines: [TranscriptLineDTO] }
 
 /// One login of Claude Code or Codex: the system login, or a profile folder you added (ADR 0032).

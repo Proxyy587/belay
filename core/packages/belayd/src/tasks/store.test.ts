@@ -40,3 +40,14 @@ test("new task ids continue after the loaded ones, never repeat", () => {
   M.resumeCounter(loadTasks(f).values());
   expect(M.create("pip", "next goal", undefined, w).id).toBe("t58");
 });
+
+test("a task that was running when belayd stopped comes back stopped, not running forever", () => {
+  const f = join(tmp(), "tasks.json");
+  const t = M.approvePlan(M.plan(M.create("pip", "tidy my notes", undefined, w), [{ id: "s1", label: "list notes", kind: "observe" }], w), w);
+  expect(t.status).toBe("running");
+  saveTasks(f, new Map([[t.id, t]]));
+  const back = [...loadTasks(f).values()][0]!;
+  expect(back.status).toBe("stopped");
+  expect(back.note).toContain("restart");
+  expect(back.steps.some((s) => s.status === "doing")).toBe(false);
+});

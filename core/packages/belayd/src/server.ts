@@ -502,7 +502,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     persona: (thread) => { const b = buddyOfThread(thread); return b ? personaFor(registry.get(b)) : null; },
     defaults: (thread) => { const b = registry.get(thread); return b?.provider ? { engine: b.provider, model: b.model } : null; },
     engine: async (id) => (await row(id)).status,
-    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event); else push("agent.event", { workspaceId, event, seq: eventLog.append(workspaceId, event), epoch: eventLog.epoch }); { const mine = routineRunner.owns(workspaceId); routineRunner.observe(workspaceId, event); if (!mine) notifyAgent(workspaceId, event); } workflows.observe(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
+    push: (workspaceId, event) => { if (rooms.threadInfo(workspaceId)) rooms.onEvent(workspaceId, event, { seq: eventLog.append(workspaceId, event), epoch: eventLog.epoch }); else push("agent.event", { workspaceId, event, seq: eventLog.append(workspaceId, event), epoch: eventLog.epoch }); { const mine = routineRunner.owns(workspaceId); routineRunner.observe(workspaceId, event); if (!mine) notifyAgent(workspaceId, event); } workflows.observe(workspaceId, event); races?.observe(workspaceId, event); remote?.observe(workspaceId, event); bridges?.observe(workspaceId, event); automations.onAgentEvent(workspaceId, event); },
     context: (thread) => { const b = buddyOfThread(thread); if (!b) return null; return [notes.prompt(ABOUT_ME, 400, true), notes.prompt(b), skills.prompt(b)].filter(Boolean).join("\n\n") || null; },
     connectors: (thread) => { const b = buddyOfThread(thread); return b ? connectors.forBuddy(b) : []; },
     onTurnStart: (ws, turnId, prompt) => turnDiffs.begin(ws, turnId, prompt),
@@ -728,7 +728,12 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     let env;
     try { env = Envelope.parse(JSON.parse(line)); } catch { return send(s, "", "error", { type: "error", message: "bad envelope" }); }
     const parsed = ShellRequest.safeParse({ type: env.type, ...(env.data as object | undefined) });
-    if (!parsed.success) return send(s, env.id, "error", { type: "error", message: `unknown request ${env.type}` });
+    if (!parsed.success) {
+      // Say which of the two it is: a type nobody serves, or a known type whose fields are wrong (the first problem, never the value itself).
+      const known = (ShellRequest.options as { shape: { type: { value: string } } }[]).some((o) => o.shape.type.value === env.type);
+      const first = parsed.error.issues[0];
+      return send(s, env.id, "error", { type: "error", message: known ? `invalid request ${env.type.slice(0, 64)}: ${first ? `${first.path.join(".") || "request"} ${first.message}`.slice(0, 200) : "bad fields"}` : `unknown request ${env.type.slice(0, 64)}` });
+    }
     const req = parsed.data;
     const refuseRace = (why: string) => send(s, env.id, "race.refused", { type: "race.refused", why });
     const refuse = (why: string) => send(s, env.id, "workspace.refused", { type: "workspace.refused", why });
@@ -1893,7 +1898,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         while ((nl = s.data.buf.indexOf("\n")) >= 0) {
           const line = s.data.buf.slice(0, nl);
           s.data.buf = s.data.buf.slice(nl + 1);
-          if (line.trim()) handle(s, line).catch(() => send(s, "", "error", { type: "error", message: "request failed" }));
+          if (line.trim()) handle(s, line).catch(() => send(s, /"id"\s*:\s*"([^"\\]{0,64})"/.exec(line.slice(0, 400))?.[1] ?? "", "error", { type: "error", message: "request failed" }));
         }
       },
   });
