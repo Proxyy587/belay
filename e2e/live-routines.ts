@@ -1,6 +1,6 @@
 // Live routines check (T-08): a real headless belayd (own temp state dir) and the user's own `claude` (Haiku, a few cents).
 //   bun e2e/live-routines.ts [runs=3]
-// A buddy at "Auto edits" gets the routine "every 2 minutes: write the time to time.txt in your folder". We wait for the runs, then show the
+// A buddy at "Auto edits" gets the routine "every 2 minutes: write a tick line to time.txt in your folder". We wait for the runs, then show the
 // run records (start, end, result, last message, cost) and the file. Never touches your real Belay state folder.
 import { mkdtempSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +23,7 @@ await c.ask("crew.buddy.create", { by: "you", spec: { name: "Clocky", sprite: "p
   description: "Do exactly what the routine says, with the Write tool (never the shell), then reply with one short sentence." } }, "crew.roster");
 const parsed = await c.ask("crew.routine.parse", { text: "every 2 minutes" }, "crew.routine.parsed");
 check(parsed.data.ok && parsed.data.next.length === 3, `"every 2 minutes" understood, next 3: ${parsed.data.next?.map((t: string) => new Date(t).toLocaleTimeString()).join(", ")}`);
-await c.ask("crew.routine.create", { buddy: "clocky", goal: `Use the Write tool to write the current time, as one line, into the file ${join(folder, "time.txt")} (replace what is there). Do not use the shell.`, schedule: parsed.data.schedule, mode: "continue", overlap: "skip" }, "crew.routines");
+await c.ask("crew.routine.create", { buddy: "clocky", goal: `Use the Write tool to write one line, 'tick <today's date>', into the file ${join(folder, "time.txt")} (replace what is there). Do not use the shell.`, schedule: parsed.data.schedule, mode: "continue", overlap: "skip" }, "crew.routines");
 console.log(`waiting for ${want} runs (about ${want * 2 + 1} minutes)...`);
 const t0 = Date.now();
 let runs: any[] = [];

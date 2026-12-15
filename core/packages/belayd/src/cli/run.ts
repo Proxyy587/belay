@@ -178,7 +178,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       return EXIT.ok;
     }
     if (cmd === "doctor" && !sub) {
-      const appDir = join(homedir(), "Library/Application Support/Belay");
+      const appDir = pathsFor(osId(), homedir(), process.env).appDir;
       const checks = await doctor({ deps: realDeps(), socket, stateDir: dirname(socket), defaultStateDir: appDir, tcpOpen: realTcpOpen, belayAnswers: realBelayAnswers, env: io.env, ...io.doctor });
       const r = render(checks);
       if (json) io.out(JSON.stringify({ ok: r.failed === 0, failed: r.failed, warned: r.warned, checks }));

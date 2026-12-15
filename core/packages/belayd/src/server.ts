@@ -1,7 +1,7 @@
 // belayd's socket: newline-delimited protocol v1 over a 0600 Unix socket (ADR 0006). No TCP port.
 import { chmodSync, existsSync, lstatSync, mkdirSync, statSync, unlinkSync } from "node:fs";
 const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
-import { dirname, isAbsolute } from "node:path";
+import { basename, dirname, isAbsolute } from "node:path";
 import { handleFiles } from "./files/handler";
 import { readRepoConfig } from "./workspaces/repoconfig";
 import { Envelope, ShellRequest, type AgentId, type EngineId, type EngineRow } from "@belay/protocol";
@@ -248,6 +248,9 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   const broadcast = (data: object) => clients.forEach((c) => send(c, "", "engines.updated", data));
   const push = (type: string, data: object) => clients.forEach((c) => send(c, "", type, { type, ...data }));
   const state = stateDir ?? dirname(socketPath);
+  // Belay's folder holds chats, secrets' wrappers and sockets: only its owner may even list it. Done only for a folder that is plainly
+  // Belay's own (a state dir passed in, or the app's folder), never for a shared one such as /tmp that a bare socket path might sit in.
+  if (stateDir || /^(Belay|belay|headless)$/.test(basename(state))) { try { if (statSync(state).uid === process.getuid?.()) chmodSync(state, 0o700); } catch { /* not ours to change */ } }
   // Notification policy: everything that might interrupt you goes through it; the shell only renders `notify.show`.
   const notifyPolicy = new NotifyPolicy(join(state, "notifications.json"));
   const notify = (c: Candidate) => { const d = notifyPolicy.decide(c); if (d.show) push("notify.show", { notice: d.notice }); return d.show ? d.notice : null; };

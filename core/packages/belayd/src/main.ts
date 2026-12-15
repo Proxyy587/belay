@@ -50,6 +50,9 @@ const ms = (n: string) => { const v = Number(process.env[n]); return Number.isFi
 // Secrets go in the OS keychain when there is one (T-15). The app's own folder uses the plain service name, any other state folder its own.
 const { pickStore, serviceFor } = await import("./platform/secrets");
 const secrets = pickStore({ service: stateDir ? serviceFor(stateDir, "") : "Belay" });
+// A second Belay (a second app copy, a headless service next to the app) must not take the live socket from the first: the first
+// would be left running with nobody able to reach it and its agents orphaned. Leave quietly; the caller connects to the one that is up.
+if (await (await import("./transport")).isLive(socketPath)) { console.log(`belayd is already running at ${socketPath}; not starting a second one`); process.exit(0); }
 const server = startServer({ socketPath, stateDir, deps: realDeps(), ptyd: true, headlessBrowser: process.env.BELAY_HEADLESS_BROWSER === "1", remoteOverride, secrets, askTimeoutMs: ms("BELAY_ASK_TIMEOUT_MS"), orphanMs: ms("BELAY_ORPHAN_MS") });
 console.log(`belayd listening on ${server.socketPath}`);
 if (headless) {
