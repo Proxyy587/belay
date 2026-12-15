@@ -25,6 +25,8 @@ struct CampSidebar: View {
     @State var cursor: String?
     @State var renaming: String?
     @ObservedObject var core = CoreLink.shared
+    /// Settings, Home: show +N −N beside each workspace.
+    @ObservedObject private var settings = AppSettings.shared
 
     private var q: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
 
@@ -204,6 +206,7 @@ struct CampSidebar: View {
     private func threadRow(_ t: ThreadItem) -> some View {
         ThreadRow(item: t, project: work.workspace(t.id).flatMap { work.project($0.projectId) }, selected: nav.current == .workspace(t.id), cursor: cursor == t.id,
                   renaming: renaming == t.id, menu: SidebarLogic.menu(t, hasFolder: true),
+                  changes: settings.campShowDiffStats ? work.status(t.id).flatMap { $0.additions + $0.deletions > 0 ? ($0.additions, $0.deletions) : nil } : nil,
                   open: { withAnimation(Tok.hover) { nav.open(.workspace(t.id)) } },
                   act: { perform($0, on: t) },
                   rename: { text in

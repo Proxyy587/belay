@@ -9,6 +9,7 @@ struct DevicesPage: View {
     @State private var host = "127.0.0.1"
     @State private var port = "7878"
     @State private var loaded = false
+    @State private var bad: String?
     @State private var now = Date()
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -19,7 +20,7 @@ struct DevicesPage: View {
                 SRow(title: "Address", detail: "127.0.0.1 is this Mac only (use an SSH tunnel). A Tailscale address reaches your tailnet.") {
                     field("127.0.0.1", $host, 180)
                 }
-                SRow(title: "Port") { field("7878", $port, 80) }
+                SRow(title: "Port", detail: bad) { field("7878", $port, 80) }
                 SButton(title: "Apply changes", detail: "Address and port take effect when you apply.", label: "Apply") { apply() }
                 if let s = extras.remote {
                     SInfo(title: "Status", value: s.listening.map { "Listening on \($0)" } ?? (s.error ?? "Off"))
@@ -61,7 +62,8 @@ struct DevicesPage: View {
     }
 
     private func apply() {
-        guard let n = Int(port.trimmingCharacters(in: .whitespaces)), (0...65535).contains(n) else { return }
+        guard let n = Int(port.trimmingCharacters(in: .whitespaces)), (1...65535).contains(n) else { bad = "A port is a number from 1 to 65535."; enabled = extras.remote?.enabled ?? false; return }
+        bad = nil
         extras.remoteConfigure(enabled: enabled, host: host.trimmingCharacters(in: .whitespaces).isEmpty ? "127.0.0.1" : host.trimmingCharacters(in: .whitespaces), port: n)
     }
 

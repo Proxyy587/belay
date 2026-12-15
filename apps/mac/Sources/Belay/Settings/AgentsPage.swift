@@ -581,12 +581,11 @@ private struct ProvidersGroup: View {
             SRow(title: "") {
                 chip(core.providerBusy ? "Checking…" : "Add") {
                     core.addProvider(name: name.isEmpty ? (kind == "ollama" ? "Ollama" : kind == "lmstudio" ? "LM Studio" : "") : name, kind: kind, baseUrl: url, apiKey: key)
-                    key = ""
                 }
                 .opacity(core.providerBusy ? 0.4 : 1).allowsHitTesting(!core.providerBusy)
             }
         }
-        .onChange(of: core.providers.count) { _, _ in if core.providerNotice == nil { name = ""; url = "" } }
+        .onChange(of: core.providers.count) { _, _ in if core.providerNotice == nil { name = ""; url = ""; key = "" } }
     }
 
     private func field(_ title: String, _ text: Binding<String>, _ width: CGFloat) -> some View {
