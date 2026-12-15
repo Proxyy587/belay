@@ -170,7 +170,7 @@ enum ComputerLogic {
     static func gateLine(_ g: Gate) -> String? {
         switch g {
         case .ready: nil
-        case .engineOff: "Belay's engine isn't running yet. Try again in a moment."
+        case .engineOff: "Engine not running."
         case .reachOff: "Controlling your Mac is off. Turn it on to let an agent use one window at a time. It still asks before every click."
         case .needs(let p): "Belay needs \(p.title) permission. \(p.why)"
         }

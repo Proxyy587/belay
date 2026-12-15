@@ -24,15 +24,15 @@ enum ApprovalLevel: String, CaseIterable, Equatable {
     /// One plain sentence under the step.
     var sentence: String {
         switch self {
-        case .ask: "Asks you before it edits a file, runs a command or uses anything outside."
-        case .edits: "Edits files in its own folder without asking. Commands and everything else still ask."
-        case .full: "Does what it needs without asking, except the list below, which always asks."
+        case .ask: "Asks before every edit or command."
+        case .edits: "Edits its own folder freely. Asks for the rest."
+        case .full: "Asks only for the list below."
         }
     }
 
     /// Shown only on Full access.
     var warning: String? {
-        self == .full ? "Full access lets this buddy run commands and use connected apps on its own. It still stops and asks for everything on the list below." : nil
+        self == .full ? "Runs commands and uses connected apps on its own. Still asks for the list below." : nil
     }
 }
 

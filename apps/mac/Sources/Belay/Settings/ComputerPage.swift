@@ -36,7 +36,7 @@ final class BlockedAppsStore: ObservableObject {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
             apps = list; loaded = true
-        } catch { note = "Could not save the list: \(error.localizedDescription)" }
+        } catch { note = "Could not save the list" }
     }
 }
 

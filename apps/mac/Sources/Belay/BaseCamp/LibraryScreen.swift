@@ -113,7 +113,7 @@ struct LibraryScreen: View {
             }
             .padding(.horizontal, 16).frame(height: 44)
             if core.state != .ready {
-                note("The engine isn't running", "Reports and reminders live in Belay's engine. Open Settings, Agents, to see why.")
+                note("Engine not running", "")
             } else if nav.tab == .reports { ReportsPane() } else if nav.tab == .runs { RunsPane() } else { RemindersPane() }
         }
         .onAppear { core.libraryLoad() }
@@ -122,7 +122,7 @@ struct LibraryScreen: View {
     private func note(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
             Text(title).font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
-            Text(detail).font(BC.text(12)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center)
+            if !detail.isEmpty { Text(detail).font(BC.text(12)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(32)
     }
 }

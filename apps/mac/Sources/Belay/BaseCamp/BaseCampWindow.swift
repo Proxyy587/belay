@@ -67,6 +67,14 @@ final class BaseCampController: NSObject, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in self?.alignButtons(w) }
         if !w.setFrameUsingName(autosave) { w.center() }
         w.setFrameAutosaveName(autosave)
+        #if DEBUG
+        // `--window-size 960x560`: size the window for clipping checks, without saving it as the user's size.
+        let a = CommandLine.arguments
+        if let i = a.firstIndex(of: "--window-size"), i + 1 < a.count {
+            let p = a[i + 1].split(separator: "x").compactMap { Double($0) }
+            if p.count == 2 { w.setFrameAutosaveName(""); w.setContentSize(NSSize(width: p[0], height: p[1])); w.center() }
+        }
+        #endif
         return w
     }
 

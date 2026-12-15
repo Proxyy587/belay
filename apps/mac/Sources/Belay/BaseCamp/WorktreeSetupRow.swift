@@ -24,7 +24,7 @@ struct WorktreeSetupRow: View {
             VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 if let i = plan.install {
-                    chip("Run \(i.command)", on: setup.install, hint: "Detected from \(i.because). Runs once in the new worktree.") { setup.install.toggle() }
+                    chip("Run \(i.command)", on: setup.install, hint: "Detected from \(i.because).") { setup.install.toggle() }
                 } else {
                     Text("No install command found").font(BC.text(12)).foregroundStyle(Tok.ink3)
                 }

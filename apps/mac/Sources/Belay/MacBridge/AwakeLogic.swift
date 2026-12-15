@@ -52,7 +52,7 @@ enum AwakeLogic {
         default: who = "\(names[0]) and \(names.count - 1) others"; verb = "are"
         }
         return QuitPrompt(title: "\(who) \(verb) still working. Quit anyway?",
-                          detail: "Quitting stops the work that is running. You can ask again when Belay is back.",
+                          detail: "Quitting stops the running work.",
                           quit: "Quit", cancel: "Keep working")
     }
 

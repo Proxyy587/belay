@@ -209,7 +209,7 @@ struct TurnDiffSheet: View {
                 .font(BC.text(12)).foregroundStyle(notice == nil ? Tok.ink3 : Tok.warning).lineLimit(2)
             Spacer(minLength: 0)
             GitPill(title: TurnDiffLogic.sendLabel(open: open, working: working), primary: true, enabled: open > 0) {
-                guard let pick = AgentPrefs.shared.resolved(thread: workspaceId), pick.canChat else { notice = "Pick a Crew buddy's agent under the chat box first."; return }
+                guard let pick = AgentPrefs.shared.resolved(thread: workspaceId), pick.canChat else { notice = "Pick an agent first"; return }
                 notice = nil
                 core.clearReviewNotice(workspaceId)
                 core.sendReview(workspaceId, pick: pick)

@@ -30,7 +30,7 @@ enum CalmStates {
     /// Belay's own engine is not running. `failure` is the reason belayd gave, when it gave one.
     static func engineDown(failure: String?) -> CalmLine {
         let why = (failure ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return CalmLine(line: why.isEmpty ? "Belay's engine isn't running, so agents can't be checked." : why, button: "Try again", action: .retryEngine)
+        return CalmLine(line: why.isEmpty ? "Engine not running." : why, button: "Try again", action: .retryEngine)
     }
     /// No agent CLI is installed, or none is signed in. Belay installs nothing and signs in to nothing for you.
     static func noAgent(installed: Int, ready: Int) -> CalmLine {

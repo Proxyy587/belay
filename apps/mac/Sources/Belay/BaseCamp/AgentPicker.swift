@@ -65,7 +65,7 @@ final class AgentPrefs: ObservableObject {
             AgentChoice(id: p.id, name: p.name, plan: nil,
                         models: p.models.map { ModelOptionDTO(id: $0, name: $0, provider: nil, efforts: []) },
                         modes: [ModeOptionDTO(id: "ask", name: "Ask first", detail: "Asks before writing a file.", flag: nil, verified: true),
-                                ModeOptionDTO(id: "auto-edit", name: "Auto-accept edits", detail: "Writes files in the workspace without asking. Tools that reach outside still ask.", flag: nil, verified: true),
+                                ModeOptionDTO(id: "auto-edit", name: "Auto-accept edits", detail: "Writes files without asking. Outside tools still ask.", flag: nil, verified: true),
                                 ModeOptionDTO(id: "read", name: "Read only", detail: "Reads and answers; writes nothing.", flag: nil, verified: true)], custom: true)
         }
         return builtin + mine + byAddress

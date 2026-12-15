@@ -295,8 +295,8 @@ struct ComputerChat: View {
         guard canSend else { return }
         switch QuickStart.shared.start(text, local: true) {
         case .started: text = ""; close()
-        case .noProject: note = "Add a project first. Every task needs a folder to live in."; BaseCampController.shared.showNew(); close()
-        case .noBuddy: note = "There is no Crew buddy to hand it to yet."
+        case .noProject: note = "Add a project first"; BaseCampController.shared.showNew(); close()
+        case .noBuddy: note = "No Crew buddy yet"
         case .empty: break
         }
     }

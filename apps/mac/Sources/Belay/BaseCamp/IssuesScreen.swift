@@ -95,7 +95,7 @@ struct IssuesScreen: View {
             }
             .padding(.horizontal, 16).frame(height: 44)
             if core.state != .ready {
-                message("The engine isn't running", "Issues need Belay's engine. Open Settings, Agents, to see why.", action: "Retry") { core.retry() }
+                message("Engine not running", "", action: "Retry") { core.retry() }
             } else {
                 HStack(spacing: 0) {
                     list.frame(width: 360)
@@ -327,7 +327,7 @@ struct IssuesScreen: View {
         VStack(spacing: 10) {
             Spacer()
             Text(title).font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
-            Text(detail).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).frame(maxWidth: 420)
+            if !detail.isEmpty { Text(detail).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).frame(maxWidth: 420) }
             pill(action, action: run)
             Spacer(); Spacer()
         }.frame(maxWidth: .infinity)

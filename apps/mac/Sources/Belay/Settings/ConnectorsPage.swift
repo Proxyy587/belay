@@ -23,7 +23,7 @@ struct ConnectorsPage: View {
     @State private var customOpen = false
 
     var body: some View {
-        SPage(title: "Connectors", subtitle: "Sign in to the services your Crew works with, and add tools from outside Belay. Each is off for every Crew buddy until you switch it on.") {
+        SPage(title: "Connectors") {
             LoginsGroup()
             appsGroup
             ForEach(extras.connectors) { c in card(c) }
@@ -66,7 +66,7 @@ struct ConnectorsPage: View {
     /// The hosted catalog: one click adds the server and opens the browser sign-in. No token or URL is typed.
     private var appsGroup: some View {
         let apps = extras.templates.filter { $0.url != nil }
-        return SGroup(title: "Apps", footer: extras.connectorNotice ?? "Connect opens the app's own sign-in page in your browser. When you approve there, Belay is connected. Belay has not tested every server in this list.") {
+        return SGroup(title: "Apps", footer: extras.connectorNotice) {
             ForEach(apps) { t in
                 let linked = extras.connectors.first { $0.url == t.url }
                 if let c = linked {
@@ -76,7 +76,7 @@ struct ConnectorsPage: View {
                     ServiceRowView(name: t.name, status: nil, detail: t.note, button: "Connect") { extras.connectorNotice = nil; CoreLink.shared.request("connectors.connect", ["template": t.id]) }
                 }
             }
-            if apps.isEmpty { Text("Asking belayd…").font(BC.text(12.5)).foregroundStyle(Tok.ink3).padding(.vertical, 10) }
+            if apps.isEmpty { Text("Loading…").font(BC.text(12.5)).foregroundStyle(Tok.ink3).padding(.vertical, 10) }
         }
     }
 
@@ -108,7 +108,7 @@ struct ConnectorsPage: View {
     private var customGroup: some View {
         VStack(alignment: .leading, spacing: 16) {
             SGroup {
-                SRow(title: "Add custom", detail: "Your own MCP server, by command or by web address.") {
+                SRow(title: "Add custom") {
                     Button { withAnimation(Tok.hover) { customOpen.toggle() } } label: {
                         Text(customOpen ? "Hide" : "Add custom").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                     }.buttonStyle(.plain).bcPointer()
@@ -119,11 +119,11 @@ struct ConnectorsPage: View {
     }
 
     private var addGroup: some View {
-        SGroup(title: "Add a connector", footer: extras.connectorNotice ?? "Environment values, one per line as NAME=value, go in a private file on this Mac and are never shown or logged.") {
+        SGroup(title: "Add a connector", footer: extras.connectorNotice) {
             SRow(title: "Name") { field("files", $name) }
             SSegment(title: "Kind", selection: $remote, options: [(false, "Command"), (true, "URL")])
             if remote { SRow(title: "URL", detail: "https only (http for this Mac).") { field("https://example.com/mcp", $url) } }
-            else { SRow(title: "Command", detail: "Run directly, not through a shell: program and arguments.") { field("npx -y some-mcp-server", $command) } }
+            else { SRow(title: "Command") { field("npx -y some-mcp-server", $command) } }
             SRow(title: "Environment", detail: "Optional.") {
                 SecureField("NAME=value", text: $env).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                     .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
@@ -136,7 +136,7 @@ struct ConnectorsPage: View {
     }
 
     private var templates: some View {
-        SGroup(title: "Templates", footer: "Well-known open-source servers, as command lines for you to read and confirm. Belay installs nothing, and has not run any of them. A template only fills the form above.") {
+        SGroup(title: "Templates") {
             ForEach(extras.templates.filter { $0.url == nil }) { t in
                 SRow(title: t.name, detail: t.note) {
                     Button { name = t.name; command = t.command; remote = false } label: {
@@ -150,7 +150,7 @@ struct ConnectorsPage: View {
     /// Tool selection per buddy: narrow the tools Belay lends that buddy's agents. Exclude wins. It only ever removes tools.
     private var toolSelectionGroup: some View {
         let sel = extras.toolSelections[pickBuddy]
-        return SGroup(title: "Tool selection", footer: extras.toolNotice ?? "One name per line, or a prefix ending in *, such as browser_*. With the switch on, only the Allow list is offered (empty offers none). Otherwise every tool is offered except Exclude. Changes apply from the next turn.") {
+        return SGroup(title: "Tool selection", footer: extras.toolNotice) {
             SRow(title: "Crew buddy") {
                 BCDropdown(options: store.buddies.map { ($0.id, $0.name) }, selection: $pickBuddy, width: 180, placeholder: "Choose a Crew buddy")
             }

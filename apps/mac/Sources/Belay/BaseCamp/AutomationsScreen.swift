@@ -75,7 +75,7 @@ struct AutomationsScreen: View {
                 }
                 .padding(.horizontal, 16).frame(height: 44)
                 if core.state != .ready {
-                    empty("The engine isn't running", "Automations need Belay's engine. Open Settings, Agents, to see why.")
+                    empty("Engine not running", "")
                 } else if let a = current {
                     detail(a)
                 } else {
@@ -121,7 +121,7 @@ struct AutomationsScreen: View {
         VStack(spacing: 10) {
             Spacer()
             Text(title).font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
-            Text(detail).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).frame(maxWidth: 420)
+            if !detail.isEmpty { Text(detail).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).frame(maxWidth: 420) }
             Spacer(); Spacer()
         }.frame(maxWidth: .infinity)
     }
@@ -146,7 +146,7 @@ struct AutomationsScreen: View {
                 SToggle(title: "On", detail: a.enabled ? "Its trigger starts runs." : "Its trigger does nothing. Run now still works.", isOn: Binding(get: { a.enabled }, set: { core.automationEnable(a.id, $0) }))
                 SRow(title: "When", detail: whenDetail(a)) { Text(a.when).font(BC.text(13)).foregroundStyle(Tok.ink2) }
                 SRow(title: "Works in", detail: nil) { Text(targetWords(a)).font(BC.text(13)).foregroundStyle(Tok.ink2).lineLimit(1) }
-                SRow(title: "Agent", detail: "Ask first: it stops and asks, like any other run.") { Text(agentWords(a)).font(BC.text(13)).foregroundStyle(Tok.ink2) }
+                SRow(title: "Agent", detail: "Stops and asks, like any other run.") { Text(agentWords(a)).font(BC.text(13)).foregroundStyle(Tok.ink2) }
                 SRow(title: "Limits", detail: nil) { Text("\(a.runsToday) of \(a.limits.maxRunsPerDay) runs today · \(a.limits.overlap == "queue" ? "queues overlaps" : "skips overlaps")").font(BC.text(13)).foregroundStyle(Tok.ink2) }
                 if let g = a.gate, !g.isEmpty { SRow(title: "Gate", detail: "Runs first. A non-zero exit skips the run.") { Text(g).font(BC.mono(12)).foregroundStyle(Tok.ink2).lineLimit(1).truncationMode(.middle) } }
                 if let issue = a.issue { SRow(title: "Needs attention") { Text(issue).font(BC.text(13)).foregroundStyle(Tok.warning).multilineTextAlignment(.trailing) } }
