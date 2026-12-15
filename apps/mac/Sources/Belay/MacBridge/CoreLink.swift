@@ -306,12 +306,16 @@ private struct RoutinesData: Decodable {
 }
 private struct AutomationStateData: Decodable { let automations: [AutomationDTO]; let socket: String }
 private struct AutomationRunData: Decodable { let run: AutoRunDTO }
+private struct AutomationDeliveriesData: Decodable { let id: String; let deliveries: [AutoDeliveryDTO] }
 private struct AutomationRunsData: Decodable { let id: String; let runs: [AutoRunDTO] }
 private struct NotifySettingsData: Decodable { let settings: NotifySettingsDTO }
 private struct NotifyShowData: Decodable { let notice: NotifyShowDTO }
 private struct RosterData: Decodable { let buddies: [BuddyDTO] }
 private struct TaskData: Decodable { let task: TaskDTO }
 private struct CreatedData: Decodable { let buddy: BuddyDTO; let by: String }
+/// An earlier job description of a buddy (protocol `DescriptionVersion`).
+struct DescriptionVersionDTO: Decodable, Equatable, Identifiable { let at: String; let text: String; var id: String { at } }
+private struct DescriptionHistoryData: Decodable { let id: String; let versions: [DescriptionVersionDTO] }
 private struct RefusedData: Decodable { let why: String }
 private struct SkillsData: Decodable { let skills: [SkillDTO] }
 private struct SkillRevisionsData: Decodable { let id: String; let revisions: [SkillRevisionDTO] }
@@ -537,6 +541,10 @@ final class CoreLink: ObservableObject {
     @Published private(set) var engines: [EngineRowDTO] = []
     /// Every provider with its state and the command to fix it (T-04), the last Test answer for each, and which Tests are running now.
     @Published private(set) var providerSetup: [ProviderSetupDTO] = []
+    @Published private(set) var doctor: DoctorResultDTO?
+    @Published private(set) var doctorRunning = false
+    @Published private(set) var failover = FailoverStateDTO(config: .empty, paused: [], limits: [])
+    @Published private(set) var descriptionHistory: [String: [DescriptionVersionDTO]] = [:]
     @Published private(set) var providerTests: [String: ProviderTestDTO] = [:]
     @Published private(set) var providerTesting: Set<String> = []
     /// The engine whose sign-in is open in Terminal, until the CLI reports it signed in (or the user cancels).
@@ -596,6 +604,7 @@ final class CoreLink: ObservableObject {
     /// Automations (B-043): the list as the core last said it, each one's run history once asked for, the webhook socket, and the last refusal.
     @Published private(set) var automations: [AutomationDTO] = []
     @Published private(set) var automationRuns: [String: [AutoRunDTO]] = [:]
+    @Published private(set) var automationDeliveries: [String: [AutoDeliveryDTO]] = [:]
     @Published private(set) var automationSocket = ""
     @Published var automationNotice: String?
     /// The notification policy as the core last said it (quiet hours, mutes, tell and never lists). The core decides; Settings edits it.
@@ -925,6 +934,12 @@ final class CoreLink: ObservableObject {
     // MARK: crew and tasks (the core decides; these only ask)
 
     /// Changes a buddy's job description, agent, model or folder. Only the given keys change; an empty string clears one. The core checks and answers with the roster.
+    func runDoctor() { doctorRunning = true; request("doctor.run", [:]) }
+    func loadFailover() { request("failover.get", [:]) }
+    func setFailover(_ c: FailoverConfigDTO) { request("failover.set", ["config": c.json]) }
+    func cancelHeld(_ workspaceId: String) { request("failover.cancel", ["workspaceId": workspaceId]) }
+    func loadDescriptionHistory(_ id: String) { request("crew.description.history", ["id": id]) }
+    func restoreDescription(_ id: String, at: String) { request("crew.description.restore", ["id": id, "at": at]) }
     func updateBuddy(_ id: String, patch: [String: String]) { request("crew.buddy.update", ["id": id, "patch": patch]) }
     /// Pin, mark unread or hide a buddy in your list. Only the given marks change; the core keeps them and answers with the roster.
     func markBuddy(_ id: String, pinned: Bool? = nil, unread: Bool? = nil, hidden: Bool? = nil) {
@@ -977,6 +992,7 @@ final class CoreLink: ObservableObject {
     func automationRun(_ id: String) { automationNotice = nil; request("automation.run", ["id": id]) }
     func automationStop(_ runId: String) { request("automation.stop", ["runId": runId]) }
     func automationLoadRuns(_ id: String) { request("automation.runs", ["id": id]) }
+    func automationLoadDeliveries(_ id: String) { request("automation.deliveries", ["id": id]) }
     func automationShowSecret(_ id: String) { request("automation.secret", ["id": id]) }
     func automationRotate(_ id: String) { request("automation.rotate", ["id": id]) }
     func automationParse(_ text: String) { request("automation.parse", ["text": text]) }
@@ -1745,6 +1761,8 @@ final class CoreLink: ObservableObject {
             }
         case "automation.runs.result":
             if let r = try? dec.decode(Reply<AutomationRunsData>.self, from: data) { automationRuns[r.data.id] = r.data.runs }
+        case "automation.deliveries.result":
+            if let r = try? dec.decode(Reply<AutomationDeliveriesData>.self, from: data) { automationDeliveries[r.data.id] = r.data.deliveries }
         case "automation.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { automationNotice = r.data.why }
         case "automation.secret.result":
@@ -1753,6 +1771,13 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<AutoParseDTO>.self, from: data) { automationParse = r.data }
         case "crew.created":
             if let r = try? dec.decode(Reply<CreatedData>.self, from: data), r.data.by != "you" { madeByBuddy = (r.data.buddy.name, r.data.by) }
+        case "doctor.result":
+            doctorRunning = false
+            if let r = try? dec.decode(Reply<DoctorResultDTO>.self, from: data) { doctor = r.data }
+        case "failover.state":
+            if let r = try? dec.decode(Reply<FailoverStateDTO>.self, from: data), r.data != failover { failover = r.data }
+        case "crew.description.history.result":
+            if let r = try? dec.decode(Reply<DescriptionHistoryData>.self, from: data) { descriptionHistory[r.data.id] = r.data.versions }
         case "crew.refused":
             if let r = try? dec.decode(Reply<RefusedData>.self, from: data) { refusal = r.data.why }
         case "workspace.list.result":

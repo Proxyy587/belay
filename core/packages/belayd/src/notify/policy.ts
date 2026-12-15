@@ -16,6 +16,18 @@ export interface Candidate {
   link: NotifyLink;
   /** Set when a routine (automation) is the source. */
   routineId?: string;
+  /** An approval the banner may answer in place (see `bannerAnswers`). */
+  approval?: NotifyApproval;
+}
+
+export type NotifyApproval = NonNullable<NotifyShow["approval"]>;
+
+/** Which of an approval's options the banner may offer: "Allow" (once, never a standing "always" rule or a chat-wide allow) and the deny. Null when there is no deny to offer. */
+export function bannerAnswers(options: { id: string; label: string; allow: boolean }[]): { allowOptionId: string | null; denyOptionId: string } | null {
+  const deny = options.find((o) => !o.allow);
+  if (!deny) return null;
+  const once = options.find((o) => o.allow && !/always|chat|session|rule/i.test(`${o.id} ${o.label}`));
+  return { allowOptionId: once?.id ?? null, denyOptionId: deny.id };
 }
 
 export interface Focus { appFocused: boolean; workspaceId: string | null }
@@ -144,6 +156,6 @@ export class NotifyPolicy {
     if (s.silenceWhenFocused && this.focus.appFocused && (!c.link.workspaceId || this.focus.workspaceId === c.link.workspaceId)) return { show: false, why: "focused" };
     // Only a notice that goes out uses up the one failure notice.
     if (c.kind === "failed" && c.routineId) { this.failing.add(c.routineId); this.save(); }
-    return { show: true, notice: { id: `n-${this.now().getTime().toString(36)}-${++this.n}`, kind: c.kind, title: c.title.slice(0, 200), body: c.body.slice(0, 400), link: c.link, ...(c.routineId ? { routineId: c.routineId } : {}) } };
+    return { show: true, notice: { id: `n-${this.now().getTime().toString(36)}-${++this.n}`, kind: c.kind, title: c.title.slice(0, 200), body: c.body.slice(0, 400), link: c.link, ...(c.routineId ? { routineId: c.routineId } : {}), ...(c.approval ? { approval: c.approval } : {}), ...(!c.routineId && c.link.workspaceId && c.kind !== "approval" ? { reply: true } : {}) } };
   }
 }

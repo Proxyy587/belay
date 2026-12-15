@@ -39,3 +39,13 @@ test("the meter answers with no runs yet", async () => {
   expect((await c.ask("usage.providers", {}, "usage.providers.result")).providers).toEqual([]);
   c.close();
 });
+
+test("a change made by one window is pushed to the others as failover.state", async () => {
+  const a = await connect(), b = await connect();
+  await b.ask("failover.get", {}, "failover.state");
+  const from = b.got.length;
+  await a.ask("failover.set", { config: { backups: { claude: ["codex"], codex: ["claude"] }, pauseAtLimit: true } }, "failover.state");
+  const t = Date.now();
+  while (!b.got.slice(from).some((m) => m.type === "failover.state" && m.data.config.backups.codex)) { if (Date.now() - t > 2000) throw new Error("not pushed"); await new Promise((r) => setTimeout(r, 5)); }
+  a.close(); b.close();
+});

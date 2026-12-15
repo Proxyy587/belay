@@ -22,7 +22,7 @@ import type { RunLog } from "../runs/runs";
 import type { Router } from "../router/router";
 import { AlwaysRules, levelAllows, type Level } from "./rules";
 import { floorHit } from "./floor";
-import { claudeDenyRules, policyDeny } from "./policy";
+import { claudeDenyRules, policyDeny, refusalLine } from "./policy";
 import { Steering, type SteerRequest, type SteerResult } from "./steer";
 import type { Adapter, Resolved, Sink, Spawn } from "./process";
 import { realSpawn } from "./process";
@@ -103,6 +103,8 @@ export interface ManagerDeps {
   prefsFile?: string;
   /** The load changed: a turn started or ended, or a message started or stopped waiting. */
   onLoad?(): void;
+  /** The project's policy refused something an agent tried: the app shows one line on the notch. */
+  onBlocked?(thread: string, rule: "read" | "command" | "branch" | "outside", line: string): void;
   /** Backup agents and limit tracking (T-13, T-14). Absent: a failed turn just fails. */
   failover?: { policy: FailoverPolicy; limits: Limits; heldFile?: string };
 }
@@ -471,7 +473,7 @@ export class AgentManager {
       // The project's policy (T-40, ADR 0052): refused with no card, for every driver and every level. Logged like any decision.
       const deny = (tool: string, input: Record<string, unknown>): string | null => {
         const r = policyDeny(tool, input, cwd);
-        if (r) this.d.runs?.decision(ws, { by: `policy:${r.rule}`, what: this.describe(tool, input), answer: "denied" });
+        if (r) { this.d.runs?.decision(ws, { by: `policy:${r.rule}`, what: this.describe(tool, input), answer: "denied" }); this.d.onBlocked?.(ws, r.rule, refusalLine(r)); }
         return r?.reason ?? null;
       };
       let adapter: Adapter;

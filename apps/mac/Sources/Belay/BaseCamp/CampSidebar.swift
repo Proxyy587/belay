@@ -203,6 +203,12 @@ struct CampSidebar: View {
         }
     }
 
+    /// `campShowDiffStats` (Settings > Look) decides whether a workspace row shows +N −N.
+    private func diffStat(_ id: String) -> (added: Int, removed: Int)? {
+        guard settings.campShowDiffStats, let st = work.status(id) else { return nil }
+        return (st.additions, st.deletions)
+    }
+
     private func threadRow(_ t: ThreadItem) -> some View {
         ThreadRow(item: t, project: work.workspace(t.id).flatMap { work.project($0.projectId) }, selected: nav.current == .workspace(t.id), cursor: cursor == t.id,
                   renaming: renaming == t.id, menu: SidebarLogic.menu(t, hasFolder: true),

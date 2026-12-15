@@ -90,6 +90,7 @@ struct ThreadRow: View {
     let selected: Bool
     let cursor: Bool
     let renaming: Bool
+    var stat: (added: Int, removed: Int)? = nil
     let menu: [SidebarMenuAction]
     /// What changed in this workspace, when Settings > Home > "Show +N −N" is on.
     var changes: (additions: Int, deletions: Int)? = nil

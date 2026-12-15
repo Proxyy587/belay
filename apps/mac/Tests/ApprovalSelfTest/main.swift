@@ -37,5 +37,28 @@ check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: "ws-9", taskId: nil, autom
 check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: "t-1", automationId: nil, runId: nil, routineRunId: nil), taskBuddy: { _ in "pip" }) == .buddy("pip"), "click: a task still opens its buddy")
 check(NotifyTarget.resolve(NotifyLinkDTO(workspaceId: nil, taskId: nil, automationId: nil, runId: nil, routineRunId: nil), taskBuddy: { _ in nil }) == .none, "click: nothing to open still opens Belay")
 
+// Banner buttons: what the core offered decides the buttons; a standing rule is never one of them
+func shown(approval: NotifyApprovalDTO? = nil, routine: String? = nil, reply: Bool? = nil) -> NotifyShowDTO {
+    NotifyShowDTO(id: "n", kind: "approval", title: "t", body: "b", link: NotifyLinkDTO(workspaceId: "ws-1", taskId: nil, automationId: nil, runId: nil, routineRunId: nil), routineId: routine, approval: approval, reply: reply)
+}
+check(NotifyActions.category(shown(approval: NotifyApprovalDTO(workspaceId: "ws-1", approvalId: "a1", allowOptionId: "allow", denyOptionId: "deny"))) == .allowDeny, "banner: an approval gets Allow once and Don't allow")
+check(NotifyActions.category(shown(approval: NotifyApprovalDTO(workspaceId: "ws-1", approvalId: "a1", allowOptionId: nil, denyOptionId: "deny"))) == .denyOnly, "banner: only a standing rule would allow, so Don't allow alone")
+check(NotifyActions.category(shown(reply: true)) == .reply, "banner: a finished chat gets a Reply box")
+check(NotifyActions.category(shown(routine: "au-abc123")) == .routine, "banner: a routine keeps Stop sending me these")
+check(NotifyActions.category(shown()) == .plain, "banner: nothing else gets buttons")
+
+// belay:// links: navigation only, ids strictly shaped, anything else ignored
+func link(_ s: String) -> NotifyLinkDTO? { URL(string: s).flatMap { DeepLink.parse($0, automationOfRun: { $0 == "run-ab12cd34" ? "au-abc123" : nil }) } }
+check(link("belay://workspace/ws-abc123")?.workspaceId == "ws-abc123", "link: belay://workspace/<id> opens that workspace")
+check(link("belay://chat/pip")?.workspaceId == "pip", "link: belay://chat/<id> opens a buddy's chat")
+check(link("belay://buddy/fizz-the-dj")?.workspaceId == "fizz-the-dj", "link: belay://buddy/<id>")
+check(link("belay://automation/au-abc123")?.automationId == "au-abc123", "link: belay://automation/<id>")
+check(link("belay://run/run-ab12cd34")?.automationId == "au-abc123" && link("belay://run/run-ab12cd34")?.runId == "run-ab12cd34", "link: belay://run/<id> finds its automation")
+check(link("belay://run/run-zzzzzzzz")?.runId == "run-zzzzzzzz" && link("belay://run/run-zzzzzzzz")?.automationId == nil, "link: an unknown run still opens Automations")
+check(link("belay://workspace/../../etc") == nil && link("belay://workspace/") == nil && link("belay://workspace/a b") == nil, "link: odd ids are ignored")
+check(link("belay://delete/ws-1") == nil && link("https://example.com/workspace/ws-1") == nil, "link: unknown actions and other schemes are ignored")
+check(link("belay://workspace/" + String(repeating: "a", count: 65)) == nil, "link: over-long ids are ignored")
+check(DeepLink.url(workspace: "ws-abc123")?.absoluteString == "belay://workspace/ws-abc123", "link: a link can be built for a workspace")
+
 if failures > 0 { print("\n\(failures) FAILED"); exit(1) }
 print("\nALL PASSED")

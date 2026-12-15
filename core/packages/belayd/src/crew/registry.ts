@@ -29,10 +29,22 @@ export function slug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
 }
 
+/** An earlier job description: `at` is when it was replaced. */
+export interface DescriptionVersion { at: string; text: string }
+export const DESCRIPTION_VERSIONS_KEPT = 20;
+
 export class Registry {
   private list: Buddy[] = [{ ...BEEPO }];
-  /** `file`: where the roster is kept (0600), so buddies survive a restart. Absent: memory only (tests). */
-  constructor(private file?: string) {
+  private history: Record<string, DescriptionVersion[]> = {};
+  /** `file`: where the roster is kept (0600), so buddies survive a restart. Absent: memory only (tests). `historyFile`: earlier job descriptions. */
+  constructor(private file?: string, private historyFile?: string) {
+    const h = historyFile ? readJson(historyFile) : null;
+    if (h && h.value && typeof h.value === "object" && !Array.isArray(h.value)) {
+      for (const [id, v] of Object.entries(h.value as Record<string, unknown>)) {
+        if (!Array.isArray(v)) continue;
+        this.history[id] = v.filter((x): x is DescriptionVersion => !!x && typeof x.at === "string" && typeof x.text === "string").slice(0, DESCRIPTION_VERSIONS_KEPT);
+      }
+    }
     if (!file) return;
     const saved = readJson(file);
     if (!saved || !Array.isArray(saved.value)) return;
@@ -47,6 +59,19 @@ export class Registry {
     this.list = [{ ...BEEPO, ...(beepo ? { description: beepo.description, provider: beepo.provider, model: beepo.model, folder: beepo.folder, job: beepo.job, pinned: beepo.pinned, unread: beepo.unread } : {}) }, ...kept.filter((b) => b.id !== BEEPO.id)];
   }
   private save() { if (this.file) writeJson(this.file, this.list); }
+  private saveHistory() { if (this.historyFile) writeJson(this.historyFile, this.history); }
+  /** Earlier job descriptions of a buddy, newest first. */
+  descriptionHistory(id: string): DescriptionVersion[] { return this.get(id) ? (this.history[id] ?? []) : []; }
+  /** Put an earlier job description back; the text it replaces becomes the newest version, so a restore can be undone. */
+  restoreDescription(id: string, at: string): Result<Buddy> {
+    if (!this.get(id)) return { ok: false, why: `${id} is not on your crew` };
+    const v = (this.history[id] ?? []).find((x) => x.at === at);
+    if (!v) return { ok: false, why: "that version is no longer kept" };
+    const r = this.update(id, { description: v.text });
+    // The version is live again, so it leaves the list (what it replaced is now the newest entry).
+    if (r.ok) { this.history[id] = (this.history[id] ?? []).filter((x) => x.text !== v.text); this.saveHistory(); }
+    return r;
+  }
   get buddies(): readonly Buddy[] { return this.list; }
   get(id: string): Buddy | undefined { return this.list.find((b) => b.id === id); }
   children(of: string): Buddy[] { return this.list.filter((b) => b.createdBy === of); }
@@ -124,7 +149,17 @@ export class Registry {
       next.name = name;
     }
     if (patch.job !== undefined) next.job = patch.job.trim();
-    if (patch.description !== undefined) next.description = patch.description.trim();
+    if (patch.description !== undefined) {
+      next.description = patch.description.trim();
+      // The text being replaced is kept (not blanks, not an unchanged save), newest first, 20 at most.
+      if (cur.description.trim() && next.description !== cur.description) {
+        const kept = (this.history[id] ?? []).filter((v) => v.text !== cur.description);
+        let at = new Date().toISOString();
+        while (kept.some((v) => v.at === at)) at = new Date(Date.parse(at) + 1).toISOString();
+        this.history[id] = [{ at, text: cur.description }, ...kept].slice(0, DESCRIPTION_VERSIONS_KEPT);
+        this.saveHistory();
+      }
+    }
     for (const k of ["provider", "model", "folder"] as const) {
       if (patch[k] === undefined) continue;
       const v = patch[k]!.trim();
@@ -179,6 +214,8 @@ export class Registry {
     if (by !== "you" && target.createdBy !== by) return { ok: false, why: `${by} can only remove Crew buddies it made` };
     const gone = [id, ...this.children(id).map((b) => b.id)];
     this.list = this.list.filter((b) => !gone.includes(b.id));
+    for (const g of gone) delete this.history[g];
+    this.saveHistory();
     this.save();
     return { ok: true, value: gone };
   }

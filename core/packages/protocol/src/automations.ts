@@ -61,6 +61,8 @@ export const AutomationSpec = z.object({
   trigger: Trigger,
   enabled: z.boolean().default(true),
   limits: AutomationLimits.default({}),
+  /** A cheap pre-check, run before the agent each time a trigger fires (not for "Run now"): the program and its arguments, no shell. Exit 0 runs; anything else skips the run and says so. */
+  gate: z.string().max(1000).optional(),
 });
 export type AutomationSpec = z.infer<typeof AutomationSpec>;
 
@@ -99,6 +101,18 @@ export const AutomationRun = z.object({
 });
 export type AutomationRun = z.infer<typeof AutomationRun>;
 
+/** One webhook delivery as the log shows it: what arrived and what Belay did with it. */
+export const WebhookDelivery = z.object({
+  at: z.string().datetime(),
+  /** The HTTP status Belay answered with. */
+  status: z.number().int(),
+  event: z.string().max(100).nullable(),
+  /** In words: "started a run", "no filter matched", "bad or missing secret". */
+  note: z.string().max(200),
+  runId: RunId.nullable(),
+});
+export type WebhookDelivery = z.infer<typeof WebhookDelivery>;
+
 /** An automation as the shell shows it: the words and the numbers are worked out by the core. */
 export const AutomationRow = Automation.extend({
   /** The trigger in words ("weekdays 08:30", "when github pull_request.opened"). */
@@ -126,6 +140,8 @@ export const AutomationRequest = z.discriminatedUnion("type", [
   /** Show this automation's webhook address and secret. The secret is never in the list. */
   z.object({ type: z.literal("automation.secret"), id: AutomationId }),
   z.object({ type: z.literal("automation.rotate"), id: AutomationId }),
+  /** The last webhook deliveries to this automation, newest first, refused ones included. */
+  z.object({ type: z.literal("automation.deliveries"), id: AutomationId }),
   /** Understand "weekdays at 8:30" or a cron line. The core decides; the shell only shows the answer. */
   z.object({ type: z.literal("automation.parse"), text: z.string().max(200) }),
 ]);
@@ -134,6 +150,7 @@ export const AutomationReply = z.discriminatedUnion("type", [
   z.object({ type: z.literal("automation.state"), automations: z.array(AutomationRow), socket: z.string() }),
   z.object({ type: z.literal("automation.run.updated"), run: AutomationRun }),
   z.object({ type: z.literal("automation.runs.result"), id: AutomationId, runs: z.array(AutomationRun) }),
+  z.object({ type: z.literal("automation.deliveries.result"), id: AutomationId, deliveries: z.array(WebhookDelivery) }),
   z.object({ type: z.literal("automation.refused"), why: z.string().max(400) }),
   z.object({
     type: z.literal("automation.secret.result"), id: AutomationId, secret: z.string(), socket: z.string(), path: z.string(), curl: z.string(), cli: z.string(),

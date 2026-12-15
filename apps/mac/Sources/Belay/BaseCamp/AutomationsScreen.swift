@@ -91,8 +91,8 @@ struct AutomationsScreen: View {
             }
             if let d = draft { editor(d) }
         }
-        .onAppear { if let a = current { core.automationLoadRuns(a.id) } }
-        .onChange(of: nav.automationId) { _, id in if let id { core.automationLoadRuns(id) } }
+        .onAppear { if let a = current { core.automationLoadRuns(a.id); core.automationLoadDeliveries(a.id) } }
+        .onChange(of: nav.automationId) { _, id in if let id { core.automationLoadRuns(id); core.automationLoadDeliveries(id) } }
         .onChange(of: core.automations.map(\.id)) { _, ids in if let d = draft, let id = d.id, !ids.contains(id) { draft = nil } }
     }
 
@@ -149,6 +149,7 @@ struct AutomationsScreen: View {
                 SRow(title: "Works in", detail: nil) { Text(targetWords(a)).font(BC.text(13)).foregroundStyle(Tok.ink2).lineLimit(1) }
                 SRow(title: "Agent", detail: "Ask first: it stops and asks, like any other run.") { Text(agentWords(a)).font(BC.text(13)).foregroundStyle(Tok.ink2) }
                 SRow(title: "Limits", detail: nil) { Text("\(a.runsToday) of \(a.limits.maxRunsPerDay) runs today · \(a.limits.overlap == "queue" ? "queues overlaps" : "skips overlaps")").font(BC.text(13)).foregroundStyle(Tok.ink2) }
+                if let g = a.gate, !g.isEmpty { SRow(title: "Gate", detail: "Runs first. A non-zero exit skips the run.") { Text(g).font(BC.mono(12)).foregroundStyle(Tok.ink2).lineLimit(1).truncationMode(.middle) } }
                 if let issue = a.issue { SRow(title: "Needs attention") { Text(issue).font(BC.text(13)).foregroundStyle(Tok.warning).multilineTextAlignment(.trailing) } }
                 SRow(title: "Actions") {
                     HStack(spacing: 8) {
@@ -198,6 +199,20 @@ struct AutomationsScreen: View {
                 }
             } else {
                 SRow(title: "Secret", detail: "Made by Belay for this automation. Shown only when you ask.") { pill("Show secret") { core.automationShowSecret(a.id) } }
+            }
+            deliveries(a)
+        }
+    }
+
+    /// The last webhook deliveries, refused ones included, so "why did nothing happen?" has an answer.
+    @ViewBuilder private func deliveries(_ a: AutomationDTO) -> some View {
+        let list = core.automationDeliveries[a.id] ?? []
+        SRow(title: "Deliveries", detail: list.isEmpty ? "Nothing has arrived yet." : "The last \(list.count), newest first.") {
+            pill("Refresh") { core.automationLoadDeliveries(a.id) }
+        }
+        ForEach(list.prefix(10)) { d in
+            SRow(title: d.note, detail: [d.event, d.date?.formatted(.dateTime.month(.abbreviated).day().hour().minute())].compactMap { $0 }.joined(separator: " · ")) {
+                Text(String(d.status)).font(BC.mono(12)).foregroundStyle(d.accepted ? Tok.ink2 : Tok.warning)
             }
         }
     }
@@ -303,6 +318,7 @@ private struct AutomationEditor: View {
                     agentSection
                     triggerSection
                     limitsSection
+                    gateSection
                     if let n = core.automationNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning) }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 16)
@@ -414,6 +430,15 @@ private struct AutomationEditor: View {
     }
     private var placeholderEvent: String {
         switch draft.source { case "github": "pull_request.opened"; case "slack": "app_mention"; case "linear": "issue.create"; case "sentry": "issue.created"; case "email": "email.received"; default: "event type (empty: any)" }
+    }
+
+    private var gateSection: some View {
+        field("Gate command (optional)") {
+            VStack(alignment: .leading, spacing: 6) {
+                text("git diff --quiet origin/main", $draft.gate)
+                Text("A cheap check before the agent. If it exits with anything but 0, the run is skipped and the history says so. Run now ignores it. It runs in the project folder as a program with arguments, not a shell line.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var limitsSection: some View {

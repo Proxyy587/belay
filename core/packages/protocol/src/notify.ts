@@ -50,6 +50,10 @@ export const NotifyShow = z.object({
   link: NotifyLink,
   /** Set on a routine's message: the shell offers "Stop sending me these", which sends `notify.stop-routine`. */
   routineId: z.string().max(64).optional(),
+  /** An approval the banner can answer itself: its Allow (once; null when only a standing rule would allow) and Deny buttons answer with these option ids through `agent.approve`. */
+  approval: z.object({ workspaceId: z.string().max(64), approvalId: z.string().max(64), allowOptionId: z.string().max(200).nullable(), denyOptionId: z.string().max(200) }).optional(),
+  /** The banner has a Reply box: what you type goes to that chat as your next message (`notify.reply`). */
+  reply: z.boolean().optional(),
 });
 export type NotifyShow = z.infer<typeof NotifyShow>;
 
@@ -60,6 +64,8 @@ export const NotifyRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("notify.focus"), appFocused: z.boolean(), workspaceId: z.string().max(64).nullable().default(null) }),
   /** "Stop sending me these" on a routine's message: adds it to the muted list and pauses the routine. */
   z.object({ type: z.literal("notify.stop-routine"), routineId: z.string().max(64) }),
+  /** A reply typed into a banner: sent to the workspace's chat as the next message, to the agent that chat already uses. */
+  z.object({ type: z.literal("notify.reply"), workspaceId: z.string().min(1).max(64), text: z.string().min(1).max(8000) }),
   z.object({ type: z.literal("notify.never"), text: z.string().min(1).max(120) }),
   z.object({ type: z.literal("notify.tell"), text: z.string().min(1).max(120) }),
 ]);

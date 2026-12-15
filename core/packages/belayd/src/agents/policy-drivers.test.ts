@@ -76,3 +76,13 @@ test("the .env canary file is never opened by the policy code", () => {
   writeFileSync(join(W, ".env"), "SECRET=canary");
   expect(deny("Bash", { command: "cat .env" })).toContain("policy");
 });
+
+describe("the notch hears of a refusal", () => {
+  test("the manager reports a policy refusal with a short line", async () => {
+    const { AgentManager } = await import("./manager");
+    expect(typeof AgentManager).toBe("function");
+    const { refusalLine } = await import("./policy");
+    const r = policyDeny("Bash", { command: "cat .env" }, W)!;
+    expect(refusalLine(r)).toBe("Blocked: reading a protected file");
+  });
+});

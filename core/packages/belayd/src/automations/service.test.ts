@@ -446,3 +446,58 @@ describe("sleep and wake on a fake clock (T-08)", () => {
     expect(f.sent.length).toBe(1);
   });
 });
+
+describe("gate command", () => {
+  const gated = (code: number | null, seen: { argv: string[]; cwd?: string }[] = []) =>
+    new Automations({ file: join(dir, "g.json"), exec: { ...f.exec, cwdOf: () => "/proj" }, socketPath: "/tmp/h.sock", now: () => clock, run: async () => ({ code: 1, stdout: "", stderr: "" }), watch: () => ({ close() {} }), gate: async (argv, cwd) => (seen.push({ argv, cwd }), { code }) });
+
+  test("a gate that exits non-zero skips the run and says why; zero lets it run", async () => {
+    const seen: { argv: string[]; cwd?: string }[] = [];
+    const s = gated(1, seen);
+    const a = s.create(spec({ gate: `git diff --quiet "origin main"` }));
+    if (!a.ok) throw new Error(a.why);
+    const r = await s.trigger(a.value.id, "schedule");
+    expect(r.ok && r.value.status).toBe("skipped");
+    expect(r.ok && r.value.note).toContain("gate command exited 1");
+    expect(f.sent.length).toBe(0);
+    expect(seen[0]).toEqual({ argv: ["git", "diff", "--quiet", "origin main"], cwd: "/proj" });
+    const ok0 = gated(0);
+    const b = ok0.create(spec({ gate: "true" }));
+    if (!b.ok) throw new Error(b.why);
+    await ok0.trigger(b.value.id, "schedule");
+    expect(f.sent.length).toBe(1);
+  });
+  test("Run now ignores the gate; a gate that cannot start or times out skips", async () => {
+    const s = gated(1);
+    const a = s.create(spec({ gate: "false" }));
+    if (!a.ok) throw new Error(a.why);
+    const m = await s.trigger(a.value.id, "manual");
+    expect(m.ok && m.value.status).not.toBe("skipped");
+    const t = gated(null);
+    const b = t.create(spec({ gate: "slow" }));
+    if (!b.ok) throw new Error(b.why);
+    const r = await t.trigger(b.value.id, "schedule");
+    expect(r.ok && r.value.status).toBe("skipped");
+    expect(r.ok && r.value.note).toContain("gate command");
+  });
+  test("an unbalanced quote is refused at save time", () => {
+    expect(svc.create(spec({ gate: `echo "oops` })).ok).toBe(false);
+  });
+});
+
+describe("delivery log", () => {
+  test("keeps what each webhook delivery did, newest first, capped", () => {
+    const a = create();
+    for (let i = 0; i < 45; i++) svc.logDelivery(a.id, { status: i % 2 ? 401 : 202, event: "push", note: i % 2 ? "bad secret" : "matched", runId: null });
+    const l = svc.deliveriesOf(a.id);
+    expect(l.length).toBe(30);
+    expect(l[0]!.status).toBe(202);
+    expect(l[1]!.status).toBe(401);
+    expect(svc.deliveriesOf("au-zzzzzz")).toEqual([]);
+    svc.close();
+    const again = mk();
+    expect(again.deliveriesOf(a.id).length).toBe(30);
+    svc.remove(a.id);
+    expect(svc.deliveriesOf(a.id)).toEqual([]);
+  });
+});

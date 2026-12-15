@@ -14,13 +14,15 @@ enum NotchActivity: Hashable {
     case timerDone
     case stopwatch
     case meeting
+    /// The project's policy refused something an agent tried (nothing was asked; this is the only sign).
+    case refused
 
     /// Width of each wing beside the camera for this activity.
     var wingWidth: CGFloat {
         switch self {
         case .nowPlaying, .copied: 44
         case .lowBattery, .timer, .stopwatch, .meeting: 52
-        case .wifi, .timerDone: 72
+        case .wifi, .timerDone, .refused: 72
         }
     }
 }
@@ -53,6 +55,7 @@ final class ActivityCenter: ObservableObject {
         music.$trackChange.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.newTrack() } }.store(in: &subs)
         music.$isPlaying.sink { [weak self] _ in DispatchQueue.main.async { self?.resolve() } }.store(in: &subs)
         shots.$justCopied.sink { [weak self] on in DispatchQueue.main.async { if on { self?.flash(.copied, for: 2.6) } } }.store(in: &subs)
+        ProjectSafetyStore.shared.$blocked.compactMap { $0 }.sink { [weak self] _ in DispatchQueue.main.async { self?.flash(.refused, for: 5) } }.store(in: &subs)
         status.$battery.sink { [weak self] b in DispatchQueue.main.async { self?.battery(b) } }.store(in: &subs)
         status.$online.sink { [weak self] o in DispatchQueue.main.async { self?.network(o) } }.store(in: &subs)
         settings.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.resolve() } }.store(in: &subs)
@@ -173,6 +176,10 @@ struct ActivityWing: View {
                         Text(CalendarLogic.wingLabel(e, now: now)).font(Tok.digits).foregroundStyle(CalendarLogic.isImminent(e, now: now) ? Tok.live : Tok.ink)
                     }
                 }
+            case (.refused, .leading):
+                Image(systemName: "hand.raised.fill").font(Tok.icon).foregroundStyle(Tok.warning)
+            case (.refused, .trailing):
+                StatusLine(text: "Blocked", live: false)
             case (.timerDone, .leading):
                 Image(systemName: "timer").font(Tok.icon).foregroundStyle(Tok.live)
             case (.timerDone, .trailing):

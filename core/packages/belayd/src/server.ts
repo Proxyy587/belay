@@ -54,7 +54,9 @@ import type { AccountAgent, AccountRow } from "@belay/protocol";
 import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
-import { NotifyPolicy, type Candidate } from "./notify/policy";
+import { doctor as runDoctor, render as renderDoctor, realTcpOpen } from "./cli/doctor";
+import { osId, pathsFor } from "./platform";
+import { NotifyPolicy, bannerAnswers, type Candidate } from "./notify/policy";
 import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
 import { Rooms } from "./rooms/rooms";
 import { Workflows } from "./workflows/engine";
@@ -197,7 +199,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   clearStale(socketPath);
 
   // The crew starts as beepo alone; buddies and tasks exist only because you (or a buddy you made) asked (docs/buddies.md).
-  const registry = new Registry(join(stateDir ?? dirname(socketPath), "crew.json"));
+  const registry = new Registry(join(stateDir ?? dirname(socketPath), "crew.json"), join(stateDir ?? dirname(socketPath), "crew-history.json"));
   const talk = new Talk(registry);
   const dataDir = stateDir ?? dirname(socketPath);
   const routines = new Routines(undefined, join(dataDir, "routines.json"));
@@ -254,7 +256,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     const buddy = buddyOfThread(workspaceId);
     const who = (buddy && registry.get(buddy)?.name) || w?.title || "An agent";
     if (e.kind === "text") { turnText.set(workspaceId, ((turnText.get(workspaceId) ?? "") + e.text).slice(-4000)); return; }
-    if (e.kind === "approval") { const n = notify({ kind: "approval", title: `${who} needs you`, body: e.title, buddy, link: { workspaceId } }); if (n) void bridges?.card(workspaceId, e, n, buddy); return; }
+    if (e.kind === "approval") { const ans = bannerAnswers(e.options); const n = notify({ kind: "approval", title: `${who} needs you`, body: e.title, buddy, link: { workspaceId }, ...(ans ? { approval: { workspaceId, approvalId: e.id, ...ans } } : {}) }); if (n) void bridges?.card(workspaceId, e, n, buddy); return; }
     if (e.kind !== "done") return;
     const text = (turnText.get(workspaceId) ?? "").trim();
     turnText.delete(workspaceId);
@@ -471,7 +473,8 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   const failoverLimits = new Limits();
   const agents: AgentManager = new AgentManager({
     runs, router, prefsFile: join(state, "agent-prefs.json"), failover: { policy: failoverPolicy, limits: failoverLimits, heldFile: join(state, "agent-held.json") },
-    onLoad: () => push("agent.load.result", agents.load()),
+    onBlocked: (workspaceId, rule, line) => push("policy.blocked", { workspaceId, rule, line }),
+    onLoad: () => { push("agent.load.result", agents.load()); pushFailover(false); },
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
     workspacePath: (id) => cwdOf(id),
@@ -502,6 +505,14 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     type: "failover.state" as const, config: failoverPolicy.get(), limits: failoverLimits.rows(),
     paused: agents.heldList().map((h) => ({ workspaceId: h.workspaceId, engine: h.engine, preview: h.text.replace(/\s+/g, " ").slice(0, 120), resumesAt: new Date(h.resumeAt).toISOString() })),
   });
+  // Held messages and limits change under the agent manager; the shell's Settings and Usage pages hear of it here (only when it changed).
+  let lastFailover = "";
+  function pushFailover(force: boolean) {
+    const st = failoverState(), j = JSON.stringify(st);
+    if (!force && j === lastFailover) return;
+    lastFailover = j;
+    push("failover.state", st);
+  }
   races = new Races({ workspaces, agents, file: join(state, "races.json"), env: deps.env, push: (race) => push("race.updated", { race }) });
   agents.onStop = (thread) => { computer.revoke(thread); queuedReviews.delete(thread); };
   const rooms: Rooms = new Rooms({
@@ -615,6 +626,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       send: (a) => agents.send({ workspaceId: a.workspaceId, engine: a.engine, text: a.text, model: a.model, mode: a.mode }),
       stop: (id) => agents.stop(id),
       changed: async (id) => { const r = await workspaces.status(id); return r.ok ? r.value.files.map((f) => f.path) : []; },
+      cwdOf: (t) => t.kind === "project" ? workspaces.list().projects.find((p) => p.id === t.projectId)?.path : workspaces.workspace(t.workspaceId)?.path,
       emit: (type, data) => push(type, data),
     },
   });
@@ -703,6 +715,19 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "ping": return send(s, env.id, "pong", { type: "pong" });
       case "notify.get": return send(s, env.id, "notify.settings", { type: "notify.settings", settings: notifyPolicy.settings });
       case "notify.set": notifyPolicy.set(req.settings); return push("notify.settings", { settings: notifyPolicy.settings });
+      case "doctor.run": {
+        // This process is the engine that is answering, so "does belayd answer" is yes; everything else is read fresh.
+        const checks = await runDoctor({ deps, socket: socketPath, stateDir: state, defaultStateDir: pathsFor(osId(), deps.home, deps.env).appDir, tcpOpen: realTcpOpen, belayAnswers: async () => true, env: deps.env });
+        const r = renderDoctor(checks);
+        return send(s, env.id, "doctor.result", { type: "doctor.result", checks, failed: r.failed, warned: r.warned, summary: r.text.at(-1) ?? "" });
+      }
+      case "notify.reply": {
+        // Same path as typing in the chat: the agent that thread already uses, a message over the limit waits for a place.
+        const engine = (agents.engineFor(req.workspaceId) ?? registry.get(req.workspaceId)?.provider ?? "claude") as AgentId;
+        const r = await agents.send({ workspaceId: req.workspaceId, engine, text: req.text, failover: true }, { queue: true });
+        if (!r.ok) return push("agent.refused", { workspaceId: req.workspaceId, why: r.why, ...(r.errorKind ? { errorKind: r.errorKind } : {}) });
+        return send(s, env.id, "pong", { type: "pong" });
+      }
       case "notify.focus": notifyPolicy.setFocus({ appFocused: req.appFocused, workspaceId: req.workspaceId }, s); return;
       case "notify.never": notifyPolicy.never(req.text); return push("notify.settings", { settings: notifyPolicy.settings });
       case "notify.tell": notifyPolicy.tell(req.text); return push("notify.settings", { settings: notifyPolicy.settings });
@@ -872,9 +897,9 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "failover.set": {
         const why = failoverPolicy.set(req.config);
         if (why) return send(s, env.id, "failover.refused", { type: "failover.refused", why });
-        return send(s, env.id, "failover.state", failoverState());
+        return pushFailover(true);
       }
-      case "failover.cancel": agents.cancelHeld(req.workspaceId); return send(s, env.id, "failover.state", failoverState());
+      case "failover.cancel": agents.cancelHeld(req.workspaceId); return pushFailover(true);
       case "agent.fork": {
         const src = workspaces.workspace(req.workspaceId);
         if (!src || src.archived) return push("agent.refused", { workspaceId: req.workspaceId, why: "only a workspace can be forked, and not an archived one" });
@@ -1033,6 +1058,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         const i = automations.secretInfo(req.id);
         return i ? send(s, env.id, "automation.secret.result", { type: "automation.secret.result", ...i }) : send(s, env.id, "automation.refused", { type: "automation.refused", why: "that automation is gone" });
       }
+      case "automation.deliveries": return send(s, env.id, "automation.deliveries.result", { type: "automation.deliveries.result", id: req.id, deliveries: automations.deliveriesOf(req.id) });
       case "automation.rotate": { const r = automations.rotate(req.id); if (!r.ok) return send(s, env.id, "automation.refused", { type: "automation.refused", why: r.why }); return send(s, env.id, "automation.secret.result", { type: "automation.secret.result", ...automations.secretInfo(req.id)! }); }
       case "automation.parse": {
         const p = parseWhen(req.text);
@@ -1081,6 +1107,13 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         if (req.patch.folder && !isDir(req.patch.folder)) return send(s, env.id, "crew.refused", { type: "crew.refused", why: "that folder does not exist" });
         const r = registry.update(req.id, req.patch);
         if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        return push("crew.roster", roster());
+      }
+      case "crew.description.history": return send(s, env.id, "crew.description.history.result", { type: "crew.description.history.result", id: req.id, versions: registry.descriptionHistory(req.id) });
+      case "crew.description.restore": {
+        const r = registry.restoreDescription(req.id, req.at);
+        if (!r.ok) return send(s, env.id, "crew.refused", { type: "crew.refused", why: r.why });
+        send(s, env.id, "crew.description.history.result", { type: "crew.description.history.result", id: req.id, versions: registry.descriptionHistory(req.id) });
         return push("crew.roster", roster());
       }
       case "crew.buddy.mark": {

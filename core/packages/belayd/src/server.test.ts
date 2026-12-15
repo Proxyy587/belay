@@ -52,6 +52,23 @@ test("ping answers pong; garbage and unknown requests get an error, not a crash"
   expect((await ask("engines.signin", { id: "bogus" }))[0].type).toBe("error");
 });
 
+test("notify.reply is a valid request: with no agent installed it is refused in words, never lost", async () => {
+  const got = await ask("notify.reply", { workspaceId: "ws-abc123", text: "go on" }, (m) => m.type === "agent.refused" || m.type === "error" || m.type === "pong");
+  expect(got.at(-1).type).not.toBe("error");
+  expect((await ask("notify.reply", { workspaceId: "", text: "x" }))[0].type).toBe("error");
+});
+
+test("doctor.run answers with the same checks as `belay doctor`, in groups, with the fix beside each problem", async () => {
+  const [m] = await ask("doctor.run", {}, (x) => x.type === "doctor.result");
+  expect(m.type).toBe("doctor.result");
+  expect(m.data.checks.length).toBeGreaterThan(0);
+  for (const c of m.data.checks) { expect(["agents", "providers", "ports", "data"]).toContain(c.group); expect(["ok", "warn", "fail"]).toContain(c.level); }
+  // This engine is the one answering, so it is up.
+  expect(m.data.checks.some((c: any) => c.group === "ports" && c.level === "ok" && /answers/.test(c.what))).toBe(true);
+  expect(m.data.failed).toBe(m.data.checks.filter((c: any) => c.level === "fail").length);
+  expect(m.data.summary.length).toBeGreaterThan(5);
+});
+
 test("notify.get answers the policy and notify.set keeps it", async () => {
   const [g] = await ask("notify.get");
   expect(g.type).toBe("notify.settings");

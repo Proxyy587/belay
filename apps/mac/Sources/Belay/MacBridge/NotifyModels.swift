@@ -59,6 +59,11 @@ struct NotifyLinkDTO: Decodable, Equatable {
     let routineRunId: String?
 }
 
+/// An approval the banner can answer itself (protocol `NotifyShow.approval`).
+struct NotifyApprovalDTO: Decodable, Equatable {
+    let workspaceId: String; let approvalId: String; let allowOptionId: String?; let denyOptionId: String
+}
+
 struct NotifyShowDTO: Decodable, Equatable {
     let id: String
     let kind: String
@@ -66,6 +71,19 @@ struct NotifyShowDTO: Decodable, Equatable {
     let body: String
     let link: NotifyLinkDTO
     let routineId: String?
+    let approval: NotifyApprovalDTO?
+    let reply: Bool?
+}
+
+/// Which buttons a banner gets. The core decides what may be offered (`approval`, `reply`); this only maps that to a category.
+enum NotifyActions {
+    enum Category: String, Equatable { case allowDeny = "belay.approval", denyOnly = "belay.approval.deny", reply = "belay.reply", routine = "belay.routine", plain = "" }
+    static func category(_ n: NotifyShowDTO) -> Category {
+        if let a = n.approval { return a.allowOptionId == nil ? .denyOnly : .allowDeny }
+        if n.routineId != nil { return .routine }
+        if n.reply == true { return .reply }
+        return .plain
+    }
 }
 
 /// Where a notification's click should land. Pure, so it can be checked without a window: the exact workspace, else the buddy of the

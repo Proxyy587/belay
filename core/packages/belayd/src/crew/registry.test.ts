@@ -255,3 +255,42 @@ describe("duplicate (T-21)", () => {
   });
   test("beepo is not copied", () => expect(new Registry().duplicate("beepo").ok).toBe(false));
 });
+
+describe("job description history", () => {
+  const mk = () => { const d = mkdtempSync(join(tmpdir(), "belayd-hist-")); return { d, r: new Registry(join(d, "crew.json"), join(d, "crew-history.json")) }; };
+  test("each change keeps the text it replaced, newest first; same text and blanks keep nothing", () => {
+    const { r } = mk();
+    r.create("you", spec("gym", "pip", { description: "v1" }));
+    r.update("gym", { description: "v2" });
+    r.update("gym", { description: "v2" });
+    r.update("gym", { job: "new job" });
+    r.update("gym", { description: "v3" });
+    expect(r.descriptionHistory("gym").map((v) => v.text)).toEqual(["v2", "v1"]);
+    r.update("gym", { description: "" });
+    r.update("gym", { description: "v4" });
+    expect(r.descriptionHistory("gym").map((v) => v.text)).toEqual(["v3", "v2", "v1"]);
+  });
+  test("restore puts an old version back and keeps the one it replaced", () => {
+    const { r } = mk();
+    r.create("you", spec("gym", "pip", { description: "v1" }));
+    r.update("gym", { description: "v2" });
+    const at = r.descriptionHistory("gym")[0]!.at;
+    const res = r.restoreDescription("gym", at);
+    expect(res.ok && res.value.description).toBe("v1");
+    expect(r.descriptionHistory("gym").map((v) => v.text)).toEqual(["v2"]);
+    expect(r.restoreDescription("gym", "1999-01-01T00:00:00.000Z").ok).toBe(false);
+    expect(r.restoreDescription("nobody", at).ok).toBe(false);
+  });
+  test("keeps the newest 20, survives a restart, and goes with the buddy", () => {
+    const { d, r } = mk();
+    r.create("you", spec("gym", "pip", { description: "v0" }));
+    for (let i = 1; i <= 25; i++) r.update("gym", { description: `v${i}` });
+    expect(r.descriptionHistory("gym").length).toBe(20);
+    expect(r.descriptionHistory("gym")[0]!.text).toBe("v24");
+    const again = new Registry(join(d, "crew.json"), join(d, "crew-history.json"));
+    expect(again.descriptionHistory("gym").length).toBe(20);
+    again.remove("you", "gym");
+    expect(again.descriptionHistory("gym")).toEqual([]);
+    expect(new Registry(join(d, "crew.json"), join(d, "crew-history.json")).descriptionHistory("gym")).toEqual([]);
+  });
+});

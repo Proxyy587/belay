@@ -148,6 +148,7 @@ struct UsageScreen: View {
                 BCIconButton(symbol: "arrow.clockwise", label: "Refresh") { core.loadUsage(days: nav.usageDays) }
             }
             .padding(.horizontal, 16).frame(height: 44)
+            LimitsBanner()
             content
         }
         .onAppear { core.loadUsage(days: nav.usageDays) }

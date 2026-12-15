@@ -10,6 +10,9 @@ final class BelayNotifier: NSObject, UNUserNotificationCenterDelegate {
     static let shared = BelayNotifier()
     private static let routineCategory = "belay.routine"
     private static let stopAction = "belay.stop-routine"
+    private static let allowAction = "belay.allow"
+    private static let denyAction = "belay.deny"
+    private static let replyAction = "belay.reply"
 
     private var cancellables = Set<AnyCancellable>()
     private var attached = false
@@ -29,7 +32,16 @@ final class BelayNotifier: NSObject, UNUserNotificationCenterDelegate {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         let stop = UNNotificationAction(identifier: Self.stopAction, title: "Stop sending me these", options: [])
-        center.setNotificationCategories([UNNotificationCategory(identifier: Self.routineCategory, actions: [stop], intentIdentifiers: [])])
+        // Allow needs the Mac unlocked (a banner on a locked screen must not approve anything); Deny never does.
+        let allow = UNNotificationAction(identifier: Self.allowAction, title: "Allow once", options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: Self.denyAction, title: "Don't allow", options: [.destructive])
+        let reply = UNTextInputNotificationAction(identifier: Self.replyAction, title: "Reply", options: [], textInputButtonTitle: "Send", textInputPlaceholder: "Message the agent")
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: Self.routineCategory, actions: [stop], intentIdentifiers: []),
+            UNNotificationCategory(identifier: NotifyActions.Category.allowDeny.rawValue, actions: [allow, deny], intentIdentifiers: []),
+            UNNotificationCategory(identifier: NotifyActions.Category.denyOnly.rawValue, actions: [deny], intentIdentifiers: []),
+            UNNotificationCategory(identifier: NotifyActions.Category.reply.rawValue, actions: [reply], intentIdentifiers: []),
+        ])
     }
 
     /// The core came (back): give it the settings request and the current focus.
@@ -66,8 +78,12 @@ final class BelayNotifier: NSObject, UNUserNotificationCenterDelegate {
         if let v = n.link.automationId { link["automationId"] = v }
         if let v = n.link.runId { link["runId"] = v }
         if let v = n.link.routineRunId { link["routineRunId"] = v }
-        content.userInfo = ["link": link, "routineId": n.routineId ?? ""]
-        if n.routineId != nil { content.categoryIdentifier = Self.routineCategory }
+        var info: [String: Any] = ["link": link, "routineId": n.routineId ?? ""]
+        if let a = n.approval { info["approval"] = ["workspaceId": a.workspaceId, "approvalId": a.approvalId, "allow": a.allowOptionId ?? "", "deny": a.denyOptionId] }
+        if let w = n.link.workspaceId, n.reply == true { info["replyTo"] = w }
+        content.userInfo = info
+        let cat = NotifyActions.category(n)
+        if cat != .plain { content.categoryIdentifier = cat.rawValue }
         let request = UNNotificationRequest(identifier: n.id, content: content, trigger: nil)
         Task {
             let status = await center.notificationSettings().authorizationStatus
@@ -100,8 +116,15 @@ final class BelayNotifier: NSObject, UNUserNotificationCenterDelegate {
         let link = NotifyLinkDTO(workspaceId: l["workspaceId"], taskId: l["taskId"], automationId: l["automationId"], runId: l["runId"], routineRunId: l["routineRunId"])
         let routine = (info["routineId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let action = response.actionIdentifier
+        let approval = info["approval"] as? [String: String]
+        let replyTo = info["replyTo"] as? String
+        let typed = (response as? UNTextInputNotificationResponse)?.userText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         await MainActor.run {
-            if action == Self.stopAction, let routine { CoreLink.shared.request("notify.stop-routine", ["routineId": routine]) }
+            // The ids come from the core with the notice; nothing here decides what is allowed.
+            if action == Self.allowAction, let a = approval, let w = a["workspaceId"], let id = a["approvalId"], let o = a["allow"], !o.isEmpty { CoreLink.shared.agentApprove(workspace: w, approval: id, option: o) }
+            else if action == Self.denyAction, let a = approval, let w = a["workspaceId"], let id = a["approvalId"], let o = a["deny"] { CoreLink.shared.agentApprove(workspace: w, approval: id, option: o) }
+            else if action == Self.replyAction, let w = replyTo, !typed.isEmpty { CoreLink.shared.request("notify.reply", ["workspaceId": w, "text": typed]) }
+            else if action == Self.stopAction, let routine { CoreLink.shared.request("notify.stop-routine", ["routineId": routine]) }
             else if action == UNNotificationDefaultActionIdentifier { self.open(link) }
         }
     }

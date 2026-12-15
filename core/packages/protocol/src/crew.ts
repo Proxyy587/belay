@@ -158,6 +158,9 @@ export const CrewRequest = z.discriminatedUnion("type", [
     name: z.string().min(1).max(24).optional(), job: z.string().max(80).optional(), description: z.string().max(JOB_DESCRIPTION_MAX).optional(),
     provider: z.union([AgentId, z.literal("")]).optional(), model: z.string().max(200).optional(), folder: z.string().max(1000).optional(),
   }) }),
+  /** The earlier job descriptions of a buddy (newest first), and putting one back. */
+  z.object({ type: z.literal("crew.description.history"), id: BuddyId }),
+  z.object({ type: z.literal("crew.description.restore"), id: BuddyId, at: z.string().datetime() }),
   /** Pin, mark unread or hide a buddy in your list (T-21). Only the fields given change; false clears. beepo cannot be hidden. */
   z.object({ type: z.literal("crew.buddy.mark"), id: BuddyId, pinned: z.boolean().optional(), unread: z.boolean().optional(), hidden: z.boolean().optional() }),
   /** Make a copy of a buddy under a new name: same job, reach, freedom, agent and folder; not its chats, notes, routines or helpers. */
@@ -173,6 +176,10 @@ export const CrewRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.share"), by: z.union([z.literal("you"), BuddyId]), key: z.string().min(1).max(40), text: z.string().max(4000) }),
 ]);
 
+/** An earlier job description of a buddy; `at` is when it was replaced. */
+export const DescriptionVersion = z.object({ at: z.string().datetime(), text: z.string().max(JOB_DESCRIPTION_MAX) });
+export type DescriptionVersion = z.infer<typeof DescriptionVersion>;
+
 /** Core to shell. */
 export const CrewEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.roster"), buddies: z.array(Buddy), states: z.record(BuddyId, BuddyState) }),
@@ -180,6 +187,7 @@ export const CrewEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("crew.created"), buddy: Buddy, by: z.union([z.literal("you"), BuddyId]) }),
   z.object({ type: z.literal("crew.removed"), id: BuddyId, by: z.union([z.literal("you"), BuddyId]) }),
   z.object({ type: z.literal("crew.refused"), why: z.string() }),
+  z.object({ type: z.literal("crew.description.history.result"), id: BuddyId, versions: z.array(DescriptionVersion) }),
   z.object({
     type: z.literal("crew.routines"),
     routines: z.array(Routine),

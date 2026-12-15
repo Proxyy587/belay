@@ -132,3 +132,13 @@ test("a GitHub review request is its own event, and a filter can pick the review
   expect(r).toEqual({ ok: true, value: { event: "pull_request.review_requested", summary: "pull_request.review_requested: PR #12 Add search" } });
   expect(SOURCES.github.events).toContain("pull_request.review_requested");
 });
+
+test("every delivery, accepted or refused, lands in the delivery log", async () => {
+  const before = svc.deliveriesOf(id).length;
+  await post(`/hook/${id}`, "{}", { authorization: "Bearer wrong" });
+  await post(`/hook/${id}`, pr({ pull_request: { number: 8, title: "x", base: { ref: "dev" } } }), ghHeaders());
+  const l = svc.deliveriesOf(id);
+  expect(l.length).toBe(before + 2);
+  expect(l[1]!.status).toBe(401);
+  expect(l[0]!.status).toBe(202);
+});
