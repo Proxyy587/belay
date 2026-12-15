@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { AutomationSpec } from "@belay/protocol";
 import { Automations, type ExecDeps } from "./service";
 import { DeliveryGuard } from "./guard";
-import { deliveryId, verifySignature } from "./sources";
+import { deliveryId, SOURCES, verifySignature } from "./sources";
 import { startWebhook } from "./webhook";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "belayd-trig-")));
@@ -139,4 +139,9 @@ test.skipIf(!unixOk)("over the rate limit is 429 with Retry-After, and a run is 
   expect(r.status).toBe(429);
   expect(Number(r.headers.get("retry-after"))).toBeGreaterThan(0);
   expect(sent.length - before).toBeLessThanOrEqual(3);
+});
+
+test("a GitHub ping or an empty body is a plain event name, not \"ping:\"", () => {
+  const r = SOURCES.github.normalize({ headers: { "x-github-event": "ping" }, declared: null, body: null, raw: "" });
+  expect(r).toEqual({ ok: true, value: { event: "ping", summary: "ping" } });
 });

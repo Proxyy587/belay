@@ -64,18 +64,26 @@ export class Vault {
 
   /** Adds or replaces (same name). */
   put(name: string, site: string, username: string, secret: string): Result<VaultEntry> {
+    name = name.trim();
+    if (!name || name.length > 80) return { ok: false, why: "give the login a name of 1 to 80 characters" };
     const host = siteOf(site);
     if (!host) return { ok: false, why: "that is not a website address" };
     if (!secret) return { ok: false, why: "the secret is empty" };
     const i = this.rows.findIndex((r) => r.name.toLowerCase() === name.toLowerCase());
     if (i < 0 && this.rows.length >= MAX_LOGINS) return { ok: false, why: `the vault holds at most ${MAX_LOGINS} logins` };
-    const iv = randomBytes(12);
-    const c = createCipheriv("aes-256-gcm", this.k(), iv);
-    const data = Buffer.concat([c.update(secret, "utf8"), c.final()]);
-    const row: Row = { name, site: host, username, createdAt: i >= 0 ? this.rows[i]!.createdAt : this.now().toISOString(), lastUsedAt: null, iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") };
-    if (i >= 0) this.rows[i] = row; else this.rows.push(row);
-    this.save();
-    return { ok: true, value: this.view(row) };
+    const before = [...this.rows];
+    try {
+      const iv = randomBytes(12);
+      const c = createCipheriv("aes-256-gcm", this.k(), iv);
+      const data = Buffer.concat([c.update(secret, "utf8"), c.final()]);
+      const row: Row = { name, site: host, username, createdAt: i >= 0 ? this.rows[i]!.createdAt : this.now().toISOString(), lastUsedAt: null, iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") };
+      if (i >= 0) this.rows[i] = row; else this.rows.push(row);
+      this.save();
+      return { ok: true, value: this.view(row) };
+    } catch {
+      this.rows = before;
+      return { ok: false, why: "the vault could not be written: the OS keychain is locked or refused, or the folder is not writable. Nothing was saved" };
+    }
   }
 
   remove(name: string): boolean {

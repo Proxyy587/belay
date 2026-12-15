@@ -54,9 +54,9 @@ final class AppSettings: ObservableObject {
     /// Plain-language mode (B-011): off says "task" and "its own copy"; on shows worktree and branch.
     @Published var gitWords: Bool { didSet { save(gitWords, PlainWords.key) } }
     @Published var campShowDiffStats: Bool { didSet { save(campShowDiffStats, "campShowDiffStats") } }
-    /// How many agents may work at once (Settings → Agents). Each running turn uses your plan, so the engine caps them (default 6).
     /// Pick an interrupted turn up again after belayd restarts (the core keeps the real setting; this sends it on connect).
     @Published var autoResume: Bool { didSet { save(autoResume, "autoResume"); CoreLink.shared.setAutoResume(autoResume) } }
+    /// How many agents may work at once (Settings → Agents). Each running turn uses your plan, so the engine caps them (default 4; the app sends it on every connect).
     @Published var agentLimit: Int { didSet { save(agentLimit, "agentLimit"); pushAgentLimit() } }
     /// No cap on agents working at once. belayd gets a number too big to reach.
     @Published var agentUnlimited: Bool { didSet { save(agentUnlimited, "agentUnlimited"); pushAgentLimit() } }

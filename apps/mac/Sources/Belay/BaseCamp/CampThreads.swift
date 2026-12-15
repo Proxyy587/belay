@@ -91,6 +91,8 @@ struct ThreadRow: View {
     let cursor: Bool
     let renaming: Bool
     let menu: [SidebarMenuAction]
+    /// What changed in this workspace, when Settings > Home > "Show +N −N" is on.
+    var changes: (additions: Int, deletions: Int)? = nil
     let open: () -> Void
     let act: (SidebarMenuAction) -> Void
     let rename: (String) -> Void
@@ -131,6 +133,12 @@ struct ThreadRow: View {
                     .font(BC.text(11)).lineLimit(1)
                 }
                 Spacer(minLength: 2)
+                if let c = changes, !item.archived {
+                    HStack(spacing: 4) {
+                        Text("+\(c.additions)").foregroundStyle(BC.add)
+                        Text("−\(c.deletions)").foregroundStyle(BC.remove)
+                    }.font(BC.text(11, .medium)).lineLimit(1).fixedSize().accessibilityLabel("\(c.additions) added, \(c.deletions) removed")
+                }
                 if item.pinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(Tok.ink3).accessibilityHidden(true) }
                 if let g = glyph { Image(systemName: g).font(.system(size: 10)).foregroundStyle(Tok.ink3).accessibilityHidden(true) }
                 if item.archived {

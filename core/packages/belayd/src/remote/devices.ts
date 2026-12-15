@@ -1,7 +1,8 @@
 // Paired devices and the short pairing code (ADR 0041). belayd keeps only each device's public key; the private key never leaves the client.
 // The code is never sent by a client: it sends an HMAC keyed by the code, over the server's nonce and its own public key.
 import { createHmac, createPublicKey, randomBytes, randomInt, timingSafeEqual, verify } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { RemoteDevice } from "@belay/protocol";
 
 export interface StoredDevice extends RemoteDevice { publicKey: string }
@@ -17,13 +18,19 @@ export class Devices {
   private code: { value: string; expiresAt: number; wrong: number } | null = null;
 
   constructor(private file: string | null, private now: () => number = Date.now) {
-    if (file && existsSync(file)) { try { this.list = JSON.parse(readFileSync(file, "utf8")); } catch { this.list = []; } }
+    if (file && existsSync(file)) { try { const raw = JSON.parse(readFileSync(file, "utf8")); this.list = Array.isArray(raw) ? raw.filter((d) => d && typeof d.id === "string" && typeof d.publicKey === "string") : []; } catch { this.list = []; } }
   }
 
   private save() {
     if (!this.file) return;
-    writeFileSync(this.file, JSON.stringify(this.list, null, 2), { mode: 0o600 });
-    try { chmodSync(this.file, 0o600); } catch { /* best effort */ }
+    // A failed write must not throw out of a WebSocket handler: the pairing still holds for this run.
+    try {
+      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+      const tmp = `${this.file}.tmp`;
+      writeFileSync(tmp, JSON.stringify(this.list, null, 2), { mode: 0o600 });
+      renameSync(tmp, this.file);
+      chmodSync(this.file, 0o600);
+    } catch { /* kept in memory */ }
   }
 
   devices(): RemoteDevice[] { return this.list.map(({ id, name, createdAt, lastSeen }) => ({ id, name, createdAt, lastSeen })); }

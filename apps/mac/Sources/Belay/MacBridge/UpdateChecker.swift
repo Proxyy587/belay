@@ -37,7 +37,9 @@ final class UpdateChecker: ObservableObject {
     private var skipped: String { get { UserDefaults.standard.string(forKey: "update.skipped") ?? "" } set { UserDefaults.standard.set(newValue, forKey: "update.skipped") } }
 
     func start() {
-        guard AppSettings.shared.checkForUpdates, timer == nil else { return }
+        guard AppSettings.shared.checkForUpdates else { return }
+        // Turned off and on again: the daily timer is still there, but the person just asked, so look now.
+        guard timer == nil else { check(); return }
         check()
         timer = Timer.scheduledTimer(withTimeInterval: 24 * 3600, repeats: true) { _ in MainActor.assumeIsolated { UpdateChecker.shared.check() } }
     }

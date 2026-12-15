@@ -51,6 +51,8 @@ export class Telegram implements Transport {
         }
       } catch (e) {
         if (this.stopped) return;
+        // A revoked token never gets better by waiting: stop, and let Settings say so.
+        if (/refused the token/.test(word(e))) { this.stopped = true; this.d.fatal?.(word(e)); return; }
         this.d.log("error", word(e));
         await sleep(wait);
         wait = Math.min(wait * 2, 30_000);

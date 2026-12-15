@@ -57,7 +57,10 @@ export class Slack implements Transport {
 
   private schedule() {
     if (this.stopped || this.timer) return;
-    this.timer = setTimeout(() => { this.timer = null; void this.poll().catch((e) => this.d.log("error", word(e, this.o.token))).finally(() => this.schedule()); }, this.o.pollMs ?? 3000);
+    this.timer = setTimeout(() => { this.timer = null; void this.poll().catch((e) => {
+      if (/refused the token/.test(word(e, this.o.token))) { this.stop(); this.d.fatal?.(word(e, this.o.token)); return; }
+      this.d.log("error", word(e, this.o.token));
+    }).finally(() => this.schedule()); }, this.o.pollMs ?? 3000);
     this.timer.unref?.();
   }
 

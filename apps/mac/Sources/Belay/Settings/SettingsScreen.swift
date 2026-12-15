@@ -463,7 +463,7 @@ private struct GeneralPage: View {
                          options: AppSettings.PerformanceMode.allCases.map { ($0, $0.name) })
                 LiveCost()
             }
-            SGroup(title: "Notifications", footer: "A sound plays when an agent finishes or needs you, and only when its status really changes. The Dock badge counts the agents that need you.") {
+            SGroup(title: "Sounds and Dock badge", footer: "A sound plays when an agent finishes or needs you, and only when its status really changes. The Dock badge counts the agents that need you.") {
                 SChoice(title: "When an agent finishes", selection: Binding(get: { s.soundFinished }, set: { s.soundFinished = $0; LiveSessions.play($0) }), options: soundOptions, width: 160)
                 SChoice(title: "When an agent needs you", selection: Binding(get: { s.soundNeedsYou }, set: { s.soundNeedsYou = $0; LiveSessions.play($0) }), options: soundOptions, width: 160)
                 SToggle(title: "Dock badge", detail: "The number of agents that need you.", isOn: $s.attentionBadge)
@@ -859,15 +859,16 @@ private struct PrivacyPage: View {
         SPage(title: "Privacy", subtitle: "What Belay can see and do on your Mac, and where to change it.") {
             SGroup(title: "What stays on your Mac", footer: "Belay has no account and sends nothing to us. Agents talk to their own providers through the CLIs you already signed in.") {
                 SInfo(title: "Your notes, workspaces and Crew buddies", value: "On this Mac only")
-                SInfo(title: "Passwords and tokens", value: "Never read or stored")
+                SInfo(title: "Tokens and keys you give Belay", value: "In the Keychain or a private file on this Mac, never sent to us")
+                SInfo(title: "Your agents' own logins", value: "Never read by Belay")
                 SInfo(title: "Weather", value: "Only the city's coordinates, to Open-Meteo")
             }
             SGroup(title: "macOS permissions", footer: "Belay asks for each one only when a feature needs it, and never at launch.") {
                 SButton(title: "Calendars", detail: "Upcoming events in the notch.", label: "Open…") { open("Privacy_Calendars") }
                 SButton(title: "Audio recording", detail: "So the notch's music bars follow the beat. Nothing is recorded.", label: "Open…") { open("Privacy_AudioCapture") }
                 SButton(title: "Automation", detail: "To read and control Music or Spotify.", label: "Open…") { open("Privacy_Automation") }
-                SButton(title: "Screen recording", detail: "Not used yet.", label: "Open…") { open("Privacy_ScreenCapture") }
-                SButton(title: "Accessibility", detail: "Not used yet.", label: "Open…") { open("Privacy_Accessibility") }
+                SButton(title: "Screen recording", detail: "Only for computer use, and only while you have lent a window. Set up under Your Mac.", label: "Open…") { open("Privacy_ScreenCapture") }
+                SButton(title: "Accessibility", detail: "Only for computer use: clicking and typing in a window you lent.", label: "Open…") { open("Privacy_Accessibility") }
             }
         }
     }

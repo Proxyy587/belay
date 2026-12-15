@@ -20,7 +20,8 @@ struct PluginsPage: View {
                 SToggle(title: "Codex", detail: "~/.codex/skills", isOn: $codex)
                 SButton(title: extras.pluginBusy ? "Fetching…" : "Preview files", label: "Preview") {
                     let agents = (claude ? ["claude"] : []) + (codex ? ["codex"] : [])
-                    guard !agents.isEmpty, !source.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                    guard !source.trimmingCharacters(in: .whitespaces).isEmpty else { extras.pluginNotice = "Type a folder path or a git address first."; return }
+                    guard !agents.isEmpty else { extras.pluginNotice = "Switch on Claude Code or Codex: that is where the skills are written."; return }
                     extras.pluginPreview(source: source.trimmingCharacters(in: .whitespaces), agents: agents)
                 }
             }

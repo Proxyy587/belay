@@ -46,7 +46,8 @@ export const SOURCES: Record<TriggerSourceId, TriggerSource> = {
     if (!kind) return null;
     const pr = rec(b.pull_request), issue = rec(b.issue);
     const what = pr.number ? `PR #${str(pr.number)} ${str(pr.title, 80)}` : issue.number ? `issue #${str(issue.number)} ${str(issue.title, 80)}` : str(b.ref, 80);
-    return { event: dot(kind, str(b.action, 40)), summary: `${dot(kind, str(b.action, 40))}: ${what}`.trim() };
+    const ev = dot(kind, str(b.action, 40));
+    return { event: ev, summary: what ? `${ev}: ${what}` : ev };
   }),
   slack: make("slack", "Slack", true, ["message", "app_mention", "reaction_added"], (i) => {
     const e = rec(rec(i.body).event);

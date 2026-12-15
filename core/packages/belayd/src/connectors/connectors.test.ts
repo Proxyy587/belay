@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,14 +94,98 @@ describe("probe against a fake stdio MCP server", () => {
     expect(nope.ok).toBe(false);
     expect(await c.probe("c-gone")).toMatchObject({ ok: false, error: "That connector is gone." });
   });
+});
 
-  test("a URL connector says plainly that it is not probed yet", async () => {
+describe("probe failure modes", () => {
+  test("a server that sends its own request or garbage before answering is still read correctly", async () => {
     const { c } = make();
-    c.add("remote", undefined, "https://example.com/mcp");
-    const p = await c.probe("c-remote");
-    expect(p.ok).toBe(false);
-    expect(p.error).toContain("UNVERIFIED");
+    c.add("chatty", fake, undefined, { FAKE_MODE: "chatty" });
+    const p = await c.probe("c-chatty", 4000);
+    expect(p).toMatchObject({ ok: true, serverName: "fake-server" });
+    expect(p.tools.map((t) => t.name)).toEqual(["echo", "sum"]);
   });
+
+  test("a server's own refusal is shown, and a secret it echoes is not", async () => {
+    const { c } = make();
+    c.add("err", fake, undefined, { FAKE_MODE: "error", API_KEY: "sk-live-123" });
+    const p = await c.probe("c-err", 4000);
+    expect(p.ok).toBe(false);
+    expect(p.error).toContain("bad credentials");
+    expect(JSON.stringify(p)).not.toContain("sk-live-123");
+  });
+
+  test("the connection closing between two calls says the server stopped, quickly, not after the full timeout", async () => {
+    const { c } = make();
+    c.add("die", fake, undefined, { FAKE_MODE: "dieafterinit" });
+    const t0 = Date.now();
+    const p = await c.probe("c-die", 8000);
+    expect(p.ok).toBe(false);
+    expect(p.error).toContain("stopped");
+    expect(Date.now() - t0).toBeLessThan(4000);
+  });
+
+  test("a tools list that is not a list is an empty list, not a crash", async () => {
+    const { c } = make();
+    c.add("junk", fake, undefined, { FAKE_MODE: "junk" });
+    expect(await c.probe("c-junk", 4000)).toMatchObject({ ok: true, tools: [] });
+  });
+
+  test("a program that is not there says so by name, not just 'stopped'", async () => {
+    const { c } = make();
+    c.add("nope", "/definitely/not/here --flag", undefined);
+    const p = await c.probe("c-nope", 3000);
+    expect(p.ok).toBe(false);
+    expect(p.error).toMatch(/not\s+(found|installed)|could not be started/i);
+    expect(p.error).toContain("here");
+  });
+
+  test("environment names that cannot be variables are refused at add", () => {
+    const { c } = make();
+    expect((c.add("x", "cmd", undefined, { "bad name": "v" }) as any).why).toMatch(/environment/i);
+    expect(c.add("y", "cmd", undefined, { GOOD_NAME: "v" }).ok).toBe(true);
+  });
+});
+
+describe("probe a URL connector against a fake streamable-HTTP MCP server", () => {
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
+    const auth = req.headers.get("authorization");
+    if (new URL(req.url).pathname === "/gone") return new Response("no", { status: 404 });
+    if (new URL(req.url).pathname === "/slow") { await new Promise((r) => setTimeout(r, 1500)); return Response.json({}); }
+    if (auth !== "Bearer good") return new Response("unauthorized", { status: 401 });
+    const m: any = await req.json();
+    if (m.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (m.method === "initialize") return Response.json({ jsonrpc: "2.0", id: m.id, result: { serverInfo: { name: "http-fake" }, capabilities: {} } }, { headers: { "mcp-session-id": "s1" } });
+    if (m.method === "tools/list") {
+      if (req.headers.get("mcp-session-id") !== "s1") return new Response("no session", { status: 400 });
+      // an SSE body, the other shape the transport allows
+      return new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "web_search", description: "Search" }] } })}\n\n`, { headers: { "content-type": "text/event-stream" } });
+    }
+    return new Response("?", { status: 400 });
+  } });
+  const url = (p = "mcp") => `http://127.0.0.1:${server.port}/${p}`;
+
+  test("lists tools over HTTP (JSON and event-stream bodies), sending the headers from the environment", async () => {
+    const { c } = make();
+    c.add("web", undefined, url(), { Authorization: "Bearer good" });
+    const p = await c.probe("c-web", 4000);
+    expect(p).toMatchObject({ ok: true, serverName: "http-fake", error: null });
+    expect(p.tools.map((t) => t.name)).toEqual(["web_search"]);
+  });
+
+  test("a rejected token, a missing page and a slow server each get their own sentence", async () => {
+    const { c } = make();
+    c.add("bad", undefined, url(), { Authorization: "Bearer wrong-secret" });
+    const bad = await c.probe("c-bad", 3000);
+    expect(bad.error).toMatch(/refused|401|sign/i);
+    expect(JSON.stringify(bad)).not.toContain("wrong-secret");
+    c.add("gone", undefined, url("gone"));
+    expect((await c.probe("c-gone", 3000)).error).toMatch(/404|not found/i);
+    c.add("slow", undefined, url("slow"));
+    expect((await c.probe("c-slow", 300)).error).toMatch(/did not answer within/);
+    c.add("down", undefined, "http://127.0.0.1:9/mcp");
+    expect((await c.probe("c-down", 3000)).error).toMatch(/reach|connect|answer/i);
+  });
+  afterAll(() => server.stop(true));
 });
 
 describe("what the agent session is given", () => {

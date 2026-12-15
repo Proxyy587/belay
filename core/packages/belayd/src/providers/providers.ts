@@ -9,7 +9,7 @@ import { SecretSlot, type SecretStore } from "../platform/secrets";
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 export const MAX_PROVIDERS = 12;
 export const DEFAULTS = { ollama: "http://127.0.0.1:11434/v1", lmstudio: "http://127.0.0.1:1234/v1" } as const;
-type Fetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
+type Fetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal; redirect?: "manual" }) => Promise<Response>;
 
 export const idFor = (name: string) => "p-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 38);
 export const isLocalHost = (h: string) => h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1" || h.endsWith(".localhost");
@@ -54,15 +54,18 @@ export class Providers {
   }
 
   /** Ask the endpoint what it serves. Only the model names are kept. */
-  async probe(baseUrl: string, key: string | null): Promise<Result<string[]>> {
+  async probe(baseUrl: string, key: string | null, timeoutMs = 8000): Promise<Result<string[]>> {
     const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), 8000);
+    const t = setTimeout(() => ac.abort(), timeoutMs);
     try {
       const f = this.o.fetch ?? ((url, init) => fetch(url, init));
-      const res = await f(`${baseUrl}/models`, { headers: { accept: "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) }, signal: ac.signal });
-      if (res.status === 401 || res.status === 403) return { ok: false, why: "the endpoint refused the key" };
+      // Never follow a redirect: a key must go only to the address the person typed.
+      const res = await f(`${baseUrl}/models`, { headers: { accept: "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) }, signal: ac.signal, redirect: "manual" });
+      if (res.status >= 300 && res.status < 400) return { ok: false, why: "that address redirects somewhere else. Use the address it redirects to (often the same one with https)" };
+      if (res.status === 401 || res.status === 403) return { ok: false, why: key ? "the endpoint refused the key" : "the endpoint needs an API key. Add one" };
       if (!res.ok) return { ok: false, why: `the endpoint answered ${res.status}` };
       const body: any = await res.json().catch(() => null);
+      if (ac.signal.aborted) return { ok: false, why: "the endpoint took too long to answer" };
       const list = Array.isArray(body?.data) ? body.data : Array.isArray(body?.models) ? body.models : null;
       if (!list) return { ok: false, why: "that address did not list models the way an OpenAI-compatible server does" };
       const names = list.map((m: any) => (typeof m?.id === "string" ? m.id : typeof m?.name === "string" ? m.name : "")).filter(Boolean).slice(0, 500);
@@ -83,6 +86,7 @@ export class Providers {
     if (!base.ok) return base;
     const models = await this.probe(base.value, key);
     if (!models.ok) return models;
+    if (!models.value.length) return { ok: false, why: kind === "ollama" ? "Ollama is running but has no models yet. Run `ollama pull <model>` in a Terminal, then add it again" : kind === "lmstudio" ? "LM Studio is running but lists no models. Download or load one there, then add it again" : "that server answered but lists no models, so there is nothing to chat with" };
     const p: Provider = { id, name, baseUrl: base.value, models: models.value, hasKey: !!key, checkedAt: (this.o.now?.() ?? new Date()).toISOString() };
     this.rows.push(p);
     if (key) this.keys[id] = key;

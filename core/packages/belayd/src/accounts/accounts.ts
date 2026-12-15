@@ -2,7 +2,7 @@
 // (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Belay keeps only a name and a folder, and which account new chats use. The CLI owns every login:
 // Belay never opens a credential file or the Keychain, and "who is signed in" is whatever `claude auth status` says with that folder set.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import type { AccountAgent } from "@belay/protocol";
 import { shQuote } from "../engines/connect";
 
@@ -37,7 +37,7 @@ export class Accounts {
   }
 
   profiles(): StoredAccount[] { return this.stored; }
-  tilde(dir: string): string { return dir.startsWith(this.d.home) ? "~" + dir.slice(this.d.home.length) : dir; }
+  tilde(dir: string): string { return dir === this.d.home || dir.startsWith(this.d.home + sep) ? "~" + dir.slice(this.d.home.length) : dir; }
 
   /** The account new chats of this agent use: the one you made default, else the system login. */
   defaultFor(agent: AccountAgent): string {
@@ -79,13 +79,14 @@ export class Accounts {
   add(agent: AccountAgent, nameRaw: string, adopt?: string): Result<StoredAccount> {
     const name = nameRaw.trim().replace(/\s+/g, " ");
     const slug = slugOf(name);
-    if (!name || slug.length < 1) return { ok: false, why: "Give the account a name." };
+    if (!name) return { ok: false, why: "Give the account a name." };
+    if (slug.length < 1) return { ok: false, why: "Use letters or numbers in the name (a-z, 0-9): it becomes the folder's name." };
     if (this.stored.length >= MAX_ACCOUNTS) return { ok: false, why: `You can add up to ${MAX_ACCOUNTS} accounts.` };
     if (this.stored.some((a) => a.agent === agent && a.name.toLowerCase() === name.toLowerCase())) return { ok: false, why: `There is already an account called ${name}.` };
     let dir: string;
     if (adopt) {
       // Only a folder directly in your home with the agent's profile prefix: never an arbitrary path.
-      const base = adopt.slice(adopt.lastIndexOf("/") + 1);
+      const base = basename(adopt);
       if (dirname(adopt) !== this.d.home || !base.startsWith(PREFIX[agent]) || base.length <= PREFIX[agent].length) return { ok: false, why: "That folder isn't a profile Belay can use." };
       if (!existsSync(adopt) || !statSync(adopt).isDirectory()) return { ok: false, why: "That folder is gone." };
       dir = adopt;

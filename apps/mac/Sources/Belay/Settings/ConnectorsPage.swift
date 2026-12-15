@@ -16,6 +16,9 @@ struct ConnectorsPage: View {
     @State private var only = false
     @State private var allowText = ""
     @State private var excludeText = ""
+    /// An Add that belayd has not answered yet: the form is cleared only when the connector really appears, so a refusal keeps what was typed.
+    @State private var adding = false
+    @State private var shown = 0
 
     var body: some View {
         SPage(title: "Connectors", subtitle: "Tools from outside Belay, such as files, the web or a database, through MCP servers you add. They are off for every Crew buddy until you switch them on.") {
@@ -27,7 +30,12 @@ struct ConnectorsPage: View {
             templates
             toolSelectionGroup
         }
-        .onAppear { CoreLink.shared.request("connectors.list"); CoreLink.shared.request("connectors.catalog") }
+        .onAppear { shown = extras.connectors.count; CoreLink.shared.request("connectors.list"); CoreLink.shared.request("connectors.catalog") }
+        .onChange(of: extras.connectors.count) { _, n in
+            if adding && n > shown { name = ""; command = ""; url = ""; env = ""; adding = false }
+            shown = n
+        }
+        .onChange(of: extras.connectorNotice) { _, n in if n != nil { adding = false } }
     }
 
     private func card(_ c: ConnectorDTO) -> some View {
@@ -36,7 +44,7 @@ struct ConnectorsPage: View {
             SRow(title: c.transport == "http" ? "Address" : "Command", detail: c.envKeys.isEmpty ? nil : "Environment: \(c.envKeys.joined(separator: ", ")) (values are hidden)") {
                 Text(c.url ?? c.command.joined(separator: " ")).font(BC.mono(12)).foregroundStyle(Tok.ink2).lineLimit(2).truncationMode(.middle).frame(maxWidth: 320, alignment: .trailing).textSelection(.enabled)
             }
-            SRow(title: "Check", detail: probe == nil ? "Starts it once and asks for its tools." : probe!.ok ? "\(probe!.serverName ?? "Server"): \(probe!.tools.count) tools" : probe!.error) {
+            SRow(title: "Check", detail: probe == nil ? (c.transport == "http" ? "Calls the address once and asks for its tools." : "Starts it once and asks for its tools.") : probe!.ok ? "\(probe!.serverName ?? "Server"): \(probe!.tools.count) tools" : probe!.error) {
                 Button { extras.probe(c.id) } label: {
                     Text(extras.probing.contains(c.id) ? "Checking…" : "Check").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                 }.buttonStyle(.plain).bcPointer().disabled(extras.probing.contains(c.id))
@@ -64,8 +72,8 @@ struct ConnectorsPage: View {
                     .padding(.horizontal, 10).frame(width: 260, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
             }
             SButton(title: "Add", label: "Add connector") {
+                adding = true
                 extras.addConnector(name: name.trimmingCharacters(in: .whitespaces), command: remote ? nil : command, url: remote ? url : nil, env: Self.parse(env))
-                if extras.connectorNotice == nil { name = ""; command = ""; url = ""; env = "" }
             }
         }
     }

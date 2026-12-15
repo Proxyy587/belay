@@ -51,6 +51,8 @@ private struct BridgeGroup: View {
     @State private var allowText = ""
     @State private var loaded = false
     @State private var bad = false
+    /// The ids are saved when you leave the field as well as on Return: a typed id that is never saved is a card that never arrives.
+    @FocusState private var idsFocused: Bool
 
     private var row: BridgeRowDTO? { store.row(kind) }
 
@@ -75,7 +77,12 @@ private struct BridgeGroup: View {
             SRow(title: kind == "telegram" ? "Allowed chat ids" : kind == "slack" ? "Allowed member ids" : "Allowed user ids", detail: bad ? (kind == "slack" ? "Member ids like U012ABC, separated by commas, at most 10." : "Digits only, separated by commas, at most 10.") : "Only these may answer.") {
                 TextField("12345678", text: $allowText).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(bad ? Tok.danger : Tok.ink)
                     .padding(.horizontal, 10).frame(width: 200, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
+                    .focused($idsFocused)
                     .onSubmit { save(enabled: row?.enabled ?? false) }
+                    .onChange(of: idsFocused) { _, f in
+                        guard !f else { return }
+                        if let ids = BridgesLogic.parseAllow(allowText) { if ids != (row?.allow ?? []) { save(enabled: row?.enabled ?? false) } } else { bad = true }
+                    }
                     .accessibilityLabel("Allowed ids")
             }
             SButton(title: "Send a test message", detail: "One line to each allowed id.", label: "Send test") { store.test(kind) }
