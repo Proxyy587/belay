@@ -57,6 +57,16 @@ export function clearStale(path: string) {
   unlinkSync(path);
 }
 
+/** Whether a daemon is answering at this path right now. A leftover socket from a crash refuses the connection, so it is not live. */
+export async function isLive(path: string, timeoutMs = 1500): Promise<boolean> {
+  if (!endpointAt(path)) return false;
+  try {
+    const s = await Promise.race([dialBun<undefined>(path, { data() {}, error() {} }), new Promise<never>((_, no) => setTimeout(() => no(new Error("timeout")), timeoutMs))]);
+    s.end();
+    return true;
+  } catch { return false; }
+}
+
 /** Remove what `listenAt` made. */
 export function removeEndpoint(path: string) { try { unlinkSync(path); } catch { /* gone */ } }
 

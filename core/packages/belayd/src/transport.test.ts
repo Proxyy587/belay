@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { connect as netConnect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clearStale, defaultStateRoot, dialBun, dialNode, endpointAt, listenAt, transportMode, type Listener } from "./transport";
+import { isLive, clearStale, defaultStateRoot, dialBun, dialNode, endpointAt, listenAt, transportMode, type Listener } from "./transport";
 
 const dir = () => mkdtempSync(join(tmpdir(), "belay-tr-"));
 const stops: Listener[] = [];
@@ -173,5 +173,17 @@ describe("tcp mode: loopback + token", () => {
 
   test("dialing a path with nothing there fails", async () => {
     await expect(dialBun(join(dir(), "none.sock"), { data() {} } as any)).rejects.toThrow(/ENOENT/);
+  });
+});
+
+describe("isLive", () => {
+  test("a listening daemon is live, a leftover socket file and an empty path are not", async () => {
+    const p = join(dir(), "a.sock");
+    expect(await isLive(p)).toBe(false);
+    const l = listenAt(p, echo());
+    stops.push(l);
+    expect(await isLive(p)).toBe(true);
+    l.stop(true);
+    expect(await isLive(p)).toBe(false);
   });
 });
