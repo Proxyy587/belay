@@ -22,14 +22,14 @@ struct SkillsPage: View {
     @State private var importSource = ""
 
     var body: some View {
-        SPage(title: "Skills", subtitle: "Instructions you write once for your Crew buddies, like how you want a weekly report or a research brief done.") {
+        SPage(title: "Skills") {
             if core.skills.isEmpty && editing == nil {
-                SGroup { SRow(title: "No skills yet", detail: "Start from a template below, or write your own.") { EmptyView() } }
+                SGroup { SRow(title: "No skills yet") { EmptyView() } }
             }
             ForEach(core.skills) { s in card(s) }
             if editing != nil { editor }
             else { SGroup { SButton(title: "Write a skill", label: "New skill") { begin(nil) } } }
-            SGroup(title: "Templates", footer: "Starting points in plain words. A template only fills the form; you read and change it before saving.") {
+            SGroup(title: "Templates") {
                 ForEach(core.skillTemplates) { t in
                     SRow(title: t.name, detail: t.description) {
                         Button { begin(nil); name = t.name; summary = t.description; text = t.body } label: {
@@ -46,7 +46,7 @@ struct SkillsPage: View {
 
     /// Bring in SKILL.md folders from a folder or a git address you name. They arrive switched off for every buddy and are read as untrusted text.
     private var importGroup: some View {
-        SGroup(title: "Import skills", footer: tools.skillsNotice ?? "Point at a folder (or a git address) that holds SKILL.md files. Imported skills are switched off for every buddy until you turn them on, and they never grant permission.") {
+        SGroup(title: "Import skills", footer: tools.skillsNotice) {
             SRow(title: "From a folder or a git address") {
                 HStack(spacing: 8) {
                     TextField("~/skills or https://…", text: $importSource).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)

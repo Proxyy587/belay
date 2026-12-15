@@ -27,7 +27,7 @@ struct ChecksPanel: View {
             }
             if let n = store.notice[ws] { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).padding(.horizontal, 14).padding(.bottom, 6).frame(maxWidth: .infinity, alignment: .leading) }
             if rows.isEmpty {
-                PanelEmpty(title: "No checks found", detail: "Belay looks for a typecheck, lint or test script in package.json, or a Cargo, Swift, Go or Python project, in this worktree.")
+                PanelEmpty(title: "No checks found")
                     .frame(maxHeight: .infinity)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {

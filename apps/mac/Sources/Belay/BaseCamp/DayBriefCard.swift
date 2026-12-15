@@ -29,7 +29,7 @@ struct DayBriefCard: View {
                     Image(systemName: "sun.max").font(.system(size: 13)).foregroundStyle(Tok.warning)
                     Text("Want \(b.name) to keep an eye on your day?").font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
                 }
-                Text("Every morning at 08:00 it reads your reminders and calendar and tells you what matters. It only reads. You can pause or delete it in Routines.")
+                Text("Each morning at 08:00. It only reads your reminders and calendar.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     pill("Turn it on") {

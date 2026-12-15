@@ -56,10 +56,7 @@ struct BrowserPanel: View {
                 .padding(.horizontal, 8).padding(.bottom, 8)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(ports.isEmpty ? PanelWords.browserEmpty.title : "Pick a port").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                    Text(ports.isEmpty ? PanelWords.browserEmpty.detail
-                                       : "These are listening from this workspace.")
-                        .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                    Text(ports.isEmpty ? PanelWords.browserEmpty : "Pick a port").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
                     if ports.isEmpty {
                         Button { files.loadPorts(ws) } label: { Text("Look again").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)) }
                             .buttonStyle(.bcPill).padding(.top, 4)

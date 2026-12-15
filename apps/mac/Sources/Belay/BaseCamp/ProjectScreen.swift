@@ -40,11 +40,11 @@ struct ProjectScreen: View {
             VStack(alignment: .leading, spacing: 22) {
                 if p.repo.found { repoCard(p) }
                 importCard(p)
-                SGroup(title: "Open a PR or branch", footer: "Starts a workspace from work that already exists. A bare number needs this project; a pull request link finds its own.") {
+                SGroup(title: "Open a PR or branch") {
                     OpenRefField(projectId: p.id) { id in withAnimation(Tok.open) { nav.open(.workspace(id)) } }
                         .padding(.horizontal, 14).padding(.vertical, 10)
                 }
-                SGroup(title: "New workspaces", footer: "Each one starts from the base branch, on a branch named with the prefix.") {
+                SGroup(title: "New workspaces") {
                     SRow(title: "Icon", detail: "An emoji or a letter") {
                         field($draft.icon, "\(p.mark)", width: 56, mono: false)
                     }
@@ -62,7 +62,7 @@ struct ProjectScreen: View {
                         field($draft.branchPrefix, "none", width: 160, mono: true)
                     }
                 }
-                SGroup(title: "Scripts", footer: "Yours run as written, in the new workspace's folder, in a terminal you can watch. Local workspaces never run them.") {
+                SGroup(title: "Scripts") {
                     script("Install", "Runs first in a new workspace", $draft.install)
                     script("Setup", "Runs after install", $draft.setup)
                     script("Run", "Starts when you press Run in a workspace", $draft.run)
@@ -164,10 +164,10 @@ struct ProjectScreen: View {
             if let e = r.error {
                 Text(e).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
             } else if r.scripts.isEmpty {
-                Text("It sets no scripts.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                Text("No scripts").font(BC.text(12)).foregroundStyle(Tok.ink3)
             } else {
                 if !r.approved {
-                    Text("They come from the repository, not from you, and run on your Mac. Read them first. Nothing runs until you allow it, and a changed file asks again.")
+                    Text("From the repository. Read them first; nothing runs until you allow it.")
                         .font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: 6) {
@@ -186,9 +186,6 @@ struct ProjectScreen: View {
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
-                if p.settings.hasAnyScript {
-                    Text("A script you wrote below replaces the repository's for that step.").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                }
                 HStack(spacing: 8) {
                     if r.approved {
                         Button { work.trustRepoScripts(p.id, hash: "") } label: {
@@ -232,9 +229,9 @@ struct ProjectScreen: View {
             }
             if let i = preview {
                 if !i.found {
-                    Text("Nothing to import. This repository has no .paradev or .superset setup. Your own scripts below work the same way.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                    Text("Nothing to import").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Read from \(i.sources.joined(separator: ", ")). Nothing has run. Importing keeps these scripts, and you still allow them before they run.")
+                    Text("From \(i.sources.joined(separator: ", ")). You still allow them before they run.")
                         .font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(i.scriptRows, id: \.name) { s in
@@ -260,7 +257,7 @@ struct ProjectScreen: View {
                 }
                 HStack(spacing: 8) {
                     if i.found && i.scriptRows.isEmpty && i.ports.isEmpty {
-                        Text("A setup was found, but it holds no scripts or ports Belay can use.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                        Text("No scripts or ports to import").font(BC.text(12)).foregroundStyle(Tok.ink3)
                     }
                     if i.found && !i.hash.isEmpty && !(i.scriptRows.isEmpty && i.ports.isEmpty) {
                         Button { core.applyImport(p.id, hash: i.hash) } label: {
@@ -277,8 +274,6 @@ struct ProjectScreen: View {
                 if let why = core.importProblem[p.id] {
                     Text(why).font(BC.text(12)).foregroundStyle(Tok.warning).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
-                Text(p.repo.imported ? "Imported from \(p.repo.sources.joined(separator: ", ")). Use Look again to read the files afresh." : "Reads .paradev or .superset in this repository: setup, run and teardown scripts and port labels. Reading never runs anything.")
-                    .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -290,7 +285,7 @@ struct ProjectScreen: View {
         let mine = work.workspaces.filter { $0.projectId == p.id }.sorted { $0.createdAt > $1.createdAt }
         return SGroup(title: "Workspaces") {
             if mine.isEmpty {
-                Text("None yet. Press the pencil to give a Crew buddy a task here.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                Text("None yet").font(BC.text(12)).foregroundStyle(Tok.ink3)
                     .padding(.horizontal, 14).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
             }
             ForEach(mine) { w in

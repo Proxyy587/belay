@@ -1033,7 +1033,7 @@ struct WidgetEditor: View {
                 }
                 .transition(Tok.reduceMotion ? .opacity : AnyTransition(.blurReplace))
             }
-            Text(shown.isEmpty ? "Add a widget to show it on \(page.name)." : "Drag to arrange. Tap a widget to change its size.")
+            Text(shown.isEmpty ? "No widgets" : "Drag to arrange")
                 .font(Tok.meta).foregroundStyle(Tok.ink3)
                 .padding(.horizontal, Tok.s3)
         }

@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Production polish (feat/polish-production)
 
+- Quieter copy across the app: page subtitles, settings footers and helper paragraphs are gone; empty states are a few words ("Nothing yet", "No page open") instead of sentences; the New buddy sheet shows only installed agents plus a small "Add more" link to Settings, Agents, and no "Works with" or "Or start from a role" captions; the buddy profile loses its explanatory lines; welcome card is title, agents and one hint. Only actionable text and safety-relevant one-liners (script approval, hooks, pairing code, restore) remain.
+- "Test" on an agent row is now "Check"; the bridge "Send test message" is "Check the connection". Removed the developer-style CPU/fps lines and the "UNVERIFIED" notes from Settings.
+
 - Release builds carry no debug or demo code: every launch flag (`--buddies-demo`, `--workbench-demo`, `--settings-pane`, `--expand`, `--core-dir`, `--no-core`, probes and the rest), the sample crew, projects and calendar, and the demo menu items are compiled out with `#if DEBUG`. A `strings` check of the release binary finds none of them. `--render-icon` is debug-only, as `make-icon.sh` already builds debug.
 
 ### Release readiness (chore/release-readiness)

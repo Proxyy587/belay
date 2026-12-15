@@ -25,7 +25,7 @@ enum CalmStates {
     }
     /// A project but no tasks yet.
     static func noTask() -> CalmLine {
-        CalmLine(line: "No tasks yet. Press the pencil to give a Crew buddy one, in its own copy of the project.", button: nil, action: nil)
+        CalmLine(line: "No tasks yet.", button: nil, action: nil)
     }
     /// Belay's own engine is not running. `failure` is the reason belayd gave, when it gave one.
     static func engineDown(failure: String?) -> CalmLine {
@@ -59,13 +59,10 @@ struct OnboardingPlan: Equatable {
     static func make(installed: Int, ready: Int, projects: Int) -> OnboardingPlan {
         if ready == 0 {
             return OnboardingPlan(step: .openAgents, button: "See agents",
-                                  hint: installed == 0 ? "Install an agent yourself first. Belay installs nothing." : "Sign in with the agent's own app, then come back.")
+                                  hint: installed == 0 ? "Install an agent first." : "Sign in with the agent, then come back.")
         }
-        if projects == 0 { return OnboardingPlan(step: .addProject, button: "Add a project", hint: "Pick a folder with your code. Nothing starts until you ask.") }
-        return OnboardingPlan(step: .newTask, button: "Start a first task", hint: "You write it, you press send. Nothing runs before that.")
+        if projects == 0 { return OnboardingPlan(step: .addProject, button: "Add a project", hint: "Pick a folder with your code.") }
+        return OnboardingPlan(step: .newTask, button: "Start a first task", hint: "Write a task and send it.")
     }
 
-    /// How the rope works, and what hooks are. Hooks are never installed from the card.
-    static let hooksLine = "Agents you start in Terminal can show up in Belay too. That needs small hook entries in their settings files. Belay shows the exact change first and only adds them when you press install in Settings, Agents."
-    static let ropeLine = "Crew buddies work on your projects, each task in its own copy of the code. Anything risky stops at the rope and waits for your yes."
 }

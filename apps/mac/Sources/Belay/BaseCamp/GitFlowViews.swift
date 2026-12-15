@@ -33,7 +33,7 @@ struct ActionCard: View {
                 Text(action.title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink).fixedSize(horizontal: false, vertical: true)
             }
             if action.origin == "agent" {
-                Text("The agent asked for this. Nothing happens unless you say so.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                Text("Asked by the agent").font(BC.text(12)).foregroundStyle(Tok.ink3)
             }
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(action.lines.enumerated()), id: \.offset) { i, l in
@@ -152,18 +152,17 @@ struct GitActionsRow: View {
                 ScrollView { Text(log.text).font(.system(size: 11, design: .monospaced)).foregroundStyle(Tok.ink2).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxHeight: 140).padding(8)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
-                Text("Secrets are hidden as far as Belay can tell. Nothing is sent until you press the button.").font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     GitPill(title: "Not now") { core.dismissCI(workspace.id) }
                     GitPill(title: "Ask the Crew buddy to fix it", primary: true) {
-                        guard let pick = AgentPrefs.shared.resolved(thread: workspace.id), pick.canChat else { ciNotice = "Pick an agent under the box first."; return }
+                        guard let pick = AgentPrefs.shared.resolved(thread: workspace.id), pick.canChat else { ciNotice = "Pick an agent first"; return }
                         ciNotice = nil
                         core.sendCI(workspace.id, check: log.check, pick: pick)
                     }
                 }
             } else if core.ciSent[workspace.id] != nil {
-                Text("Sent the failing log to the agent. Look for its reply in the chat.").font(BC.text(12)).foregroundStyle(Tok.ink2)
+                Text("Sent to the agent").font(BC.text(12)).foregroundStyle(Tok.ink2)
             } else {
                 let n = pr.checks.filter { $0.state == "fail" }.count
                 HStack(spacing: 8) {
@@ -208,7 +207,7 @@ struct GitActionsRow: View {
                 }
                 .buttonStyle(.plain).bcPointer()
             } else if let h = state?.host {
-                Text("Add your \(GitHostLogic.name(h)) token under Pull requests, Git hosts, then try again.")
+                Text("Add your \(GitHostLogic.name(h)) token under Pull requests, Git hosts.")
                     .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(state?.gh.installed == true ? "gh is not signed in, so this opens GitHub's compare page." : "gh is not installed, so this opens GitHub's compare page.")

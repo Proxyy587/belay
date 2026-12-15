@@ -86,7 +86,7 @@ struct RunScriptRow: View {
             if case .needsApproval(let imported) = a {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(imported ? "Imported scripts want to run" : "This repository wants to run scripts").font(BC.text(12, .medium)).foregroundStyle(Tok.ink)
-                    Text("They are not yours. Read them first. Nothing runs until you allow exactly this text.").font(BC.text(11)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
+                    Text("Read them first. Only this exact text will run.").font(BC.text(11)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
                     Text(p.repo.run).font(BC.mono(11)).foregroundStyle(Tok.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
                     Button { work.trustRepoScripts(p.id, hash: p.repo.hash) } label: {

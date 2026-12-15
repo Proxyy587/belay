@@ -130,7 +130,7 @@ struct HooksGroup: View {
     @ObservedObject var core = CoreLink.shared
 
     var body: some View {
-        SGroup(title: "Agents you start yourself", footer: "Belay adds small hook entries to the agent's own settings file so it can see sessions you start in any terminal. You see the exact change before anything is written, only Belay's own marked entries are ever added or removed, and your own hooks are never touched. If Belay isn't running the hooks do nothing.") {
+        SGroup(title: "Agents you start yourself", footer: "Adds hook entries to the agent's settings. You see the change first.") {
             if core.state != .ready {
                 SRow(title: "Belay's engine isn't running", detail: "Hooks can be checked once it is.") { EmptyView() }
             } else if live.hooks.isEmpty {
@@ -138,7 +138,7 @@ struct HooksGroup: View {
             } else {
                 ForEach(live.hooks) { h in HookRow(state: h) }
             }
-            SRow(title: "Answer from Belay", detail: "Hold a Claude Code permission question so you can allow or deny it here. While held, the question waits in the terminal for up to a minute, then the agent asks there as usual. Off by default; Belay never answers for you.") {
+            SRow(title: "Answer from Belay", detail: "Hold permission questions here for up to a minute.") {
                 BCSwitch(isOn: Binding(get: { live.answerFromBelay }, set: { live.setAnswerFromBelay($0) }), label: "Answer from Belay")
             }
             if let p = live.preview { DiffPreview(preview: p) }

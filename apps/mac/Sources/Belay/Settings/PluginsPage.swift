@@ -10,8 +10,8 @@ struct PluginsPage: View {
     @State private var codex = false
 
     var body: some View {
-        SPage(title: "Plugins", subtitle: "Skills from a folder or a git repository, added to your agents. You see every file before anything is written, and removing a plugin takes its files away.") {
-            SGroup(title: "Add a plugin", footer: extras.pluginNotice ?? "A folder with belay-plugin.json, a SKILL.md, or skills/<name>/SKILL.md; or an https:// or ssh:// git URL. Nothing is written until you confirm the files below.") {
+        SPage(title: "Plugins") {
+            SGroup(title: "Add a plugin", footer: extras.pluginNotice) {
                 SRow(title: "Source") {
                     TextField("Folder or git URL", text: $source).textFieldStyle(.plain).bcTextCursor().font(BC.mono(12)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 300, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
@@ -32,7 +32,7 @@ struct PluginsPage: View {
                     SRow(title: p.name + (p.version.map { " \($0)" } ?? ""), detail: ([p.description.isEmpty ? nil : p.description, p.skills.joined(separator: ", "), p.source].compactMap { $0 }).joined(separator: "\n")) { EmptyView() }
                     SToggle(title: "Claude Code", isOn: toggle(p, "claude", p.agents.claude))
                     SToggle(title: "Codex", isOn: toggle(p, "codex", p.agents.codex))
-                    SButton(title: "Remove \(p.name)", detail: "Deletes the files Belay added to every agent, then forgets the plugin.", label: "Remove", destructive: true) { extras.pluginRemove(p.id) }
+                    SButton(title: "Remove \(p.name)", detail: "Removes its files from every agent.", label: "Remove", destructive: true) { extras.pluginRemove(p.id) }
                 }
             }
         }
@@ -45,7 +45,7 @@ struct PluginsPage: View {
 
     private func planView(_ plan: PluginPlanDTO) -> some View {
         let blocked = plan.targets.contains { !$0.conflicts.isEmpty }
-        return SGroup(title: "Review before anything is written", footer: "Belay never runs these files. They only sit in the skills folder, where the agent may read them.") {
+        return SGroup(title: "Review before anything is written") {
             SRow(title: plan.name + (plan.version.map { " \($0)" } ?? ""), detail: plan.description.isEmpty ? nil : plan.description) { EmptyView() }
             ForEach(plan.targets, id: \.agent) { t in
                 SRow(title: t.agent == "claude" ? "Claude Code" : "Codex", detail: "\(t.writes.count) files into \(t.dir)") { EmptyView() }

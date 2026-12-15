@@ -10,29 +10,21 @@ struct BridgesPage: View {
     @ObservedObject private var core = CoreLink.shared
 
     var body: some View {
-        SPage(title: "Chat bridges", subtitle: "Get the same short notice in your own Telegram, Discord or Slack bot, with the card's buttons. Quiet hours, muted buddies and \"never tell me\" words apply first. Off until you add a bot.") {
+        SPage(title: "Chat bridges") {
             if core.state != .ready {
-                Text("Belay's engine isn't running, so bridges can't be saved yet. It starts with the app.")
+                Text("Engine not running")
                     .font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
             }
             BridgeGroup(kind: "telegram", store: store)
             BridgeGroup(kind: "discord", store: store)
             BridgeGroup(kind: "slack", store: store)
-            SGroup(title: "Crew buddies", footer: "Turn a buddy off and its cards never go to chat. They still show in Belay.") {
-                if buddies.buddies.isEmpty {
-                    Text("No Crew buddies yet.").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                        .padding(.horizontal, 14).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
-                }
+            SGroup(title: "Crew buddies") {
                 ForEach(buddies.buddies) { b in
                     SToggle(title: b.name, detail: b.job, isOn: Binding(get: { !(store.state?.offBuddies.contains(b.id) ?? false) }, set: { store.setBuddy(b.id, off: !$0) }))
                 }
             }
-            SGroup(title: "Recent", footer: "What Belay sent, answered or refused. It never holds a token or the text of a card's detail.") {
+            SGroup(title: "Recent") {
                 let log = Array((store.state?.log ?? []).suffix(12).reversed())
-                if log.isEmpty {
-                    Text("Nothing yet.").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                        .padding(.horizontal, 14).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
-                }
                 ForEach(log) { l in
                     SRow(title: BridgesLogic.logLine(l)) {
                         Text(Date(timeIntervalSince1970: l.at / 1000), style: .time).font(BC.text(12)).foregroundStyle(Tok.ink3)
@@ -57,10 +49,10 @@ private struct BridgeGroup: View {
     private var row: BridgeRowDTO? { store.row(kind) }
 
     var body: some View {
-        SGroup(title: BridgesLogic.title(kind), footer: BridgesLogic.idHint(kind) + (kind == "discord" ? " (UNVERIFIED against live Discord.)" : kind == "slack" ? " (UNVERIFIED against live Slack: only a fake server was run.)" : "")) {
+        SGroup(title: BridgesLogic.title(kind), footer: BridgesLogic.idHint(kind)) {
             SToggle(title: "Send cards to \(BridgesLogic.title(kind))", detail: row.map(BridgesLogic.status), isOn: Binding(get: { row?.enabled ?? false }, set: { save(enabled: $0) }))
             if row?.hasToken == true {
-                SButton(title: "Bot token", detail: "Saved on this Mac, hidden. Belay never shows it again.", label: "Remove token", destructive: true) { store.clearToken(kind) }
+                SButton(title: "Bot token", detail: "Saved on this Mac, hidden.", label: "Remove token", destructive: true) { store.clearToken(kind) }
             } else {
                 SRow(title: "Bot token", detail: kind == "telegram" ? "From @BotFather." : kind == "slack" ? "Your own Slack app's bot token, starting xoxb-." : "From the Discord developer portal.") {
                     HStack(spacing: 8) {
@@ -85,7 +77,7 @@ private struct BridgeGroup: View {
                     }
                     .accessibilityLabel("Allowed ids")
             }
-            SButton(title: "Send a test message", detail: "One line to each allowed id.", label: "Send test") { store.test(kind) }
+            SButton(title: "Check the connection", label: "Check") { store.test(kind) }
         }
         .onAppear { sync() }
         .onChange(of: row) { sync() }

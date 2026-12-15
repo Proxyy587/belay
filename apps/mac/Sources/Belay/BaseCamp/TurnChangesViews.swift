@@ -143,7 +143,7 @@ struct TurnDiffSheet: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         ForEach(turn.files) { f in fileBlock(f).id(f.path) }
-                        if turn.truncated { Text("This turn changed more than can be shown here. The rest is in the workspace's Changes.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8) }
+                        if turn.truncated { Text("More changes in the workspace").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8) }
                     }
                     .padding(.horizontal, 12).padding(.bottom, 12)
                 }

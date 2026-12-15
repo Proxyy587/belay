@@ -27,8 +27,6 @@ struct RewindSheet: View {
             Text(line.text).font(BC.text(13)).foregroundStyle(Tok.ink2).lineLimit(3).truncationMode(.tail)
                 .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
-            Text("Your Crew buddy's files go back to how they were then. Your branch and commits stay as they are, and files git ignores are left alone.")
-                .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
 
             if let problem {
                 Text(problem).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
@@ -40,16 +38,15 @@ struct RewindSheet: View {
 
             if editing {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Edit the message. It is sent once the files are back.").font(BC.text(12)).foregroundStyle(Tok.ink3)
                     TextEditor(text: $edited).font(BC.text(13)).scrollContentBackground(.hidden).foregroundStyle(Tok.ink)
                         .frame(minHeight: 70, maxHeight: 140).padding(8)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
                         .accessibilityLabel("Edited message")
-                    if pick == nil { Text("Pick an agent under the message box first.").font(BC.text(12)).foregroundStyle(Tok.warning) }
+                    if pick == nil { Text("Pick an agent first").font(BC.text(12)).foregroundStyle(Tok.warning) }
                 }
             }
 
-            Text("You will be asked to confirm. Belay saves the files as they are now first, so you can undo this.")
+            Text("Your current files are saved first, so you can undo.")
                 .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {

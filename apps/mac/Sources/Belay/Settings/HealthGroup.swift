@@ -25,7 +25,7 @@ struct HealthGroup: View {
     }
 
     private var healthGroup: some View {
-        SGroup(title: "Health check", footer: "Reads this Mac and Belay's engine. Nothing is changed, no permission is asked for, and nothing leaves your Mac.") {
+        SGroup(title: "Health check") {
             SButton(title: ran ? HealthLogic.summary(items) : "Check Belay's health", detail: ran ? nil : "Engine, agents, connected apps, disk space and permissions.",
                     symbol: "stethoscope", label: ran ? "Check again" : "Check") { Task { await run() } }
             ForEach(items, id: \.title) { it in
@@ -61,7 +61,7 @@ struct DoctorGroup: View {
 
     var body: some View {
         let r = core.doctor
-        SGroup(title: "belay doctor", footer: "What `belay doctor` prints in a terminal. It reads this Mac and Belay's own data folder and changes nothing.") {
+        SGroup(title: "belay doctor") {
             SButton(title: r.map { $0.summary } ?? "Run the full check", detail: r == nil ? "Agents, providers, ports and saved data, with the fix beside each problem." : nil,
                     symbol: "stethoscope", label: core.doctorRunning ? "Checking…" : (r == nil ? "Run" : "Run again")) { if !core.doctorRunning { core.runDoctor() } }
             if let r {

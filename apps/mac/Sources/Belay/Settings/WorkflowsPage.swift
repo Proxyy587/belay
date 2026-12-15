@@ -12,9 +12,9 @@ struct WorkflowsPage: View {
     @State private var teamName = ""
 
     var body: some View {
-        SPage(title: "Workflows", subtitle: "Run a short list of steps, or bring in a whole team from one file. Everything asks first.") {
+        SPage(title: "Workflows") {
             if core.state != .ready {
-                Text("Belay's engine isn't running, so nothing here can start yet.").font(BC.text(12)).foregroundStyle(Tok.warning)
+                Text("Engine not running").font(BC.text(12)).foregroundStyle(Tok.warning)
             }
             workflows
             team
@@ -26,7 +26,7 @@ struct WorkflowsPage: View {
 
     private var workflows: some View {
         let runs = WorkflowLogic.ordered(tools.runs)
-        return SGroup(title: "Runs", footer: tools.workflowNotice ?? "A workflow file is JSON, or a small Markdown file. belayd asks before it starts and at every approval step. If you don't answer, it counts as no and the run stops.") {
+        return SGroup(title: "Runs", footer: tools.workflowNotice) {
             if runs.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(WorkflowLogic.emptyTitle).font(BC.text(14, .medium)).foregroundStyle(Tok.ink)
@@ -58,7 +58,7 @@ struct WorkflowsPage: View {
                         }
                     }
                     if r.status == "waiting" {
-                        Text("A question is waiting for your answer in its own window.").font(BC.text(12)).foregroundStyle(Tok.warning)
+                        Text("Waiting for your answer").font(BC.text(12)).foregroundStyle(Tok.warning)
                     }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
@@ -76,10 +76,10 @@ struct WorkflowsPage: View {
     // MARK: team packs
 
     private var team: some View {
-        SGroup(title: "Team files", footer: tools.packNotice ?? "A team file holds buddies, their jobs and routines as plain Markdown. Keys, logins and folder paths are never written into one, and imported routines start paused.") {
+        SGroup(title: "Team files", footer: tools.packNotice) {
             if let p = tools.preview { previewRows(p.team) }
-            SButton(title: "Import a team", detail: "Shows what it would add. Nothing changes until you press Add.", label: "Choose a file…") { chooseTeam() }
-            SRow(title: "Export your team", detail: "Every Crew buddy and its routines, without secrets.") {
+            SButton(title: "Import a team", label: "Choose a file…") { chooseTeam() }
+            SRow(title: "Export your team") {
                 HStack(spacing: 8) {
                     TextField("Team name", text: $teamName).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
                         .padding(.horizontal, 10).frame(width: 140, height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))

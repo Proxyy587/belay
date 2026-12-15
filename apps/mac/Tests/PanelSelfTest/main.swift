@@ -48,7 +48,7 @@ check(PanelSearch.summary(matches: 100, files: 12, truncated: true) == "100+ mat
 // Words
 check(PanelWords.loadFailure(host: "localhost:3000", code: -1004).title == "Nothing is answering at localhost:3000", "browser: refused connection in words")
 check(PanelWords.loadFailure(host: "x", code: -9999).title == "Could not open x", "browser: unknown failure still says something")
-check([PanelWords.filesEmpty.detail, PanelWords.browserEmpty.detail, PanelWords.terminalEmpty.detail, PanelWords.changesEmpty.detail].allSatisfy { !$0.isEmpty && !$0.contains("  ") }, "empty states: every tab says what it does")
+check([PanelWords.filesEmpty, PanelWords.browserEmpty, PanelWords.terminalEmpty, PanelWords.changesEmpty].allSatisfy { !$0.isEmpty && !$0.contains("  ") && $0.count < 30 }, "empty states: every tab has a short title")
 
 print(failures == 0 ? "panel-selftest: PASS" : "panel-selftest: \(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

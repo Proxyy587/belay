@@ -9,8 +9,8 @@ struct FailoverGroup: View {
     var body: some View {
         let c = core.failover.config
         let agents = prefs.usable
-        SGroup(title: "When an agent hits its limit", footer: "A backup answers in the same chat when the first agent is signed out or at its plan limit. With no backup, the message waits and goes again by itself when the limit resets. Stop in the chat takes it back.") {
-            SToggle(title: "Wait and send again when the limit resets", detail: "Off: a message at a limit just fails, and you decide.", isOn: Binding(get: { c.pauseAtLimit }, set: { var n = c; n.pauseAtLimit = $0; core.setFailover(n) }))
+        SGroup(title: "When an agent hits its limit") {
+            SToggle(title: "Wait and send again when the limit resets", detail: "Off: a message at a limit just fails.", isOn: Binding(get: { c.pauseAtLimit }, set: { var n = c; n.pauseAtLimit = $0; core.setFailover(n) }))
             if agents.count > 1 {
                 ForEach(agents, id: \.id) { a in
                     SRow(title: "\(a.name) backup") {

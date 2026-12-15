@@ -18,7 +18,7 @@ struct ModelsPage: View {
     @State private var query = ""
 
     var body: some View {
-        SPage(title: "Models", subtitle: "Every model your agents and providers offer. Pick one to use it for the next new workspace.") {
+        SPage(title: "Models") {
             RoutingGroup()
             SGroup {
                 HStack(spacing: 8) {
@@ -29,7 +29,7 @@ struct ModelsPage: View {
             }
             let agents = prefs.usable
             if agents.isEmpty {
-                SGroup { SRow(title: "No agent is ready", detail: "Install and sign in to an agent, or add a provider, in Settings, Agents.") { EmptyView() } }
+                SGroup { SRow(title: "No agent is ready") { EmptyView() } }
             }
             ForEach(agents) { a in
                 let shown = ModelSearch.filter(a.models, query: query)
@@ -76,7 +76,7 @@ struct RoutingGroup: View {
 
     var body: some View {
         SGroup(title: "Model routing") {
-            SToggle(title: "Pick the model by task", detail: "For a message sent without a model chosen under the box. A chat that has begun keeps its agent, so the conversation carries on.", symbol: "arrow.triangle.branch",
+            SToggle(title: "Pick the model by task", symbol: "arrow.triangle.branch",
                     isOn: Binding(get: { policy?.enabled ?? false }, set: { save(enabled: $0, rules: nil) }))
             if policy?.enabled == true {
                 ForEach(RouterLogic.kinds, id: \.id) { k in

@@ -83,12 +83,12 @@ struct FileIconView: View {
 /// One plain empty state: what the tab does, in two lines, with an optional action.
 struct PanelEmpty: View {
     let title: String
-    let detail: String
+    var detail: String? = nil
     var action: (title: String, run: () -> Void)?
     var body: some View {
         VStack(spacing: 8) {
             Text(title).font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-            Text(detail).font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            if let detail { Text(detail).font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             if let action {
                 Button(action: action.run) {
                     Text(action.title).font(BC.text(12, .medium)).foregroundStyle(Tok.ink)

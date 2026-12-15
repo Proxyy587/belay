@@ -81,8 +81,6 @@ struct TerminalSpaceView: View {
                         .padding(.horizontal, 14).frame(height: 30)
                         .background(Capsule().fill(BC.field))
                 }.buttonStyle(.plain).bcPointer().accessibilityLabel("New terminal")
-                Text("Shells keep running if you quit Belay, and are here when you open it again.")
-                    .font(BC.text(11)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
         }

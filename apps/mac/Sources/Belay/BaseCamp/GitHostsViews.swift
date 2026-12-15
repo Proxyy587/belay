@@ -20,11 +20,11 @@ struct GitHostsSheet: View {
                 Spacer(minLength: 0)
                 BCIconButton(symbol: "xmark", label: "Close", action: close)
             }
-            Text("GitHub works through your gh login. For the others, paste an access token: it stays on this Mac in a private file and is only sent to that host.")
+            Text("GitHub uses your gh login. Others need an access token, kept on this Mac.")
                 .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
 
             if core.gitHosts.isEmpty {
-                Text("No GitLab, Bitbucket, Forgejo or Azure DevOps projects yet. Add a token and they will show up when you add one.")
+                Text("No other hosts yet")
                     .font(BC.text(12)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
             } else {
                 VStack(spacing: 2) { ForEach(core.gitHosts) { hostRow($0) } }

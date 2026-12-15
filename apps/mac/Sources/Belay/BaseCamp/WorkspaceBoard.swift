@@ -71,7 +71,6 @@ struct WorkspaceBoardScreen: View {
         VStack(spacing: 8) {
             Image(systemName: "rectangle.split.3x1").font(.system(size: 26, weight: .light)).foregroundStyle(Tok.ink3)
             Text("No workspaces yet").font(BC.text(15, .medium)).foregroundStyle(Tok.ink2)
-            Text("Start one from a project and it shows up here, in the column that fits what it is doing.").font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center).frame(maxWidth: 320)
             Button { withAnimation(Tok.hover) { nav.open(.new) } } label: {
                 Text("New workspace").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(Tok.ink))
             }.buttonStyle(.plain).bcPointer().padding(.top, 6)
@@ -290,7 +289,7 @@ private struct BulkSheet: View {
                 Text(why).font(BC.text(13)).foregroundStyle(Tok.warning).padding(.horizontal, 18)
                 footer { pill("Close", primary: true) { close() } }
             } else {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking at what each one holds…").font(BC.text(13)).foregroundStyle(Tok.ink2) }.padding(.horizontal, 18).padding(.bottom, 18)
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking…").font(BC.text(13)).foregroundStyle(Tok.ink2) }.padding(.horizontal, 18).padding(.bottom, 18)
             }
         }
     }
