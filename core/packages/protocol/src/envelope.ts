@@ -11,6 +11,7 @@ import { WorkflowReply, WorkflowRequest } from "./workflows";
 import { NotesReply, NotesRequest } from "./notes";
 import { SuggestionReply, SuggestionRequest } from "./suggestions";
 import { ConnectorReply, ConnectorRequest } from "./connectors";
+import { LoginReply, LoginRequest } from "./logins";
 import { IssueReply, IssueRequest } from "./issues";
 import { ToolkitReply, ToolkitRequest } from "./toolkit";
 import { RunsReply, RunsRequest } from "./runs";
@@ -66,6 +67,7 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...NotesRequest.options,
   ...SuggestionRequest.options,
   ...ConnectorRequest.options,
+  ...LoginRequest.options,
   ...IssueRequest.options,
   ...ToolkitRequest.options,
   ...RunsRequest.options,
@@ -123,6 +125,7 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...NotesReply.options,
   ...SuggestionReply.options,
   ...ConnectorReply.options,
+  ...LoginReply.options,
   ...IssueReply.options,
   ...ToolkitReply.options,
   ...RunsReply.options,
