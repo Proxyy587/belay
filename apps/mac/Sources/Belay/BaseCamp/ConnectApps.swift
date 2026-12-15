@@ -127,11 +127,17 @@ struct ConnectAppsSheet: View {
 
     @ViewBuilder private func action(_ app: AppEntry, _ linked: ConnectorDTO?) -> some View {
         if let linked {
-            pill("Connected", filled: false) { extras.removeConnector(linked.id) }.help("Press to disconnect")
+            if linked.auth == "needs-signin" || linked.auth == "expired" {
+                pill("Sign in", filled: true) { CoreLink.shared.request("connectors.signin", ["id": linked.id]) }.help("Opens your browser to sign in")
+            } else if linked.auth == "signing-in" {
+                pill("Waiting", filled: false) { CoreLink.shared.request("connectors.signin.cancel", ["id": linked.id]) }.help("Finish in your browser, or press to cancel")
+            } else {
+                pill("Connected", filled: false) { extras.removeConnector(linked.id) }.help("Press to disconnect")
+            }
         } else {
             switch app.kind {
             case .signIn: Text("Soon").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 12).frame(height: 30).help("This app needs a hosted sign-in Belay does not have yet.")
-            case .remote(let url): pill("Connect", filled: true) { extras.addConnector(name: app.name, command: nil, url: url, env: [:]) }
+            case .remote: pill("Connect", filled: true) { CoreLink.shared.request("connectors.connect", ["template": app.id]) }
             case .token: pill(open == app.id ? "Cancel" : "Connect", filled: true) { withAnimation(Tok.hover) { open = open == app.id ? nil : app.id } }
             }
         }
