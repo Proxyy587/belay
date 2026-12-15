@@ -14,6 +14,8 @@ export interface FakeOpts {
   noResourceMeta?: boolean;
   /** No protection at all on /mcp. */
   open?: boolean;
+  /** Clients registered ahead of time (a provider app the owner made): client id to its secret ("" for none). */
+  knownClients?: Record<string, string>;
 }
 export type Mode = "approve" | "deny" | "ignore" | "wrong-state";
 
@@ -43,7 +45,8 @@ export function startFakeOAuth(opts: FakeOpts = {}) {
       }
       if (u.pathname === "/authorize") {
         const p = Object.fromEntries(u.searchParams); stats.authorizeParams.push(p);
-        const c = clients.get(p.client_id ?? "");
+        const known = opts.knownClients && p.client_id !== undefined && p.client_id in opts.knownClients && /^http:\/\/127\.0\.0\.1:\d+\//.test(p.redirect_uri ?? "");
+        const c = clients.get(p.client_id ?? "") ?? (known ? { redirects: [p.redirect_uri!] } : undefined);
         if (!c || !c.redirects.includes(p.redirect_uri ?? "")) return new Response("bad client or redirect", { status: 400 });
         if (p.code_challenge_method !== "S256" || !p.code_challenge || p.response_type !== "code" || !p.state) return new Response("bad request", { status: 400 });
         stats.authorized++;
@@ -55,6 +58,7 @@ export function startFakeOAuth(opts: FakeOpts = {}) {
         const f = Object.fromEntries(new URLSearchParams(await req.text())); stats.tokenBodies.push(f);
         if (f.grant_type === "authorization_code") {
           const c = codes.get(f.code ?? ""); codes.delete(f.code ?? "");
+          if (opts.knownClients && f.client_id! in opts.knownClients && opts.knownClients[f.client_id!] !== "" && f.client_secret !== opts.knownClients[f.client_id!]) return json({ error: "invalid_client" }, { status: 401 });
           const ok = c && c.clientId === f.client_id && c.redirect === f.redirect_uri && createHash("sha256").update(f.code_verifier ?? "").digest("base64url") === c.challenge;
           if (!ok) return json({ error: "invalid_grant" }, { status: 400 });
           stats.tokens++;

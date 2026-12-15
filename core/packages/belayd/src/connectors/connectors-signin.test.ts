@@ -119,7 +119,7 @@ describe("tokens stay in the secret store", () => {
     expect(readFileSync(f, "utf8")).toContain(token); // the one place it lives
     for (const name of readdirSync(dir)) if (name !== "connectors-oauth.json" && statSync(join(dir, name)).isFile()) expect(readFileSync(join(dir, name), "utf8")).not.toContain(token);
     // A restart (a new Connectors on the same files) is still signed in.
-    expect(new Connectors({ ...(setup as any), file: join(dir, "connectors.json"), envFile: join(dir, "connectors-env.json"), authFile: f, env: {}, home: dir, probeDir: join(dir, "p"), open: async () => false }).view()[0]!.auth).toBe("signed-in");
+    expect(new Connectors({ file: join(dir, "connectors.json"), envFile: join(dir, "connectors-env.json"), authFile: f, env: {}, home: dir, probeDir: join(dir, "p"), open: async () => false }).view()[0]!.auth).toBe("signed-in");
   });
   test("a buddy's agent session gets the bearer as a header, and a probe error never prints it", async () => {
     const { s, c, nextEnd } = setup();
