@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
 import { BoardEvent, BoardRequest, BulkItem, BulkSkip } from "@belay/protocol";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo, ProviderSetup, ProviderTest } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo, ProviderSetup, ProviderTest, CheckRow, CheckFailure, FanoutItem, FanoutGroup, Recipe, RecipeFinding, ScopeAlarm, MergePlan, MergeResult, MergeCommit } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -228,4 +228,18 @@ test("event cursor and pointer DTOs match their zod schemas (T-43, T-46)", () =>
   const req = AgentRequest.options.find((o) => o.shape.type.value === "agent.replay")!;
   expect(keys(req).sort()).toEqual(["afterSeq", "epoch", "type", "workspaceId"]);
   expect(link).toContain('"afterSeq": after');
+});
+
+test("checks and parallel-work DTOs match their zod schemas (T-42, T-47)", () => {
+  const m = readFileSync(join(mac, "../BaseCamp/ParallelModels.swift"), "utf8");
+  same(swiftFields(m, "CheckFailureDTO"), keys(CheckFailure));
+  same(swiftFields(m, "CheckRowDTO"), keys(CheckRow));
+  same(swiftFields(m, "FanoutItemDTO"), keys(FanoutItem));
+  same(swiftFields(m, "FanoutGroupDTO"), keys(FanoutGroup));
+  same(swiftFields(m, "RecipeDTO"), keys(Recipe));
+  same(swiftFields(m, "RecipeFindingDTO"), keys(RecipeFinding));
+  same(swiftFields(m, "ScopeAlarmDTO"), keys(ScopeAlarm));
+  same(swiftFields(m, "MergePlanDTO"), keys(MergePlan));
+  same(swiftFields(m, "MergeResultDTO"), keys(MergeResult));
+  same(swiftFields(m, "MergeCommitDTO"), keys(MergeCommit));
 });

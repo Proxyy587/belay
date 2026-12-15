@@ -38,6 +38,8 @@ import { friendlyError } from "./errors";
 import { PROVIDER_PROMPT, TOOLS_PROMPT } from "../tools/prompt";
 
 export interface ManagerDeps {
+  /** Called for every tool use before it is decided, so the scope alarm (T-47) can see a read or write outside the workspace folder. */
+  onScope?: (workspaceId: string, tool: string, input: Record<string, unknown>, cwd: string) => void;
   /** The thread's folder: a workspace's, or a buddy's own for a chat with the buddy; null when it does not exist or is archived. */
   workspacePath(id: string): string | null;
   /** The engine as detected right now. */
@@ -470,6 +472,8 @@ export class AgentManager {
       };
       // The project's policy (T-40, ADR 0052): refused with no card, for every driver and every level. Logged like any decision.
       const deny = (tool: string, input: Record<string, unknown>): string | null => {
+        // T-47: tell the user when this agent reaches outside its own folder (it never blocks; the policy below may).
+        try { this.d.onScope?.(ws, tool, input, cwd); } catch { /* an alarm that fails must not stop the agent */ }
         const r = policyDeny(tool, input, cwd);
         if (r) this.d.runs?.decision(ws, { by: `policy:${r.rule}`, what: this.describe(tool, input), answer: "denied" });
         return r?.reason ?? null;

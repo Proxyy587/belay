@@ -296,6 +296,9 @@ final class CampExtras: ObservableObject {
             AutomationToolsStore.shared.receive(type, data)
         case "policy.result", "policy.suggested", "policy.active", "policy.refused", "worktree.plan.result", "worktree.create.result", "worktree.list.result", "worktree.remove.warning", "worktree.removed", "worktree.refused":
             ProjectSafetyStore.shared.receive(type, data)
+        case "checks.state.result", "checks.refused": ChecksStore.shared.receive(type, data)
+        case "fanout.started", "fanout.list.result", "recipe.list.result", "recipe.run.result", "scope.list.result", "scope.alarm", "merge.plan.result", "merge.result", "fanout.refused":
+            ParallelStore.shared.receive(type, data)
         case "connectors.refused": if let r = try? dec.decode(Env<Why>.self, from: data) { connectorNotice = r.data.why }
         default: break
         }
