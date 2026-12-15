@@ -372,6 +372,14 @@ final class BuddyStore: ObservableObject {
     private var stopped = Set<String>()
     #if DEBUG
     /// `--demo-chat`: a few lines in a thread so bubbles can be looked at without an agent running.
+    /// `--workbench-demo`: a workspace conversation with file paths, so the links and the change rows can be looked at.
+    func workbenchDemo(_ key: String, buddy id: String) {
+        threads[key] = [
+            ChatLine(from: nil, text: "move the theme controls into their own tab"),
+            ChatLine(from: id, text: "Done. The controls now live in `Sources/Belay/Settings/ThemeTab.swift`, and I removed the old section from Sources/Belay/Settings/SettingsWindow.swift. I also fixed the tab name in docs/tickets.md.", steps: [ChatStep(label: "Edited ThemeTab.swift", toolId: "a", status: "done", detail: nil)]),
+        ]
+    }
+
     func demoLines(_ key: String, buddy id: String) {
         threads[key] = [
             ChatLine(from: nil, text: "create a new bot which handles my gym routine"),

@@ -26,7 +26,7 @@ struct ActivityPanel: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
                 if core.macLeases.contains(workspace.id) { lease }
-                if !subs.isEmpty { SubagentsSection(subagents: subs) }
+                if !subs.isEmpty { SubagentsSection(workspace: workspace.id, subagents: subs) }
                 if !helpers.isEmpty { helperList }
                 portList
                 rulesList

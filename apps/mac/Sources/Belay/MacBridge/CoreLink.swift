@@ -123,6 +123,13 @@ struct AgentEventDTO: Decodable, Equatable {
     let name: String?
     let state: String?          // running | waiting | done | failed | stopped
     let last: String?
+    // subagent facts for its detail pane (all optional: only what belayd saw)
+    let report: String?
+    let toolCalls: Int?
+    let files: [String]?
+    let tokens: Int?
+    let startedAt: String?
+    let endedAt: String?
     // resumed: set when a backup agent took the message (T-13); names who answers now
     let continuedOn: ContinuedOnDTO?
 }
@@ -691,6 +698,11 @@ final class CoreLink: ObservableObject {
     /// What each agent turn changed, per workspace (newest first), and a turn's parsed patch once opened (keyed by turn id).
     @Published private(set) var turnDiffs: [String: [TurnDiffEntry]] = [:]
     @Published private(set) var turnPatches: [String: [DiffFile]] = [:]
+    /// What fills each workspace's context window, as its agent reported it (nil: not asked yet).
+    @Published private(set) var contextBreakdowns: [String: ContextBreakdownDTO] = [:]
+    /// The last answer to an Undo that was refused, by "turnId/path", in belayd's words.
+    @Published private(set) var undoNotes: [String: String] = [:]
+    @Published private(set) var undoing: Set<String> = []
     /// The commits of a workspace's branch since its base, with the base's name, and a commit's parsed patch (keyed by sha).
     @Published private(set) var commitLists: [String: (base: String, commits: [CommitEntry])] = [:]
     @Published private(set) var commitPatches: [String: [DiffFile]] = [:]
@@ -880,7 +892,8 @@ final class CoreLink: ObservableObject {
         if e.kind == "rules" { alwaysRules[ws] = e.rules ?? [] }
         if e.kind == "compacted" { loadContext(ws) }
         if e.kind == "subagent", let id = e.id, let state = e.state {
-            subagents[ws] = SubagentsLogic.apply(subagents[ws] ?? [], id: id, name: e.name ?? "", state: state, last: e.last)
+            subagents[ws] = SubagentsLogic.apply(subagents[ws] ?? [], id: id, name: e.name ?? "", state: state, last: e.last,
+                facts: SubagentFactsDTO(report: e.report, toolCalls: e.toolCalls, files: e.files, tokens: e.tokens, startedAt: e.startedAt, endedAt: e.endedAt))
         }
         if e.kind == "narration", let t = e.text { narration[ws] = t }
         if e.kind == "done" {
@@ -1281,6 +1294,40 @@ final class CoreLink: ObservableObject {
         request("workspace.review.add", d)
     }
     func listTurnDiffs(_ id: String) { request("turn.diff.list", ["id": id]) }
+    #if DEBUG
+    /// `--workbench-demo`: sample turn changes, a sub-agent with a report and a context breakdown for the demo workspace, in memory only.
+    func loadWorkbenchDemo(_ ws: String) {
+        turnDiffs[ws] = [TurnDiffEntry(turnId: "run-0000000001", workspaceId: ws, prompt: "move the theme controls into their own tab", startedAt: "2026-12-15T10:00:00Z", endedAt: "2026-12-15T10:02:00Z",
+            files: [TurnDiffFileEntry(path: "Sources/Belay/Settings/ThemeTab.swift", added: 15, removed: 0, binary: false), TurnDiffFileEntry(path: "docs/tickets.md", added: 1, removed: 1, binary: false), TurnDiffFileEntry(path: "Sources/Belay/Settings/SettingsWindow.swift", added: 86, removed: 31, binary: false, undone: true)],
+            added: 102, removed: 32, truncated: false)]
+        subagents[ws] = [
+            SubagentDTO(id: "t1", name: "reviewer", state: "done", last: "Found two problems.", report: "Found two problems in the new tab.\n\n- `Sources/Belay/Settings/ThemeTab.swift` builds its rows twice on every redraw.\n- docs/tickets.md still lists the old tab name.\n\nNothing else needs changing.",
+                        toolCalls: 12, files: ["Sources/Belay/Settings/ThemeTab.swift", "docs/tickets.md"], tokens: 4300, startedAt: "2026-12-15T10:00:00Z", endedAt: "2026-12-15T10:01:20Z"),
+            SubagentDTO(id: "t2", name: "builder", state: "running", last: "Edit Sources/Belay/Settings/AppSettings.swift", report: nil, toolCalls: 4, files: ["Sources/Belay/Settings/AppSettings.swift"], tokens: nil, startedAt: "2026-12-15T10:01:00Z", endedAt: nil),
+        ]
+        func c(_ id: String, _ t: Int?, _ l: String? = nil) -> ContextCategoryDTO { ContextCategoryDTO(id: id, label: l, tokens: t) }
+        contextBreakdowns[ws] = ContextBreakdownDTO(id: ws, engine: "claude", model: "claude-opus-5", windowTokens: 200_000, usedTokens: 52_000, percent: 26,
+            autoCompact: ContextAutoCompactDTO(enabled: true, atTokens: 167_000), source: "agent",
+            categories: [c("messages", 31_500), c("systemTools", 9_800), c("systemPrompt", 3_100), c("mcpTools", 4_200), c("memoryFiles", 2_300), c("skills", 700), c("customAgents", 400), c("free", 113_000), c("buffer", 35_000)],
+            mcpTools: [ContextItemDTO(name: "screenshot", detail: "browser", tokens: 640), ContextItemDTO(name: "click", detail: "browser", tokens: 310), ContextItemDTO(name: "write_report", detail: "belay", tokens: nil)],
+            memoryFiles: [ContextItemDTO(name: "/Users/me/Developer/belay/CLAUDE.md", detail: "Project", tokens: 1_900), ContextItemDTO(name: "/Users/me/.claude/CLAUDE.md", detail: "User", tokens: 400)],
+            customAgents: [ContextItemDTO(name: "reviewer", detail: "project", tokens: 220)],
+            skills: [ContextItemDTO(name: "belay-design", detail: "project", tokens: 400), ContextItemDTO(name: "work-habits", detail: "user", tokens: 300)])
+    }
+    #endif
+
+    func loadContextBreakdown(_ id: String) { request("context.breakdown", ["id": id]) }
+    /// Put one file of one turn back. belayd refuses (and writes nothing) unless the file is exactly as the turn left it; its words come back in `undoNotes`.
+    func undoTurnFile(_ id: String, turnId: String, path: String) {
+        let key = turnId + "/" + path
+        undoNotes[key] = nil; undoing.insert(key)
+        request("turn.file.undo", ["id": id, "turnId": turnId, "path": path]) { [weak self] line in
+            guard let self else { return }
+            self.undoing.remove(key)
+            if line.contains("\"workspace.refused\""), let r = try? JSONDecoder().decode(Reply<RefusedData>.self, from: Data(line.utf8)) { self.undoNotes[key] = r.data.why }
+        }
+    }
+    func clearUndoNote(_ key: String) { undoNotes[key] = nil }
     func loadTurnPatch(_ id: String, turnId: String) { request("turn.diff.get", ["id": id, "turnId": turnId]) }
     func listCommits(_ id: String) { request("workspace.commits", ["id": id]) }
     func loadCommitPatch(_ id: String, sha: String) { request("workspace.commits.diff", ["id": id, "sha": sha]) }
@@ -1846,6 +1893,10 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<ReviewSentData>.self, from: data) { reviewNotice[r.data.id] = TurnDiffLogic.sentNotice(count: r.data.count, queued: r.data.queued ?? false) }
         case "turn.diff.list.result":
             if let r = try? dec.decode(Reply<TurnListData>.self, from: data) { turnDiffs[r.data.id] = r.data.turns }
+        case "turn.file.undo.result":
+            if let r = try? dec.decode(Reply<TurnUpdatedData>.self, from: data) { turnDiffs[r.data.id] = (turnDiffs[r.data.id] ?? []).map { $0.turnId == r.data.turn.turnId ? r.data.turn : $0 } }
+        case "context.breakdown.result":
+            if let r = try? dec.decode(Reply<ContextBreakdownData>.self, from: data) { contextBreakdowns[r.data.breakdown.id] = r.data.breakdown }
         case "turn.diff.updated":
             if let r = try? dec.decode(Reply<TurnUpdatedData>.self, from: data) { turnDiffs[r.data.id] = [r.data.turn] + (turnDiffs[r.data.id] ?? []).filter { $0.turnId != r.data.turn.turnId } }
         case "turn.diff.get.result":

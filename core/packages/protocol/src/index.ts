@@ -29,6 +29,7 @@ export * from "./files";
 export * from "./remote";
 export * from "./plugins";
 export * from "./usage";
+export * from "./context";
 export * from "./bridges";
 export * from "./registry";
 export * from "./failover";

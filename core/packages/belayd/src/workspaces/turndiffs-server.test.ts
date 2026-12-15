@@ -99,5 +99,24 @@ test("a turn's changes are listed and fetched; comments sent mid-turn queue as t
 
   c.ask("turn.diff.get", { id: ws.id, turnId: "run-ffffffffff" });
   expect((await c.until((m) => m.type === "workspace.refused" || m.type === "turn.diff.refused")).data.why).toContain("gone");
+
+  // context.breakdown answers even when the agent reports nothing: all null, source none or meter, never invented figures.
+  c.ask("context.breakdown", { id: ws.id });
+  const cb = (await c.until((m) => m.type === "context.breakdown.result", 6000)).data.breakdown;
+  expect(cb.id).toBe(ws.id); expect(cb.categories).toEqual([]); expect(["none", "meter", "agent"]).toContain(cb.source);
+
+  // Undo: the file changed since is refused; as the turn left it, it goes back and the turn is pushed again with `undone`.
+  const wsPath = ws.path as string;
+  const file = join(wsPath, "a.txt");
+  const mine = readFileSync(file, "utf8");
+  writeFileSync(file, mine + "mine\n");
+  c.ask("turn.file.undo", { id: ws.id, turnId: list[0].turnId, path: "a.txt" });
+  await c.until((m) => m.type === "workspace.refused" && String(m.data.why).includes("changed since"));
+  expect(readFileSync(file, "utf8")).toBe(mine + "mine\n");
+  writeFileSync(file, mine);
+  c.ask("turn.file.undo", { id: ws.id, turnId: list[0].turnId, path: "a.txt" });
+  const ur = await c.until((m) => m.type === "turn.file.undo.result");
+  expect(ur.data.turn.files[0].undone).toBe(true);
+  expect(readFileSync(file, "utf8")).toBe("x\n");
   c.close();
 });

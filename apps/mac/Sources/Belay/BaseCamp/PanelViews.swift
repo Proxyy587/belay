@@ -20,7 +20,6 @@ struct MetersCard: View {
         let s = stats.snapshot
         var out: [PanelMeterRow] = []
         if let w = PanelMeters.weekly(windows: windows) { out.append(w) }
-        if let c = core.contexts[workspace], let r = PanelMeters.context(used: c.used, max: c.max) { out.append(r) }
         out.append(PanelMeters.cpu(s.cpu))
         out.append(PanelMeters.memory(used: s.memUsed, total: s.memTotal))
         out.append(PanelMeters.disk(free: s.diskFree, total: s.diskTotal))
@@ -33,7 +32,6 @@ struct MetersCard: View {
         }
         .padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
-        .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
         .onAppear {
             stats.start(owner: "panel")
             for e in core.engines where e.status.installed && e.status.auth == "signed-in" && core.insights[e.id] == nil { core.loadInsight(e.id) }

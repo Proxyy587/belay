@@ -35,6 +35,16 @@ check(TurnDiffLogic.sendLabel(open: 3, working: true) == "Send 3 comments when i
 check(TurnDiffLogic.sentNotice(count: 2, queued: true).hasPrefix("Queued.") && TurnDiffLogic.sentNotice(count: 1, queued: false) == "Sent 1 comment to the Crew buddy.", "words: after sending")
 check(TurnDiffLogic.lineLabel(line: 4, endLine: nil) == "line 4" && TurnDiffLogic.lineLabel(line: 4, endLine: 9) == "lines 4 to 9" && TurnDiffLogic.lineLabel(line: 4, endLine: 4) == "line 4", "words: line and range")
 
+let f1 = TurnDiffFileEntry(path: "docs/tickets.md", added: 1, removed: 1, binary: false)
+check(TurnDiffLogic.rowTitle(f1) == "Edited tickets.md" && TurnDiffLogic.fileName("a") == "a", "undo: the row says what changed")
+check(TurnDiffLogic.rowTitle(TurnDiffFileEntry(path: "x/y.md", added: 0, removed: 0, binary: false, undone: true)) == "Undone y.md", "undo: an undone file says so")
+check(TurnDiffLogic.canUndo(f1) && !TurnDiffLogic.canUndo(TurnDiffFileEntry(path: "p.png", added: 0, removed: 0, binary: true)) && !TurnDiffLogic.canUndo(TurnDiffFileEntry(path: "a", added: 1, removed: 0, binary: false, undone: true)), "undo: not offered for binary or already undone")
+let many = turn("run-0000000009", "x", at: "2026-12-10T10:00:00Z", files: 7)
+check(TurnDiffLogic.rows(many).shown.count == 3 && TurnDiffLogic.rows(many).more == 4, "rows: many files fold into 'N more'")
+check(TurnDiffLogic.rows(t1).shown.count == 2 && TurnDiffLogic.rows(t1).more == 0, "rows: few files all show")
+let ujson = #"{"turnId":"run-0000000010","workspaceId":"ws-abc123","prompt":"p","startedAt":"a","endedAt":"b","files":[{"path":"x","added":1,"removed":0,"binary":false,"undone":true}],"added":1,"removed":0,"truncated":false}"#
+check((try? JSONDecoder().decode(TurnDiffEntry.self, from: Data(ujson.utf8)))?.files.first?.undone == true, "decode: undone from belayd")
+
 let json = #"{"turnId":"run-0000000008","workspaceId":"ws-abc123","prompt":"p","startedAt":"a","endedAt":"b","files":[{"path":"x","added":1,"removed":0,"binary":false}],"added":1,"removed":0,"truncated":false}"#
 check((try? JSONDecoder().decode(TurnDiffEntry.self, from: Data(json.utf8)))?.files.first?.path == "x", "decode: a turn as belayd sends it")
 let cjson = #"{"id":"c-1","path":"x","line":2,"endLine":4,"turnId":"run-0000000008","side":"new","text":"t","lineText":"l","resolved":false,"sentAt":null}"#

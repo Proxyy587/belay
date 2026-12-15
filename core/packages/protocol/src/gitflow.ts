@@ -184,6 +184,8 @@ export const TurnDiffFile = z.object({
   added: z.number().int().min(0),
   removed: z.number().int().min(0),
   binary: z.boolean(),
+  /** You put this file back with Undo. */
+  undone: z.boolean().optional(),
 });
 export type TurnDiffFile = z.infer<typeof TurnDiffFile>;
 
@@ -206,6 +208,8 @@ export const TurnDiffRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.diff.list"), id: Id }),
   /** One turn's patch; with `path`, only that file's part. */
   z.object({ type: z.literal("turn.diff.get"), id: Id, turnId: z.string().max(32), path: z.string().max(4096).optional() }),
+  /** Put one file back as it was before this turn. Refused, nothing written, when the file is not exactly as the turn left it. */
+  z.object({ type: z.literal("turn.file.undo"), id: Id, turnId: z.string().max(32), path: z.string().max(4096) }),
   /** B-107: the commits this workspace's branch has made since its base branch, and one of them as a patch. */
   z.object({ type: z.literal("workspace.commits"), id: Id }),
   z.object({ type: z.literal("workspace.commits.diff"), id: Id, sha: z.string().max(64) }),
@@ -225,6 +229,7 @@ export type CommitInfo = z.infer<typeof CommitInfo>;
 export const TurnDiffEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("turn.diff.list.result"), id: z.string(), turns: z.array(TurnDiff) }),
   z.object({ type: z.literal("turn.diff.get.result"), id: z.string(), turnId: z.string(), path: z.string(), diff: z.string(), truncated: z.boolean() }),
+  z.object({ type: z.literal("turn.file.undo.result"), id: z.string(), turnId: z.string(), path: z.string(), turn: TurnDiff }),
   /** Pushed to every client when a turn that changed files ends. */
   z.object({ type: z.literal("turn.diff.updated"), id: z.string(), turn: TurnDiff }),
   z.object({ type: z.literal("workspace.commits.result"), id: z.string(), base: z.string(), commits: z.array(CommitInfo).max(100), truncated: z.boolean() }),

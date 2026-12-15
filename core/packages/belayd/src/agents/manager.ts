@@ -3,7 +3,8 @@
 // settled only by `approve` (the user) or `stop` (which refuses them): nothing is ever allowed on a timer (ADR 0005).
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
-import type { AgentEvent, AgentId, Attachment, Effort, EngineId, EngineStatus, SessionRow, SlashCommand } from "@belay/protocol";
+import type { AgentEvent, ContextBreakdown, AgentId, Attachment, Effort, EngineId, EngineStatus, SessionRow, SlashCommand } from "@belay/protocol";
+import { fromMeter, noContext } from "./context";
 import { chmodSync, readdirSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { realControl, type ControlRunner } from "../engines/insight";
@@ -448,6 +449,7 @@ export class AgentManager {
         if (e.kind === "approval.resolved") { this.asking.get(ws)?.delete(e.id); this.openCards.delete(e.id); this.disarm(e.id); }
         if (e.kind === "started") this.persist(ws, req.engine, e.sessionId, account);
         if (e.kind === "done") { this.lastDone.set(ws, e.reason); if (e.reason === "error") this.lastErr.set(ws, { kind: e.errorKind ?? classifyError(e.message), message: e.message ?? "" }); else this.lastErr.delete(ws); }
+        if (e.kind === "context") this.lastMeter.set(ws, { used: e.used, max: e.max, autoCompactAt: e.autoCompactAt });
         this.transcripts.event(ws, e);
         this.subagents.event(ws, e);
         this.narrator.event(ws, e);
@@ -653,6 +655,18 @@ export class AgentManager {
     const items = raw.slice(0, 600).flatMap((c) => (c.name ? [{ name: c.name.slice(0, 120), description: (c.description ?? "").slice(0, 400), hint: c.argumentHint ? c.argumentHint.slice(0, 120) : null }] : []));
     this.cmdCache.set(cwd, { at: Date.now(), items });
     return items;
+  }
+
+  private lastMeter = new Map<string, { used: number; max: number; autoCompactAt: number | null }>();
+
+  /** What fills this thread's context window: the agent's own breakdown, else the meter figures it last gave, else nothing. Never estimated. */
+  async contextBreakdown(ws: string): Promise<ContextBreakdown> {
+    const s = this.sessions.get(ws);
+    const who = { id: ws, engine: s?.engine ?? this.saved[ws]?.engine ?? "claude" };
+    const live = await s?.adapter.contextBreakdown?.(who);
+    if (live) return live;
+    const m = this.lastMeter.get(ws);
+    return m ? fromMeter(m, who) : noContext(who);
   }
 
   /** The context meter, now. */

@@ -22,9 +22,8 @@ struct EnvironmentPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Icon-only tabs (the name is each one's tooltip), so the strip is calm and never wider than the panel.
-            BCSegmented(items: [(.overview, "sf:square.grid.2x2|Overview"), (.changes, "sf:plus.forwardslash.minus|" + (changeCount > 0 ? "Changes \(changeCount)" : "Changes")), (.git, "sf:arrow.triangle.branch|Git"), (.files, "sf:folder|Files"), (.search, "sf:magnifyingglass|Search"), (.checks, "sf:checklist|Checks"), (.activity, "sf:bolt|Activity"), (.runs, "sf:clock.arrow.circlepath|Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8).frame(height: 44)
+            BCSegmented(items: [(.overview, "sf:square.grid.2x2|Overview"), (.changes, "sf:plus.forwardslash.minus|" + (changeCount > 0 ? "Changes \(changeCount)" : "Changes")), (.git, "sf:arrow.triangle.branch|Git"), (.files, "sf:folder|Files"), (.search, "sf:magnifyingglass|Search"), (.checks, "sf:checklist|Checks"), (.activity, "sf:bolt|Activity"), (.runs, "sf:clock.arrow.circlepath|Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7, spread: true)
+                .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: 44)
             switch tab {
             case .overview: overview
             case .changes: ChangesPanel(work: work, workspace: workspace)
@@ -41,7 +40,8 @@ struct EnvironmentPanel: View {
             case .terminal: TerminalSpaceView(workspace: workspace.id)
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .onReceive(NotificationCenter.default.publisher(for: .belayRevealBrowser)) { n in
             // An agent asked for the browser pane (B-094): show the tab so its web view exists and can be driven.
             if (n.object as? String) == workspace.id { tab = .browser }
@@ -54,13 +54,14 @@ struct EnvironmentPanel: View {
 
     private var overview: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 20) {
+                if CoreLink.shared.issueLink(for: workspace.id) != nil {
+                    IssueOriginRow(workspaceId: workspace.id)
+                        .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
+                }
+                EnvironmentCard(work: work, store: store, workspace: workspace, buddy: buddy, openBuddy: openBuddy, committing: $committing, status: status)
+
                 VStack(spacing: 0) {
-                    if CoreLink.shared.issueLink(for: workspace.id) != nil { IssueOriginRow(workspaceId: workspace.id); divider }
-                    row("folder", work.project(workspace.projectId)?.name ?? "Project") {
-                        BCIconButton(symbol: "folder", label: "Show in Finder", size: 24) { OpenIn.finder(workspace.path) }
-                    }
-                    divider
                     EnvMenuRow(symbol: "arrow.up.forward.square", title: "Open in…", items: openItems) { id in
                         switch id {
                         case "finder": OpenIn.finder(workspace.path)
@@ -68,32 +69,31 @@ struct EnvironmentPanel: View {
                         default: if let e = OpenIn.installedEditors.first(where: { $0.name == id }) { AppSettings.shared.preferredEditor = e.name; OpenIn.editor(e.url, path: workspace.path) }
                         }
                     }
-                    divider
                     EnvMenuRow(symbol: "terminal", title: "Run your agent here", items: [
                         BCMenuItem(id: "claude", title: "Claude Code", symbol: "terminal"),
                         BCMenuItem(id: "codex", title: "Codex", symbol: "terminal"),
                     ]) { OpenIn.terminal(workspace.path, command: $0) }
-                    divider
-                    BranchRow(work: work, workspace: workspace)
-                    divider
-                    Button { withAnimation(Tok.hover) { committing.toggle() } } label: {
-                        rowBody("smallcircle.filled.circle", "Commit", trailing: AnyView(Image(systemName: committing ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3)))
+                    if workspace.local {
+                        Button { withAnimation(Tok.hover) { committing.toggle() } } label: {
+                            rowBody("smallcircle.filled.circle", "Commit", trailing: AnyView(Image(systemName: committing ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tok.ink3)))
+                        }
+                        .buttonStyle(.plain).bcPointer()
+                        if committing { CommitBox(work: work, workspace: workspace, files: changeCount).padding(.horizontal, 12).padding(.bottom, 12) }
                     }
-                    .buttonStyle(.plain).bcPointer()
-                    if committing { CommitBox(work: work, workspace: workspace, files: changeCount).padding(.horizontal, 12).padding(.bottom, 12) }
-                    divider
                     Button { withAnimation(Tok.open) { tab = .changes } } label: {
                         rowBody("doc.badge.gearshape", "Changes", trailing: AnyView(totals))
                     }
                     .buttonStyle(.plain).bcPointer()
                 }
                 .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
-                .overlay(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).strokeBorder(BC.line, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous))
 
                 RunScriptRow(work: work, workspace: workspace) { id in
                     tab = .terminal
                     TerminalSpaces.shared.space(workspace.id).reveal(id)
                 }
+
+                ContextCard(workspace: workspace.id)
 
                 MetersCard(workspace: workspace.id)
 

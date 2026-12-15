@@ -3,9 +3,19 @@ import SwiftUI
 // Chat parts, after chatcn's primitives (chatcn.dev: Message, Message actions, Code block, Thinking indicator, Suggestions),
 // drawn in Belay's tokens. Prose 15 pt on a 24 pt line, a 720 pt column, a 150 ms fade on copy. Nothing loops.
 
-/// A message's text: prose with inline Markdown, and fenced code as blocks.
+/// The workspace whose files a message's paths open (set on a workspace conversation; empty elsewhere, where a path stays plain text).
+private struct ChatWorkspaceKey: EnvironmentKey { static let defaultValue: String? = nil }
+extension EnvironmentValues {
+    var chatWorkspace: String? {
+        get { self[ChatWorkspaceKey.self] }
+        set { self[ChatWorkspaceKey.self] = newValue }
+    }
+}
+
+/// A message's text: prose with inline Markdown, and fenced code as blocks. In a workspace chat a file path in it is a link that opens the file.
 struct MessageText: View {
     let text: String
+    @Environment(\.chatWorkspace) private var workspace
 
     private enum Part: Identifiable {
         case prose(String), code(lang: String, body: String), table(ChatTableLogic.Table)
@@ -49,13 +59,38 @@ struct MessageText: View {
     }
 
     /// Inline Markdown, with `code` drawn as a quiet chip (a tinted ground and the mono face) the way T3 Code does.
-    static func chips(_ s: String) -> AttributedString {
+    static func chips(_ s: String, linking: Bool = false) -> AttributedString {
         guard var a = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(s) }
         for run in a.runs where run.inlinePresentationIntent?.contains(.code) == true {
             a[run.range].backgroundColor = Tok.ink.opacity(0.10)
             a[run.range].font = BC.mono(CGFloat(AppSettings.shared.campChatSize) - 2)
         }
+        return linking ? linkPaths(a) : a
+    }
+
+    /// Every file path in the text becomes a `belay-file:` link (the click opens it in the workspace's Files tab). Only what looks like a path.
+    static func linkPaths(_ input: AttributedString) -> AttributedString {
+        var a = input
+        let plain = String(a.characters)
+        for p in SubagentsLogic.fileLinks(in: plain) {
+            guard let url = URL(string: "belay-file:///" + (p.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? p)) else { continue }
+            var from = a.startIndex
+            while from < a.endIndex, let r = a[from...].range(of: p) {
+                if a[r].link == nil {
+                    a[r].link = url
+                    a[r].foregroundColor = Tok.accent
+                }
+                from = r.upperBound
+            }
+        }
         return a
+    }
+
+    /// The path a `belay-file:` link carries.
+    static func path(of url: URL) -> String? {
+        guard url.scheme == "belay-file" else { return nil }
+        let p = url.path.hasPrefix("/") ? String(url.path.dropFirst()) : url.path
+        return p.isEmpty ? nil : p
     }
 
     var body: some View {
@@ -63,8 +98,14 @@ struct MessageText: View {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                 switch part {
                 case .prose(let s):
-                    Text(Self.chips(s))
+                    Text(Self.chips(s, linking: workspace != nil))
                         .font(BC.text(CGFloat(AppSettings.shared.campChatSize))).foregroundStyle(Tok.ink).lineSpacing(CGFloat(AppSettings.shared.campChatSize) / 3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .environment(\.openURL, OpenURLAction { url in
+                            guard let ws = workspace, let path = Self.path(of: url) else { return .systemAction }
+                            FilesStore.shared.open(ws, path)
+                            FilesStore.shared.wantsFiles = ws
+                            return .handled
+                        })
                 case .code(let lang, let body):
                     CodeBlockView(language: lang, code: body)
                 case .table(let t):

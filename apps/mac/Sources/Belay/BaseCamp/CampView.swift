@@ -196,6 +196,9 @@ struct CampView: View {
                 let text = i + 1 < CommandLine.arguments.count && !CommandLine.arguments[i + 1].hasPrefix("--") ? CommandLine.arguments[i + 1] : ""
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { palette.open(); palette.query = text }
             }
+            // `--open-ws`: open the demo workspace; `--open-subagent`: and its first helper's report (screenshots).
+            if CommandLine.arguments.contains("--open-ws") { section = .workspaces; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { nav.open(.workspace("ws-theme")) } }
+            if CommandLine.arguments.contains("--open-subagent") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { SubagentDetail.shared.open("ws-theme", "t1") } }
             if CommandLine.arguments.contains("--demo-chat") { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { store.demoLines("beepo", buddy: "beepo") } }
             if CommandLine.arguments.contains("--new-buddy") { section = .buddies; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { nav.newBuddy = true } }
             if CommandLine.arguments.contains("--connect-apps") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { nav.connectApps = true } }
@@ -427,8 +430,7 @@ struct CampRail: View {
             item(.pulls, "arrow.triangle.branch", "Pull requests", badge: false)
             item(.library, "books.vertical", "Library", badge: false)
             item(.usage, "chart.bar", "Usage", badge: false)
-            Spacer(minLength: 0)
-            BCIconButton(symbol: "gearshape", label: "Settings  \(ShortcutStore.shared.label(.settings))", tip: .trailing, size: 36, active: nav.current == .settings) { withAnimation(Tok.hover) { nav.open(.settings) } }
+            Spacer(minLength: 0)   // Settings is the gear in the sidebar footer: one gear
         }
         .padding(.top, 4).padding(.bottom, Tok.s3)
         .frame(width: BC.railWidth)

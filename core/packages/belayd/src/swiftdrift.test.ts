@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ZodObject, ZodRawShape } from "zod";
 import { BoardEvent, BoardRequest, BulkItem, BulkSkip } from "@belay/protocol";
-import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo, ProviderSetup, ProviderTest, WebhookDelivery, FailoverConfig, PausedTurn, LimitRow, DoctorCheck, CheckRow, CheckFailure, FanoutItem, FanoutGroup, Recipe, RecipeFinding, ScopeAlarm, MergePlan, MergeResult, MergeCommit } from "@belay/protocol";
+import { AgentEvent, AgentReply, AgentRequest, SteerItem, GitFlowEvent, PrCheck, PrInfo, PrThread, PrThreadComment, GitHostEntry, PrListItem, CheckpointEntry, CheckpointFile, CheckpointPreview, TranscriptLine, ReviewComment, TurnDiff, TurnDiffFile, TurnDiffEvent, EnvAlias, ImportedPort, NotifyLink, NotifySettings, NotifyShow, ParadevImport, PortEntry, QuietRange, RepoConfig, UsageFigures, UsageModelRow, UsageWorkspaceRow, UsageDayRow, UsageReport, FileEntry, SearchHit, DevPort, PluginFile, PluginPlan, InstalledPlugin, RemoteDevice, RemoteState, BridgeRow, BridgeLogRow, BridgesState, SubagentRow, CommitInfo, ProviderSetup, ProviderTest, WebhookDelivery, FailoverConfig, PausedTurn, LimitRow, DoctorCheck, CheckRow, CheckFailure, FanoutItem, FanoutGroup, Recipe, RecipeFinding, ScopeAlarm, MergePlan, MergeResult, MergeCommit, ContextBreakdown, ContextCategory, ContextItem } from "@belay/protocol";
 
 const mac = join(import.meta.dir, "../../../../apps/mac/Sources/Belay/MacBridge");
 const src = (f: string) => readFileSync(join(mac, f), "utf8");
@@ -13,6 +13,7 @@ const gitflow = readFileSync(join(mac, "../BaseCamp/GitFlowModels.swift"), "utf8
 const turnModels = readFileSync(join(mac, "../BaseCamp/TurnDiffModels.swift"), "utf8"), flowModels = gitflow;
 const checkpoint = readFileSync(join(mac, "CheckpointModels.swift"), "utf8");
 const usageModels = readFileSync(join(mac, "../BaseCamp/UsageLogic.swift"), "utf8");
+const contextModels = readFileSync(join(mac, "../BaseCamp/ContextLogic.swift"), "utf8");
 const pullsModels = readFileSync(join(mac, "../BaseCamp/PullsModels.swift"), "utf8");
 const migrate = readFileSync(join(mac, "../BaseCamp/MigrateModels.swift"), "utf8"), notify = src("NotifyModels.swift"), link = src("CoreLink.swift");
 
@@ -118,6 +119,9 @@ test("PR status DTOs match their zod schemas", () => {
 
 test("turn diff and review comment DTOs match their zod schemas", () => {
   same(swiftFields(turnModels, "TurnDiffFileEntry"), keys(TurnDiffFile));
+  same(swiftFields(contextModels, "ContextBreakdownDTO"), keys(ContextBreakdown), { zodOnly: [] });
+  same(swiftFields(contextModels, "ContextCategoryDTO"), keys(ContextCategory));
+  same(swiftFields(contextModels, "ContextItemDTO"), keys(ContextItem));
   same(swiftFields(turnModels, "CommitEntry"), keys(CommitInfo), { swiftOnly: ["id"] });
   same(swiftFields(turnModels, "TurnDiffEntry"), keys(TurnDiff));
   same(swiftFields(flowModels, "ReviewCommentEntry"), keys(ReviewComment), { zodOnly: ["createdAt"] });

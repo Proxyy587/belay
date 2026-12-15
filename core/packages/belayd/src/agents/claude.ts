@@ -5,7 +5,9 @@ import { check as floorCheck } from "./floor";
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
 import { typedSink } from "./errors";
+import { isAbsolute, relative } from "node:path";
 import { withResetNote } from "./usage-limit";
+import { parseClaudeContext } from "./context";
 import { claudeMcpConfig,type McpServerSpec } from "../connectors/connectors";
 import { subagentName } from "./subagents";
 
@@ -174,6 +176,8 @@ export class ClaudeAdapter implements Adapter {
   private syntheticText = "";
   /** Sub-agents started this session: the Task tool call's id and the name its row shows. */
   private subs = new Map<string, string>();
+  /** What was seen of each sub-agent: its own tool calls, the files they named, and when it started. Only counted from what really arrived. */
+  private subStats = new Map<string, { calls: number; files: string[]; startedAt: string }>();
   private announced = false;
   private mode: string | null;
   private model: string | null;
@@ -274,7 +278,11 @@ export class ClaudeAdapter implements Adapter {
         if (sub) {
           const name = this.subs.get(String(sub));
           if (name) for (const b of (Array.isArray(m.message?.content) ? m.message.content : []) as Json[]) {
-            if (b.type === "tool_use") this.o.sink({ kind: "subagent", id: cap(sub, 200), name, state: "running", last: cap(toolTitle(cap(b.name, 80), b.input ?? {}, this.o.cwd), 300) });
+            if (b.type === "tool_use") {
+              const st = this.subStats.get(cap(sub, 200));
+              if (st) { st.calls++; const f = typeof b.input?.file_path === "string" ? this.relPath(b.input.file_path) : null; if (f && !st.files.includes(f) && st.files.length < 12) st.files.push(f); }
+              this.o.sink({ kind: "subagent", id: cap(sub, 200), name, state: "running", last: cap(toolTitle(cap(b.name, 80), b.input ?? {}, this.o.cwd), 300), ...this.subFacts(cap(sub, 200)) });
+            }
           }
           break;
         }
@@ -292,7 +300,9 @@ export class ClaudeAdapter implements Adapter {
               this.subs.set(cap(b.id, 200), name);
               if (this.subs.size > 200) this.subs.delete(this.subs.keys().next().value!);
               const d = typeof b.input?.description === "string" ? cap(b.input.description.replace(/\s+/g, " ").trim(), 300) : "";
-              this.o.sink({ kind: "subagent", id: cap(b.id, 200), name, state: "running", last: d || null });
+              this.subStats.set(cap(b.id, 200), { calls: 0, files: [], startedAt: new Date().toISOString() });
+              if (this.subStats.size > 200) this.subStats.delete(this.subStats.keys().next().value!);
+              this.o.sink({ kind: "subagent", id: cap(b.id, 200), name, state: "running", last: d || null, ...this.subFacts(cap(b.id, 200)) });
             }
           }
           // Text arrives as deltas; only a message that streamed none is shown from here, so nothing appears twice.
@@ -316,7 +326,13 @@ export class ClaudeAdapter implements Adapter {
             const detail = [input, out && (input ? "\n— result —\n" + out : out)].filter(Boolean).join("\n").slice(0, 8000);
             this.o.sink({ kind: "tool", id, title: saved ?? "", status: b.is_error ? "failed" : "done", ...(detail ? { detail } : {}) });
             const subName = this.subs.get(id);
-            if (subName) this.o.sink({ kind: "subagent", id, name: subName, state: b.is_error ? "failed" : "done", last: cap(out.split("\n").find((l) => l.trim()) ?? "", 300) || null });
+            if (subName) {
+              // Its final report is the tool result's text. Tokens only when the CLI said (UNVERIFIED field name `tool_use_result.totalTokens`).
+              const report = cap(resultText(b.content), 8000).trim();
+              const tr = (m.tool_use_result ?? m.toolUseResult) as Json | undefined;
+              const tokens = typeof tr?.totalTokens === "number" && Number.isFinite(tr.totalTokens) && tr.totalTokens >= 0 ? Math.round(tr.totalTokens) : null;
+              this.o.sink({ kind: "subagent", id, name: subName, state: b.is_error ? "failed" : "done", last: cap(out.split("\n").find((l) => l.trim()) ?? "", 300) || null, ...this.subFacts(id), report: report || null, tokens, endedAt: new Date().toISOString() });
+            }
           }
         }
         break;
@@ -454,6 +470,20 @@ export class ClaudeAdapter implements Adapter {
 
   commands() { return this.cmds; }
 
+  /** A path as the sub-agent's tool named it, shown relative to the folder when it is inside it. */
+  private relPath(p: string): string | null {
+    const s = cap(p, 1000);
+    if (!s) return null;
+    if (!isAbsolute(s)) return s;
+    const rel = relative(this.o.cwd, s);
+    return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : s;
+  }
+
+  private subFacts(id: string): { toolCalls?: number; files?: string[]; startedAt?: string } {
+    const st = this.subStats.get(id);
+    return st ? { toolCalls: st.calls, files: [...st.files], startedAt: st.startedAt } : {};
+  }
+
   /** How full the context window is, and what the session has cost so far. Asked of the CLI itself; nothing is estimated here. */
   async refreshContext(): Promise<void> {
     if (!this.proc || this.closed) return;
@@ -469,6 +499,16 @@ export class ClaudeAdapter implements Adapter {
         autoCompactAt: Number.isFinite(auto) && auto > 0 ? Math.round(auto) : null,
       });
     } catch { /* the meter is optional */ }
+  }
+
+  /** The CLI's own breakdown of its context window. Null when it is not running or does not answer. */
+  async contextBreakdown(who: { id: string; engine: string }) {
+    if (!this.proc || this.closed) return null;
+    try {
+      // A CLI that is busy or does not answer must not hold the panel: give up after 4 s.
+      const raw = await Promise.race([this.control({ subtype: "get_context_usage" }), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
+      return raw ? parseClaudeContext(raw, { ...who, model: this.model }) : null;
+    } catch { return null; }
   }
 
   async prompt(text: string, opts: { model?: string; mode?: string; effort?: string; attachments?: Resolved[] }): Promise<void> {
