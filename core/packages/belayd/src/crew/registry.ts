@@ -2,6 +2,7 @@
 // makes one, and either way it is shown. Rules here are the whole policy, so the tests can pin them.
 import { readJson, writeJson } from "../persist/jsonfile";
 import { dirname, isAbsolute } from "node:path";
+import { hasDotDot } from "../platform/pathutil";
 import { AgentId, Buddy as BuddySchema, JOB_DESCRIPTION_MAX } from "@belay/protocol";
 import type { Autonomy, Buddy, BuddySpec, Tier } from "@belay/protocol";
 
@@ -190,6 +191,6 @@ function checkExtras(x: { description?: string; provider?: string; model?: strin
   if (x.provider && !AgentId.safeParse(x.provider).success) return { ok: false, why: `${x.provider} is not an agent Belay knows` };
   if (x.model !== undefined && x.model.length > 200) return { ok: false, why: "that model name is too long" };
   const f = x.folder?.trim();
-  if (f && (!isAbsolute(f) || f.split("/").includes(".."))) return { ok: false, why: "a folder must be a full path such as /Users/you/project" };
+  if (f && (!isAbsolute(f) || hasDotDot(f))) return { ok: false, why: "a folder must be a full path such as /Users/you/project" };
   return { ok: true, value: null };
 }

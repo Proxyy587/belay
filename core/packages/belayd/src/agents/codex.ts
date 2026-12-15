@@ -11,6 +11,7 @@ import { check as floorCheck } from "./floor";
 import type { AgentEvent } from "@belay/protocol";
 import type { Adapter, Proc, Resolved, Sink, Spawn } from "./process";
 import { typedSink } from "./errors";
+import { relativeTo } from "../platform/pathutil";
 import { codexMcpConfig, type McpServerSpec } from "../connectors/connectors";
 
 type Json = Record<string, any>;
@@ -87,7 +88,7 @@ export function itemRow(item: Json, cwd: string): { id: string; title: string; s
   const done = item.status === "completed" || item.status === "done";
   const failed = item.status === "failed" || item.status === "declined";
   const status = failed ? "failed" : done ? "done" : "running";
-  const rel = (p: string) => (cwd && p.startsWith(cwd + "/") ? p.slice(cwd.length + 1) : p);
+  const rel = (p: string) => relativeTo(cwd ?? "", p);
   switch (item.type) {
     case "commandExecution": {
       const out = cap(item.aggregatedOutput, 6000);

@@ -1,3 +1,5 @@
+
+import { hasDotDot } from "../platform/pathutil";
 // Pure naming and validation helpers for workspaces.
 const ALNUM = "abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -24,8 +26,8 @@ export function validRef(r: string): boolean {
 
 /** A path inside a worktree, relative, with no traversal and no leading dash. */
 export function validRelPath(p: string): boolean {
-  if (!p || p.includes("\0") || p.startsWith("/") || p.startsWith("-")) return false;
-  return !p.split("/").some((seg) => seg === "..");
+  if (!p || p.includes("\0") || p.startsWith("/") || p.startsWith("\\") || /^[A-Za-z]:/.test(p) || p.startsWith("-")) return false;
+  return !hasDotDot(p);
 }
 
 export const validWorkspaceId = (id: string) => /^ws-[a-z0-9]{6}$/.test(id);

@@ -69,7 +69,7 @@ export function claudeUsage(m: Json, model: string | null): Extract<AgentEvent, 
 
 export function toolTitle(name: string, input: Json, cwd = ""): string {
   // Paths inside the workspace read relative to it: "Read src/a.ts", not the whole folder path.
-  const rel = (v: string) => (cwd ? v.split(cwd.endsWith("/") ? cwd : cwd + "/").join("") : v);
+  const rel = (v: string) => (cwd ? v.split(cwd.endsWith("/") || cwd.endsWith("\\") ? cwd : cwd + (cwd.includes("\\") ? "\\" : "/")).join("") : v);
   const one = (v: unknown) => cap(typeof v === "string" ? rel(v).replace(/\s+/g, " ").trim() : "", 120);
   switch (name) {
     case "Read": return `Read ${one(input.file_path)}`.trim();

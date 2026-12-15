@@ -56,7 +56,7 @@ test("create, follow by push, compare, diff, pick over the socket; bad requests 
   const proj = (await c.until((m) => m.type === "workspace.project.add.result")).data.project;
 
   c.ask("race.create", { projectId: proj.id, title: "Socket race", prompt: "go", contenders: [{ engine: "claude" }] }); // one is not a race
-  expect((await c.until((m) => m.type === "error")).data.message).toContain("unknown request");
+  expect((await c.until((m) => m.type === "error")).data.message).toContain("invalid request race.create");
 
   c.ask("race.create", { projectId: proj.id, title: "Socket race", prompt: "go", contenders: [{ engine: "claude" }, { engine: "claude", model: "m" }], verify: "test -f a.txt" });
   const race = (await c.until((m) => m.type === "race.create.result")).data.race;
