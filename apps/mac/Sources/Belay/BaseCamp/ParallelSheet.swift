@@ -65,7 +65,6 @@ struct ParallelSheet: View {
 
     @ViewBuilder private var audit: some View {
         sectionTitle("Saved searches")
-        if recipes.isEmpty && !making { Text("A saved search finds the same kind of thing again, such as every console.log or TODO. Review what it finds, then send the ones you accept to agents.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
         HStack(spacing: 6) {
             ForEach(recipes) { r in
                 Button { recipeId = r.id; par.runRecipe(project, r.id, workspace: workspace.id) } label: {
@@ -84,16 +83,15 @@ struct ParallelSheet: View {
                 Button { par.deleteRecipe(project, r.id); recipeId = nil } label: { Text("Delete").font(BC.text(11)).foregroundStyle(Tok.ink3) }.buttonStyle(.plain).bcPointer()
             }
             if par.busy.contains(ParallelStore.key(project, r.id)) { Text("Searching…").font(BC.text(12)).foregroundStyle(Tok.ink3) }
-            else if found.isEmpty { Text("Press the search above to run it. Nothing found yet.").font(BC.text(12)).foregroundStyle(Tok.ink3) }
+            else if found.isEmpty { Text("Nothing found").font(BC.text(12)).foregroundStyle(Tok.ink3) }
             ForEach(found) { f in findingRow(f, r) }
-            if par.truncated.contains(ParallelStore.key(project, r.id)) { Text("Showing the first matches. Narrow the search to see the rest.").font(BC.text(11)).foregroundStyle(Tok.ink3) }
+            if par.truncated.contains(ParallelStore.key(project, r.id)) { Text("First matches only").font(BC.text(11)).foregroundStyle(Tok.ink3) }
         }
-        sectionTitle("Or paste a list")
+        sectionTitle("Paste a list")
         TextEditor(text: $pasted).font(BC.mono(12)).scrollContentBackground(.hidden).frame(height: 70).padding(6)
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.field))
             .accessibilityLabel("Findings, one per line")
-        Text("One finding per line. Start a line with path/file.ts:12 to point at a place.").font(BC.text(11)).foregroundStyle(Tok.ink3)
-        TextField("What each agent should do (optional)", text: $instruction).textFieldStyle(.plain).bcTextCursor().font(BC.text(12)).padding(.horizontal, 10).frame(height: 30)
+        TextField("Instruction", text: $instruction).textFieldStyle(.plain).bcTextCursor().font(BC.text(12)).padding(.horizontal, 10).frame(height: 30)
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.field))
         HStack(spacing: 10) {
             Text(FanoutLogic.overCap(toStart.count) ?? "\(accepted.count) accepted, \(typed.count) listed").font(BC.text(12)).foregroundStyle(Tok.ink3)
@@ -105,7 +103,7 @@ struct ParallelSheet: View {
                 part = .agents
             }
         }
-        if AgentPrefs.shared.resolved(thread: workspace.id)?.canChat != true { Text("Pick an agent under the chat box first.").font(BC.text(11)).foregroundStyle(Tok.warning) }
+        if AgentPrefs.shared.resolved(thread: workspace.id)?.canChat != true { Text("Pick an agent first").font(BC.text(11)).foregroundStyle(Tok.warning) }
     }
 
     private var newRecipe: some View {
@@ -197,9 +195,8 @@ struct ParallelSheet: View {
             if plan.dirty > 0 { Text("\(plan.dirty) uncommitted \(plan.dirty == 1 ? "change" : "changes") in the worktree will not be merged.").font(BC.text(12)).foregroundStyle(Tok.warning) }
             if let b = plan.blocked { Text(b).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
             Button { runChecks.toggle() } label: {
-                HStack(spacing: 6) { Image(systemName: runChecks ? "checkmark.circle.fill" : "circle").font(.system(size: 12)); Text("Run the checks on the merge result first").font(BC.text(12)) }.foregroundStyle(Tok.ink)
+                HStack(spacing: 6) { Image(systemName: runChecks ? "checkmark.circle.fill" : "circle").font(.system(size: 12)); Text("Run checks first").font(BC.text(12)) }.foregroundStyle(Tok.ink)
             }.buttonStyle(.plain).bcPointer().accessibilityAddTraits(runChecks ? .isSelected : [])
-            Text("The merge is only kept if the checks pass. If not, nothing changes. Belay never pushes.").font(BC.text(11)).foregroundStyle(Tok.ink3)
             HStack { Spacer()
                 GitPill(title: par.busy.contains("merge.\(id)") ? "Merging…" : "Merge into \(plan.base)", primary: true, enabled: plan.blocked == nil && !par.busy.contains("merge.\(id)")) { par.merge(id, checks: runChecks) }
             }

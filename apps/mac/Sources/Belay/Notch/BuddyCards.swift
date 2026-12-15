@@ -121,7 +121,6 @@ struct BuddiesCard: View {
             if strip.more > 0 { Text("+\(strip.more)").font(Tok.digits).foregroundStyle(Tok.ink3).padding(.leading, Tok.s1) }
             addButton
             Spacer(minLength: Tok.s2)
-            if store.isDemo { StatusLine(text: "demo") }
         }
     }
 
@@ -230,8 +229,7 @@ struct BuddiesCard: View {
                     Text(b.job).font(Tok.meta).foregroundStyle(Tok.ink3).lineLimit(1)
                     if b.madeBy != "you" { StatusLine(text: "made by \(b.madeBy)") }
                     Spacer(minLength: 0)
-                    if store.isDemo { StatusLine(text: "demo") }
-                    if b.id != "beepo" { removeButton(b) }
+                            if b.id != "beepo" { removeButton(b) }
                 }
                 thread(b)
                 composer(b)
@@ -245,7 +243,7 @@ struct BuddiesCard: View {
         return ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: Tok.s2) {
                 if lines.isEmpty {
-                    Text("Nothing yet. Ask \(b.name) something, or press Task to give it a goal.").font(Tok.body).foregroundStyle(Tok.ink3)
+                    Text("Nothing yet").font(Tok.body).foregroundStyle(Tok.ink3)
                 }
                 ForEach(lines) { line in
                     VStack(alignment: .leading, spacing: 2) {

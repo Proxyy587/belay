@@ -177,7 +177,7 @@ struct PlanColumn: View {
     @ViewBuilder private var tasks: some View {
         StatusLine(text: store.taskSummary)
         if store.tasks.isEmpty {
-            hint("Nothing running. Press Task in the box beside this, then tell \(store.current?.name ?? "beepo") what to do.")
+            hint("Nothing running")
         }
         ForEach(store.tasks.sorted { $0.state.urgency < $1.state.urgency }) { TaskRow(store: store, task: $0, compact: true) }
     }
@@ -185,7 +185,7 @@ struct PlanColumn: View {
     @ViewBuilder private var schedule: some View {
         if scheduling { ScheduleForm(store: store) { withAnimation(Tok.open) { scheduling = false } }.transition(.opacity) }
         if store.routines.isEmpty && !scheduling {
-            hint("Nothing scheduled. Press + to run a goal every day, on weekdays or every hour. Each time it comes round, a task is made and waits for your OK.")
+            hint("Nothing scheduled")
         }
         TimelineView(.everyMinute) { ctx in
             VStack(alignment: .leading, spacing: Tok.s1) { ForEach(store.routines) { RoutineRow(store: store, routine: $0, now: ctx.date) } }

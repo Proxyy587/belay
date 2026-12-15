@@ -97,7 +97,7 @@ struct CommitsList: View {
                     if list.commits.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("No commits yet").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                            Text("Commits on this branch since \(list.base) appear here.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                            Text("Since \(list.base)").font(BC.text(12)).foregroundStyle(Tok.ink3)
                         }.padding(.horizontal, 8).padding(.top, 6)
                     }
                     ForEach(list.commits) { c in commit(c) }

@@ -284,7 +284,7 @@ struct IssuesScreen: View {
             HStack(spacing: 8) {
                 if let link, work.workspace(link.workspaceId) != nil {
                     pill("Open its workspace", symbol: "arrow.right") { withAnimation(Tok.open) { nav.open(.workspace(link.workspaceId)) } }
-                    Text("Started before. Starting again makes another.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                    Text("Started before").font(BC.text(12)).foregroundStyle(Tok.ink3)
                 }
                 Spacer(minLength: 0)
                 if !work.projects.isEmpty {
@@ -297,10 +297,7 @@ struct IssuesScreen: View {
                 .buttonStyle(.plain).bcPointer().disabled(project == nil).opacity(project == nil ? 0.4 : 1)
             }
             if work.projects.isEmpty {
-                Text("Add a project first (New workspace, Add a project). A workspace needs a repository to work in.").font(BC.text(12)).foregroundStyle(Tok.ink2)
-            } else {
-                Text(PlainWords.t("Its own worktree, named from the issue. The issue text goes to your agent as outside data: it asks before it acts, and nothing in the issue can approve anything."))
-                    .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                Text("Add a project first").font(BC.text(12)).foregroundStyle(Tok.ink2)
             }
         }
     }

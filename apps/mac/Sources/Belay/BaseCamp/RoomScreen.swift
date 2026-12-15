@@ -91,8 +91,6 @@ struct RoomScreen: View {
                 if log.isEmpty && live.isEmpty {
                     VStack(spacing: 8) {
                         Text("Nothing yet").font(BC.text(14, .medium)).foregroundStyle(Tok.ink2)
-                        Text("Write to the Crew room and \(name(room.members.first(where: { !$0.muted })?.buddy ?? "the first Crew buddy")) answers. Use @name for one Crew buddy, or @all for everyone.")
-                            .font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity).padding(.top, 48)
                 }
                 ForEach(log) { m in row(m) }
@@ -258,7 +256,7 @@ struct RoomsList: View {
             }.padding(.horizontal, 8).padding(.bottom, 3)
             if making { form }
             if extras.rooms.isEmpty && !making {
-                Text("No Crew rooms. A Crew room puts several Crew buddies in one thread so they can work together.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).fixedSize(horizontal: false, vertical: true)
+                Text("No rooms").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(extras.rooms) { r in
                 let on = nav.current == .room(r.id)

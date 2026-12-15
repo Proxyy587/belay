@@ -53,14 +53,14 @@ struct ComputerPage: View {
     private var reachOn: Bool { core.toolReaches["computer"] == true }
 
     var body: some View {
-        SPage(title: "Your Mac", subtitle: "Let an agent use one window of your Mac at a time. It is off until you turn it on, it asks before every click, and Esc takes your Mac back.") {
-            SGroup(title: "Control", footer: "An agent sees only the window you lend it, for five minutes. Every click, key and typed word asks first. Password boxes are never typed into.") {
+        SPage(title: "Your Mac") {
+            SGroup(title: "Control") {
                 SToggle(title: "Let agents use my Mac", detail: "Off, no agent can even list your windows.", isOn: Binding(get: { reachOn }, set: { core.setToolReach("computer", on: $0) }))
                 SToggle(title: "Summon a small chat with \(ComputerLogic.summonLabel)", detail: desk.summonTaken ? "Another app already uses \(ComputerLogic.summonLabel), so the shortcut is off." : "Ask for something on your Mac in one sentence, from any app.",
                         isOn: Binding(get: { summon }, set: { summon = $0; ComputerPrefs.summonOn = $0; desk.applySummon() }))
                 SButton(title: "Ask something now", detail: nil, label: "Open the chat") { desk.showChat() }
             }
-            SGroup(title: "Permissions", footer: "Belay only reads whether these are on. You turn them on in System Settings, then come back here. If the agent still can't see the window, quit and reopen Belay once.") {
+            SGroup(title: "Permissions") {
                 ForEach(ComputerLogic.Permission.allCases, id: \.rawValue) { p in
                     let on = p == .screen ? access.screen : access.accessibility
                     SRow(title: p.title, detail: ComputerLogic.permissionLine(p, on: on)) {
@@ -69,19 +69,11 @@ struct ComputerPage: View {
                     }
                 }
             }
-            SGroup(title: "Lent right now", footer: "Take control stops the agent from acting until you hand the Mac back. Stop ends the lease.") {
-                if core.macLeases.isEmpty {
-                    Text("No window is lent. When an agent asks for one, you will see it here and in a bar at the bottom of the screen.")
-                        .font(BC.text(12.5)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
-                }
+            SGroup(title: "Lent right now") {
+                if core.macLeases.isEmpty { SRow(title: "No window lent") { EmptyView() } }
                 ForEach(core.macLeases.sorted(), id: \.self) { t in leaseRow(t) }
             }
-            SGroup(title: "Never touched", footer: "An app on this list never appears in a window list and is never opened or clicked, whatever you answer. Names match ignoring case.") {
-                if !blocked.loaded {
-                    Text("The list is made the first time an agent asks to use your Mac.").font(BC.text(12.5)).foregroundStyle(Tok.ink3)
-                        .padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
-                }
+            SGroup(title: "Never touched") {
                 ForEach(blocked.apps, id: \.self) { a in
                     SRow(title: a, detail: ComputerLogic.isSensitive(a) ? "Kept blocked by default" : nil) {
                         chip("Remove") { ComputerLogic.isSensitive(a) ? (removing = a) : blocked.remove(a) }.accessibilityLabel("Remove \(a) from the list")
@@ -103,7 +95,7 @@ struct ComputerPage: View {
         .confirmationDialog("Let agents use \(removing ?? "this app")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
             Button("Remove from the list", role: .destructive) { if let r = removing { blocked.remove(r) }; removing = nil }
             Button("Keep it blocked", role: .cancel) { removing = nil }
-        } message: { Text("It holds passwords, money, terminals or Belay itself. An agent could then ask to see it. You would still be asked each time.") }
+        } message: { Text("Could hold passwords or money. You would still be asked each time.") }
     }
 
     private func addApp() { blocked.add(newApp); newApp = "" }

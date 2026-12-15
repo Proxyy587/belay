@@ -38,7 +38,6 @@ struct RunsPane: View {
                 } else {
                     VStack(spacing: 6) {
                         Text(core.runs.isEmpty ? "No runs yet." : "Choose a run to see its steps.").font(BC.text(13)).foregroundStyle(Tok.ink2)
-                        if core.runs.isEmpty { Text("Send a Crew buddy a message. Each answer it works on is recorded here, step by step.").font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center) }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(32)
                 }
             }.frame(maxWidth: .infinity)
@@ -46,11 +45,12 @@ struct RunsPane: View {
         .onAppear { core.runsLoad() }
         .onReceive(tick) { _ in if core.runs.contains(where: { $0.outcome == "running" }) { core.runsLoad() } }
         .onChange(of: core.runs) { _, runs in
-            // `--runs-open` / `--runs-compare`: open the newest run (or the two newest side by side) for screenshots.
+            #if DEBUG
             if nav.run == nil, CommandLine.arguments.contains("--runs-open") || CommandLine.arguments.contains("--runs-compare"), runs.count >= 2 {
                 nav.run = runs[2 < runs.count ? 2 : 0].id
                 if CommandLine.arguments.contains("--runs-compare") { nav.compare = runs[1].id }
             }
+            #endif
             guard let p = pending, let base = runs.first(where: { $0.id == p.base }),
                   let n = runs.first(where: { $0.thread == p.thread && $0.id != p.base && $0.startedAt > base.startedAt }) else { return }
             pending = nil; notice = nil; nav.run = base.id; nav.compare = n.id
@@ -188,7 +188,6 @@ struct RunDetail: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Change the words, then run it again in the same chat. It becomes a new turn there, and the two runs open side by side.").font(BC.text(12)).foregroundStyle(Tok.ink3)
             TextEditor(text: $draft).font(BC.text(13)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden).frame(minHeight: 80, maxHeight: 160)
                 .padding(8).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field)).accessibilityLabel("Prompt to run again")
             HStack(spacing: 8) {
@@ -356,7 +355,6 @@ struct ThreadRunsPane: View {
             } else if runs.isEmpty {
                 VStack(spacing: 6) {
                     Text("No runs yet.").font(BC.text(13)).foregroundStyle(Tok.ink2)
-                    Text("Each answer this Crew buddy works on is recorded here, step by step.").font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(24)
             } else {
                 ScrollView(.vertical, showsIndicators: false) {

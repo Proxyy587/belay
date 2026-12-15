@@ -85,7 +85,7 @@ struct AgentsPage: View {
         // Every provider belayd knows, found ones first (T-04F). The editors for your own agents and API-key providers stay below.
         let found = SetupLogic.found(accounts.providers)
         let missing = accounts.providers.filter { $0.state == "not-installed" }
-        return SPage(title: "Agents", subtitle: "The coding agents on this Mac. Belay asks each one itself, so what you see here is what it says.") {
+        return SPage(title: "Agents") {
             if accounts.state != .ready {
                 SGroup {
                     SRow(title: "Belay's engine isn't running", detail: accounts.startFailure ?? "Agents can't be checked until it is.") {
@@ -96,12 +96,12 @@ struct AgentsPage: View {
                 SGroup { SRow(title: "Checking…") { ProgressView().controlSize(.small) } }
             } else {
                 if !found.isEmpty {
-                    SGroup(title: "Set up", footer: "Copy command puts the exact command on your clipboard. Run it in your own Terminal; Belay never runs it. Test sends one tiny message to the cheapest model.") {
+                    SGroup(title: "Set up") {
                         ForEach(found) { p in setupRow(p) }
                     }
                 }
                 if !missing.isEmpty {
-                    SGroup(title: "Not installed", footer: "Belay looks on your PATH, ~/.local/bin, ~/.bun/bin, ~/.npm-global/bin, /opt/homebrew/bin and /usr/local/bin.") {
+                    SGroup(title: "Not installed") {
                         ForEach(missing) { p in setupRow(p) }
                     }
                 }
@@ -215,8 +215,7 @@ private struct AgentDetail: View {
     // MARK: modes
 
     private func modes(_ insight: EngineInsightDTO) -> some View {
-        let unchecked = insight.modes.contains { !$0.verified }
-        return SGroup(title: "Modes", footer: unchecked ? "Unconfirmed modes come from the agent's public docs and haven't been run on this Mac." : nil) {
+        SGroup(title: "Modes") {
             ForEach(insight.modes) { mode in
                 SRow(title: mode.name, detail: mode.detail) {
                     HStack(spacing: 8) {
@@ -239,14 +238,14 @@ private struct ChatAgentGroup: View {
     var body: some View {
         let agents = prefs.usable
         let current = Binding<String>(get: { prefs.defaultAgent ?? "" }, set: { prefs.setDefaultAgent($0) })
-        SGroup(title: "Chat", footer: "New chats use this agent. A chat already started keeps its own. Agents that are not installed or signed in are not offered.") {
+        SGroup(title: "Chat") {
             SRow(title: "Agent for new chats", detail: agents.isEmpty ? "No agent can chat yet: install and sign in to one below." : nil) {
                 if !agents.isEmpty { BCDropdown(options: agents.map { ($0.id, $0.name) }, selection: current, width: 200) }
             }
-            SRow(title: "Agents working at once", detail: "Each running turn uses your plan. A message over the limit waits for a free place and starts by itself; Stop takes it back. You can turn the limit off." + (settings.agentUnlimited || settings.agentLimit > 8 ? " Above 8 at once, your Mac may slow down and your plan will run out faster." : "") + " Now: \(UsageLogic.load(core.agentLoad)).") {
+            SRow(title: "Agents working at once" + (settings.agentUnlimited || settings.agentLimit > 8 ? " Above 8 at once, your Mac may slow down and your plan will run out faster." : "") + " Now: \(UsageLogic.load(core.agentLoad)).") {
                 LimitStepper()
             }
-            SToggle(title: "Pick up interrupted work after a restart", detail: "If Belay quits in the middle of a turn, the next start carries on from where it stopped, on the same session. It never does this for Full access, which would not ask first.", isOn: $settings.autoResume)
+            SToggle(title: "Pick up interrupted work after a restart", detail: "Resumes after a restart. Never for Full access.", isOn: $settings.autoResume)
         }
     }
 }
@@ -289,7 +288,7 @@ private struct RegistryGroup: View {
     }
 
     var body: some View {
-        SGroup(title: "Agent registry", footer: "The official list of Agent Client Protocol agents. Adding one starts the command shown, once, to check it speaks ACP. Nothing runs until you tap Add. Agents that are only a download are listed but cannot be added yet.") {
+        SGroup(title: "Agent registry") {
             SRow(title: "Find an agent", detail: status.isEmpty ? nil : status) {
                 HStack(spacing: 8) {
                     TextField("Search", text: $query).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
@@ -323,7 +322,7 @@ private struct CustomAgentsGroup: View {
     private var canAdd: Bool { !core.customBusy && !name.trimmingCharacters(in: .whitespaces).isEmpty && !command.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
-        SGroup(title: "Your own agents", footer: "Any agent that speaks the Agent Client Protocol over stdio, such as `opencode acp`. Belay starts the command once to check it and ask for its models, and stores only the name and the command.") {
+        SGroup(title: "Your own agents") {
             ForEach(core.customAgents) { a in
                 SRow(title: a.name, detail: a.command.joined(separator: " ") + " · \(a.models.count) models") {
                     HStack(spacing: 8) {
@@ -370,7 +369,7 @@ private struct AccountsGroup: View {
     var body: some View {
         Group {
             ForEach(list) { a in AccountCard(account: a, several: list.count > 1) }
-            SGroup(title: "Add an account", footer: "Run \(agentName) under another login, such as work and personal. Belay makes a folder for it in your home folder (\(agent == "claude" ? "~/.claude-name" : "~/.codex-name")) and opens \(agentName)'s own sign-in in Terminal. Belay never sees the password or the token, and removing an account here leaves its folder alone.") {
+            SGroup(title: "Add an account", footer: "Opens the sign-in in Terminal.") {
                 SRow(title: "Name") {
                     HStack(spacing: 8) {
                         TextField("Work", text: $name).textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink)
@@ -382,7 +381,7 @@ private struct AccountsGroup: View {
                 if let n = core.accountNotice { SRow(title: n) { EmptyView() }.foregroundStyle(Tok.warning) }
             }
             if !found.isEmpty {
-                SGroup(title: "Found on this Mac", footer: "Folders in your home folder that look like profiles you made yourself. Only their names were read.") {
+                SGroup(title: "Found on this Mac") {
                     ForEach(found) { f in
                         SRow(title: f.label) { chip("Use") { core.addAccount(agent: agent, name: Self.suggest(f.label, agent: agent), dir: f.dir) } }
                     }
@@ -519,16 +518,16 @@ struct ToolReachGroup: View {
     @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var access = MacAccess.shared
     private let items: [(key: String, title: String, detail: String)] = [
-        ("helpers", "Helper agents", "An agent can start other agents in their own copies of the project and wait for them. You are asked before each helper starts."),
-        ("terminal", "Terminals", "An agent can open shells and run commands in its workspace folder. Every command asks, and risky ones always do."),
-        ("browser", "Browser", "An agent can open pages in a browser window you can watch. New sites ask first; it never signs in for you."),
-        ("git", "Git", "An agent can read changes and commit locally. A push or a pull request always asks."),
-        ("web", "Web research", "An agent can search the web and read public pages as text. You are asked the first time in each chat; pages are treated as untrusted and never as instructions."),
-        ("reports", "Reports", "An agent can save finished documents (notes, tables, pages) into Belay's own Reports folder. It never writes them into your projects this way."),
-        ("reminders", "Reminders", "An agent can set a reminder that notifies you later. A reminder only tells you; it runs nothing."),
-        ("vault", "Saved logins", "An agent can ask Belay to type one of your saved logins into the matching website. It never sees the value, and you are asked each time. Add logins in Settings, Data."),
-        ("skills", "Skills", "An agent can read the skills you switched on for its Crew buddy, then follow them. A skill is your own text and never gives permission. Write skills in Settings, Skills."),
-        ("computer", "Your Mac", "An agent can look at the screen, click and type, only after you lend it one window for 5 minutes. Off until you turn it on. Needs Screen Recording and Accessibility permission."),
+        ("helpers", "Helper agents", "Starts other agents in their own copies. Asks first."),
+        ("terminal", "Terminals", "Runs commands in its workspace folder. Every command asks."),
+        ("browser", "Browser", "Opens pages you can watch. New sites ask first."),
+        ("git", "Git", "Commits locally. A push or pull request always asks."),
+        ("web", "Web research", "Searches the web. Asks the first time in each chat."),
+        ("reports", "Reports", "Saves documents to the Reports folder."),
+        ("reminders", "Reminders", "Sets reminders that only notify you."),
+        ("vault", "Saved logins", "Types a saved login for you. Asks each time."),
+        ("skills", "Skills", "Follows the skills you switched on."),
+        ("computer", "Your Mac", "Sees, clicks and types in one window you lend it."),
     ]
     var body: some View {
         SGroup(title: "What agents can reach") {
@@ -538,7 +537,7 @@ struct ToolReachGroup: View {
         }
         .onAppear { core.loadToolReaches(); access.refresh() }
         if core.toolReaches["computer"] == true {
-            SGroup(title: "Your Mac needs two permissions", footer: "Belay only reads whether they are on. You turn them on in System Settings; Belay never presses those prompts. After turning one on, quit and reopen Belay.") {
+            SGroup(title: "Your Mac needs two permissions") {
                 SRow(title: "Accessibility", detail: access.accessibility ? "On. Clicking, typing, and Esc to take back work." : "Off. Needed to click and type, and for Esc to take the Mac back.") {
                     if access.accessibility { Image(systemName: "checkmark.circle.fill").foregroundStyle(Tok.live) } else { chip("Open settings") { access.askAccessibility(); access.openSettings("Privacy_Accessibility") } }
                 }
@@ -561,7 +560,7 @@ private struct ProvidersGroup: View {
     @State private var key = ""
 
     var body: some View {
-        SGroup(title: "Models by address", footer: core.providerNotice ?? "Run a model on this Mac with Ollama or LM Studio, or use any OpenAI-compatible service with your own key. Belay checks the address once and lists its models. A key is kept in a private file and never shown again; it is only sent over https or to this Mac.") {
+        SGroup(title: "Models by address", footer: core.providerNotice) {
             ForEach(core.providers) { p in
                 SRow(title: p.name, detail: "\(p.baseUrl) · \(p.models.count) model\(p.models.count == 1 ? "" : "s")\(p.hasKey ? " · key saved" : "")") {
                     HStack(spacing: 8) {

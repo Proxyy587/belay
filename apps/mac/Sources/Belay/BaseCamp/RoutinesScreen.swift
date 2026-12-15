@@ -101,7 +101,7 @@ struct RoutinesScreen: View {
     @ViewBuilder private func history(_ r: RoutineDTO) -> some View {
         let runs = core.routineRuns[r.id] ?? []
         if runs.isEmpty {
-            Text("Nothing has run yet. Press Run now to try it.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.leading, 4)
+            Text("Nothing has run yet").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.leading, 4)
         } else {
             VStack(spacing: 1) {
                 ForEach(runs) { run in RunRow(run: run) { open(run) } }

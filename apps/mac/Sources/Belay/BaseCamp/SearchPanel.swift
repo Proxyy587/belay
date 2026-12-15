@@ -36,7 +36,7 @@ struct SearchPanel: View {
             .background(RoundedRectangle(cornerRadius: BC.rRow, style: .continuous).fill(BC.field))
             .padding(.horizontal, 12).padding(.bottom, 8)
             if trimmed.isEmpty {
-                PanelEmpty(title: "Search this workspace", detail: "Finds the text inside every file here, except the ones git ignores. Click a result to open the file at that line.")
+                PanelEmpty(title: "Search this workspace")
             } else {
                 results
             }
@@ -87,7 +87,7 @@ struct SearchPanel: View {
                         .padding(.horizontal, 10).padding(.top, 8)
                     }
                 }
-                if files.searchTruncated { Text("Showing the first matches. Narrow the search to see the rest.").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(12) }
+                if files.searchTruncated { Text("First matches only").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(12) }
             }
             .padding(.horizontal, 8).padding(.bottom, 8)
         }

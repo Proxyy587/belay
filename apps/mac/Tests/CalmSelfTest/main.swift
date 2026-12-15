@@ -43,8 +43,7 @@ check(OnboardingPlan.make(installed: 0, ready: 0, projects: 0).step == .openAgen
 check(OnboardingPlan.make(installed: 1, ready: 0, projects: 3).step == .openAgents, "first run: installed but signed out leads to agents")
 check(OnboardingPlan.make(installed: 2, ready: 1, projects: 0).step == .addProject, "first run: ready, no project leads to add project")
 check(OnboardingPlan.make(installed: 2, ready: 1, projects: 1).step == .newTask, "first run: ready and a project leads to a first task")
-check(OnboardingPlan.make(installed: 1, ready: 1, projects: 1).hint.contains("Nothing runs"), "first run: says nothing runs unasked")
-check(OnboardingPlan.hooksLine.contains("only adds them when you press"), "first run: hooks are explained, not installed")
+check(OnboardingPlan.make(installed: 1, ready: 1, projects: 1).hint.count < 40, "first run: the hint is one short line")
 
 if failures > 0 { print("\(failures) failed"); exit(1) }
 print("all checks passed")

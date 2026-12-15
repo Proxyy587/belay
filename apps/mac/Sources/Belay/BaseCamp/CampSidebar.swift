@@ -300,7 +300,7 @@ struct CampSidebar: View {
 
     @ViewBuilder private var tasks: some View {
         let list = store.tasks.sorted { $0.state.urgency < $1.state.urgency }
-        if list.isEmpty { Text("No tasks. Switch a Crew buddy's box to Task and give it a goal.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        if list.isEmpty { Text("No tasks").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
         ForEach(list) { t in
             Button { nav.open(.buddy(t.buddy)) } label: {
                 HStack(alignment: .top, spacing: 10) {
@@ -318,7 +318,7 @@ struct CampSidebar: View {
     }
 
     @ViewBuilder private var routines: some View {
-        if store.routines.isEmpty { Text("Nothing scheduled. Open a Crew buddy, then Routines, then +.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
+        if store.routines.isEmpty { Text("Nothing scheduled").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 10) }
         TimelineView(.everyMinute) { ctx in
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(store.routines) { r in

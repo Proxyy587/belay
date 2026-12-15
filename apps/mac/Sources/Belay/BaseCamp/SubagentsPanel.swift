@@ -101,9 +101,6 @@ struct SwitchAgentRows: View {
                     .onHover { hover = $0 ? a.id : (hover == a.id ? nil : hover) }
                     .accessibilityLabel("Continue this thread with \(a.name)")
                 }
-                Text("Starts a fresh session there with a short summary of this one. The old session stays in the list.")
-                    .font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 8)
             }
         }
     }
@@ -163,7 +160,7 @@ struct SubagentDetailPane: View {
                         if let r = row.report, !r.isEmpty {
                             MessageText(text: r).environment(\.chatWorkspace, workspace.id)
                         } else if live {
-                            Text("Still working. Its report appears here when it finishes.").font(BC.text(13)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                            Text("Still working").font(BC.text(13)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                             if let l = row.last, !l.isEmpty { Text(l).font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(3).padding(.top, 2) }
                         } else {
                             Text(row.last.map { $0.isEmpty ? "It ended without a report." : $0 } ?? "It ended without a report.").font(BC.text(13)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)

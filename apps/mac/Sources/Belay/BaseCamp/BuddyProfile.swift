@@ -82,7 +82,6 @@ struct BCProfile: View {
     /// The buddy's job description in full. The core hands it to whichever agent answers, on every turn; Save sends it.
     @ViewBuilder private var jobCard: some View {
         let text = draftJob ?? buddy.description
-        Text("Job description").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
         card {
             // As tall as what is written, two lines when it is short or empty, about seven at most and then it scrolls (it was a fixed 110 pt slab).
             let lines = text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + max(1, Int((Double($1.count) / 38).rounded(.up))) }
@@ -90,7 +89,7 @@ struct BCProfile: View {
                 .font(BC.text(14)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden)
                 .frame(height: CGFloat(min(7, max(2, lines))) * 20 + 14)
                 .overlay(alignment: .topLeading) {
-                    if text.isEmpty { Text("What is \(buddy.name)'s job? One or two lines is enough.").font(BC.text(14)).foregroundStyle(Tok.ink3).padding(.top, 7).padding(.leading, 5).allowsHitTesting(false) }
+                    if text.isEmpty { Text("Job").font(BC.text(14)).foregroundStyle(Tok.ink3).padding(.top, 7).padding(.leading, 5).allowsHitTesting(false) }
                 }
                 .bcTextCursor()
                 .accessibilityLabel("Job description of \(buddy.name)")
@@ -103,8 +102,6 @@ struct BCProfile: View {
                         Text("Save").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28).background(Capsule().fill(Tok.ink))
                     }.buttonStyle(.plain).bcPointer().disabled(text.count > 4000)
                 }
-            } else {
-                Text("\(buddy.name) is told this at the start of every chat, whichever agent answers.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
             historyRows
         }
@@ -142,15 +139,11 @@ struct BCProfile: View {
     @ViewBuilder private var contactCard: some View {
         let ready = (core.providerSetup.isEmpty ? core.engines.filter { $0.status.installed }.map { (value: $0.status.id, title: $0.status.name) }
                      : SetupLogic.pickable(core.providerSetup).map { (value: $0.id, title: $0.name) })
-        Text("Works with").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
         card {
             HStack {
                 Text("Agent").font(BC.text(14)).foregroundStyle(Tok.ink)
                 Spacer(minLength: Tok.s3)
-                BCDropdown(options: [(value: "", title: "App's choice")] + ready, selection: Binding(get: { buddy.provider }, set: { core.updateBuddy(buddy.id, patch: ["provider": $0]) }), width: 200, placeholder: "App's choice")
-            }
-            ForEach(SetupLogic.unavailableLines(core.providerSetup), id: \.self) { l in
-                Text(l).font(BC.text(12)).foregroundStyle(Tok.ink3).frame(maxWidth: .infinity, alignment: .trailing)
+                BCDropdown(options: [(value: "", title: "Auto")] + ready, selection: Binding(get: { buddy.provider }, set: { core.updateBuddy(buddy.id, patch: ["provider": $0]) }), width: 200, placeholder: "Auto")
             }
             HStack {
                 Text("Model").font(BC.text(14)).foregroundStyle(Tok.ink)
@@ -166,7 +159,6 @@ struct BCProfile: View {
                     .textFieldStyle(.plain).bcTextCursor().font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
                     .onSubmit { if let f = draftFolder { core.updateBuddy(buddy.id, patch: ["folder": f]); draftFolder = nil } }
             }
-            Text("Press return to save a model or folder. A folder must be a full path that exists.").font(BC.text(12)).foregroundStyle(Tok.ink3)
         }
     }
 
@@ -265,7 +257,7 @@ struct BCProfile: View {
             .frame(height: 420)
             .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
             .clipShape(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous))
-        Text("When \(buddy.name) opens a page for you it shows here. You can go back, forward or reload; Belay never types a sign-in for you.")
+        Text("No page open")
             .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -347,13 +339,13 @@ struct BCProfile: View {
                         .frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(BC.hover))
                 }.buttonStyle(.plain).bcPointer().accessibilityLabel("Remove \(buddy.name)")
             }
-            Text("Removing a Crew buddy also removes the tasks it is running and any Crew buddy it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
+            Text("Also removes its tasks and the buddies it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
         }
     }
 
     @ViewBuilder private var tasksTab: some View {
         if tasks.isEmpty {
-            Text("Nothing running. Switch the box to Task and tell \(buddy.name) what to do; it plans first and waits for your ok.")
+            Text("Nothing running")
                 .font(BC.text(13)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
         }
         ForEach(tasks) { t in
@@ -376,12 +368,12 @@ struct BCProfile: View {
         }
         if scheduling { card { ScheduleForm(store: store, buddy: buddy.id) { withAnimation(Tok.open) { scheduling = false } } }.transition(.opacity) }
         if routines.isEmpty && !scheduling {
-            Text("Nothing scheduled. Press + to run a goal every day, on weekdays or every hour. Each time it comes round, a task is made and waits for your ok.")
+            Text("Nothing scheduled")
                 .font(BC.text(13)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
         }
         if !routines.isEmpty {
             TimelineView(.everyMinute) { ctx in
-                card {
+        card {
                     ForEach(routines) { r in
                         HStack(spacing: Tok.s3) {
                             VStack(alignment: .leading, spacing: 2) {

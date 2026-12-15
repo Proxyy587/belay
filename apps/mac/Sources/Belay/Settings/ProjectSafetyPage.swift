@@ -16,7 +16,7 @@ struct ProjectSafetyPage: View {
     private var state: ProjectSafetyStore.PolicyState? { project.flatMap { safety.policies[$0.id] } }
 
     var body: some View {
-        SPage(title: "Project safety", subtitle: "Rules for one project that every agent follows, at every approval level, Full access included. Refused actions never reach you as a card.") {
+        SPage(title: "Project safety") {
             if projects.isEmpty {
                 SGroup { SRow(title: "No projects yet", detail: "Add a project from New workspace first.") { EmptyView() } }
             } else {
@@ -41,13 +41,12 @@ struct ProjectSafetyPage: View {
     }
 
     @ViewBuilder private var policyGroup: some View {
-        let found = state?.found ?? false
-        SGroup(title: "Policy", footer: state?.error ?? (found ? "Saved in this project at \(state?.file ?? ".belay/policy.json"). Commit it to share it. An agent can't change it: any write under .belay/ asks you." : "No policy file yet. Nothing here is enforced until you save one.")) {
-            listRow("Files nobody may read", "One pattern per line. A name with no slash covers that name anywhere: .env* also covers a/.env.local.", binding(\.denyRead))
-            listRow("Except these files", "Safe to read even if they match above, like .env.example.", binding(\.allowRead))
-            listRow("Commands that are refused", "Words in order, * allowed. git push, db:push, drizzle-kit. Found inside npm and bun scripts and sh -c too.", binding(\.denyCommands))
-            listRow("Protected branches", "No commit, merge, rebase, reset or push on these.", binding(\.protectedBranches))
-            SToggle(title: "Allow writing outside the workspace folder", detail: "Off: any write outside is refused, not asked.", isOn: Binding(get: { draft.allowOutsideWorktree }, set: { draft.allowOutsideWorktree = $0 }))
+        SGroup(title: "Policy", footer: state?.error) {
+            listRow("Files nobody may read", "One pattern per line, like .env*", binding(\.denyRead))
+            listRow("Except these files", "Safe even if matched above, like .env.example", binding(\.allowRead))
+            listRow("Commands that are refused", "One per line, * allowed, like git push", binding(\.denyCommands))
+            listRow("Protected branches", "No commits or pushes on these", binding(\.protectedBranches))
+            SToggle(title: "Allow writing outside the workspace folder", detail: "Off: refused, not asked", isOn: Binding(get: { draft.allowOutsideWorktree }, set: { draft.allowOutsideWorktree = $0 }))
             SRow(title: "Suggest a policy for this project", detail: suggestionNote) {
                 HStack(spacing: 8) {
                     pill("Suggest") { if let p = project { safety.suggestPolicy(p.id) } }
@@ -58,8 +57,8 @@ struct ProjectSafetyPage: View {
     }
 
     private var suggestionNote: String {
-        if let s = safety.suggestion, s.projectId == project?.id { return s.notes.joined(separator: " ") + " Review it, then Save." }
-        return "Looks at file names and package.json. It never opens a .env file."
+        if let s = safety.suggestion, s.projectId == project?.id { return s.notes.joined(separator: " ") }
+        return "Reads file names and package.json only."
     }
 
     private func binding(_ k: WritableKeyPath<ProjectPolicyDTO, [String]>) -> Binding<String> {
@@ -82,8 +81,8 @@ struct ProjectSafetyPage: View {
 
     @ViewBuilder private var worktreesGroup: some View {
         let rows = project.flatMap { safety.rows[$0.id] } ?? []
-        SGroup(title: "Worktrees", footer: "Each is its own folder and branch under ~/.belay/worktrees. Removing one deletes the folder and keeps the branch.") {
-            if rows.isEmpty { SRow(title: "No worktrees for this project", detail: "Pick Worktree setup when you start a workspace.") { EmptyView() } }
+        SGroup(title: "Worktrees") {
+            if rows.isEmpty { SRow(title: "No worktrees for this project") { EmptyView() } }
             ForEach(rows) { r in
                 SRow(title: r.title, detail: WorktreeLogic.detail(r)) {
                     pill("Remove") { safety.remove(r.workspaceId, force: false) }.disabled(r.running).opacity(r.running ? 0.4 : 1)

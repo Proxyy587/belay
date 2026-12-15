@@ -205,7 +205,7 @@ struct ModelPanel: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "gearshape").font(.system(size: 11)).foregroundStyle(Tok.ink3).frame(width: 14)
-                Text("\(choice.name) · change agent or accounts in Settings").font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
+                Text("\(choice.name) · Settings").font(BC.text(12)).foregroundStyle(Tok.ink2).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14).frame(height: 32).contentShape(Rectangle())

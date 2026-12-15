@@ -79,7 +79,7 @@ enum SetupLogic {
     static func testLine(_ t: ProviderTestDTO) -> String {
         if t.ok { return "Working" }
         let m = t.message.trimmingCharacters(in: .whitespacesAndNewlines)
-        return m.isEmpty ? "The test failed." : m
+        return m.isEmpty ? "The check failed." : m
     }
 
     /// Everything that is on this Mac or set up, whether or not it works yet.

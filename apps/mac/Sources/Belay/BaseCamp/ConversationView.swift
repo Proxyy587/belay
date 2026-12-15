@@ -1173,7 +1173,7 @@ struct Composer: View {
     }
 
     private func inputField(_ draft: Binding<String>, empty: Bool, slash: String?, slashItems: [SlashItem], mention: String?, hash: String?, dollar: String?, extra: [MentionItem], hits: [FileHitDTO]) -> some View {
-                        TextField(task ? "Tell \(buddy.name) what to do" : workbench ? "Ask anything. @ files, $ skills, / commands" : "Message \(buddy.name)", text: draft, axis: .vertical)
+                        TextField(task ? "Tell \(buddy.name) what to do" : workbench ? "Ask anything" : "Message \(buddy.name)", text: draft, axis: .vertical)
                             .textFieldStyle(.plain).bcTextCursor().font(BC.text(15)).foregroundStyle(Tok.ink)
                             .lineLimit(1...8).focused($focused)
                             .onAppear { RegionFocus.shared.appear(.composer) }
@@ -1208,7 +1208,7 @@ struct Composer: View {
             StashList { id in stashOpen = false; restore(id, draft) }
         } else if resumeOpen {
             ComposerPopup(count: sessions.count) {
-                if sessions.isEmpty { Text("No earlier sessions yet.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8) }
+                if sessions.isEmpty { Text("None").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8) }
                 ForEach(sessions) { r in PopupRow(symbol: r.current ? "checkmark" : "clock.arrow.circlepath", title: r.title, detail: r.current ? "this one" : nil, selected: false) { resumeOpen = false; store.useSession(threadKey, id: r.id) } }
             }
         } else if slash != nil, !slashItems.isEmpty {

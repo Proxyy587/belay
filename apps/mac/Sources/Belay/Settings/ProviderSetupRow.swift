@@ -53,7 +53,7 @@ struct ProviderSetupRow: View {
                     .help(c)
                 }
                 if SetupLogic.command(provider) == nil, let u = SetupLogic.page(provider) { pill("Open page") { NSWorkspace.shared.open(u) } }
-                pill(testing ? "Testing…" : "Test", action: onTest).disabled(testing)
+                pill(testing ? "Checking…" : "Check", action: onTest).disabled(testing)
                 if onOpen != nil { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tok.ink3) }
             }
             if let c = SetupLogic.command(provider) {
@@ -63,7 +63,7 @@ struct ProviderSetupRow: View {
             if let test {
                 Text(SetupLogic.testLine(test)).font(BC.text(12.5)).foregroundStyle(test.ok ? BC.add : Tok.warning)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, 20)
-                    .accessibilityLabel("Test result: \(SetupLogic.testLine(test))")
+                    .accessibilityLabel("Check result: \(SetupLogic.testLine(test))")
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 56)

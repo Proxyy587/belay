@@ -163,7 +163,6 @@ private struct ReportsPane: View {
                 if core.reports.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("No reports yet.").font(BC.text(13)).foregroundStyle(Tok.ink2)
-                        Text("Ask a Crew buddy to research something and save it as a report. It lands here.").font(BC.text(12)).foregroundStyle(Tok.ink3)
                     }.padding(14)
                 }
             }.padding(.horizontal, 6).padding(.vertical, 8)
@@ -209,13 +208,12 @@ private struct ReportsPane: View {
                 if t.name.hasSuffix(".html") && asPage {
                     // A preview, not a browser: scripts off, nothing stored, links do nothing (HTMLPreview.swift).
                     HTMLPreview(html: t.text).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.white)
-                    Text("Preview only: scripts and links are switched off. Use Show in Finder to open the file yourself.").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(8)
                 } else {
                 ScrollView(.vertical) {
                     // Plain text otherwise: a report written by an agent is never run.
                     Text(t.text).font(t.name.hasSuffix(".csv") || t.name.hasSuffix(".json") ? BC.mono(12) : BC.text(13)).foregroundStyle(Tok.ink)
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                    if t.truncated { Text("Only the first part is shown. Open the file to read all of it.").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.bottom, 16) }
+                    if t.truncated { Text("Showing the start of the file").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.bottom, 16) }
                 }
                 }
             }
@@ -239,7 +237,7 @@ private struct RemindersPane: View {
                 if let n = core.libraryNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning) }
                 let waiting = core.reminders.filter { $0.next != nil }
                 let done = core.reminders.filter { $0.next == nil }
-                if waiting.isEmpty { Text("Nothing is waiting. Add one above, or ask a Crew buddy to remind you.").font(BC.text(13)).foregroundStyle(Tok.ink2) }
+                if waiting.isEmpty { Text("Nothing waiting").font(BC.text(13)).foregroundStyle(Tok.ink2) }
                 VStack(alignment: .leading, spacing: 1) { ForEach(waiting) { r in row(r) } }
                 if !done.isEmpty {
                     Text("Already fired").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3)

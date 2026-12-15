@@ -160,7 +160,11 @@ final class BuddyStore: ObservableObject {
     private var answerer: [String: String] = [:]
     /// Threads whose saved conversation was already asked for.
     private var historyAsked: Set<String> = []
+    #if DEBUG
     @Published private(set) var isDemo = false
+    #else
+    let isDemo = false
+    #endif
     private var link: AnyCancellable?
     private var refusalLink: AnyCancellable?
     private var taskLink: AnyCancellable?
@@ -669,6 +673,7 @@ final class BuddyStore: ObservableObject {
         }
     }
 
+    #if DEBUG
     /// `--buddies-demo`: sample crew, thread and routines, in memory only. Nothing is saved or sent anywhere.
     func loadDemo() {
         isDemo = true
@@ -753,6 +758,7 @@ final class BuddyStore: ObservableObject {
             RoutineEntry(id: "r4", buddy: "fizz", goal: "Something calm at 22:00", when: "daily 22:00", next: nil, paused: true),
         ]
     }
+    #endif
 
     #if DEBUG
     /// Three small pictures written to the temp folder, for the demo's picture grid.

@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Tokens live only in the Keychain or a private 0600 file, never in a reply, a log or `connectors.json`. No new dependency; the browser opener is in `platform/browser.ts`.
 - Settings, Connectors is now service rows (name, status dot, account, one button): GitHub (your own `gh auth login`), Linear and Slack (browser OAuth; Needs setup, naming the one step, until a client id is configured), Discord and Telegram (the provider's page opens, then you paste a bot token), and a hosted catalog (Linear, Notion, Sentry, Stripe, Asana, DeepWiki) added with one click. Token and URL fields are under Add custom. The Connect apps sheet uses the same sign-in for Linear.
 - Tests with a fake OAuth + MCP server, and `e2e/live-connector-signin.ts` (fake end to end; discovery and registration against the real Linear, Notion and Sentry servers, no account used).
+### Production polish (feat/polish-production)
+
+- Quieter copy across the app: page subtitles, settings footers and helper paragraphs are gone; empty states are a few words ("Nothing yet", "No page open") instead of sentences; the New buddy sheet shows only installed agents plus a small "Add more" link to Settings, Agents, and no "Works with" or "Or start from a role" captions; the buddy profile loses its explanatory lines; welcome card is title, agents and one hint. Only actionable text and safety-relevant one-liners (script approval, hooks, pairing code, restore) remain.
+- "Test" on an agent row is now "Check"; the bridge "Send test message" is "Check the connection". Removed the developer-style CPU/fps lines and the "UNVERIFIED" notes from Settings.
+
+- Release builds carry no debug or demo code: every launch flag (`--buddies-demo`, `--workbench-demo`, `--settings-pane`, `--expand`, `--core-dir`, `--no-core`, probes and the rest), the sample crew, projects and calendar, and the demo menu items are compiled out with `#if DEBUG`. A `strings` check of the release binary finds none of them. `--render-icon` is debug-only, as `make-icon.sh` already builds debug.
 
 ### Release readiness (chore/release-readiness)
 

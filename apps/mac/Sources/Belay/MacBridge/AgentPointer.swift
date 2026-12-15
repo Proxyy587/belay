@@ -114,6 +114,7 @@ final class AgentPointer: ObservableObject {
     /// For the self-check below and tests of the real panel: whether the panel lets clicks through.
     var passesClicksThrough: Bool { panel?.ignoresMouseEvents ?? true }
 
+    #if DEBUG
     /// `--pointer-demo`: flies the pointer through the corners and the middle of every display, so a person (or a screenshot) can check it lands right.
     func demo() {
         var points: [CGPoint] = []
@@ -133,6 +134,7 @@ final class AgentPointer: ObservableObject {
             hide()
         }
     }
+    #endif
 }
 
 struct AgentPointerView: View {

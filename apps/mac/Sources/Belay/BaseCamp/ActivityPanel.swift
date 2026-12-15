@@ -35,7 +35,6 @@ struct ActivityPanel: View {
                     Spacer(minLength: 0)
                     BCIconButton(symbol: "arrow.up.forward", label: "Open the Terminal tab", size: 24) { showTerminal(nil) }
                 }
-                if mine.isEmpty { Text("Shells keep running if you quit Belay, and come back when you open it again.").font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true) }
                 ForEach(mine) { t in TerminalRow(terminal: t) { showTerminal(t.id) } }
                 if let b = browser { BrowserCard(view: b) { core.loadBrowser(workspace.id) } }
                 if !lines.isEmpty { feed }
@@ -68,7 +67,7 @@ struct ActivityPanel: View {
             } else if core.workspacePorts[workspace.id] == nil && portCards.isEmpty {
                 Text("Looking for dev servers…").font(BC.text(11)).foregroundStyle(Tok.ink3)
             } else if ports.isEmpty && portCards.isEmpty {
-                Text("No dev server is running here. One you start in this workspace shows up with Open and Stop.").font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
+                Text("No dev server running").font(BC.text(11)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(ActivityLogic.shownPorts(ports, problem: core.portsProblem[workspace.id])) { p in
                 HStack(spacing: 8) {
@@ -116,7 +115,7 @@ struct ActivityPanel: View {
     }
 
     private var empty: some View {
-        Text("Nothing yet. When the agent starts a helper, opens a terminal or a web page, it shows here.")
+        Text("Nothing yet")
             .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
     }
 
@@ -125,7 +124,6 @@ struct ActivityPanel: View {
             Image(systemName: "cursorarrow.rays").foregroundStyle(Tok.warning)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Using your Mac").font(BC.text(13, .medium)).foregroundStyle(Tok.ink)
-                Text("It can look at the screen, click and type.").font(BC.text(11)).foregroundStyle(Tok.ink3)
             }
             Spacer(minLength: 4)
             Button { core.takeBackMac(workspace.id) } label: {

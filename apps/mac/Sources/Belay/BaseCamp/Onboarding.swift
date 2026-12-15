@@ -8,8 +8,14 @@ import SwiftUI
 enum OnboardingState {
     private static let key = "onboardingDone"
     static var done: Bool { get { UserDefaults.standard.bool(forKey: key) } set { UserDefaults.standard.set(newValue, forKey: key) } }
-    /// Demo and screenshot runs stay out of the way.
-    static var suppressed: Bool { CommandLine.arguments.contains { $0.hasPrefix("--buddies-demo") || $0 == "--no-onboarding" } }
+    /// Demo and screenshot runs stay out of the way (debug builds only).
+    static var suppressed: Bool {
+        #if DEBUG
+        CommandLine.arguments.contains { $0.hasPrefix("--buddies-demo") || $0 == "--no-onboarding" }
+        #else
+        false
+        #endif
+    }
 }
 
 struct OnboardingCard: View {
@@ -27,17 +33,11 @@ struct OnboardingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Welcome to Belay").font(BC.text(22, .semibold)).foregroundStyle(Tok.ink)
-            Text(OnboardingPlan.ropeLine)
-                .font(BC.text(14)).foregroundStyle(Tok.ink2).fixedSize(horizontal: false, vertical: true)
 
             Group {
                 if found.isEmpty { ScrollView { list }.frame(height: 300) } else { list }
             }
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BC.card))
-
-            Text("Every Crew buddy starts on Ask: nothing is edited, run or sent outside the folder without a card for you to answer.")
-                .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
-            Text(OnboardingPlan.hooksLine).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
                 if SetupLogic.canContinue(providers) {
@@ -45,7 +45,7 @@ struct OnboardingCard: View {
                     Text(plan.hint).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 } else {
                     primary("Continue") {}.disabled(true)
-                    Text("Get one agent to Ready to continue: copy its command, run it in Terminal, then press Test.").font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    Text("Set up one agent to continue.").font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Button { dismiss() } label: { Text("Skip").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.horizontal, 12).frame(height: 32) }.buttonStyle(.bcPill)
@@ -60,15 +60,10 @@ struct OnboardingCard: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Agents on this Mac").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
+            Text("Agents").font(BC.text(12, .medium)).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
             if providers.isEmpty && core.state == .ready { Text("Looking…").font(BC.text(13)).foregroundStyle(Tok.ink3).padding(.horizontal, 16).padding(.bottom, 12) }
             // Found ones get a full row. With none found, every provider is listed so the install commands are right here.
             ForEach(found.isEmpty ? providers : found) { p in row(p) }
-            let missing = providers.filter { $0.state == "not-installed" }
-            if !found.isEmpty && !missing.isEmpty {
-                Text("Not found: " + missing.map(\.name).joined(separator: ", ") + ". Settings, Agents has their install commands.")
-                    .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.vertical, 10)
-            }
             if core.state != .ready && providers.isEmpty {
                 Text(CalmStates.engineDown(failure: core.startFailure).line).font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.bottom, 12)
             }

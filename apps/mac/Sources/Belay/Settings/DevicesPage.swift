@@ -14,10 +14,10 @@ struct DevicesPage: View {
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        SPage(title: "Devices", subtitle: "Let a paired phone or computer see your workspaces and answer the cards waiting on you. Off until you turn it on.") {
+        SPage(title: "Devices") {
             SGroup(title: "Listener", footer: footer) {
-                SToggle(title: "Allow paired devices", detail: "Opens one port. Only devices you paired can do anything on it.", isOn: Binding(get: { enabled }, set: { enabled = $0; apply() }))
-                SRow(title: "Address", detail: "127.0.0.1 is this Mac only (use an SSH tunnel). A Tailscale address reaches your tailnet.") {
+                SToggle(title: "Allow paired devices", isOn: Binding(get: { enabled }, set: { enabled = $0; apply() }))
+                SRow(title: "Address") {
                     field("127.0.0.1", $host, 180)
                 }
                 SRow(title: "Port", detail: bad) { field("7878", $port, 80) }
@@ -26,7 +26,7 @@ struct DevicesPage: View {
                     SInfo(title: "Status", value: s.listening.map { "Listening on \($0)" } ?? (s.error ?? "Off"))
                 }
             }
-            SGroup(title: "Pair a device", footer: "The code is 8 digits, works once and expires in 5 minutes. Enter it on the other device. Anyone who sees the code while it is valid can pair, so only pair over a connection you trust.") {
+            SGroup(title: "Pair a device", footer: "8 digits, one use, expires in 5 minutes.") {
                 if let p = extras.remote?.pairing, Date(timeIntervalSince1970: p.expiresAt / 1000) > now {
                     SRow(title: "Pairing code", detail: "Expires in \(remaining(p))") {
                         Text(p.code).font(BC.mono(20)).foregroundStyle(Tok.ink).textSelection(.enabled)
@@ -53,7 +53,7 @@ struct DevicesPage: View {
     }
 
     private var footer: String {
-        "A paired device can list workspaces and answer a card with one of the options on it. It cannot start work, send messages or run anything. Traffic is not encrypted by Belay: reach it over Tailscale or an SSH tunnel, not an open network."
+        "Paired devices can only answer cards. Not encrypted: use Tailscale or an SSH tunnel."
     }
 
     private func sync() {

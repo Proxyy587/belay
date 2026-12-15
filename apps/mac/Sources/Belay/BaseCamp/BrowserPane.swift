@@ -25,8 +25,7 @@ struct BrowserPane: View {
             } else {
                 VStack(spacing: 6) {
                     Image(systemName: "globe").font(.system(size: 22)).foregroundStyle(Tok.ink3)
-                    Text("No page open yet").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                    Text("When an agent opens a page for this chat you can watch it here, and move it back, forward or reload it yourself.").font(BC.text(12)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center).padding(.horizontal, 24)
+                    Text("No page open").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if let n = core.browserNotice { Text(n).font(BC.text(12)).foregroundStyle(Tok.warning).padding(.horizontal, 12).padding(.bottom, 8).frame(maxWidth: .infinity, alignment: .leading) }

@@ -154,12 +154,12 @@ enum PanelSearch {
 
 // MARK: - Words
 
-/// What each tab does, said once, where it is empty. Quiet and plain.
+/// The title each tab shows when it is empty, and what a page that would not load says.
 enum PanelWords {
-    static let filesEmpty = (title: "No files yet", detail: "Files in this workspace show up here. Open one to read or edit it, press ⌘P to find one by name, or search the text of all of them.")
-    static let browserEmpty = (title: "No dev server running", detail: "Start one in this workspace's terminal and it shows up here, or type an address above.")
-    static let terminalEmpty = (title: "No terminal open", detail: "Shells run in this workspace's folder. They keep running if you quit Belay, and are here when you open it again.")
-    static let changesEmpty = (title: "No changes", detail: "Work in this branch's worktree and what changed appears here, with the diff.")
+    static let filesEmpty = "No files yet"
+    static let browserEmpty = "No dev server running"
+    static let terminalEmpty = "No terminal open"
+    static let changesEmpty = "No changes"
 
     /// A page that would not load, in words. `host` is what you typed ("localhost:3000").
     static func loadFailure(host: String, code: Int) -> (title: String, detail: String) {

@@ -40,7 +40,6 @@ struct BranchRow: View {
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.hover))
                         .onSubmit(submit).onExitCommand { self.edit = nil }
                         .accessibilityLabel(edit == .create ? "New branch name" : "New name for this branch")
-                    if edit == .create { Text("Starts from where you are now. Uncommitted changes come with you.").font(BC.text(11)).foregroundStyle(Tok.ink3) }
                     HStack(spacing: 8) {
                         Spacer(minLength: 0)
                         GitPill(title: "Cancel") { self.edit = nil }
@@ -180,7 +179,7 @@ struct GitPanel: View {
             }
             .padding(.horizontal, 4)
             if files.isEmpty {
-                Text("Nothing has changed since the last commit.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 4)
+                Text("No changes").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 4)
             } else {
                 VStack(spacing: 0) {
                     ForEach(files.prefix(12)) { f in fileRow(f) }

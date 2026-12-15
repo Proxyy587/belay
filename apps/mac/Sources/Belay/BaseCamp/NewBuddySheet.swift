@@ -35,7 +35,7 @@ struct NewBuddySheet: View {
                     TextField("Name", text: Binding(get: { name }, set: { name = $0; typed = true }))
                         .textFieldStyle(.plain).bcTextCursor().font(BC.text(17, .medium)).foregroundStyle(Tok.ink).multilineTextAlignment(.center)
                         .focused($focused).onSubmit(create).frame(height: 32)
-                    TextField("What it does (optional)", text: $job)
+                    TextField("Job", text: $job)
                         .textFieldStyle(.plain).bcTextCursor().font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center)
                         .onSubmit(create).frame(height: 22)
                     faces.padding(.top, 8)
@@ -89,7 +89,6 @@ struct NewBuddySheet: View {
     @ViewBuilder private var templateRow: some View {
         if !core.roleTemplates.isEmpty {
             VStack(spacing: 6) {
-                Text("Or start from a role").font(BC.text(12)).foregroundStyle(Tok.ink3)
                 CenteredFlow {
                     ForEach(core.roleTemplates) { t in
                         Button { nav.buddySnapshot = Set(store.buddies.map(\.id)); core.request("buddy.template.use", ["id": t.id]); close() } label: {
@@ -101,19 +100,16 @@ struct NewBuddySheet: View {
         }
     }
 
-    /// Which agent answers this buddy. Ready ones can be picked; the others are greyed with the reason underneath.
+    /// Which agent answers this buddy: only the ones that are ready. Others are added in Settings, Agents.
     @ViewBuilder private var providerRow: some View {
-        let all = core.providerSetup
-        if !all.isEmpty {
-            VStack(spacing: 6) {
-                Text("Works with").font(BC.text(12)).foregroundStyle(Tok.ink3)
-                CenteredFlow {
-                    chip("App's choice", on: provider.isEmpty) { provider = "" }
-                    ForEach(SetupLogic.pickable(all), id: \.id) { p in chip(p.name, on: provider == p.id) { provider = p.id } }
-                }
-                ForEach(SetupLogic.unavailableLines(all), id: \.self) { l in
-                    Text(l).font(BC.text(11)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center)
-                }
+        let ready = SetupLogic.pickable(core.providerSetup)
+        if !ready.isEmpty {
+            CenteredFlow {
+                chip("Auto", on: provider.isEmpty) { provider = "" }
+                ForEach(ready, id: \.id) { p in chip(p.name, on: provider == p.id) { provider = p.id } }
+                Button { close(); nav.settingsSection = .agents; nav.open(.settings) } label: {
+                    Text("Add more").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(.horizontal, 6).frame(height: 26)
+                }.buttonStyle(.plain).bcPointer()
             }.padding(.top, 6)
         }
     }

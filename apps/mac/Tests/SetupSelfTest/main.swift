@@ -53,7 +53,7 @@ let ok = ProviderTestDTO(id: "claude", ok: true, errorKind: nil, message: "Claud
 let bad = ProviderTestDTO(id: "claude", ok: false, errorKind: "login", message: "Claude Code is not signed in. Run its sign-in command, then test again.", model: nil, ms: 90)
 check(SetupLogic.testLine(ok) == "Working", "a passing test says Working")
 check(SetupLogic.testLine(bad) == bad.message, "a failing test shows belayd's own plain sentence")
-check(SetupLogic.testLine(ProviderTestDTO(id: "x", ok: false, errorKind: nil, message: "  ", model: nil, ms: 0)) == "The test failed.", "an empty failure message still says something")
+check(SetupLogic.testLine(ProviderTestDTO(id: "x", ok: false, errorKind: nil, message: "  ", model: nil, ms: 0)) == "The check failed.", "an empty failure message still says something")
 
 // The welcome: continue only once one provider is Ready
 check(!SetupLogic.canContinue([]), "welcome: nothing found, cannot continue")

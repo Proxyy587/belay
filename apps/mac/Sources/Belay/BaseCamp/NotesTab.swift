@@ -58,7 +58,6 @@ struct SuggestionCard: View {
                 button("Not now") { CampExtras.shared.act(on: suggestion, "later") }
                 button("Don't suggest this") { CampExtras.shared.act(on: suggestion, "never") }
             }
-            Text("Not now rests this for three days.").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(.horizontal, 4)
         }
         .padding(10).background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(BC.card))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(BC.line, lineWidth: 1))

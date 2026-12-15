@@ -106,7 +106,7 @@ struct FilesPanel: View {
                     .padding(.horizontal, 10).padding(.top, 8)
                     }
                 }
-                if files.searchTruncated { Text("Showing the first matches. Narrow the search to see the rest.").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(12) }
+                if files.searchTruncated { Text("First matches only").font(BC.text(11)).foregroundStyle(Tok.ink3).padding(12) }
             }
             .padding(.horizontal, 8).padding(.bottom, 8)
         }
@@ -153,7 +153,7 @@ struct FilesPanel: View {
         ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if files.listings[FilesStore.key(ws, "")] == nil { Text("Loading…").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(12) }
-                else if rows.isEmpty { PanelEmpty(title: PanelWords.filesEmpty.title, detail: PanelWords.filesEmpty.detail).frame(height: 220) }
+                else if rows.isEmpty { PanelEmpty(title: PanelWords.filesEmpty).frame(height: 220) }
                 ForEach(rows) { r in
                     Button { tap(r) } label: {
                         HStack(spacing: 6) {
@@ -240,7 +240,7 @@ struct FilesPanel: View {
 
     private func conflictBanner(_ path: String) -> some View {
         HStack(spacing: 8) {
-            Text("This file changed on disk since you opened it.").font(BC.text(12)).foregroundStyle(Tok.ink)
+            Text("Changed on disk").font(BC.text(12)).foregroundStyle(Tok.ink)
             Spacer(minLength: 0)
             Button { files.reload(ws, path) } label: { Text("Reload").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 10).frame(height: 24).background(Capsule().fill(BC.selected)) }
                 .buttonStyle(BCHoverButtonStyle(radius: 12))

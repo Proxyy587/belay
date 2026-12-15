@@ -78,7 +78,9 @@ final class ComputerDesk: ObservableObject {
     func start() {
         core.$macLeases.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in self?.leasesChanged() }.store(in: &cancellables)
         applySummon()
+        #if DEBUG
         if CommandLine.arguments.contains("--pointer-demo") { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { AgentPointer.shared.demo() } }
+        #endif
     }
 
     // MARK: summon
@@ -252,7 +254,7 @@ struct ComputerChat: View {
             if let line = ComputerLogic.gateLine(gate) { gateRow(line) }
             else if let note { Text(note).font(BC.text(12)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 8) {
-                Text("It lends one window for 5 minutes and asks before every click. Esc closes this.").font(BC.text(11)).foregroundStyle(Tok.ink3).lineLimit(2)
+                Text("One window, 5 minutes, asks before every click.").font(BC.text(11)).foregroundStyle(Tok.ink3).lineLimit(2)
                 Spacer(minLength: 0)
                 BCSendButton(size: 28, enabled: canSend, label: "Start", action: send)
             }

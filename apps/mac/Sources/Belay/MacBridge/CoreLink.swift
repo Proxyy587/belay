@@ -773,20 +773,23 @@ final class CoreLink: ObservableObject {
     private var inFlight: [String: (String) -> Void] = [:]
     private var socketPath = ""
 
-    /// `--core-dir <path to core/>` launches `bun packages/belayd/src/main.ts`; `--core-socket <path>` connects to one already running.
+    /// A dev build takes `--core-dir <path to core/>` (starts belayd from source), `--core-socket <path>` (joins one already running) or `--no-core`.
     func startIfRequested() {
-        let a = CommandLine.arguments
         guard state == .off else { return }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        socketPath = a.firstIndex(of: "--core-socket").flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil }
-            ?? "\(home)/Library/Application Support/Belay/belayd.sock"
-        if let i = a.firstIndex(of: "--core-dir"), a.indices.contains(i + 1) { launch(coreDir: a[i + 1], home: home) }
-        else if a.contains("--core-socket") || a.contains("--no-core") { if a.contains("--no-core") { return } }
+        socketPath = "\(home)/Library/Application Support/Belay/belayd.sock"
+        #if DEBUG
+        let a = CommandLine.arguments
+        if let s = a.firstIndex(of: "--core-socket").flatMap({ a.indices.contains($0 + 1) ? a[$0 + 1] : nil }) { socketPath = s }
+        if a.contains("--no-core") { return }
+        if let i = a.firstIndex(of: "--core-dir"), a.indices.contains(i + 1) { launch(coreDir: a[i + 1], home: home); state = .connecting; connect(attempt: 0); return }
+        if a.contains("--core-socket") { state = .connecting; connect(attempt: 0); return }
+        #endif
         // Installed from the DMG: belayd ships inside the app as one compiled program, so Belay needs nothing else installed.
-        else if let bundled = Bundle.main.url(forResource: "belayd", withExtension: nil), FileManager.default.isExecutableFile(atPath: bundled.path) { launch(executable: bundled.path, arguments: [], home: home) }
+        if let bundled = Bundle.main.url(forResource: "belayd", withExtension: nil), FileManager.default.isExecutableFile(atPath: bundled.path) { launch(executable: bundled.path, arguments: [], home: home) }
         // A dev build opened by hand: run.sh recorded where core/ is, so the core still starts without launch arguments.
         else if let dir = Bundle.main.object(forInfoDictionaryKey: "BelayCoreDir") as? String, FileManager.default.fileExists(atPath: dir + "/packages/belayd/src/main.ts") { launch(coreDir: dir, home: home) }
-        else { startFailure = "Belay's engine isn't part of this build."; return }
+        else { startFailure = "Engine not available."; return }
         state = .connecting
         connect(attempt: 0)
     }
@@ -1565,12 +1568,13 @@ final class CoreLink: ObservableObject {
         case "engines.list.result", "engines.updated":
             if let r = try? dec.decode(Reply<EnginesData>.self, from: data) {
                 engines = r.data.engines
-                // `--core-probe`: print what the shell decoded from belayd, then quit (a headless check of the link).
+                #if DEBUG
                 if CommandLine.arguments.contains("--core-probe") {
                     for e in engines { print("core-probe", e.id, e.status.installed, e.status.auth, e.status.method ?? "-", e.status.plan ?? "-", e.step.kind) }
                     fflush(stdout)
                     NSApp.terminate(nil)
                 }
+                #endif
                 if head.type == "engines.updated" { request("providers.setup") }   // a sign-in finished: the rows' states may have changed
                 if head.type == "engines.updated", let s = signingIn, engines.first(where: { $0.id == s })?.status.auth == "signed-in" { signingIn = nil }
             }
@@ -1685,11 +1689,13 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<InsightData>.self, from: data) {
                 insights[r.data.insight.id] = r.data.insight
                 insightLoading.remove(r.data.insight.id)
+                #if DEBUG
                 if CommandLine.arguments.contains("--insight-probe") {
                     let i = r.data.insight
                     print("insight-probe", i.id, i.usage.state, i.usage.windows.map { "\($0.label) \($0.percent ?? -1)" }, i.models.items.count, i.modes.count)
                     fflush(stdout)
                 }
+                #endif
             }
         case "engines.signin.result":
             if let r = try? dec.decode(Reply<SignInData>.self, from: data) {

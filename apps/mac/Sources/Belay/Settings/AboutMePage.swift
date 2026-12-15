@@ -8,7 +8,7 @@ struct AboutMePage: View {
     private let shared = BuddyEntry(id: "about-me", sprite: BuddyStore.shared.buddies.first?.sprite ?? .beepo, name: "Every Crew buddy", job: "", state: .idle)
 
     var body: some View {
-        SPage(title: "About me", subtitle: "What every Crew buddy should know about you. Kept on this Mac, editable, and never treated as permission to act.") {
+        SPage(title: "About me") {
             NotesTab(buddy: shared, shared: true)
         }
     }

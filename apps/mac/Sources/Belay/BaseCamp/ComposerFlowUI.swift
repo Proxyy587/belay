@@ -74,7 +74,7 @@ struct StashList: View {
     var body: some View {
         ComposerPopup(count: stash.stash.entries.count) {
             if stash.stash.entries.isEmpty {
-                Text("Nothing stashed. Cmd+S in the box puts a draft aside.").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8)
+                Text("Nothing stashed").font(BC.text(12)).foregroundStyle(Tok.ink3).padding(8)
             }
             ForEach(stash.stash.entries) { e in
                 HStack(spacing: 4) {

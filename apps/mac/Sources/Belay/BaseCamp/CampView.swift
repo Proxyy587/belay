@@ -170,14 +170,13 @@ struct CampView: View {
         windowView
         .onAppear {
             DispatchQueue.main.async { searching = false; NSApp.keyWindow?.makeFirstResponder(nil) }   // no caret in the search box at launch
-            // `--runs`: open the Library on its Runs tab (screenshots).
-            // `--automations`: open the Automations page (screenshots).
-            if CommandLine.arguments.contains("--automations") { section = .automations; nav.open(.automations) }
-            // `--settings-models`: open Settings on the Models page (screenshots).
-            if CommandLine.arguments.contains("--settings-models") { nav.settingsSection = .models; nav.open(.settings) }
-            // `--settings-agents`: open Settings on the Agents page (screenshots).
-            if CommandLine.arguments.contains("--settings-agents") { nav.settingsSection = .agents; nav.open(.settings) }
-            if CommandLine.arguments.contains("--runs") { LibraryNav.shared.tab = .runs; section = .library; nav.open(.library) }
+            #if DEBUG
+            let launch = CommandLine.arguments
+            if launch.contains("--automations") { section = .automations; nav.open(.automations) }
+            if launch.contains("--settings-models") { nav.settingsSection = .models; nav.open(.settings) }
+            if launch.contains("--settings-agents") { nav.settingsSection = .agents; nav.open(.settings) }
+            if launch.contains("--runs") { LibraryNav.shared.tab = .runs; section = .library; nav.open(.library) }
+            #endif
         }
         .onChange(of: nav.current) { _, t in settingsVisible(t == .settings); if t == .pulls { section = .pulls } else if t == .issues { section = .issues } else if t == .automations { section = .automations } else if t == .routines { section = .routines } else if t == .usage { section = .usage } else if t == .library { section = .library } }
         .onChange(of: store.buddies.map(\.id)) { _, ids in

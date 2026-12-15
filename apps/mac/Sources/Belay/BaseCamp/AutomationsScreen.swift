@@ -17,7 +17,6 @@ struct AutomationsSidebarList: View {
             if core.automations.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("No automations yet").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
-                    Text("Run an agent every morning, or when a file, a commit or an event arrives.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
                 }.padding(.horizontal, 10).padding(.top, 6)
             }
             ForEach(core.automations) { a in
@@ -183,7 +182,7 @@ struct AutomationsScreen: View {
 
     private func webhook(_ a: AutomationDTO) -> some View {
         let s = core.automationSecret?.id == a.id ? core.automationSecret : nil
-        return SGroup(title: "Webhook", footer: "Anything on this Mac that can post to this private socket can start the automation, with the secret. The body is handed to the agent as untrusted data and can never approve anything.") {
+        return SGroup(title: "Webhook") {
             SInfo(title: "Address", value: "\(core.automationSocket)  /hook/\(a.id)")
             if let s {
                 SInfo(title: "Secret", value: s.secret)
@@ -198,7 +197,7 @@ struct AutomationsScreen: View {
                     HStack(spacing: 8) { pill("Make a new one") { core.automationRotate(a.id) }; pill("Hide") { core.automationSecret = nil } }
                 }
             } else {
-                SRow(title: "Secret", detail: "Made by Belay for this automation. Shown only when you ask.") { pill("Show secret") { core.automationShowSecret(a.id) } }
+                SRow(title: "Secret") { pill("Show secret") { core.automationShowSecret(a.id) } }
             }
             deliveries(a)
         }
@@ -324,7 +323,6 @@ private struct AutomationEditor: View {
                 .padding(.horizontal, 20).padding(.bottom, 16)
             }
             HStack(spacing: 8) {
-                Text("Runs ask before they act, like any other.").font(BC.text(12)).foregroundStyle(Tok.ink3)
                 Spacer()
                 Button { close() } label: { Text("Cancel").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.horizontal, 14).frame(height: 32) }.buttonStyle(.plain).bcPointer()
                 Button(action: save) {
@@ -363,7 +361,7 @@ private struct AutomationEditor: View {
                 BCSegmented(items: [("project", PlainWords.t("A fresh worktree each run")), ("workspace", PlainWords.t("An existing workspace"))], selection: $draft.targetKind)
                 if draft.targetKind == "project" {
                     BCDropdown(options: work.projects.map { ($0.id, $0.name) }, selection: $draft.projectId, width: 300, placeholder: "Choose a project")
-                    if work.projects.isEmpty { Text("Add a project from the new workspace screen first.").font(BC.text(12)).foregroundStyle(Tok.ink3) }
+                    if work.projects.isEmpty { Text("Add a project first").font(BC.text(12)).foregroundStyle(Tok.ink3) }
                 } else {
                     BCDropdown(options: work.workspaces.filter { !$0.archived }.map { ($0.id, $0.title) }, selection: $draft.workspaceId, width: 300, placeholder: "Choose a workspace")
                 }
@@ -379,7 +377,6 @@ private struct AutomationEditor: View {
                     BCDropdown(options: [("", "Default model")] + models.map { ($0.id, $0.name) }, selection: $draft.model, width: 220)
                 }
                 BCSegmented(items: [("manual", "Ask first"), ("plan", "Plan")], selection: $draft.mode)
-                Text("An automation runs while you are away, so it only ever uses a mode that asks. Questions wait for you.").font(BC.text(12)).foregroundStyle(Tok.ink3)
             }
         }
     }
@@ -394,12 +391,10 @@ private struct AutomationEditor: View {
                 case "files":
                     HStack(spacing: 8) { text("/path/to/folder", $draft.folder, mono: true); chooser("Choose") { draft.folder = $0 } }
                     stepper("Wait until it is quiet for", $draft.debounceSeconds, 1...600, "s")
-                    Text("Changes inside .git and node_modules are ignored.").font(BC.text(12)).foregroundStyle(Tok.ink3)
                 case "git":
                     HStack(spacing: 8) { text("/path/to/repository", $draft.repo, mono: true); chooser("Choose") { draft.repo = $0 } }
                     BCSegmented(items: [("commit", "A new commit"), ("tag", "A new tag")], selection: $draft.gitOn)
                     if draft.gitOn == "commit" { text("Branch (empty: any)", $draft.branch, mono: true) }
-                    Text("Belay looks at the repository's branches and tags every 30 seconds while it runs.").font(BC.text(12)).foregroundStyle(Tok.ink3)
                 default: EmptyView()
                 }
             }
@@ -414,7 +409,7 @@ private struct AutomationEditor: View {
             } else if let p = core.automationParse, !p.ok, p.text == draft.whenText {
                 Text(p.why ?? "I could not read that.").font(BC.text(12)).foregroundStyle(Tok.warning)
             } else {
-                Text("Try: weekdays at 8:30 · every 2 hours · mon, wed, fri at 5pm · every morning · or a cron line").font(BC.text(12)).foregroundStyle(Tok.ink3)
+                Text("e.g. weekdays at 8:30, every 2 hours").font(BC.text(12)).foregroundStyle(Tok.ink3)
             }
             BCSegmented(items: [("once", "If the Mac slept: run once"), ("skip", "If the Mac slept: skip")], selection: $draft.catchUp)
         }
@@ -425,7 +420,6 @@ private struct AutomationEditor: View {
             BCDropdown(options: [("webhook", "Any webhook"), ("github", "GitHub"), ("slack", "Slack"), ("linear", "Linear"), ("sentry", "Sentry"), ("email", "Email")], selection: $draft.source, width: 200)
             text(placeholderEvent, $draft.event, mono: true)
             HStack(spacing: 8) { text("Only when (path, e.g. pull_request.base.ref)", $draft.filterPath, mono: true); text("equals", $draft.filterValue, mono: true).frame(width: 140) }
-            Text("Events arrive on a private socket Belay owns; the address and secret appear on the automation's page. Provider events are posted by you or a forwarder you run. Nothing is sent to a cloud service.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
         }
     }
     private var placeholderEvent: String {
@@ -433,10 +427,9 @@ private struct AutomationEditor: View {
     }
 
     private var gateSection: some View {
-        field("Gate command (optional)") {
+        field("Gate command") {
             VStack(alignment: .leading, spacing: 6) {
                 text("git diff --quiet origin/main", $draft.gate)
-                Text("A cheap check before the agent. If it exits with anything but 0, the run is skipped and the history says so. Run now ignores it. It runs in the project folder as a program with arguments, not a shell line.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -446,7 +439,6 @@ private struct AutomationEditor: View {
             VStack(alignment: .leading, spacing: 8) {
                 stepper("At most", $draft.maxRunsPerDay, 1...200, "runs a day")
                 BCSegmented(items: [("skip", "Skip a trigger while one runs"), ("queue", "Queue it for after")], selection: $draft.overlap)
-                Text("Only one run of an automation goes at a time.").font(BC.text(12)).foregroundStyle(Tok.ink3)
             }
         }
     }
