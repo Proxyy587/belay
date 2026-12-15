@@ -24,6 +24,8 @@ export type CliWorkspace = z.infer<typeof CliWorkspace>;
 
 export const CliRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cli.status") }),
+  /** The same checks as `belay doctor`, for Settings. Reads only; the answer never contains a secret. */
+  z.object({ type: z.literal("doctor.run") }),
   z.object({ type: z.literal("cli.agents") }),
   z.object({ type: z.literal("cli.workspaces"), archived: z.boolean().optional() }),
   /** `project` is an id, a name or a path. Asks first. */
@@ -46,7 +48,17 @@ export const CliRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cli.answer"), id: z.string().max(64), allow: z.boolean() }),
 ]);
 
+export const DoctorCheck = z.object({
+  group: z.enum(["agents", "providers", "ports", "data"]),
+  level: z.enum(["ok", "warn", "fail"]),
+  what: z.string().max(600),
+  /** The command or step that fixes it. */
+  fix: z.string().max(800).optional(),
+});
+export type DoctorCheck = z.infer<typeof DoctorCheck>;
+
 export const CliReply = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("doctor.result"), checks: z.array(DoctorCheck).max(100), failed: z.number().int(), warned: z.number().int(), summary: z.string().max(200) }),
   z.object({
     type: z.literal("cli.status.result"), protocol: z.literal(1), projects: z.number().int(), workspaces: z.number().int(),
     working: z.number().int(), blocked: z.number().int(), maxRunning: z.number().int(),

@@ -541,6 +541,8 @@ final class CoreLink: ObservableObject {
     @Published private(set) var engines: [EngineRowDTO] = []
     /// Every provider with its state and the command to fix it (T-04), the last Test answer for each, and which Tests are running now.
     @Published private(set) var providerSetup: [ProviderSetupDTO] = []
+    @Published private(set) var doctor: DoctorResultDTO?
+    @Published private(set) var doctorRunning = false
     @Published private(set) var failover = FailoverStateDTO(config: .empty, paused: [], limits: [])
     @Published private(set) var descriptionHistory: [String: [DescriptionVersionDTO]] = [:]
     @Published private(set) var providerTests: [String: ProviderTestDTO] = [:]
@@ -932,6 +934,7 @@ final class CoreLink: ObservableObject {
     // MARK: crew and tasks (the core decides; these only ask)
 
     /// Changes a buddy's job description, agent, model or folder. Only the given keys change; an empty string clears one. The core checks and answers with the roster.
+    func runDoctor() { doctorRunning = true; request("doctor.run", [:]) }
     func loadFailover() { request("failover.get", [:]) }
     func setFailover(_ c: FailoverConfigDTO) { request("failover.set", ["config": c.json]) }
     func cancelHeld(_ workspaceId: String) { request("failover.cancel", ["workspaceId": workspaceId]) }
@@ -1768,6 +1771,9 @@ final class CoreLink: ObservableObject {
             if let r = try? dec.decode(Reply<AutoParseDTO>.self, from: data) { automationParse = r.data }
         case "crew.created":
             if let r = try? dec.decode(Reply<CreatedData>.self, from: data), r.data.by != "you" { madeByBuddy = (r.data.buddy.name, r.data.by) }
+        case "doctor.result":
+            doctorRunning = false
+            if let r = try? dec.decode(Reply<DoctorResultDTO>.self, from: data) { doctor = r.data }
         case "failover.state":
             if let r = try? dec.decode(Reply<FailoverStateDTO>.self, from: data), r.data != failover { failover = r.data }
         case "crew.description.history.result":

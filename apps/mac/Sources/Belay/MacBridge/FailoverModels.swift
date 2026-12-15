@@ -46,3 +46,15 @@ enum LimitsLogic {
         return "back \(date.formatted(.dateTime.weekday(.abbreviated))) \(time)"
     }
 }
+
+/// One line of `belay doctor` (protocol `DoctorCheck`), as belayd reports it to Settings.
+struct DoctorCheckDTO: Decodable, Equatable, Identifiable {
+    let group: String; let level: String; let what: String; let fix: String?
+    var id: String { group + what }
+}
+struct DoctorResultDTO: Decodable, Equatable { let checks: [DoctorCheckDTO]; let failed: Int; let warned: Int; let summary: String }
+
+enum DoctorLogic {
+    static let groups: [(id: String, title: String)] = [("agents", "Agents"), ("providers", "Providers"), ("ports", "Ports"), ("data", "Saved data")]
+    static func rows(_ r: DoctorResultDTO, group: String) -> [DoctorCheckDTO] { r.checks.filter { $0.group == group } }
+}

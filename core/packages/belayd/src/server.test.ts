@@ -58,6 +58,17 @@ test("notify.reply is a valid request: with no agent installed it is refused in 
   expect((await ask("notify.reply", { workspaceId: "", text: "x" }))[0].type).toBe("error");
 });
 
+test("doctor.run answers with the same checks as `belay doctor`, in groups, with the fix beside each problem", async () => {
+  const [m] = await ask("doctor.run", {}, (x) => x.type === "doctor.result");
+  expect(m.type).toBe("doctor.result");
+  expect(m.data.checks.length).toBeGreaterThan(0);
+  for (const c of m.data.checks) { expect(["agents", "providers", "ports", "data"]).toContain(c.group); expect(["ok", "warn", "fail"]).toContain(c.level); }
+  // This engine is the one answering, so it is up.
+  expect(m.data.checks.some((c: any) => c.group === "ports" && c.level === "ok" && /answers/.test(c.what))).toBe(true);
+  expect(m.data.failed).toBe(m.data.checks.filter((c: any) => c.level === "fail").length);
+  expect(m.data.summary.length).toBeGreaterThan(5);
+});
+
 test("notify.get answers the policy and notify.set keeps it", async () => {
   const [g] = await ask("notify.get");
   expect(g.type).toBe("notify.settings");

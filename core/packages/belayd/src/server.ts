@@ -54,6 +54,8 @@ import type { AccountAgent, AccountRow } from "@belay/protocol";
 import type { Spawn } from "./agents/process";
 import type { EngineInsight } from "@belay/protocol";
 import { join } from "node:path";
+import { doctor as runDoctor, render as renderDoctor, realTcpOpen } from "./cli/doctor";
+import { osId, pathsFor } from "./platform";
 import { NotifyPolicy, bannerAnswers, type Candidate } from "./notify/policy";
 import { mkdirSync as mkdirp, readFileSync, writeFileSync } from "node:fs";
 import { Rooms } from "./rooms/rooms";
@@ -713,6 +715,12 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "ping": return send(s, env.id, "pong", { type: "pong" });
       case "notify.get": return send(s, env.id, "notify.settings", { type: "notify.settings", settings: notifyPolicy.settings });
       case "notify.set": notifyPolicy.set(req.settings); return push("notify.settings", { settings: notifyPolicy.settings });
+      case "doctor.run": {
+        // This process is the engine that is answering, so "does belayd answer" is yes; everything else is read fresh.
+        const checks = await runDoctor({ deps, socket: socketPath, stateDir: state, defaultStateDir: pathsFor(osId(), deps.home, deps.env).appDir, tcpOpen: realTcpOpen, belayAnswers: async () => true, env: deps.env });
+        const r = renderDoctor(checks);
+        return send(s, env.id, "doctor.result", { type: "doctor.result", checks, failed: r.failed, warned: r.warned, summary: r.text.at(-1) ?? "" });
+      }
       case "notify.reply": {
         // Same path as typing in the chat: the agent that thread already uses, a message over the limit waits for a place.
         const engine = (agents.engineFor(req.workspaceId) ?? registry.get(req.workspaceId)?.provider ?? "claude") as AgentId;
