@@ -43,6 +43,7 @@ check(PackLogic.fileName(team: "!!!") == "team.md", "pack: empty name falls back
 check(SkillsImportLogic.source("  ~/skills \n") == "~/skills", "skills: trims")
 check(SkillsImportLogic.source("a\nb") == nil && SkillsImportLogic.source("  ") == nil, "skills: multi-line or empty refused")
 check(SkillsImportLogic.done(added: [], skipped: []).contains("SKILL.md"), "skills: none found")
+check(SkillsImportLogic.exported(path: "/tmp/x").contains("/tmp/x") && SkillsImportLogic.exported(path: " ") == "Exported.", "skills: export notice")
 check(SkillsImportLogic.done(added: ["a", "b"], skipped: [("c", "too big")]).contains("Skipped 1: c (too big)"), "skills: skipped reasons")
 
 // budgets

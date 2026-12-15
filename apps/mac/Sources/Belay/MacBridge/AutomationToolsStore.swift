@@ -66,6 +66,11 @@ final class AutomationToolsStore: ObservableObject {
 
     // MARK: skills
 
+    func exportSkill(_ id: String, to folder: URL) {
+        skillsNotice = nil
+        core.request("skills.export", ["id": id, "folder": folder.path])
+    }
+
     func importSkills(from source: String) {
         skillsNotice = nil
         guard let s = SkillsImportLogic.source(source) else { skillsNotice = "Type a folder path or a git address."; return }
@@ -101,6 +106,9 @@ final class AutomationToolsStore: ObservableObject {
         case "team.pack.refused":
             if let r = try? dec.decode(Env<WhyData>.self, from: data) { packNotice = r.data.why }
             busy = false
+        case "skills.exported":
+            struct Out: Decodable { let path: String }
+            if let r = try? dec.decode(Env<Out>.self, from: data) { skillsNotice = SkillsImportLogic.exported(path: r.data.path) }
         case "skills.imported":
             if let r = try? dec.decode(Env<SkillsDone>.self, from: data) { skillsNotice = SkillsImportLogic.done(added: r.data.added, skipped: r.data.skipped.map { ($0.name, $0.why) }) }
             busy = false

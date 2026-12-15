@@ -72,6 +72,7 @@ struct SkillsPage: View {
             SRow(title: s.description, detail: s.revisions > 0 ? "\(s.revisions) earlier version\(s.revisions == 1 ? "" : "s") kept" : nil) {
                 HStack(spacing: 6) {
                     chip("Edit") { begin(s) }
+                    chip("Export") { exportSkill(s.id) }
                     if s.revisions > 0 { chip(history == s.id ? "Hide history" : "History") { history = history == s.id ? nil : s.id; if history != nil { core.request("skills.revisions", ["id": s.id]) } } }
                 }
             }
@@ -107,6 +108,13 @@ struct SkillsPage: View {
             }
             SButton(title: "Cancel", label: "Cancel") { editing = nil; core.skillNotice = nil }
         }
+    }
+
+    /// Writes the skill as a SKILL.md folder inside a folder you choose, so it can be shared or used by another tool.
+    private func exportSkill(_ id: String) {
+        let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
+        p.prompt = "Export here"; p.message = "Choose where to write the skill folder"
+        if p.runModal() == .OK, let url = p.url { tools.exportSkill(id, to: url) }
     }
 
     private func begin(_ s: SkillDTO?) {
