@@ -28,6 +28,8 @@ struct WorktreeRowDTO: Decodable, Identifiable, Equatable {
 @MainActor
 final class ProjectSafetyStore: ObservableObject {
     static let shared = ProjectSafetyStore()
+    /// The newest thing the project's policy refused (one short line, and a counter so a repeat still shows).
+    @Published private(set) var blocked: (n: Int, workspaceId: String, line: String)?
     @Published private(set) var policies: [String: PolicyState] = [:]
     @Published private(set) var suggestion: (projectId: String, policy: ProjectPolicyDTO, notes: [String])?
     @Published private(set) var plans: [String: WorktreePlanDTO] = [:]
@@ -44,6 +46,7 @@ final class ProjectSafetyStore: ObservableObject {
     private struct Env<T: Decodable>: Decodable { let data: T }
     private struct PolicyData: Decodable { let projectId: String; let found: Bool; let file: String?; let policy: ProjectPolicyDTO?; let error: String?; let line: String? }
     private struct SuggestData: Decodable { let projectId: String; let policy: ProjectPolicyDTO; let notes: [String] }
+    private struct BlockedData: Decodable { let workspaceId: String; let line: String }
     private struct ActiveData: Decodable { let workspaceId: String; let line: String? }
     private struct PlanData: Decodable { let projectId: String; let install: InstallPlanDTO?; let env: EnvPlanDTO }
     private struct ListData: Decodable { let projectId: String; let rows: [WorktreeRowDTO] }
@@ -86,6 +89,8 @@ final class ProjectSafetyStore: ObservableObject {
             }
         case "policy.suggested":
             if let r = try? dec.decode(Env<SuggestData>.self, from: data) { suggestion = (r.data.projectId, r.data.policy, r.data.notes) }
+        case "policy.blocked":
+            if let r = try? dec.decode(Env<BlockedData>.self, from: data) { blocked = ((blocked?.n ?? 0) + 1, r.data.workspaceId, r.data.line) }
         case "policy.active":
             if let r = try? dec.decode(Env<ActiveData>.self, from: data) { activeLine[r.data.workspaceId] = r.data.line }
         case "policy.refused", "worktree.refused":

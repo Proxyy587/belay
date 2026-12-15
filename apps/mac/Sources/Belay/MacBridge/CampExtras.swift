@@ -294,7 +294,7 @@ final class CampExtras: ObservableObject {
         case "bridges.state": BridgesStore.shared.apply(data)
         case "workflow.list.result", "workflow.started", "workflow.updated", "workflow.get.result", "workflow.refused", "team.pack.preview.result", "team.pack.done", "team.pack.refused", "skills.imported":
             AutomationToolsStore.shared.receive(type, data)
-        case "policy.result", "policy.suggested", "policy.active", "policy.refused", "worktree.plan.result", "worktree.create.result", "worktree.list.result", "worktree.remove.warning", "worktree.removed", "worktree.refused":
+        case "policy.result", "policy.suggested", "policy.active", "policy.blocked", "policy.refused", "worktree.plan.result", "worktree.create.result", "worktree.list.result", "worktree.remove.warning", "worktree.removed", "worktree.refused":
             ProjectSafetyStore.shared.receive(type, data)
         case "connectors.refused": if let r = try? dec.decode(Env<Why>.self, from: data) { connectorNotice = r.data.why }
         default: break

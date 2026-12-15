@@ -40,5 +40,7 @@ export const PolicyEvent = z.discriminatedUnion("type", [
   /** A workspace started under a policy: show `line` quietly. */
   z.object({ type: z.literal("policy.active"), workspaceId: z.string(), line: z.string().nullable() }),
   z.object({ type: z.literal("policy.refused"), why: z.string() }),
+  /** The project's policy just refused something an agent tried (no card was raised). `line` is one short sentence for the notch. */
+  z.object({ type: z.literal("policy.blocked"), workspaceId: z.string(), rule: z.enum(["read", "command", "branch", "outside"]), line: z.string().max(80) }),
 ]);
 export type PolicyEvent = z.infer<typeof PolicyEvent>;

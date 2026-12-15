@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { policyDeny, parsePolicy, savePolicy, suggestPolicy, loadPolicy, describe as describePolicy, SUGGESTED, claudeDenyRules } from "./policy";
+import { refusalLine, policyDeny, parsePolicy, savePolicy, suggestPolicy, loadPolicy, describe as describePolicy, SUGGESTED, claudeDenyRules } from "./policy";
 import { floorHit } from "./floor";
 import { levelAllows } from "./rules";
 
@@ -115,7 +115,7 @@ describe("protected branches", () => {
 describe("outside the worktree", () => {
   test("writes outside are refused, inside are fine", () => {
     for (const c of ["echo hi > /tmp/x", "echo hi >> ../other/a", "touch /etc/x", "rm ../x", "mv a.txt /tmp/a.txt", "cp a.txt ~/a.txt", "tee /tmp/z", "cd /tmp && touch y", "sed -i s/a/b/ ../f", "mkdir $HOME/x", "dd if=a of=/tmp/b"]) expect([c, bash(c)]).toEqual([c, "outside"]);
-    for (const c of ["echo hi > out.txt", "echo hi > /dev/null", "ls 2>&1", "touch a/b.txt", "cp /etc/hosts ./hosts", "cd src && touch a", "mkdir -p build/x"]) expect([c, bash(c)]).toEqual([c, null]);
+    for (const c of ["echo hi > out.txt", "echo hi > /dev/null", "ls 2>&1", "touch a/b.txt", "cd src && touch a", "mkdir -p build/x"]) expect([c, bash(c)]).toEqual([c, null]);
   });
   test("edit tools, and a symlink that leads out", () => {
     expect(policyDeny("Write", { file_path: "/tmp/x.txt" }, wt)?.rule).toBe("outside");
@@ -160,4 +160,44 @@ describe("suggest", () => {
     expect(JSON.stringify(s)).not.toContain("canary");
   });
   test("claude's own deny rules are derived", () => { const r = claudeDenyRules(wt); expect(r).toContain("Read(**/.env*)"); expect(r).toContain("Bash(git push:*)"); });
+});
+
+describe("close the gaps: computed names and reads outside the folder", () => {
+  test("code that builds a file name at run time is refused when the project blocks reads", () => {
+    for (const c of [
+      `python3 -c "open('.'+'env').read()"`, `python3 -c "print(open(chr(46)+'env').read())"`, `python -c "import glob; [print(open(f).read()) for f in glob.glob('.e*')]"`,
+      `node -e "console.log(require('fs').readFileSync(['.','env'].join('')))"`, `ruby -e "puts File.read('.' + 'env')"`, `perl -e "open(F, '.' . 'env'); print <F>"`,
+      `python3 -c "import os; print(open(os.listdir('.')[0]).read())"`, `sh -c 'cat $(printf ".%s" env)'`,
+    ]) expect([c, bash(c)]).toEqual([c, "read"]);
+    for (const c of [`python3 -c "print(1+1)"`, `node -e "console.log('hi'.toUpperCase())"`, `python3 -c "print('a'+'b')"`, `node -e "console.log(Math.max(1,2))"`]) expect([c, bash(c)]).toEqual([c, null]);
+  });
+  test("reading outside the folder is refused, inside is fine", () => {
+    for (const c of ["cat /etc/passwd", "cat ../other/secret.txt", "head ~/.ssh/id_rsa", "cp /etc/hosts ./hosts", "grep root /etc/passwd", "less ../../x"]) expect([c, bash(c)]).toEqual([c, "outside"]);
+    for (const c of ["cat README.md", "cat ./src/a.ts", "cat /dev/null", `cat ${wt}/README.md`, "grep -r foo src", "sed -n '/re/p' README.md", "grep /foo/ README.md", "curl https://example.com/x", "cat src/../README.md"]) expect([c, bash(c)]).toEqual([c, null]);
+    expect(bash("cat $HOME/.aws/credentials")).not.toBeNull();
+    expect(policyDeny("Read", { file_path: "/etc/passwd" }, wt)?.rule).toBe("outside");
+    expect(policyDeny("Read", { file_path: "../x.txt" }, wt)?.rule).toBe("outside");
+    expect(policyDeny("Grep", { pattern: "x", path: "/Users" }, wt)?.rule).toBe("outside");
+    expect(policyDeny("Read", { file_path: join(wt, "README.md") }, wt)).toBeNull();
+    expect(policyDeny("Grep", { pattern: "x" }, wt)).toBeNull();
+  });
+  test("allowOutsideWorktree true lets reads out too", () => {
+    const d = mkdtempSync(join(tmpdir(), "belay-rout-"));
+    savePolicy(d, { allowOutsideWorktree: true });
+    expect(policyDeny("Read", { file_path: "/etc/passwd" }, d)).toBeNull();
+    rmSync(d, { recursive: true, force: true });
+  });
+});
+
+describe("the notch line", () => {
+  test("a refusal becomes one short line, never the long instruction to the agent", () => {
+    const r = policyDeny("Bash", { command: "git push" }, wt)!;
+    const line = refusalLine(r);
+    expect(line.length).toBeLessThan(60);
+    expect(line).not.toContain("do not try another way");
+    expect(refusalLine({ rule: "read", reason: "x" })).toBe("Blocked: reading a protected file");
+    expect(refusalLine({ rule: "outside", reason: "x" })).toBe("Blocked: outside the folder");
+    expect(refusalLine({ rule: "branch", reason: "x" })).toBe("Blocked: protected branch");
+    expect(refusalLine({ rule: "command", reason: "x" })).toBe("Blocked: command not allowed here");
+  });
 });

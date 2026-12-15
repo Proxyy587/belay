@@ -367,6 +367,29 @@ function expandGlob(token: string, cwd: string): string[] {
   } catch { return []; }
 }
 
+/** One short line for the notch when the policy refuses something. The agent gets the long reason; you get this. */
+export function refusalLine(r: Refusal): string {
+  switch (r.rule) {
+    case "read": return "Blocked: reading a protected file";
+    case "outside": return "Blocked: outside the folder";
+    case "branch": return "Blocked: protected branch";
+    default: return "Blocked: command not allowed here";
+  }
+}
+
+/** Does this argument look like a path that leaves the folder? (`..`, an absolute path, `~` or a home variable.) */
+function leaves(a: string, cwd: string): boolean {
+  if (!a || a.includes("://") || a.startsWith("-") || /^[A-Za-z][\w+.-]*:/.test(a)) return false;
+  if (/^(~|\$HOME|\$\{HOME\})/.test(a)) return true;
+  if (!a.startsWith("/") && !a.split("/").includes("..")) return false;
+  if (SAFE_SINK.test(a)) return false;
+  return !insideReal(cwd, a);
+}
+const PATTERN_FIRST = new Set(["grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "gawk"]);
+/** Code handed to an interpreter that opens files AND works the name out at run time: the name cannot be checked, so it is refused. */
+const FILE_API = /\b(open|read_?file|readFileSync|readFile|File\.(read|open)|fopen|file_get_contents|cat|glob|listdir|scandir|walk|readdir|readdirSync|Dir\.|IO\.read|require\(['"]fs)/i;
+const BUILDS_NAME = /['"]\s*(\+|\.)\s*['"]|\bchr\(|fromCharCode|\.join\(|\bjoin\(|\bformat\(|%s|\\x[0-9a-f]{2}|base64|b64decode|\bgetenv|environ|process\.env|\bglob|listdir|scandir|readdir|\bwalk\b|\$\(|`|\bprintf\b|f['"]|\$\{/i;
+
 export function policyDenyWith(l: Loaded, tool: string, input: Json, cwd: string): Refusal | null {
   const pol = l.policy;
   if (!pol) return null;
@@ -378,6 +401,11 @@ export function policyDenyWith(l: Loaded, tool: string, input: Json, cwd: string
         if (!cand) continue;
         const hit = readDenied(pol, cand, cwd);
         if (hit) return { rule: "read", reason: why(l, `reading ${cand} (the policy blocks ${hit})`) };
+      }
+    }
+    if (READ_TOOLS.has(tool) && !pol.allowOutsideWorktree) {
+      for (const cand of [p, typeof input.pattern === "string" && tool === "Glob" ? input.pattern : null]) {
+        if (cand && leaves(cand, cwd)) return { rule: "outside", reason: why(l, `reading outside the workspace folder (${cand})`) };
       }
     }
     if (EDIT_TOOLS.has(tool) && !pol.allowOutsideWorktree) {
@@ -398,6 +426,12 @@ export function policyDenyWith(l: Loaded, tool: string, input: Json, cwd: string
       if (pol.denyRead.length) {
         const prog = base(w[0]!);
         const interp = INTERPRETERS.has(prog) || SHELLS.has(prog);
+        if (interp) {
+          for (const a of w.slice(1)) {
+            if (a.startsWith("-") || !/[\s()]/.test(a) || a.length < 6) continue;
+            if (FILE_API.test(a) && BUILDS_NAME.test(a)) return { rule: "read", reason: why(l, "Belay cannot tell which file this code opens (it works the name out when it runs), and this project blocks reading some files") };
+          }
+        }
         for (const a of w.slice(1)) {
           const pieces = interp && /[\s"'()]/.test(a) ? a.split(/[\s"'`;,()<>|&=:{}\[\]]+/).filter(Boolean) : [a.replace(/^-[^=]*=/, ""), a.slice(a.lastIndexOf(":") + 1), a.slice(a.lastIndexOf("=") + 1)];
           for (const piece of pieces) {
@@ -406,6 +440,12 @@ export function policyDenyWith(l: Loaded, tool: string, input: Json, cwd: string
             for (const h of hits) { const m = readDenied(pol, h, cwd); if (m) return { rule: "read", reason: why(l, `reading ${h} (the policy blocks ${m})`) }; }
             if (READERS.has(prog) && /\$|`/.test(piece)) return { rule: "read", reason: why(l, "Belay cannot tell which file this reads (it builds the name at run time), and this project blocks reading some files") };
           }
+        }
+      }
+      if (!pol.allowOutsideWorktree && READERS.has(base(w[0]!))) {
+        const rest = w.slice(1).filter((a) => !a.startsWith("-"));
+        for (const a of PATTERN_FIRST.has(base(w[0]!)) ? rest.slice(1) : rest) {
+          if (leaves(a, cwd)) return { rule: "outside", reason: why(l, `reading outside the workspace folder (${a})`) };
         }
       }
     }

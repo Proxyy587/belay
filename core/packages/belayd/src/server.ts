@@ -471,6 +471,7 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   const failoverLimits = new Limits();
   const agents: AgentManager = new AgentManager({
     runs, router, prefsFile: join(state, "agent-prefs.json"), failover: { policy: failoverPolicy, limits: failoverLimits, heldFile: join(state, "agent-held.json") },
+    onBlocked: (workspaceId, rule, line) => push("policy.blocked", { workspaceId, rule, line }),
     onLoad: () => { push("agent.load.result", agents.load()); pushFailover(false); },
     tools: { server: toolServer, command: mcpCommand ?? defaultMcpCommand(), socketPath: toolSocket, note },
     custom, providers, accounts, transcriptFile: join(state, "chats.json"), subagentsFile: join(state, "subagents.json"), rulesFile: join(state, "agent-rules.json"), attachDir: join(state, "attachments"), control,
