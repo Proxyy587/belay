@@ -19,3 +19,7 @@ UNVERIFIED: whether `PermissionRequest` fires in headless `claude -p`; if not, d
 ## Live build loop (2026-12-14, AGENT-F)
 
 `bun e2e/live-build-app.ts` starts its own headless `belayd` (with a headless Chromium-family browser) and has a real `claude` start a tiny todo app with `dev_start`, look at it with `check_my_work`, fix a seeded phone-layout bug in `style.css`, and check again; then it runs the same check itself and expects a clean report. It spends a few cents of Claude usage and needs Brave, Chrome, Chromium or Edge.
+
+## Connector sign-in (2026-12-15, ADR 0053)
+
+`bun e2e/live-connector-signin.ts` needs no credentials: part A runs belayd against a fake OAuth + MCP server and plays the browser; part B does the 401 challenge, discovery and dynamic registration against real public MCP servers (Linear, Notion, Sentry) and stops before the sign-in page. It skips part B with the reason when the network is unreachable. It leaves a client registration on those servers, which is harmless.

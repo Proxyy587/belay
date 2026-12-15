@@ -32,11 +32,16 @@ struct ConnectorDTO: Decodable, Equatable, Identifiable {
     let url: String?
     let envKeys: [String]
     let buddies: [String]
+    // Browser sign-in (ADR 0053). Absent from an older belayd, so optional.
+    let auth: String?           // none | needs-signin | signing-in | signed-in | expired
+    let account: String?
+    let authError: String?
+    let authErrorKind: String?
 }
 struct ConnectorToolDTO: Decodable, Equatable, Identifiable { let name: String; let description: String; var id: String { name } }
-struct ProbeDTO: Decodable, Equatable { let id: String; let ok: Bool; let serverName: String?; let tools: [ConnectorToolDTO]; let error: String? }
+struct ProbeDTO: Decodable, Equatable { let id: String; let ok: Bool; let serverName: String?; let tools: [ConnectorToolDTO]; let error: String?; let needsSignIn: Bool? }
 struct ToolSelectionDTO: Decodable, Equatable { let buddy: String; let only: Bool; let allow: [String]; let exclude: [String]; let tools: [String] }
-struct TemplateDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let command: String; let note: String; let verified: Bool }
+struct TemplateDTO: Decodable, Equatable, Identifiable { let id: String; let name: String; let command: String; let note: String; let verified: Bool; let url: String?; let auth: String? }
 
 /// What one member of a room is doing right now, built from the events that stream in. Cleared when its turn ends; the finished
 /// reply then arrives as a message in the room's log.
@@ -299,6 +304,7 @@ final class CampExtras: ObservableObject {
         case "checks.state.result", "checks.refused": ChecksStore.shared.receive(type, data)
         case "fanout.started", "fanout.list.result", "recipe.list.result", "recipe.run.result", "scope.list.result", "scope.alarm", "merge.plan.result", "merge.result", "fanout.refused":
             ParallelStore.shared.receive(type, data)
+        case "logins.result", "logins.refused", "connectors.signin.result": ServiceRowsStore.shared.receive(type, data)
         case "connectors.refused": if let r = try? dec.decode(Env<Why>.self, from: data) { connectorNotice = r.data.why }
         default: break
         }

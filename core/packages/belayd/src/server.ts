@@ -69,7 +69,9 @@ import { Workflows } from "./workflows/engine";
 import { parseWorkflow } from "./workflows/parse";
 import { ROLE_TEMPLATES, templateList } from "./packs/templates";
 import { ABOUT_ME, DEFAULT_BUDGET_TOKENS, Notes } from "./notes/notes";
-import { CATALOG, Connectors } from "./connectors/connectors";
+import { ALL_TEMPLATES, Connectors } from "./connectors/connectors";
+import { Logins, realGhLogin, type GhLogin } from "./connectors/logins";
+import { browserOpener } from "./platform/browser";
 import { buddyTools } from "./tools/buddy";
 import { Suggestions } from "./notes/suggestions";
 import { ToolSelections, offered } from "./tools/selection";
@@ -180,6 +182,8 @@ export interface ServerOptions {
   /** How long a card waits with nobody able to answer, and how long it waits at all, before it is refused. Tests shorten them. */
   orphanMs?: number; askTimeoutMs?: number;
   bridgesOptions?: Pick<import("./bridges/service").BridgesDeps, "apiBase" | "pollSeconds" | "pollMs" | "fetch">;
+  /** Test seams for browser sign-in (ADR 0053): the network, the browser opener, `gh auth login`, and how long the browser step may take. */
+  oauth?: { fetch?: (url: string, init?: RequestInit) => Promise<Response>; open?: (url: string) => Promise<boolean>; ghLogin?: GhLogin; timeoutMs?: number };
 }
 
 /** How the installed hook starts belayd: the compiled binary itself, or `bun <main.ts>` in development. UNVERIFIED for a compiled binary. */
@@ -200,7 +204,7 @@ export function defaultMcpCommand(): string[] {
 type Conn = { buf: string };
 const MAX_TASKS = 200;
 
-export function startServer({ socketPath, deps, watch, stateDir, secrets, worktreeRoot, control, insightTtlMs = 30_000, spawn, testAdapter, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions, acpRegistry, orphanMs, askTimeoutMs }: ServerOptions) {
+export function startServer({ socketPath, deps, watch, stateDir, secrets, worktreeRoot, control, insightTtlMs = 30_000, spawn, testAdapter, maxAgents, prPollMs = 30_000, ghDirs, linear, gitHosts, cardTtlMs, mcpCommand, headlessBrowser, ptyd, hooksPath, tickMs = 15_000, resumeDelayMs = 2000, hooksSocketPath, hooksHome, shim, hold, remoteOverride, bridgesOptions, acpRegistry, orphanMs, askTimeoutMs, oauth }: ServerOptions) {
   // Only ever removes a stale socket or endpoint file, never some other file at that path.
   clearStale(socketPath);
 
@@ -388,7 +392,13 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   const accounts = new Accounts({ file: join(state, "accounts.json"), home: deps.home });
   const notes = new Notes(join(state, "notes.json"));
   const suggestions = new Suggestions(join(state, "suggestions.json"));
-  const connectors = new Connectors({ file: join(state, "connectors.json"), envFile: join(state, "connectors-env.json"), secrets, env: deps.env, home: deps.home, probeDir: join(state, "probe", "connectors") });
+  const openUrl = oauth?.open ?? browserOpener();
+  const connectors = new Connectors({
+    file: join(state, "connectors.json"), envFile: join(state, "connectors-env.json"), secrets, env: deps.env, home: deps.home, probeDir: join(state, "probe", "connectors"),
+    authFile: join(state, "connectors-oauth.json"), open: openUrl, fetch: oauth?.fetch, authTimeoutMs: oauth?.timeoutMs,
+    authChanged: (id, f) => { push("connectors.result", { connectors: connectors.view() }); push("connectors.signin.result", { id, ok: !f && connectors.auth.state(id) === "signed-in", error: f?.message ?? null, kind: f?.kind ?? null }); },
+  });
+  connectors.auth.startTimer();
   /** The buddy a conversation belongs to: the buddy's own chat, a room member's thread, or a workspace's buddy. */
   const buddyOfThread = (thread: string): string | null => {
     if (registry.get(thread)) return thread;
@@ -646,6 +656,12 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     status: () => { const l = cli.workspaces(false); return `${l.length} open workspace${l.length === 1 ? "" : "s"}: ${l.filter((w) => w.state === "working").length} working, ${l.filter((w) => w.state === "blocked").length} waiting for you.`; },
     changed: () => push("bridges.state", bridges!.state()),
   });
+  const logins = new Logins({
+    dir: state, env: deps.env, secrets, fetch: oauth?.fetch, open: openUrl, gh: ghRun, ghLogin: oauth?.ghLogin ?? realGhLogin(deps.env, deps.home, ghDirs), timeoutMs: oauth?.timeoutMs,
+    bridges: bridges, linear: { get connected() { return linearKey.connected; }, set: (k) => linearKey.set(k), clear: () => linearKey.clear() },
+    changed: () => { void logins.list().then((l) => push("logins.result", { logins: l })); },
+  });
+  logins.startTimer();
   const plugins = new Plugins({ stateDir: state, home: hooksHome ?? deps.home });
   const hooks = hooksPath ?? join(state, "hooks.sock");
   const automations: Automations = new Automations({
@@ -1358,9 +1374,22 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
       case "notes.proposal.dismiss": { const p = notes.dismiss(req.id); return p ? notesNow(p.buddy) : undefined; }
       // ---- connectors ----
       case "connectors.list": return send(s, env.id, "connectors.result", { type: "connectors.result", connectors: connectors.view() });
-      case "connectors.catalog": return send(s, env.id, "connectors.catalog.result", { type: "connectors.catalog.result", templates: CATALOG });
+      case "connectors.catalog": return send(s, env.id, "connectors.catalog.result", { type: "connectors.catalog.result", templates: ALL_TEMPLATES() });
+      case "connectors.connect": {
+        const r = connectors.connectTemplate(req.template);
+        return r.ok ? push("connectors.result", { connectors: connectors.view() }) : send(s, env.id, "connectors.refused", { type: "connectors.refused", why: r.why });
+      }
+      case "connectors.signin": if (!connectors.get(req.id) || connectors.get(req.id)!.transport !== "http") return send(s, env.id, "connectors.refused", { type: "connectors.refused", why: "Only a connector with a web address can sign in." }); connectors.signIn(req.id); return push("connectors.result", { connectors: connectors.view() });
+      case "connectors.signin.cancel": connectors.cancelSignIn(req.id); return;
+      case "connectors.signout": await connectors.signOut(req.id); return push("connectors.result", { connectors: connectors.view() });
+      // ---- provider logins (ADR 0053) ----
+      case "logins.list": return send(s, env.id, "logins.result", { type: "logins.result", logins: await logins.list() });
+      case "logins.connect": { const r = await logins.connect(req.id); return r.ok ? push("logins.result", { logins: await logins.list() }) : send(s, env.id, "logins.refused", { type: "logins.refused", why: r.why }); }
+      case "logins.disconnect": { const r = await logins.disconnect(req.id); return r.ok ? push("logins.result", { logins: await logins.list() }) : send(s, env.id, "logins.refused", { type: "logins.refused", why: r.why }); }
+      case "logins.token": logins.token(req.id, req.token); return push("logins.result", { logins: await logins.list() });
       case "connectors.add": {
         const r = connectors.add(req.name, req.command, req.url, req.env);
+        if (r.ok && req.url && !req.env) void connectors.probe(r.value.id).then(() => push("connectors.result", { connectors: connectors.view() }));
         return r.ok ? push("connectors.result", { connectors: connectors.view() }) : send(s, env.id, "connectors.refused", { type: "connectors.refused", why: r.why });
       }
       case "connectors.env": if (!connectors.setEnv(req.id, req.env)) return send(s, env.id, "connectors.refused", { type: "connectors.refused", why: "That connector is gone." }); return push("connectors.result", { connectors: connectors.view() });
@@ -1921,6 +1950,6 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); checks.close(); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); pane.close(); devs.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); workflows.close(); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
+    stop() { clearTimeout(resumeTimer); checks.close(); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); pane.close(); devs.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); workflows.close(); cli.close(); remote.close(); bridges?.close(); connectors.auth.stopTimer(); logins.stopTimer(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
   };
 }

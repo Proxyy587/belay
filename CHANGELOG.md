@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Connectors sign in through your browser (feat/connector-signin, ADR 0053)
+
+- Hosted (URL) MCP servers now sign in with OAuth 2.1: Belay finds how the server signs in, registers itself, opens your browser, waits on a one-time `127.0.0.1` address, checks the state, exchanges the code with PKCE, renews the token before it runs out and revokes it when you remove the connector. A server that answers 401 shows Sign in instead of a token field. Failures are named: closed tab (3 minutes), declined, server cannot register apps, sign-in ran out.
+- Tokens live only in the Keychain or a private 0600 file, never in a reply, a log or `connectors.json`. No new dependency; the browser opener is in `platform/browser.ts`.
+- Settings, Connectors is now service rows (name, status dot, account, one button): GitHub (your own `gh auth login`), Linear and Slack (browser OAuth; Needs setup, naming the one step, until a client id is configured), Discord and Telegram (the provider's page opens, then you paste a bot token), and a hosted catalog (Linear, Notion, Sentry, Stripe, Asana, DeepWiki) added with one click. Token and URL fields are under Add custom. The Connect apps sheet uses the same sign-in for Linear.
+- Tests with a fake OAuth + MCP server, and `e2e/live-connector-signin.ts` (fake end to end; discovery and registration against the real Linear, Notion and Sentry servers, no account used).
+
 ### Release readiness (chore/release-readiness)
 
 - Packaging: `scripts/package-mac.sh [--smoke]` builds the release app with belayd and `belay` inside, signs ad hoc, checks the bundle and the signature, makes and verifies the DMG, and with `--smoke` launches the packaged app once and quits only that copy. `apps/mac/scripts/make-dmg.sh` now calls it. App version is 0.1.0. `docs/release.md` lists what the owner must still do for Developer ID signing, notarization (B-027) and updates.

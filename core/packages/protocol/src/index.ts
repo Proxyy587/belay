@@ -14,6 +14,7 @@ export * from "./rooms";
 export * from "./notes";
 export * from "./suggestions";
 export * from "./connectors";
+export * from "./logins";
 export * from "./cli";
 export * from "./issues";
 export * from "./toolkit";

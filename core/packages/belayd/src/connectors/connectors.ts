@@ -3,6 +3,8 @@
 // an error. Nothing is installed or started by Belay on its own: a server starts when the user probes it or when an enabled buddy's
 // agent session starts, and every tool call it offers is treated as outward and untrusted (see claude.ts and the manager).
 import { SecretSlot, type SecretStore } from "../platform/secrets";
+import { ConnectorAuth, type AuthFailure } from "./auth";
+import type { OpenUrl } from "./oauth";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Connector, ConnectorTemplate, ProbeResult } from "@belay/protocol";
@@ -13,7 +15,7 @@ import { childPath } from "../engines/detect";
 export type Result<T> = { ok: true; value: T } | { ok: false; why: string };
 export const MAX_CONNECTORS = 32;
 
-interface Stored { id: string; name: string; transport: "stdio" | "http"; command: string[]; url: string | null; buddies: string[] }
+interface Stored { id: string; name: string; transport: "stdio" | "http"; command: string[]; url: string | null; buddies: string[]; /** The server answered 401 with a sign-in challenge (or the catalog says it signs in): show Sign in, not a token field. */ signIn?: boolean }
 /** What an agent session is given for one connector. `env` holds secrets: it goes only into the agent's own start-up config. */
 export interface McpServerSpec { name: string; transport: "stdio" | "http"; command: string[]; url: string | null; env: Record<string, string> }
 
@@ -29,6 +31,19 @@ export const CATALOG: ConnectorTemplate[] = [
   { id: "sqlite", name: "SQLite", command: "uvx mcp-server-sqlite --db-path /path/to/file.db", note: "Queries a local SQLite file. UNVERIFIED: not run by Belay.", verified: false },
 ];
 
+/** Hosted MCP servers that sign you in through your browser (ADR 0053). One click adds the address and opens the sign-in page; nothing is
+ * pasted. Addresses are from each service's public MCP documentation as remembered (UNVERIFIED, though Linear's was seen answering a 401
+ * with a sign-in challenge). A server that does not accept Belay as an app says so after the click instead of pretending. */
+export const REMOTE_CATALOG: ConnectorTemplate[] = [
+  { id: "linear", name: "Linear", command: "", url: "https://mcp.linear.app/mcp", auth: "oauth", note: "Issues, projects and cycles. Signs in with your browser.", verified: false },
+  { id: "notion", name: "Notion", command: "", url: "https://mcp.notion.com/mcp", auth: "oauth", note: "Search and edit pages and databases. Signs in with your browser.", verified: false },
+  { id: "sentry", name: "Sentry", command: "", url: "https://mcp.sentry.dev/mcp", auth: "oauth", note: "Errors and releases. Signs in with your browser.", verified: false },
+  { id: "stripe", name: "Stripe", command: "", url: "https://mcp.stripe.com", auth: "oauth", note: "Payments data. Every tool asks first. Signs in with your browser.", verified: false },
+  { id: "asana", name: "Asana", command: "", url: "https://mcp.asana.com/v2/mcp", auth: "oauth", note: "Tasks and projects. Signs in with your browser.", verified: false },
+  { id: "deepwiki", name: "DeepWiki", command: "", url: "https://mcp.deepwiki.com/mcp", auth: "none", note: "Questions about public GitHub repositories. No sign-in.", verified: false },
+];
+export const ALL_TEMPLATES = (): ConnectorTemplate[] => [...REMOTE_CATALOG, ...CATALOG];
+
 export interface ConnectorDeps {
   file: string;
   /** Holds the environment values, mode 0600. */
@@ -41,17 +56,29 @@ export interface ConnectorDeps {
   /** For URL connectors; tests pass a fake. */
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   probeDir: string;
+  /** Sign-in: where the tokens live (0600 file, or the keychain through `secrets`), how the browser is opened, and what to do when a sign-in ends. */
+  authFile?: string;
+  open?: OpenUrl;
+  authTimeoutMs?: number;
+  now?: () => number;
+  authChanged?: (id: string, failure: AuthFailure | null) => void;
 }
 
 export class Connectors {
   private list: Stored[] = [];
   private secrets: Record<string, Record<string, string>> = {};
   private slot: SecretSlot;
+  readonly auth: ConnectorAuth;
 
   constructor(private d: ConnectorDeps) {
     this.list = readJson<Stored[]>(d.file, []).filter((c) => c && typeof c.id === "string" && Array.isArray(c.command)).slice(0, MAX_CONNECTORS);
     this.slot = new SecretSlot(d.secrets ?? null, "connectors-env", d.envFile);
     try { const t = this.slot.read(); if (t) this.secrets = JSON.parse(t); } catch { this.secrets = {}; }
+    this.auth = new ConnectorAuth({
+      file: d.authFile ?? `${d.envFile}.oauth`, secrets: d.secrets ?? null, fetch: d.fetch, open: d.open ?? (async () => false), now: d.now, timeoutMs: d.authTimeoutMs,
+      urlOf: (id) => { const c = this.get(id); return c?.transport === "http" ? c.url : null; },
+      changed: (id, f) => d.authChanged?.(id, f),
+    });
   }
 
   private save() {
@@ -62,12 +89,17 @@ export class Connectors {
 
   /** The connectors as the shell may see them: the names of the environment variables, never their values. */
   view(): Connector[] {
-    return this.list.map((c) => ({ id: c.id, name: c.name, transport: c.transport, command: c.command, url: c.url, envKeys: Object.keys(this.secrets[c.id] ?? {}), buddies: c.buddies }));
+    return this.list.map((c) => {
+      const st = c.transport === "http" ? this.auth.state(c.id) : "none";
+      const f = this.auth.failure(c.id);
+      return { id: c.id, name: c.name, transport: c.transport, command: c.command, url: c.url, envKeys: Object.keys(this.secrets[c.id] ?? {}), buddies: c.buddies,
+        auth: st === "none" && c.signIn ? "needs-signin" as const : st, account: this.auth.account(c.id), authError: f ? f.message : null, authErrorKind: f ? f.kind : null };
+    });
   }
 
   get(id: string) { return this.list.find((c) => c.id === id); }
 
-  add(name: string, command: string | undefined, url: string | undefined, env: Record<string, string> = {}): Result<Connector> {
+  add(name: string, command: string | undefined, url: string | undefined, env: Record<string, string> = {}, opts: { signIn?: boolean } = {}): Result<Connector> {
     const nm = name.trim();
     const slug = slugOf(nm);
     if (!slug) return { ok: false, why: "Give the connector a name." };
@@ -88,7 +120,7 @@ export class Connectors {
       if (!p.ok) return p;
       parts = p.value;
     }
-    this.list.push({ id, name: nm.slice(0, 40), transport: link ? "http" : "stdio", command: parts, url: link, buddies: [] });
+    this.list.push({ id, name: nm.slice(0, 40), transport: link ? "http" : "stdio", command: parts, url: link, buddies: [], ...(link && opts.signIn ? { signIn: true } : {}) });
     if (Object.keys(env).length) this.secrets[id] = { ...env };
     try { this.save(); } catch {
       this.list = this.list.filter((c) => c.id !== id); delete this.secrets[id];
@@ -104,7 +136,23 @@ export class Connectors {
     return true;
   }
 
+  /** One click from the catalog: adds the server (once) and opens the browser sign-in when it needs one. */
+  connectTemplate(tid: string): Result<Connector> {
+    const t = REMOTE_CATALOG.find((x) => x.id === tid);
+    if (!t || !t.url) return { ok: false, why: "That is not a hosted server Belay knows." };
+    const have = this.list.find((c) => c.url === t.url);
+    const r = have ? { ok: true as const, value: this.view().find((c) => c.id === have.id)! } : this.add(t.name, undefined, t.url, {}, { signIn: t.auth === "oauth" });
+    if (r.ok && t.auth === "oauth") this.signIn(r.value.id);
+    return r;
+  }
+
+  /** Opens the browser sign-in for a URL connector. False when it is not one or a sign-in is already waiting. */
+  signIn(id: string): boolean { const c = this.get(id); if (!c || c.transport !== "http") return false; if (!c.signIn) { c.signIn = true; try { this.save(); } catch { /* flag only */ } } return this.auth.begin(id); }
+  cancelSignIn(id: string) { return this.auth.cancel(id); }
+  async signOut(id: string) { await this.auth.signOut(id); }
+
   remove(id: string) {
+    void this.auth.signOut(id); // the server is told to revoke; failing to reach it never keeps the connector
     this.list = this.list.filter((c) => c.id !== id);
     delete this.secrets[id];
     this.save();
@@ -125,29 +173,39 @@ export class Connectors {
 
   /** The servers one buddy's agent session is given besides Belay's own. */
   forBuddy(buddy: string): McpServerSpec[] {
-    return this.list.filter((c) => c.buddies.includes(buddy)).map((c) => ({ name: slugOf(c.name), transport: c.transport, command: c.command, url: c.url, env: { ...(this.secrets[c.id] ?? {}) } }));
+    return this.list.filter((c) => c.buddies.includes(buddy)).map((c) => {
+      const bearer = c.transport === "http" ? this.auth.bearer(c.id) : null;
+      return { name: slugOf(c.name), transport: c.transport, command: c.command, url: c.url, env: { ...(this.secrets[c.id] ?? {}), ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) } };
+    });
   }
 
   /** Start the server (or call the URL), ask it who it is and which tools it has, and stop it. Never throws and never puts a secret in the answer. */
   async probe(id: string, timeoutMs = 10_000): Promise<ProbeResult> {
     const c = this.get(id);
-    const secrets = Object.values(this.secrets[id] ?? {}).filter((v) => v.length >= 4);
+    const bearer = c?.transport === "http" ? await this.auth.fresh(id) : null;
+    const secrets = [...Object.values(this.secrets[id] ?? {}), ...(bearer ? [bearer] : [])].filter((v) => v.length >= 4);
     const clean = (t: string) => secrets.reduce((acc, v) => acc.split(v).join("[hidden]"), t);
-    const fail = (error: string): ProbeResult => ({ id: id as ProbeResult["id"], ok: false, serverName: null, tools: [], error: clean(error) });
+    const fail = (error: string): ProbeResult => ({ id: id as ProbeResult["id"], ok: false, serverName: null, tools: [], error: clean(error), needsSignIn: false });
     if (!c) return fail("That connector is gone.");
-    let r: { ok: true; serverName: string | null; tools: { name: string; description: string }[] } | { ok: false; error: string };
+    let r: Probed;
     if (c.transport === "http") {
-      r = await probeHttp(c.url ?? "", this.secrets[id] ?? {}, this.d.fetch ?? ((u, i) => fetch(u, i)), timeoutMs);
+      r = await probeHttp(c.url ?? "", { ...(this.secrets[id] ?? {}), ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) }, this.d.fetch ?? ((u, i) => fetch(u, i)), timeoutMs);
+      if (!r.ok && r.challenge && Object.keys(this.secrets[id] ?? {}).length === 0) {
+        // A 401 with nothing of ours configured: this server signs in through the browser. Show Sign in, not a token field.
+        this.auth.noteChallenge(id, r.challenge.www);
+        if (!c.signIn) { c.signIn = true; try { this.save(); } catch { /* flag only */ } }
+        return { id: c.id as ProbeResult["id"], ok: false, serverName: null, tools: [], error: bearer ? "The sign-in was not accepted. Sign in again." : "This server needs you to sign in.", needsSignIn: true };
+      }
     } else {
       mkdirSync(this.d.probeDir, { recursive: true, mode: 0o700 });
       const env = { PATH: childPath(null, this.d.env, this.d.home), HOME: this.d.home, ...(this.secrets[id] ?? {}) };
       r = await probeStdio(c.command, env, this.d.probeDir, this.d.spawn ?? realSpawn, timeoutMs);
     }
-    return r.ok ? { id: c.id as ProbeResult["id"], ok: true, serverName: r.serverName, tools: r.tools, error: null } : fail(r.error);
+    return r.ok ? { id: c.id as ProbeResult["id"], ok: true, serverName: r.serverName, tools: r.tools, error: null, needsSignIn: false } : fail(r.error);
   }
 }
 
-type Probed = { ok: true; serverName: string | null; tools: { name: string; description: string }[] } | { ok: false; error: string };
+type Probed = { ok: true; serverName: string | null; tools: { name: string; description: string }[] } | { ok: false; error: string; /** Set when the server answered 401: its WWW-Authenticate header. */ challenge?: { www: string | null } };
 
 const shapeTools = (raw: unknown) => (Array.isArray(raw) ? raw : []).slice(0, 300)
   .map((t: any) => ({ name: String(t?.name ?? "").slice(0, 200), description: String(t?.description ?? "").replace(/\s+/g, " ").slice(0, 600) }))
@@ -171,8 +229,10 @@ export async function probeHttp(url: string, headers: Record<string, string>, f:
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ac.abort(); }, timeoutMs);
   let session: string | null = null;
+  let challenge: { www: string | null } | undefined;
   const post = async (body: object, id: number | null) => {
     const res = await f(url, { method: "POST", signal: ac.signal, redirect: "error", headers: { ...headers, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2024-11-05", ...(session ? { "mcp-session-id": session } : {}) }, body: JSON.stringify(body) });
+    if (res.status === 401) challenge = { www: res.headers.get("www-authenticate") };
     if (res.status === 401 || res.status === 403) throw new Error(`The server refused the credentials (${res.status}). Check the token under Environment.`);
     if (res.status === 404) throw new Error("Nothing answers at that address (404). Check the URL.");
     if (!res.ok) throw new Error(`The server answered ${res.status}.`);
@@ -193,7 +253,7 @@ export async function probeHttp(url: string, headers: Record<string, string>, f:
     if (timedOut) return { ok: false, error: `It did not answer within ${Math.round(timeoutMs / 1000) || 1} seconds.` };
     const msg = e instanceof Error ? e.message : "";
     // A network failure has no useful sentence of its own; ours says what to check. Sentences thrown above are already plain.
-    return { ok: false, error: /^(The server|Nothing answers|It did)/.test(msg) ? msg : "Could not reach it. Check the address and that the server is running." };
+    return { ok: false, error: /^(The server|Nothing answers|It did)/.test(msg) ? msg : "Could not reach it. Check the address and that the server is running.", ...(challenge ? { challenge } : {}) };
   } finally { clearTimeout(timer); }
 }
 

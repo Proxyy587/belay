@@ -56,3 +56,4 @@ New decision: copy the newest file, bump the number, and link it here.
 | [0049](0049-workflows.md) | Workflows and orchestrate: buddies in a fixed order, levels only lower, approvals fail closed, restart-safe | accepted |
 | [0051](0051-the-build-loop.md) | The build loop: dev servers Belay watches and restarts, check_my_work at desktop and phone width, the pane and Chromium as browser targets, one tool list for every driver | accepted |
 | [0052](0052-project-policy-file.md) | A per-project `.belay/policy.json` that refuses (no card) at every level for every driver, and a one-click worktree with a detected install and a copy-only env profile | accepted |
+| [0053](0053-connector-browser-sign-in.md) | Connectors sign in through the browser: OAuth 2.1 with PKCE, dynamic registration, loopback redirect, tokens only in the secret store; one-click provider logins that say Needs setup instead of faking | accepted |

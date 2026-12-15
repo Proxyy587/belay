@@ -22,7 +22,7 @@ describe("registry", () => {
     expect(c.enable(id, "beepo", true)).toBe(true);
     expect(c.enable(id, "beepo", true)).toBe(true); // idempotent
     const again = new Connectors(d);
-    expect(again.view()).toEqual([{ id, name: "My Files", transport: "stdio", command: ["npx", "-y", "some-server", "/tmp"], url: null, envKeys: ["API_KEY"], buddies: ["beepo"] }]);
+    expect(again.view()).toEqual([{ id, name: "My Files", transport: "stdio", command: ["npx", "-y", "some-server", "/tmp"], url: null, envKeys: ["API_KEY"], buddies: ["beepo"], auth: "none", account: null, authError: null, authErrorKind: null }]);
     expect(again.forBuddy("sprout")).toEqual([]);
     expect(again.forBuddy("beepo")[0]).toMatchObject({ name: "my-files", command: ["npx", "-y", "some-server", "/tmp"], env: { API_KEY: "s3cret" } });
     again.remove(id);

@@ -19,18 +19,19 @@ struct ConnectorsPage: View {
     /// An Add that belayd has not answered yet: the form is cleared only when the connector really appears, so a refusal keeps what was typed.
     @State private var adding = false
     @State private var shown = 0
+    /// "Add custom" is closed by default: the page is service rows, and a token or URL field appears only here.
+    @State private var customOpen = false
 
     var body: some View {
-        SPage(title: "Connectors", subtitle: "Tools from outside Belay, such as files, the web or a database, through MCP servers you add. They are off for every Crew buddy until you switch them on.") {
-            if extras.connectors.isEmpty {
-                SGroup { SRow(title: "No connectors yet", detail: "Add one below, or start from a template. Nothing is installed for you.") { EmptyView() } }
-            }
+        SPage(title: "Connectors", subtitle: "Sign in to the services your Crew works with, and add tools from outside Belay. Each is off for every Crew buddy until you switch it on.") {
+            LoginsGroup()
+            appsGroup
             ForEach(extras.connectors) { c in card(c) }
-            addGroup
-            templates
+            customGroup
             toolSelectionGroup
         }
-        .onAppear { shown = extras.connectors.count; CoreLink.shared.request("connectors.list"); CoreLink.shared.request("connectors.catalog") }
+        .onAppear { shown = extras.connectors.count; CoreLink.shared.request("connectors.list"); CoreLink.shared.request("connectors.catalog"); autoCheck() }
+        .onChange(of: extras.connectors.map(\.id)) { autoCheck() }
         .onChange(of: extras.connectors.count) { _, n in
             if adding && n > shown { name = ""; command = ""; url = ""; env = ""; adding = false }
             shown = n
@@ -44,6 +45,7 @@ struct ConnectorsPage: View {
             SRow(title: c.transport == "http" ? "Address" : "Command", detail: c.envKeys.isEmpty ? nil : "Environment: \(c.envKeys.joined(separator: ", ")) (values are hidden)") {
                 Text(c.url ?? c.command.joined(separator: " ")).font(BC.mono(12)).foregroundStyle(Tok.ink2).lineLimit(2).truncationMode(.middle).frame(maxWidth: 320, alignment: .trailing).textSelection(.enabled)
             }
+            if c.transport == "http", let a = c.auth, a != "none" || probe?.needsSignIn == true { signInRow(c) }
             SRow(title: "Check", detail: probe == nil ? (c.transport == "http" ? "Calls the address once and asks for its tools." : "Starts it once and asks for its tools.") : probe!.ok ? "\(probe!.serverName ?? "Server"): \(probe!.tools.count) tools" : probe!.error) {
                 Button { extras.probe(c.id) } label: {
                     Text(extras.probing.contains(c.id) ? "Checking…" : "Check").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
@@ -58,6 +60,61 @@ struct ConnectorsPage: View {
                 }
             }
             SButton(title: "Remove", label: "Remove connector", destructive: true) { extras.removeConnector(c.id) }
+        }
+    }
+
+    /// The hosted catalog: one click adds the server and opens the browser sign-in. No token or URL is typed.
+    private var appsGroup: some View {
+        let apps = extras.templates.filter { $0.url != nil }
+        return SGroup(title: "Apps", footer: extras.connectorNotice ?? "Connect opens the app's own sign-in page in your browser. When you approve there, Belay is connected. Belay has not tested every server in this list.") {
+            ForEach(apps) { t in
+                let linked = extras.connectors.first { $0.url == t.url }
+                if let c = linked {
+                    let s = status(c)
+                    ServiceRowView(name: t.name, status: s, detail: ServiceStatusLogic.detail(status: s, account: c.account ?? extras.probes[c.id]?.serverName, note: c.authError ?? extras.probes[c.id]?.error, setup: nil, hint: t.note), button: s.button, buttonEnabled: s.buttonEnabled, destructive: s == .connected) { act(c, s) }
+                } else {
+                    ServiceRowView(name: t.name, status: nil, detail: t.note, button: "Connect") { extras.connectorNotice = nil; CoreLink.shared.request("connectors.connect", ["template": t.id]) }
+                }
+            }
+            if apps.isEmpty { Text("Asking belayd…").font(BC.text(12.5)).foregroundStyle(Tok.ink3).padding(.vertical, 10) }
+        }
+    }
+
+    private func status(_ c: ConnectorDTO) -> ServiceStatus {
+        ServiceStatusLogic.connector(auth: c.auth, errorKind: c.authErrorKind, probeOK: extras.probes[c.id]?.ok, probing: extras.probing.contains(c.id))
+    }
+    private func act(_ c: ConnectorDTO, _ s: ServiceStatus) {
+        switch s {
+        case .connected: extras.removeConnector(c.id)
+        case .waiting: CoreLink.shared.request("connectors.signin.cancel", ["id": c.id])
+        default: extras.connectorNotice = nil; CoreLink.shared.request("connectors.signin", ["id": c.id])
+        }
+    }
+    /// A server that needs no sign-in is checked once so its row can say Connected or Error truthfully.
+    private func autoCheck() {
+        for c in extras.connectors where c.transport == "http" && (c.auth ?? "none") == "none" && extras.probes[c.id] == nil && !extras.probing.contains(c.id) && c.envKeys.isEmpty { extras.probe(c.id) }
+    }
+    /// The sign-in row of a connector card: a 401 shows Sign in here instead of a token field.
+    private func signInRow(_ c: ConnectorDTO) -> some View {
+        let s = status(c)
+        return SRow(title: "Sign in", detail: ServiceStatusLogic.detail(status: s, account: c.account, note: c.authError ?? extras.probes[c.id]?.error, setup: nil, hint: "This server signs in through your browser.")) {
+            Button { act(c, s == .connected ? .connected : s) } label: {
+                Text(s == .connected ? "Sign out" : s.button).font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+            }.buttonStyle(.plain).bcPointer()
+        }
+    }
+
+    /// Add custom: a command or an address, with an optional environment. Closed until asked for.
+    private var customGroup: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SGroup {
+                SRow(title: "Add custom", detail: "Your own MCP server, by command or by web address.") {
+                    Button { withAnimation(Tok.hover) { customOpen.toggle() } } label: {
+                        Text(customOpen ? "Hide" : "Add custom").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
+                    }.buttonStyle(.plain).bcPointer()
+                }
+            }
+            if customOpen { addGroup; templates }
         }
     }
 
@@ -80,7 +137,7 @@ struct ConnectorsPage: View {
 
     private var templates: some View {
         SGroup(title: "Templates", footer: "Well-known open-source servers, as command lines for you to read and confirm. Belay installs nothing, and has not run any of them. A template only fills the form above.") {
-            ForEach(extras.templates) { t in
+            ForEach(extras.templates.filter { $0.url == nil }) { t in
                 SRow(title: t.name, detail: t.note) {
                     Button { name = t.name; command = t.command; remote = false } label: {
                         Text("Use").font(BC.text(12, .medium)).foregroundStyle(Tok.ink).padding(.horizontal, 12).frame(height: 28).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BC.field))
