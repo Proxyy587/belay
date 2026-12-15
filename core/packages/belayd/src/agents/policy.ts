@@ -196,7 +196,7 @@ const INTERPRETERS = new Set(["python", "python3", "node", "bun", "deno", "ruby"
 const READERS = new Set(["cat", "less", "more", "head", "tail", "bat", "grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "cp", "mv", "tee", "xxd", "od", "hexdump", "strings", "base64", "source", ".", "open", "code", "vim", "vi", "nano", "emacs", "tar", "zip", "scp", "rsync", "curl", "wget", "diff", "cmp", "sort", "uniq", "cut", "tr", "wc", "nl", "file", "stat", "paste", "ln"]);
 const base = (w: string) => w.slice(Math.max(w.lastIndexOf("/"), w.lastIndexOf("\\")) + 1);
 
-function shellCommands(cmd: string): Cmd[] {
+export function shellCommands(cmd: string): Cmd[] {
   const out: Cmd[] = [];
   let cur: Cmd = { w: [], outs: [] };
   let w = "", has = false, q = "", redirect = false;
@@ -221,7 +221,7 @@ function shellCommands(cmd: string): Cmd[] {
 }
 
 /** The program and its arguments with wrappers (sudo, env X=1, xargs, timeout 5) peeled off. */
-function peel(words: string[]): string[] {
+export function peel(words: string[]): string[] {
   const w = [...words];
   for (let n = 0; n < 8 && w.length; n++) {
     if (/^[A-Za-z_]\w*=/.test(w[0]!)) { w.shift(); continue; }
@@ -325,7 +325,7 @@ function realish(p: string): string {
   while (!existsSync(abs) && dirname(abs) !== abs) { tail.unshift(basename(abs)); abs = dirname(abs); }
   return join(realpathSync(abs), ...tail);
 }
-function insideReal(root: string, p: string): boolean {
+export function insideReal(root: string, p: string): boolean {
   if (!insideRoot(root, p)) return false;
   try {
     const realRoot = realish(root);
@@ -333,8 +333,8 @@ function insideReal(root: string, p: string): boolean {
     return real === realRoot || real.startsWith(realRoot + sep);
   } catch { return false; }
 }
-const WRITE_ALL = new Set(["touch", "mkdir", "rm", "rmdir", "unlink", "chmod", "chown", "chgrp", "tee", "truncate", "shred", "trash", "mv"]);
-const WRITE_LAST = new Set(["cp", "ln", "install", "rsync", "scp"]);
+export const WRITE_ALL = new Set(["touch", "mkdir", "rm", "rmdir", "unlink", "chmod", "chown", "chgrp", "tee", "truncate", "shred", "trash", "mv"]);
+export const WRITE_LAST = new Set(["cp", "ln", "install", "rsync", "scp"]);
 const SAFE_SINK = /^(\/dev\/(null|stderr|stdout|tty)|\d|&\d)$/;
 
 function outsideRefusal(cmds: Cmd[], cwd: string): string | null {

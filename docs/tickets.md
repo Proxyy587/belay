@@ -107,10 +107,10 @@ Status of T-21 to T-26 (2026-12-14): all merged into local `main`, engine tests 
 |---|---|---|
 | T-40 | Per-project policy file: deny-read `.env*`, deny `db:*`, `drizzle-kit`, `git push`, deploys, protected branches; enforced for every agent, shown on the notch | built on `feat/t40-t41-policy-worktrees` (notch line still to do) |
 | T-41 | One-click worktree: branch + install command + env profile (placeholder/copy/none), listed with dirty state and agent | built on `feat/t40-t41-policy-worktrees` |
-| T-42 | Checks panel (typecheck, lint, tests per worktree, auto re-run, failures link to file:line) | todo |
+| T-42 | Checks panel (typecheck, lint, tests per worktree, auto re-run, failures link to file:line) | built on `feat/t42-t47-checks-fanout`, not seen on screen |
 | T-43 | Visible agent pointer that flies to the target before a click (Clicky idea, MIT, ideas only) | built (branch feat/t43-t46-pointer-cursors), not seen on screen |
 | T-44 | Branch picker + Commit dropdown + Search and Git tabs in the right panel (T3 parity) | done (branch picker, Commit dropdown, Search and Git tabs, Run row; not clicked through) |
 | T-45 | Footer: avatar, usage, "Update all"; thread rename in belayd (`workspace.rename`); real started-at per thread | done (feat/t45-sidebar-chat-fixes) |
 | T-46 | Event cursors so a reconnecting app replays missed deltas (T3 does this); today only `agent.history` + `agent.cards` | built (branch feat/t43-t46-pointer-cursors) |
-| T-47 | Fan-out from findings, saved audit recipes, alarm when an agent works outside its worktree, merge-back helper | todo |
+| T-47 | Fan-out from findings, saved audit recipes, alarm when an agent works outside its worktree, merge-back helper | built on `feat/t42-t47-checks-fanout`, not seen on screen |
 | Bug | Stuck Stop square and dev chat empty state: fixed in T-45. Stale ports after a refused `workspace.ports`: fixed in T-44 | fixed, not re-checked live |

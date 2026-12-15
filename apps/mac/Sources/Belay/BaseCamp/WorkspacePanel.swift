@@ -3,7 +3,7 @@ import SwiftUI
 // The side of a workspace (Paradev's right sidebar, T3's environment card): where it lives, how to open it, its branch,
 // a commit box, its changes with real diffs, and the lineage of buddies this one made. Git runs in belayd; this reads and asks.
 
-enum EnvTab: Hashable { case overview, changes, git, files, search, activity, runs, terminal, browser }
+enum EnvTab: Hashable { case overview, changes, git, files, search, checks, activity, runs, terminal, browser }
 
 struct EnvironmentPanel: View {
     @ObservedObject var store: BuddyStore
@@ -22,7 +22,7 @@ struct EnvironmentPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Icon-only tabs (the name is each one's tooltip), so the strip is calm and never wider than the panel.
-            BCSegmented(items: [(.overview, "sf:square.grid.2x2|Overview"), (.changes, "sf:plus.forwardslash.minus|" + (changeCount > 0 ? "Changes \(changeCount)" : "Changes")), (.git, "sf:arrow.triangle.branch|Git"), (.files, "sf:folder|Files"), (.search, "sf:magnifyingglass|Search"), (.activity, "sf:bolt|Activity"), (.runs, "sf:clock.arrow.circlepath|Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
+            BCSegmented(items: [(.overview, "sf:square.grid.2x2|Overview"), (.changes, "sf:plus.forwardslash.minus|" + (changeCount > 0 ? "Changes \(changeCount)" : "Changes")), (.git, "sf:arrow.triangle.branch|Git"), (.files, "sf:folder|Files"), (.search, "sf:magnifyingglass|Search"), (.checks, "sf:checklist|Checks"), (.activity, "sf:bolt|Activity"), (.runs, "sf:clock.arrow.circlepath|Runs"), (.terminal, "sf:terminal|Terminal"), (.browser, "sf:globe|Browser")], selection: $tab, pad: 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8).frame(height: 44)
             switch tab {
@@ -31,6 +31,7 @@ struct EnvironmentPanel: View {
             case .git: GitPanel(work: work, workspace: workspace, showChanges: { withAnimation(Tok.open) { tab = .changes } })
             case .files: FilesPanel(workspace: workspace)
             case .search: SearchPanel(workspace: workspace, openFile: { tab = .files })
+            case .checks: ChecksPanel(workspace: workspace, openFile: { tab = .files }, openWorkspace: openWorkspace)
             case .browser: BrowserPanel(workspace: workspace)
             case .activity: ActivityPanel(store: store, work: work, workspace: workspace, openWorkspace: openWorkspace, showTerminal: { id in
                 tab = .terminal

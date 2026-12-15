@@ -24,6 +24,8 @@ import { GitFlowEvent, GitFlowRequest, PullsEvent, PullsRequest, TurnDiffEvent, 
 import { CheckpointEvent, CheckpointRequest } from "./checkpoints";
 import { PolicyEvent, PolicyRequest } from "./policy";
 import { WorktreeEvent, WorktreeRequest } from "./worktrees";
+import { CheckEvent, CheckRequest } from "./checks";
+import { FanoutEvent, FanoutRequest } from "./fanout";
 import { CliReply, CliRequest } from "./cli";
 import { WorkspaceEvent, WorkspaceRequest } from "./workspaces";
 import { BoardEvent, BoardRequest } from "./board";
@@ -81,6 +83,8 @@ export const ShellRequest = z.discriminatedUnion("type", [
   ...CheckpointRequest.options,
   ...PolicyRequest.options,
   ...WorktreeRequest.options,
+  ...CheckRequest.options,
+  ...FanoutRequest.options,
   ...PullsRequest.options,
   ...SessionRequest.options,
   ...NotifyRequest.options,
@@ -134,6 +138,8 @@ export const CoreReply = z.discriminatedUnion("type", [
   ...CheckpointEvent.options,
   ...PolicyEvent.options,
   ...WorktreeEvent.options,
+  ...CheckEvent.options,
+  ...FanoutEvent.options,
   ...PullsEvent.options,
   ...SessionEvent.options,
   ...NotifyReply.options,

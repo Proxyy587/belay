@@ -28,7 +28,13 @@ import { Board } from "./workspaces/board";
 import { Races } from "./races/service";
 import { GitFlow, makeGhRun } from "./workspaces/gitflow";
 import { WorktreeKit } from "./workspaces/kit";
-import { describe as describePolicy, loadPolicy, savePolicy, suggestPolicy } from "./agents/policy";
+import { describe as describePolicy, loadPolicy, policyDeny, savePolicy, suggestPolicy } from "./agents/policy";
+import { ChecksService, runCheck, realExec } from "./checks/service";
+import { detectChecks } from "./checks/detect";
+import { ScopeLog, scopeBreach } from "./fanout/scope";
+import { Fanouts } from "./fanout/service";
+import { MergeBack } from "./fanout/merge";
+import { deleteRecipe, loadRecipes, review as reviewRecipe, runRecipe, saveRecipe } from "./fanout/recipes";
 import { Pulls } from "./workspaces/pulls";
 import { HostFlow } from "./hosts/flow";
 import { HostTokens, type HostOptions } from "./hosts/host";
@@ -471,7 +477,17 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
   const router = new Router(join(state, "router.json"));
   const failoverPolicy = new FailoverPolicy(join(state, "failover.json"));
   const failoverLimits = new Limits();
+  // T-47: a read or write outside a workspace's own folder is remembered, shown to the user, and noted in the run log. It never blocks.
+  const scopeLog = new ScopeLog();
   const agents: AgentManager = new AgentManager({
+    onScope: (thread, tool, input, cwd) => {
+      const b = scopeBreach(tool, input, cwd, deps.env);
+      if (!b) return;
+      const alarm = scopeLog.add(thread, b, tool);
+      if (!alarm) return;
+      runs.step(thread, `Reached outside its worktree: ${b.access} ${b.path}`, "failed", `${tool} touched a file that is not in this workspace's folder.`);
+      push("scope.alarm", { alarm });
+    },
     runs, router, prefsFile: join(state, "agent-prefs.json"), failover: { policy: failoverPolicy, limits: failoverLimits, heldFile: join(state, "agent-held.json") },
     onBlocked: (workspaceId, rule, line) => push("policy.blocked", { workspaceId, rule, line }),
     onLoad: () => { push("agent.load.result", agents.load()); pushFailover(false); },
@@ -572,11 +588,28 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     const before = workspaces.workspace(id);
     if (before && !before.archived) await runTeardown(before, workspaces, terminals, deps.env);
     const r = await workspaces.archive(id, removeWorktree, force);
-    if (r.ok) { turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); eventLog.forget(id); push("workspace.updated", { workspace: r.value }); }
+    if (r.ok) { checks.forget(id); scopeLog.forget(id); turnDiffs.forget(id); void checkpoints.forget(id).catch(() => {}); terminals.closeThread(id); void browser.closeTab(id); computer.revoke(id); eventLog.forget(id); push("workspace.updated", { workspace: r.value }); }
     return r;
   };
   // One-click worktrees (T-41) and the project policy (T-40, ADR 0052).
   const worktreeKit = new WorktreeKit({ ws: workspaces, git: gitRun, archive: (id, rm, force) => archiveWs(id, rm, force), agentOf: (id) => ({ buddy: buddyOfThread(id) ?? workspaces.workspace(id)?.buddy ?? "", running: agents.isRunning(id) }) });
+  // Checks panel (T-42), fan-out, recipes and merge-back (T-47).
+  const checks = new ChecksService({
+    folder: (id) => { const w = workspaces.live(id); return w.ok ? w.value.path : null; },
+    push: (type, data) => push(type, data),
+    refuse: (command, cwd) => policyDeny("Bash", { command }, cwd)?.reason ?? null,
+    fingerprint: async (cwd) => (await gitRun(["status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd)).stdout,
+  });
+  const fanouts = new Fanouts({
+    file: join(stateDir ?? dirname(socketPath), "fanouts.json"), ws: workspaces, git: gitRun, scope: scopeLog,
+    send: (r) => agents.send({ workspaceId: r.workspaceId, engine: r.engine as never, text: r.text, mode: r.mode }, { queue: true }),
+    stateOf: (id) => agents.state(id),
+    discard: (id) => archiveWs(id, true, true),
+  });
+  const mergeBack = new MergeBack({
+    ws: workspaces, git: gitRun,
+    checks: async (dir) => Promise.all(detectChecks(dir).map((d) => runCheck(d, dir, realExec, { refuse: (c) => policyDeny("Bash", { command: c }, dir)?.reason ?? null }))),
+  });
   const policyResult = (projectId: string) => {
     const p = workspaces.project(projectId);
     if (!p) return null;
@@ -1445,6 +1478,60 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
         if (!r.value.removed) return send(s, env.id, "worktree.remove.warning", { type: "worktree.remove.warning", workspaceId: req.workspaceId, dirty: r.value.dirty, message: r.value.message });
         return push("worktree.removed", { workspaceId: req.workspaceId, branch: r.value.branch, branchKept: true });
       }
+      case "checks.state": {
+        const st = checks.state(req.workspaceId);
+        return st ? send(s, env.id, "checks.state.result", { type: "checks.state.result", workspaceId: req.workspaceId, ...st }) : send(s, env.id, "checks.refused", { type: "checks.refused", workspaceId: req.workspaceId, why: "no such workspace" });
+      }
+      case "checks.run": {
+        // Answer at once (the rows show "running"); results arrive as checks.state.result pushes.
+        const st = checks.state(req.workspaceId);
+        if (!st) return send(s, env.id, "checks.refused", { type: "checks.refused", workspaceId: req.workspaceId, why: "no such workspace" });
+        void checks.run(req.workspaceId, req.ids).then((r) => { if (!r.ok) push("checks.refused", { workspaceId: req.workspaceId, why: r.why }); }).catch(() => {});
+        return send(s, env.id, "pong", { type: "pong" });
+      }
+      case "checks.watch": {
+        const r = checks.watch(req.workspaceId, req.on);
+        return r.ok ? send(s, env.id, "pong", { type: "pong" }) : send(s, env.id, "checks.refused", { type: "checks.refused", workspaceId: req.workspaceId, why: r.why });
+      }
+      case "fanout.start": {
+        const r = await fanouts.start({ projectId: req.projectId, findings: req.findings, engine: req.engine, mode: req.mode, base: req.base, instruction: req.instruction });
+        if (!r.ok) return send(s, env.id, "fanout.refused", { type: "fanout.refused", why: r.why });
+        for (const it of r.value.group.items) { const w = workspaces.workspace(it.workspaceId); if (w) push("workspace.updated", { workspace: w }); }
+        return send(s, env.id, "fanout.started", { type: "fanout.started", group: r.value.group, skipped: r.value.skipped });
+      }
+      case "fanout.list": {
+        const r = await fanouts.list(req.projectId);
+        return r.ok ? send(s, env.id, "fanout.list.result", { type: "fanout.list.result", projectId: req.projectId, groups: r.value }) : send(s, env.id, "fanout.refused", { type: "fanout.refused", why: r.why });
+      }
+      case "recipe.list": case "recipe.save": case "recipe.delete": case "recipe.run": case "recipe.review": {
+        const p = workspaces.project(req.projectId);
+        const deny = (why: string) => send(s, env.id, "fanout.refused", { type: "fanout.refused", why });
+        if (!p) return deny("no such project");
+        const list = (recipes: ReturnType<typeof loadRecipes>) => send(s, env.id, "recipe.list.result", { type: "recipe.list.result", projectId: p.id, recipes });
+        if (req.type === "recipe.list") return list(loadRecipes(p.path));
+        if (req.type === "recipe.save") { const r = saveRecipe(p.path, req.recipe); return r.ok ? list(r.value) : deny(r.why); }
+        if (req.type === "recipe.delete") return list(deleteRecipe(p.path, req.id));
+        const recipe = loadRecipes(p.path).find((x) => x.id === req.id);
+        if (!recipe) return deny("no such recipe");
+        if (req.type === "recipe.review") { reviewRecipe(p.path, req.id, req.key, req.decision); return send(s, env.id, "pong", { type: "pong" }); }
+        let dir = p.path;
+        if (req.workspaceId) { const w = workspaces.live(req.workspaceId); if (!w.ok) return deny(w.why); dir = w.value.path; }
+        const r = await runRecipe(p.path, dir, recipe, { git: gitRun });
+        return r.ok ? send(s, env.id, "recipe.run.result", { type: "recipe.run.result", projectId: p.id, id: recipe.id, findings: r.value.findings, truncated: r.value.truncated }) : deny(r.why);
+      }
+      case "scope.list": return send(s, env.id, "scope.list.result", { type: "scope.list.result", workspaceId: req.workspaceId, alarms: scopeLog.list(req.workspaceId) });
+      case "merge.plan": {
+        const r = await mergeBack.plan(req.workspaceId);
+        return r.ok ? send(s, env.id, "merge.plan.result", { type: "merge.plan.result", plan: r.value }) : send(s, env.id, "fanout.refused", { type: "fanout.refused", why: r.why });
+      }
+      case "merge.run": {
+        const r = await mergeBack.run(req.workspaceId, req.runChecks);
+        if (!r.ok) return send(s, env.id, "fanout.refused", { type: "fanout.refused", why: r.why });
+        send(s, env.id, "merge.result", { type: "merge.result", result: r.value });
+        // The project folder moved: the app's branch and change lists are stale.
+        if (r.value.outcome === "merged") { const w = workspaces.workspace(req.workspaceId); if (w) push("workspace.updated", { workspace: w }); }
+        return;
+      }
       case "policy.get": {
         const r = policyResult(req.projectId);
         return r ? send(s, env.id, "policy.result", r) : send(s, env.id, "policy.refused", { type: "policy.refused", why: "no such project" });
@@ -1819,6 +1906,6 @@ export function startServer({ socketPath, deps, watch, stateDir, secrets, worktr
     agentGit,
     /** Paired devices and the listener (headless prints the pairing code from here). */
     remote,
-    stop() { clearTimeout(resumeTimer); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); pane.close(); devs.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); workflows.close(); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
+    stop() { clearTimeout(resumeTimer); checks.close(); prWatcher.stop(); clearInterval(clock); clearInterval(sweeper); gateway.stop(); automations.close(); webhook.stop(); if (prTimer) clearInterval(prTimer); if (ptyClient) ptyClient.close(); else terminals.closeAll(); browser.close(); pane.close(); devs.close(); computer.revoke(); toolServer.stop(); accountWatch.forEach((a) => a.abort()); workflows.close(); cli.close(); remote.close(); bridges?.close(); agents.closeAll(); runs.flush(); reminders.stop(); watching.forEach((a) => a.abort()); server.stop(true); },
   };
 }
