@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Release readiness (chore/release-readiness)
+
+- Packaging: `scripts/package-mac.sh [--smoke]` builds the release app with belayd and `belay` inside, signs ad hoc, checks the bundle and the signature, makes and verifies the DMG, and with `--smoke` launches the packaged app once and quits only that copy. `apps/mac/scripts/make-dmg.sh` now calls it. App version is 0.1.0. `docs/release.md` lists what the owner must still do for Developer ID signing, notarization (B-027) and updates.
+- Fix: a second belayd (a second app copy, or the background service next to the app) no longer deletes the first one's live socket; it prints that one is already running and exits. Before, the first daemon was left running with nobody able to reach it.
+- Security: belayd closes an existing state folder to everyone but its owner (0700) at start. Skill names are slugged before they touch the disk; tests cover `../../etc/passwd` and similar on import, save and export.
+- Fix: `belay doctor` found its data folder through a hardcoded `~/Library` path; it now asks `platform/`.
+- README rewritten: real install steps, what is checked with Claude Code, and an honest list of what is not verified.
+- Live checks re-run on 2026-12-15 now that the Claude usage limit has reset: live-chat, live-build-app, live-buddy-drivers, live-policy-worktree, live-qa-engine, live-qa-sessions, live-failover, live-smoke (24/24), live-smoke2 (11/11), live-hooks (11/11) pass.
+
 ### Connectors and Settings sweep (feat/connectors-settings-sweep)
 
 - Chat bridges: a service that accepts the connection and never answers now ends in a readable error (40 s limit) instead of a bridge stuck on "Connecting"; a revoked token stops the retries and shows "refused the token" in Settings; a failing poll is one log row instead of fifty; ids that are not ids are left out with a sentence (they used to be saved, then dropped on restart); turning a bridge on with no token says so. Tests: `bridges/failures.test.ts`.
