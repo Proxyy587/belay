@@ -33,7 +33,7 @@ struct RoutinesScreen: View {
             }
             .padding(.horizontal, 16).frame(height: 44)
             if core.state != .ready {
-                note("The engine isn't running", "Routines need Belay's engine. Open Settings, Agents, to see why.")
+                note("Engine not running", "")
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: Tok.s4) {
@@ -52,7 +52,7 @@ struct RoutinesScreen: View {
         VStack(spacing: 10) {
             Spacer()
             Text(title).font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
-            Text(detail).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).frame(maxWidth: 420)
+            if !detail.isEmpty { Text(detail).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).frame(maxWidth: 420) }
             Spacer(); Spacer()
         }.frame(maxWidth: .infinity)
     }

@@ -37,7 +37,7 @@ final class ComposerExtras: ObservableObject {
 
     func add(_ key: String, url: URL) {
         var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else { notice = "\(url.lastPathComponent) is a folder: mention it with @ instead."; return }
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else { notice = "\(url.lastPathComponent) is a folder"; return }
         guard list(key).count < 10 else { notice = "Up to 10 attachments."; return }
         let type = UTType(filenameExtension: url.pathExtension)
         var a = PendingAttachment(name: url.lastPathComponent, path: url.path, mime: type?.preferredMIMEType)

@@ -196,7 +196,7 @@ struct BCProfile: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Tok.warning.opacity(0.14)))
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Always asks, at every level").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
+                Text("Always asks").font(BC.text(12, .medium)).foregroundStyle(Tok.ink2)
                 ForEach(core.floorLines) { l in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("•").foregroundStyle(Tok.ink3)

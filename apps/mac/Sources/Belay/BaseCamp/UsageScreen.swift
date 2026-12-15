@@ -157,9 +157,9 @@ struct UsageScreen: View {
 
     @ViewBuilder private var content: some View {
         if core.state != .ready {
-            message("Belay's engine isn't running", "Usage is read from the engine's records. It appears once the engine is back.")
+            message("Engine not running", "")
         } else if let r = report {
-            if r.totals.runs == 0 { message("Nothing recorded yet", "Each finished turn is added here with what the agent said it used. Nothing is estimated.") }
+            if r.totals.runs == 0 { message("Nothing recorded yet", "") }
             else { ScrollView(.vertical, showsIndicators: false) { page(r).frame(maxWidth: 760, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 18).frame(maxWidth: .infinity) } }
         } else {
             VStack { ProgressView().controlSize(.small); Text("Adding it up…").font(BC.text(13)).foregroundStyle(Tok.ink3).padding(.top, 8) }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -169,7 +169,7 @@ struct UsageScreen: View {
     private func message(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
             Text(title).font(BC.text(14, .medium)).foregroundStyle(Tok.ink2)
-            Text(detail).font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center).frame(maxWidth: 380)
+            if !detail.isEmpty { Text(detail).font(BC.text(13)).foregroundStyle(Tok.ink3).multilineTextAlignment(.center).frame(maxWidth: 380) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

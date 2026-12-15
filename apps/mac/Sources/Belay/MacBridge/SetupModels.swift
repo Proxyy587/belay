@@ -100,16 +100,4 @@ enum SetupLogic {
         default: return "\(p.name) has a problem"
         }
     }
-    /// The unavailable providers in one line per reason, so a long list stays short.
-    static func unavailableLines(_ all: [ProviderSetupDTO]) -> [String] {
-        let out = unavailable(all)
-        var lines: [String] = []
-        let signin = out.filter { $0.state == "needs-signin" }.map(\.name)
-        let missing = out.filter { $0.state == "not-installed" }.map(\.name)
-        let broken = out.filter { $0.state != "needs-signin" && $0.state != "not-installed" }.map(\.name)
-        if !signin.isEmpty { lines.append("Needs sign-in: " + signin.joined(separator: ", ")) }
-        if !missing.isEmpty { lines.append("Not installed: " + missing.joined(separator: ", ")) }
-        if !broken.isEmpty { lines.append("Has a problem: " + broken.joined(separator: ", ")) }
-        return lines
-    }
 }

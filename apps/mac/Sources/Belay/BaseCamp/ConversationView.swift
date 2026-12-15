@@ -1307,7 +1307,7 @@ struct Composer: View {
     }
 
     private func stashDraft(_ draft: Binding<String>) {
-        if StashStore.shared.put(draft.wrappedValue) { draft.wrappedValue = ""; recall.reset(); extras.notice = "Draft stashed. The plus menu brings it back."; clearNoticeSoon() }
+        if StashStore.shared.put(draft.wrappedValue) { draft.wrappedValue = ""; recall.reset(); extras.notice = "Draft stashed"; clearNoticeSoon() }
         else { stashOpen.toggle() }
     }
     private func restore(_ id: String, _ draft: Binding<String>) {

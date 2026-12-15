@@ -153,7 +153,7 @@ struct ParallelSheet: View {
 
     @ViewBuilder private var agents: some View {
         let list = par.groups[project] ?? []
-        if list.isEmpty { PanelEmpty(title: "No parallel agents yet", detail: "Accept findings in Audit, or paste a list, and Belay starts one agent for each in its own worktree.").frame(maxWidth: .infinity, minHeight: 160) }
+        if list.isEmpty { PanelEmpty(title: "No parallel agents yet", detail: "One agent per finding, each in its own worktree.").frame(maxWidth: .infinity, minHeight: 160) }
         ForEach(list) { g in
             VStack(alignment: .leading, spacing: 6) {
                 HStack {

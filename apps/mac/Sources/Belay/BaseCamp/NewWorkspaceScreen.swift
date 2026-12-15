@@ -277,9 +277,9 @@ struct NewWorkspaceScreen: View {
     private var engineOffCard: some View {
         VStack(spacing: 12) {
             BuddyView(id: .beepo, mood: .sleep, size: 56)
-            Text("Belay's engine isn't running").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
-            Text(CalmStates.engineDown(failure: core.startFailure).line).font(BC.text(13)).foregroundStyle(Tok.ink2)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text("Engine not running").font(BC.text(15, .medium)).foregroundStyle(Tok.ink)
+            if let why = core.startFailure, !why.isEmpty { Text(why).font(BC.text(13)).foregroundStyle(Tok.ink2)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             Button { core.retry() } label: {
                 Text(CalmStates.engineDown(failure: nil).button ?? "Retry").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 16).frame(height: 32).background(Capsule().fill(Tok.ink)).contentShape(Capsule())
             }

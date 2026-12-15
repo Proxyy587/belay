@@ -112,7 +112,7 @@ final class LiveSessions: ObservableObject {
     /// each terminal lets it go; nothing here asks for Accessibility or Automation).
     func focusTerminal(_ s: SessionDTO) {
         seen(s)
-        guard let b = s.terminal?.bundleId else { notice = "Belay doesn't know which app that terminal is."; return }
+        guard let b = s.terminal?.bundleId else { notice = "Terminal not found"; return }
         if let app = NSRunningApplication.runningApplications(withBundleIdentifier: b).first {
             app.activate()
         } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b) {

@@ -96,7 +96,7 @@ struct LoginsGroup: View {
     @State private var pasted = ""
 
     var body: some View {
-        SGroup(title: "Services", footer: store.notice ?? "Connect opens the provider's own page in your browser. Belay shows Connected only after the provider confirms it, and keeps tokens in the Keychain or a private file.") {
+        SGroup(title: "Services", footer: store.notice) {
             ForEach(store.logins) { l in
                 let s = ServiceStatusLogic.login(l.state)
                 VStack(alignment: .leading, spacing: 6) {
@@ -116,7 +116,7 @@ struct LoginsGroup: View {
                     if pasting == l.id, s != .connected { tokenField(l) }
                 }
             }
-            if store.logins.isEmpty { Text("Asking belayd…").font(BC.text(12.5)).foregroundStyle(Tok.ink3).padding(.vertical, 10) }
+            if store.logins.isEmpty { Text("Loading…").font(BC.text(12.5)).foregroundStyle(Tok.ink3).padding(.vertical, 10) }
         }
         .onAppear { store.load() }
     }

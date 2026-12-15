@@ -132,7 +132,7 @@ struct HooksGroup: View {
     var body: some View {
         SGroup(title: "Agents you start yourself", footer: "Adds hook entries to the agent's settings. You see the change first.") {
             if core.state != .ready {
-                SRow(title: "Belay's engine isn't running", detail: "Hooks can be checked once it is.") { EmptyView() }
+                SRow(title: "Engine not running") { EmptyView() }
             } else if live.hooks.isEmpty {
                 SRow(title: "Checking…") { ProgressView().controlSize(.small) }
             } else {

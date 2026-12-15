@@ -179,7 +179,7 @@ struct ConnectAppsSheet: View {
                     }.buttonStyle(.plain).bcPointer().disabled(!ready)
                 }
             }
-            Text("The token stays on this Mac in a private file and is never shown again.").font(BC.text(11.5)).foregroundStyle(Tok.ink3)
+            Text("Kept on this Mac, never shown again.").font(BC.text(11.5)).foregroundStyle(Tok.ink3)
         }
         .padding(.leading, 52)
     }

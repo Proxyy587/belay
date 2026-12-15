@@ -924,7 +924,7 @@ private struct KeyboardPage: View {
         guard let c else { return }
         switch ShortcutLogic.check(c, for: id, in: keys.overrides) {
         case .ok: keys.assign(c, to: id, swap: false); note = nil; stop()
-        case .needsModifier: note = "Add ⌘, ⌃ or ⌥ so it doesn't catch normal typing."
+        case .needsModifier: note = "Needs ⌘, ⌃ or ⌥"
         case .reserved: note = "\(c.text) is used by macOS for editing."
         case .conflict(let owner): pending = (id, c, owner); note = nil; stop()
         }

@@ -34,7 +34,7 @@ for (n, c) in all {
     check((c.button == nil) == (c.action == nil), "\(n): button and action go together")
     check(!c.line.lowercased().contains("worktree") && !c.line.contains("!"), "\(n): calm, no git words, no shouting")
 }
-check(CalmStates.engineDown(failure: "  ").line.hasPrefix("Belay's engine isn't running"), "blank failure falls back to the default line")
+check(CalmStates.engineDown(failure: "  ").line.hasPrefix("Engine not running"), "blank failure falls back to the default line")
 check(CalmStates.noAgent(installed: 2, ready: 1).line.isEmpty, "a ready agent means no empty state")
 check(CalmStates.denied("Speech recognition", pane: "Privacy_SpeechRecognition").action == .openPrivacy("Privacy_SpeechRecognition"), "denied opens its pane")
 

@@ -105,7 +105,7 @@ final class ProjectSafetyStore: ObservableObject {
             if let r = try? dec.decode(Env<RemovedData>.self, from: data) {
                 for k in rows.keys { rows[k]?.removeAll { $0.workspaceId == r.data.workspaceId } }
                 warning = nil
-                notice = "Removed. The branch \(r.data.branch) is kept."
+                notice = "Removed. Branch \(r.data.branch) kept."
                 core.request("workspace.list")
             }
         case "worktree.create.result":

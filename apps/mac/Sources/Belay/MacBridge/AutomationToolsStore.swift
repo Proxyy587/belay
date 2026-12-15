@@ -33,7 +33,7 @@ final class AutomationToolsStore: ObservableObject {
     func startWorkflow(file url: URL) {
         workflowNotice = nil
         guard let data = try? Data(contentsOf: url), data.count <= 200_000, let text = String(data: data, encoding: .utf8) else {
-            workflowNotice = "That file can't be read as text, or it is bigger than 200 KB."; return
+            workflowNotice = "Not a text file, or over 200 KB"; return
         }
         busy = true
         core.request("workflow.start", ["text": text, "format": WorkflowLogic.format(forFile: url.lastPathComponent)])

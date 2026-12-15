@@ -19,14 +19,14 @@ enum HealthLogic {
     static func check(_ f: Facts) -> [Item] {
         var out: [Item] = []
         out.append(f.engineReady ? Item(title: "Engine", level: .ok, detail: "Running.")
-                                 : Item(title: "Engine", level: .problem, detail: "Belay's engine is not running, so chats, tasks and routines cannot start. Quit and reopen Belay."))
-        if f.agentsInstalled == 0 { out.append(Item(title: "Agents", level: .problem, detail: "No agent is installed. Install Claude Code or OpenCode, then see Settings, Agents.")) }
-        else if f.agentsSignedIn == 0 { out.append(Item(title: "Agents", level: .problem, detail: "\(f.agentsInstalled) installed, none signed in. Sign in under Settings, Agents.")) }
+                                 : Item(title: "Engine", level: .problem, detail: "Not running. Quit and reopen Belay."))
+        if f.agentsInstalled == 0 { out.append(Item(title: "Agents", level: .problem, detail: "No agent is installed. See Settings, Agents.")) }
+        else if f.agentsSignedIn == 0 { out.append(Item(title: "Agents", level: .problem, detail: "\(f.agentsInstalled) installed, none signed in.")) }
         else { out.append(Item(title: "Agents", level: .ok, detail: "\(f.agentsSignedIn) of \(f.agentsInstalled) signed in.")) }
-        out.append(f.connectors == 0 ? Item(title: "Connected apps", level: .note, detail: "None yet. Connect apps lets Crew buddies reach GitHub, Slack and more.")
+        out.append(f.connectors == 0 ? Item(title: "Connected apps", level: .note, detail: "None yet.")
                                      : Item(title: "Connected apps", level: .ok, detail: "\(f.connectors) connected."))
-        if f.freeGB < 1 { out.append(Item(title: "Disk space", level: .problem, detail: String(format: "%.1f GB free. Worktrees and reports need room.", f.freeGB))) }
-        else if f.freeGB < 5 { out.append(Item(title: "Disk space", level: .note, detail: String(format: "%.1f GB free. Getting low for worktrees.", f.freeGB))) }
+        if f.freeGB < 1 { out.append(Item(title: "Disk space", level: .problem, detail: String(format: "%.1f GB free.", f.freeGB))) }
+        else if f.freeGB < 5 { out.append(Item(title: "Disk space", level: .note, detail: String(format: "%.1f GB free, getting low.", f.freeGB))) }
         else { out.append(Item(title: "Disk space", level: .ok, detail: String(format: "%.0f GB free.", f.freeGB))) }
         out.append(permission("Microphone", f.micAllowed, why: "Needed for voice and calls."))
         out.append(permission("Speech recognition", f.speechAllowed, why: "Needed for voice and calls."))
@@ -37,8 +37,8 @@ enum HealthLogic {
     private static func permission(_ name: String, _ allowed: Bool?, why: String) -> Item {
         switch allowed {
         case true?: Item(title: name, level: .ok, detail: "Allowed.")
-        case false?: Item(title: name, level: .note, detail: "Off. \(why) Turn it on in System Settings, Privacy & Security.")
-        case nil: Item(title: name, level: .note, detail: "Not asked yet. macOS asks the first time a feature needs it.")
+        case false?: Item(title: name, level: .note, detail: "Off. \(why) Turn it on in System Settings.")
+        case nil: Item(title: name, level: .note, detail: "Not asked yet.")
         }
     }
 

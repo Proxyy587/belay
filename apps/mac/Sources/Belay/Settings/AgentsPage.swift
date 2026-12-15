@@ -88,7 +88,7 @@ struct AgentsPage: View {
         return SPage(title: "Agents") {
             if accounts.state != .ready {
                 SGroup {
-                    SRow(title: "Belay's engine isn't running", detail: accounts.startFailure ?? "Agents can't be checked until it is.") {
+                    SRow(title: "Engine not running", detail: accounts.startFailure) {
                         chip("Retry") { accounts.retryCore() }
                     }
                 }

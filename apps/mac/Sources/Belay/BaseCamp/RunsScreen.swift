@@ -61,13 +61,13 @@ struct RunsPane: View {
 
     private func rerun(_ r: RunDTO, _ text: String) {
         guard let engine = r.engine else { return }
-        notice = "Started. The new run opens beside this one when it appears."
+        notice = "Started"
         pending = (r.thread, r.id)
         core.agentSend(workspace: r.thread, engine: engine, text: text, model: r.model, mode: nil)
         let base = r.id
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
-            if pending?.base == base { pending = nil; notice = "Nothing started. The Crew buddy may still be working on something: stop it or wait, then try again." }
+            if pending?.base == base { pending = nil; notice = "Not started. The Crew buddy is busy." }
         }
     }
 

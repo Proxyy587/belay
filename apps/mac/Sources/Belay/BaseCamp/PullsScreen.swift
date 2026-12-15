@@ -90,7 +90,7 @@ struct PullsScreen: View {
 
     @ViewBuilder private var content: some View {
         if core.state != .ready {
-            message("The engine isn't running", "Pull requests come from Belay's engine. Open Settings, Agents, to see why.", action: nil)
+            message("Engine not running", nil, action: nil)
         } else if !core.pulls.loaded {
             Spacer()
         } else if let p = PullsLogic.problemWords(core.pulls.problem), core.pulls.items.isEmpty {
