@@ -1,3 +1,7 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Transcripts } from "./transcript";
 // One set of rules every driver must obey, run against the Claude, Codex, ACP and OpenAI adapters with fake processes.
 // The rest of Belay only sees `AgentEvent`s, so if one driver differs here, the interface has leaked.
 import { describe, expect, test } from "bun:test";
@@ -133,6 +137,19 @@ for (const [name, make] of DRIVERS) {
       expect(events.at(-1)).toMatchObject({ kind: "done", reason: "end", message: null });
       expect(events.filter((e) => e.kind === "done").length).toBe(1);
       expect(typeof a.sessionId()).toBe("string");
+      a.close();
+    });
+
+    test("what the driver streamed is replayed after a restart: same words, same tool steps, same order", async () => {
+      const { a, events } = make("ok");
+      await a.prompt("hi", {});
+      const file = join(mkdtempSync(join(tmpdir(), "ct-")), "chats.json");
+      const t = new Transcripts(file);
+      t.user("ws-a", "hi");
+      for (const e of events) t.event("ws-a", e);
+      const live = t.lines("ws-a");
+      expect(live.at(-1)).toMatchObject({ role: "agent", text: "hi" });
+      expect(new Transcripts(file).lines("ws-a")).toEqual(live);
       a.close();
     });
 
