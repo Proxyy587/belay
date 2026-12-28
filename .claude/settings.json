@@ -1,0 +1,9 @@
+{
+  "hooks": {
+    "PermissionRequest": [ { "matcher": "*", "hooks": [ { "type": "command", "command": "/Users/abhijit/.bun/bin/bun /Users/abhijit/Developer/belay/core/packages/belayd/spike/belay-hook.ts", "timeout": 60 } ] } ],
+    "PreToolUse":        [ { "matcher": "*", "hooks": [ { "type": "command", "command": "/Users/abhijit/.bun/bin/bun /Users/abhijit/Developer/belay/core/packages/belayd/spike/belay-hook.ts", "timeout": 10 } ] } ],
+    "PostToolUse":       [ { "matcher": "*", "hooks": [ { "type": "command", "command": "/Users/abhijit/.bun/bin/bun /Users/abhijit/Developer/belay/core/packages/belayd/spike/belay-hook.ts", "timeout": 10 } ] } ],
+    "SessionStart":      [ { "hooks": [ { "type": "command", "command": "/Users/abhijit/.bun/bin/bun /Users/abhijit/Developer/belay/core/packages/belayd/spike/belay-hook.ts", "timeout": 10 } ] } ],
+    "Stop":              [ { "hooks": [ { "type": "command", "command": "/Users/abhijit/.bun/bin/bun /Users/abhijit/Developer/belay/core/packages/belayd/spike/belay-hook.ts", "timeout": 10 } ] } ]
+  }
+}
