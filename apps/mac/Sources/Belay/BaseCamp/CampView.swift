@@ -52,6 +52,8 @@ final class CampNav: ObservableObject {
     /// The New buddy sheet is showing; `buddySnapshot` is who existed when Create was pressed, so the new buddy can be opened.
     @Published var newBuddy = false
     var buddySnapshot: Set<String>?
+    /// What the New buddy sheet chose for a buddy made from a role (agent, model, level, edits): applied to it as soon as it appears.
+    var followUp: (patch: [String: String], level: String?)?
     /// How many days the Usage page adds up (7, 30 or 90).
     @Published var usageDays = 30
 
@@ -172,12 +174,14 @@ struct CampView: View {
             // `--settings-models`: open Settings on the Models page (screenshots).
             if CommandLine.arguments.contains("--settings-models") { nav.settingsSection = .models; nav.open(.settings) }
             // `--settings-agents`: open Settings on the Agents page (screenshots).
+            // `--new-buddy`: open the New buddy sheet (screenshots).
+            if CommandLine.arguments.contains("--new-buddy") { nav.newBuddy = true }
             if CommandLine.arguments.contains("--settings-agents") { nav.settingsSection = .agents; nav.open(.settings) }
             if CommandLine.arguments.contains("--runs") { LibraryNav.shared.tab = .runs; section = .library; nav.open(.library) }
         }
         .onChange(of: nav.current) { _, t in settingsVisible(t == .settings); if t == .pulls { section = .pulls } else if t == .issues { section = .issues } else if t == .automations { section = .automations } else if t == .usage { section = .usage } else if t == .library { section = .library } }
         .onChange(of: store.buddies.map(\.id)) { _, ids in
-            if let snap = nav.buddySnapshot, let new = ids.first(where: { !snap.contains($0) }) { nav.buddySnapshot = nil; section = .buddies; withAnimation(Tok.open) { nav.open(.buddy(new)) } }
+            if let snap = nav.buddySnapshot, let new = ids.first(where: { !snap.contains($0) }) { nav.buddySnapshot = nil; if let f = nav.followUp { nav.followUp = nil; if !f.patch.isEmpty { CoreLink.shared.updateBuddy(new, patch: f.patch) }; if let l = f.level { CoreLink.shared.setBuddyAutonomy(new, level: l) } }; section = .buddies; withAnimation(Tok.open) { nav.open(.buddy(new)) } }
             prune()
         }
         .onChange(of: work.workspaces.map(\.id)) { _, _ in prune() }

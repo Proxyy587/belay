@@ -56,3 +56,10 @@ Cluster branches B-084 to B-113 (git hosts, side chats, browser pane, bridges, c
 - Keep a buddy's notes and description under one size budget per driver; today a very long description is only capped at 4,000 characters.
 - Codex has no live check for the buddy job (not installed on the dev Mac): run `bun e2e/live-buddy-drivers.ts` once it is.
 - More starter roles (Meeting notes, Study buddy) once people say which ones they want.
+
+## Ideas for later (from T-05F, not built)
+- Sidebar rows could show each buddy's agent and model under its name, and a small dot when its agent is not Ready.
+- The chat could read `errorKind` on a refused send and offer "Sign in" or the install command right in the message (reuse the setup row).
+- New buddy sheet: a Folder picker (today the folder is set on the profile) and a "same as" copy from another buddy.
+- Changing a buddy's agent mid-conversation could offer to carry the chat over (`agent.switch` already exists).
+- The Tauri profile should reuse the same rules as `BuddyFormLogic.swift` through the protocol, not a second copy.

@@ -17,6 +17,8 @@ struct BCMenuItem: Identifiable, Equatable {
     var header = false
     /// Choosing it does not close the menu: the caller shows the menu again with something changed ("Show all").
     var keepsOpen = false
+    /// Shown greyed and cannot be chosen; `detail` says why (an agent that is not signed in).
+    var disabled = false
 
     static var line: BCMenuItem { BCMenuItem(id: UUID().uuidString, title: "", divider: true) }
 }
@@ -152,7 +154,7 @@ struct BCMenuLayer: View {
             ForEach(m.items) { item in
                 if item.divider { Rectangle().fill(BC.line).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6) }
                 else if item.header { Text(item.title).font(BC.text(11, .medium)).foregroundStyle(Tok.ink3).padding(.horizontal, 8).frame(height: 24, alignment: .bottomLeading).accessibilityAddTraits(.isHeader) }
-                else { BCMenuRow(item: item) { if !item.keepsOpen { host.dismiss() }; m.pick(item.id) } }
+                else { BCMenuRow(item: item) { if item.disabled { return }; if !item.keepsOpen { host.dismiss() }; m.pick(item.id) } }
             }
         }
         return Group {
@@ -181,18 +183,18 @@ private struct BCMenuRow: View {
                     else if let s = item.symbol { Image(systemName: s).font(.system(size: 12)).foregroundStyle(item.destructive ? Tok.danger : Tok.ink2) }
                 }
                 .frame(width: 18)
-                Text(item.title).font(BC.text(13)).foregroundStyle(item.destructive ? Tok.danger : Tok.ink).lineLimit(1)
+                Text(item.title).font(BC.text(13)).foregroundStyle(item.destructive ? Tok.danger : item.disabled ? Tok.ink3 : Tok.ink).lineLimit(1)
                 Spacer(minLength: 8)
                 if let d = item.detail { Text(d).font(BC.text(12)).foregroundStyle(Tok.ink3).lineLimit(1) }
                 if item.checked { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tok.ink) }
             }
             .padding(.horizontal, 8).frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? BC.selected : .clear))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover && !item.disabled ? BC.selected : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .accessibilityLabel(item.title).accessibilityAddTraits(item.checked ? .isSelected : [])
+        .accessibilityLabel(item.disabled ? "\(item.title), unavailable: \(item.detail ?? "")" : item.title).accessibilityAddTraits(item.checked ? .isSelected : [])
     }
 }
 
@@ -202,6 +204,8 @@ struct BCDropdown<T: Hashable>: View {
     @Binding var selection: T
     var width: CGFloat = 200
     var placeholder = "Choose"
+    /// Options that cannot be picked, with the reason shown beside them. Keyed by option value.
+    var unavailable: [T: String] = [:]
     @EnvironmentObject private var host: BCMenuHost
     @State private var frame: CGRect = .zero
     @State private var hover = false
@@ -210,7 +214,7 @@ struct BCDropdown<T: Hashable>: View {
     private var current: String { options.first { $0.value == selection }?.title ?? placeholder }
 
     private func open() {
-        host.show(anchor: frame, items: options.enumerated().map { BCMenuItem(id: String($0.offset), title: $0.element.title, checked: $0.element.value == selection) },
+        host.show(anchor: frame, items: options.enumerated().map { BCMenuItem(id: String($0.offset), title: $0.element.title, detail: unavailable[$0.element.value], checked: $0.element.value == selection, disabled: unavailable[$0.element.value] != nil) },
                   trailing: true, minWidth: width) { id in if let i = Int(id), options.indices.contains(i) { selection = options[i].value } }
     }
 

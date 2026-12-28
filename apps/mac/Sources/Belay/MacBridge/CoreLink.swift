@@ -826,6 +826,10 @@ final class CoreLink: ObservableObject {
     func createBuddy(name: String, sprite: String, job: String, tiers: [String]) {
         request("crew.buddy.create", ["by": "you", "spec": ["name": name, "sprite": sprite, "job": job, "tiers": tiers]])
     }
+    /// Makes a buddy from a whole form (`BuddyForm.createSpec`): job description, agent, model, folder and level too.
+    func createBuddy(spec: [String: Any]) { request("crew.buddy.create", ["by": "you", "spec": spec]) }
+    /// Changes how much a buddy may do without asking: "ask", "edits" or "routine". Only you can; the core keeps its safety floor at every level.
+    func setBuddyAutonomy(_ id: String, level: String) { request("crew.buddy.autonomy", ["id": id, "autonomy": level]) }
     /// `schedule` is the protocol's Schedule: {"kind": "daily", "time": "08:30", "days": [1,2,3,4,5]} or {"kind": "every", "minutes": 60}.
     func createRoutine(buddy: String, goal: String, schedule: [String: Any]) {
         request("crew.routine.create", ["buddy": buddy, "goal": goal, "schedule": schedule])

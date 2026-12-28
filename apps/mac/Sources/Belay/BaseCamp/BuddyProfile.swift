@@ -4,7 +4,7 @@ import SwiftUI
 
 // MARK: - Profile
 
-private enum ProfileTab: Hashable { case details, computer, advanced }
+private enum ProfileTab: Hashable { case details, browser, advanced }
 private enum AdvancedPage: Hashable { case memory }
 
 /// The buddy's profile, as dusk bot lays it out: a big face, a name, three tabs, and cards.
@@ -12,13 +12,17 @@ struct BCProfile: View {
     @ObservedObject var store: BuddyStore
     let buddy: BuddyEntry
     var close: () -> Void
-    @State private var tab = ProfileTab.details
+    // `--profile-tab browser|advanced` and `--confirm-remove` open the profile on that tab (screenshots).
+    @State private var tab: ProfileTab = {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: "--profile-tab"), i + 1 < a.count else { return .details }
+        return a[i + 1] == "browser" ? .browser : a[i + 1] == "advanced" ? .advanced : .details
+    }()
     @State private var scheduling = false
-    @State private var confirmRemove = false
+    @State private var confirmRemove = CommandLine.arguments.contains("--confirm-remove")
     @State private var page: AdvancedPage?
-    @State private var draftJob: String?
-    @State private var draftModel: String?
-    @State private var draftFolder: String?
+    /// What the person has typed and not saved. nil: the form shows the saved buddy. Cleared when the core reports the buddy changed.
+    @State private var draft: BuddyDraft?
     @ObservedObject private var core = CoreLink.shared
     @ObservedObject private var prefs = AgentPrefs.shared
     @ObservedObject private var voices = BuddyVoices.shared
@@ -35,11 +39,11 @@ struct BCProfile: View {
                     Text(buddy.name).font(BC.text(17, .semibold)).foregroundStyle(Tok.ink)
                     Text(buddy.job).font(BC.text(13)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 }
-                BCSegmented(items: [(.details, "Details"), (.computer, "Computer"), (.advanced, "Advanced")], selection: $tab)
+                BCSegmented(items: [(.details, "Details"), (.browser, "Browser"), (.advanced, "Advanced")], selection: $tab)
                 VStack(alignment: .leading, spacing: Tok.s3) {
                     switch tab {
                     case .details: details
-                    case .computer: computer
+                    case .browser: browser
                     case .advanced: advanced
                     }
                 }
@@ -51,6 +55,8 @@ struct BCProfile: View {
         .frame(maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Profile of \(buddy.name)")
+        .onChange(of: buddy) { _, _ in draft = nil }
+        .onAppear { core.request("providers.setup") }
     }
 
     private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
@@ -68,65 +74,78 @@ struct BCProfile: View {
     }
 
     @ViewBuilder private var details: some View {
-        jobCard
-        contactCard
+        form
         if !tasks.isEmpty { tasksTab }
         routinesTab
         modelCard
     }
 
-    // MARK: job description and contact card (T-05)
+    // MARK: the form (T-05, T-05F)
 
-    /// The buddy's job description in full. The core hands it to whichever agent answers, on every turn; Save sends it.
-    @ViewBuilder private var jobCard: some View {
-        let text = draftJob ?? buddy.description
+    private var saved: BuddyDraft { buddy.draft }
+    private var current: BuddyDraft { draft ?? saved }
+    private var bound: Binding<BuddyDraft> { Binding(get: { current }, set: { draft = $0 }) }
+
+    /// Name, role, job description, then which agent, model, folder and approval level. One Save sends only what changed.
+    @ViewBuilder private var form: some View {
+        Text("About").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card {
+            HStack {
+                Text("Name").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                TextField("Name", text: Binding(get: { current.name }, set: { var d = current; d.name = $0; draft = d }))
+                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
+                    .disabled(buddy.id == "beepo").accessibilityLabel("Name")
+            }
+            HStack {
+                Text("Role").font(BC.text(14)).foregroundStyle(Tok.ink)
+                Spacer(minLength: Tok.s3)
+                TextField("One line", text: Binding(get: { current.role }, set: { var d = current; d.role = $0; draft = d }))
+                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing).accessibilityLabel("Role, one line")
+            }
+        }
         Text("Job description").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
         card {
-            TextEditor(text: Binding(get: { text }, set: { draftJob = $0 }))
+            TextEditor(text: Binding(get: { current.description }, set: { var d = current; d.description = $0; draft = d }))
                 .font(BC.text(14)).foregroundStyle(Tok.ink).scrollContentBackground(.hidden)
                 .frame(minHeight: 110, maxHeight: 220)
                 .accessibilityLabel("Job description of \(buddy.name)")
-            if draftJob != nil && draftJob != buddy.description {
-                HStack {
-                    Text("\(text.count) of 4000").font(BC.text(12)).foregroundStyle(text.count > 4000 ? Tok.danger : Tok.ink3)
-                    Spacer(minLength: Tok.s3)
-                    Button { draftJob = nil } label: { Text("Revert").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain)
-                    Button { core.updateBuddy(buddy.id, patch: ["description": text]); draftJob = nil } label: {
-                        Text("Save").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 14).frame(height: 28).background(Capsule().fill(Tok.ink))
-                    }.buttonStyle(.plain).disabled(text.count > 4000)
+            Text("\(current.description.count) of 4000. \(buddy.name) is told this at the start of every chat, whichever agent answers.")
+                .font(BC.text(12)).foregroundStyle(current.description.count > 4000 ? Tok.danger : Tok.ink3).fixedSize(horizontal: false, vertical: true)
+        }
+        Text("Works with").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
+        card { BuddyFormFields(draft: bound, original: saved) }
+        saveBar
+    }
+
+    @ViewBuilder private var saveBar: some View {
+        let dirty = current.dirty(from: saved)
+        let problem = current.problem(setup: core.providerSetup, original: saved)
+        if dirty {
+            VStack(alignment: .leading, spacing: 6) {
+                if let problem { Text(problem).font(BC.text(13)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
+                else if let n = store.notice { Text(n).font(BC.text(13)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true) }
+                HStack(spacing: Tok.s3) {
+                    Spacer(minLength: 0)
+                    Button { draft = nil; store.notice = nil } label: { Text("Revert").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2) }.buttonStyle(.plain)
+                    Button(action: save) {
+                        Text("Save").font(BC.text(13, .medium)).foregroundStyle(BC.frame).padding(.horizontal, 18).frame(height: 30)
+                            .background(Capsule().fill(problem == nil ? Tok.ink : Tok.ink3))
+                    }.buttonStyle(.plain).disabled(problem != nil).keyboardShortcut("s", modifiers: .command)
                 }
-            } else {
-                Text("\(buddy.name) is told this at the start of every chat, whichever agent answers.").font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
             }
+            .transition(.opacity)
+        } else if let n = store.notice {
+            Text(n).font(BC.text(13)).foregroundStyle(Tok.warning).fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    /// Which agent, model and folder this buddy uses. Empty means the app's choice and the buddy's own folder.
-    @ViewBuilder private var contactCard: some View {
-        let ready = core.engines.filter { $0.status.installed }.map { (value: $0.status.id, title: $0.status.name) }
-        Text("Works with").font(BC.text(13)).foregroundStyle(Tok.ink2).padding(.leading, 4)
-        card {
-            HStack {
-                Text("Agent").font(BC.text(14)).foregroundStyle(Tok.ink)
-                Spacer(minLength: Tok.s3)
-                BCDropdown(options: [(value: "", title: "App's choice")] + ready, selection: Binding(get: { buddy.provider }, set: { core.updateBuddy(buddy.id, patch: ["provider": $0]) }), width: 200, placeholder: "App's choice")
-            }
-            HStack {
-                Text("Model").font(BC.text(14)).foregroundStyle(Tok.ink)
-                Spacer(minLength: Tok.s3)
-                TextField("Agent's default", text: Binding(get: { draftModel ?? buddy.model }, set: { draftModel = $0 }))
-                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
-                    .onSubmit { if let m = draftModel { core.updateBuddy(buddy.id, patch: ["model": m]); draftModel = nil } }
-            }
-            HStack {
-                Text("Folder").font(BC.text(14)).foregroundStyle(Tok.ink)
-                Spacer(minLength: Tok.s3)
-                TextField("Its own folder", text: Binding(get: { draftFolder ?? buddy.folder }, set: { draftFolder = $0 }))
-                    .textFieldStyle(.plain).font(BC.text(14)).foregroundStyle(Tok.ink).multilineTextAlignment(.trailing)
-                    .onSubmit { if let f = draftFolder { core.updateBuddy(buddy.id, patch: ["folder": f]); draftFolder = nil } }
-            }
-            Text("Press return to save a model or folder. A folder must be a full path that exists.").font(BC.text(12)).foregroundStyle(Tok.ink3)
-        }
+    /// One request for the fields that changed, one for the level. The form stays as typed until the core's roster shows the change, so a refusal (a folder that does not exist) leaves it to fix.
+    private func save() {
+        store.notice = nil
+        let p = current.patch(from: saved)
+        if !p.isEmpty { core.updateBuddy(buddy.id, patch: p) }
+        if current.levelChanged(from: saved) { core.setBuddyAutonomy(buddy.id, level: BuddyForm.level(current.level).rawValue) }
     }
 
     // MARK: model and usage
@@ -165,19 +184,20 @@ struct BCProfile: View {
         }
     }
 
-    // MARK: computer
+    // MARK: browser
 
-    @ViewBuilder private var computer: some View {
+    /// Belay's own browser window for this buddy: the page an agent opened for it, shown here. It is not the whole computer.
+    @ViewBuilder private var browser: some View {
         HStack(spacing: 8) {
             BuddyView(id: buddy.sprite, mood: .idle, size: 20)
-            Text("\(buddy.name)'s screen").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
+            Text("\(buddy.name)'s browser").font(BC.text(13, .medium)).foregroundStyle(Tok.ink2)
             Spacer(minLength: 0)
         }
         BrowserPane(workspace: buddy.id)
             .frame(height: 420)
             .background(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous).fill(BC.card))
             .clipShape(RoundedRectangle(cornerRadius: BC.rCard, style: .continuous))
-        Text("When \(buddy.name) opens a page for you it shows here. You can go back, forward or reload; Belay never types a sign-in for you.")
+        Text("Pages \(buddy.name) opens in Belay's own browser show here. You can go back, forward or reload; Belay never types a sign-in for you. This is not a view of your whole screen.")
             .font(BC.text(12)).foregroundStyle(Tok.ink3).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -249,17 +269,25 @@ struct BCProfile: View {
     @ViewBuilder private var removeBlock: some View {
         if buddy.id != "beepo" {
             if confirmRemove {
-                Button { withAnimation(Tok.open) { store.remove(buddy.id) } } label: {
-                    Text("Remove \(buddy.name)?").font(BC.text(14, .medium)).foregroundStyle(Tok.notch)
-                        .frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(Tok.danger))
-                }.buttonStyle(.plain)
+                VStack(spacing: Tok.s3) {
+                    Text("Remove \(buddy.name)? Its tasks stop and any Crew buddy it made goes too. This can't be undone.")
+                        .font(BC.text(13)).foregroundStyle(Tok.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: Tok.s3) {
+                        Button { withAnimation(Tok.hover) { confirmRemove = false } } label: {
+                            Text("Cancel").font(BC.text(14, .medium)).foregroundStyle(Tok.ink).frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(BC.hover))
+                        }.buttonStyle(.plain)
+                        Button { withAnimation(Tok.open) { store.remove(buddy.id) } } label: {
+                            Text("Remove \(buddy.name)").font(BC.text(14, .medium)).foregroundStyle(Tok.notch).frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(Tok.danger))
+                        }.buttonStyle(.plain).accessibilityLabel("Confirm: remove \(buddy.name)")
+                    }
+                }
             } else {
                 Button { withAnimation(Tok.hover) { confirmRemove = true } } label: {
                     Text("Remove Crew buddy").font(BC.text(14, .medium)).foregroundStyle(Tok.danger)
                         .frame(maxWidth: .infinity).frame(height: 40).background(Capsule().fill(BC.hover))
                 }.buttonStyle(.plain).accessibilityLabel("Remove \(buddy.name)")
+                Text("Removing a Crew buddy also removes the tasks it is running and any Crew buddy it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
             }
-            Text("Removing a Crew buddy also removes the tasks it is running and any Crew buddy it made.").font(BC.text(12)).foregroundStyle(Tok.ink3)
         }
     }
 
